@@ -430,7 +430,7 @@ path = "scripts/release-install-smoke.sh"
 role = "published install smoke"
 disposition = "exact-value-pass-through"
 marker_classes = []
-sites = ["bin=\"$(command -v cargo-allow)\""]
+sites = ["cargo install cargo-allow --version \"${version}\" --locked --root \"${cargo_root}\""]
 claim_boundary = "Passes the version opaquely to `cargo install --version`, resolves the installed binary to one absolute path (no PATH substitution or source-checkout fallback), and requires the installed executable to self-report exactly the installed identity; no parsing (#3787)."
 
 [[consumers]]
