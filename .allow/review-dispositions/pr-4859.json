@@ -1,0 +1,32 @@
+{
+  "schema_id": "cargo-allow.review-disposition.v1",
+  "schema_version": 1,
+  "repository": "EffortlessMetrics/cargo-allow",
+  "pr_number": 4859,
+  "base_ref": "main",
+  "base_sha": "a1f2fe5b1dd6e314ab7b3670152116d55e54637d",
+  "head_ref": "fix/2475-private-install-root",
+  "head_sha": "446a9095c6f6bb230f9af532445e5eef35f95110",
+  "merge_base": "a1f2fe5b1dd6e314ab7b3670152116d55e54637d",
+  "review_protocol": "review-current-head-gen1",
+  "scope_claim_boundary": "pull-request:4859",
+  "reviewed_diff_digest": "sha256:v2:79cb0fae1bf61d14808186c131cb1ad50eda492ecaeb236a78c4b9fadb1cedaa",
+  "actor_class": "independent_model",
+  "reviewer_identity": "Independent non-author model reviewer 218. The PR author's integration account records the coordinator's exact-head review handoff. This is model review with shared repository context, without a GitHub approval or independent human signature.",
+  "independent_review": {
+    "proven": {
+      "reference": "Reviewer 218, exact-head re-fetch and disposition for PR #4859, relayed by the review coordinator on 2026-12-02. Reviewed source tree 5a6af91fdc675d1a24d1e4ad4d07b60d212cec3c and 7,480-byte full-index diff at the bound digest. Approved the offline proof, including proof-route and symlink controls; no material finding. Native Windows/macOS execution, live registry installation and final release evidence were outside the review. This record retains the relay; the timestamp marks its recording."
+    }
+  },
+  "claimed_verdict": "review_clean",
+  "findings": [],
+  "threads_inspected": [
+    "At the reviewed head the PR had zero review threads and zero submitted GitHub reviews. Conversation 7331642582 reported Gemini quota exhaustion; 7331645737 reported CodeRabbit processing. Neither provided the independent disposition."
+  ],
+  "required_ci": {
+    "owner": "PR delivery owner under protected main rules. Keep Draft and verify the hosted result for the record-only successor separately.",
+    "observation_ref": "https://github.com/EffortlessMetrics/cargo-allow/runs/143138943328 reported the correct base, merge base and diff digest and failed for missing retained disposition. Frozen subject lock passed. Ordinary CI https://github.com/EffortlessMetrics/cargo-allow/actions/runs/46786761179 was in progress at observation. No release qualification or operation is authorized."
+  },
+  "evidence_class": "current_observation",
+  "reviewed_at_utc": "2026-12-02T01:27:23Z"
+}
