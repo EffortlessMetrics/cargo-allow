@@ -24910,3 +24910,113 @@ glob = "scripts/fixtures/changie-0.2.0-precut-bullets.txt"
 [allow.last_seen]
 line = 1
 column = 1
+
+[[allow]]
+id = "allow-4862-supplier-workflow"
+kind = "non_rust_file"
+family = "ci_declarative"
+path = ".github/workflows/supplier-inspection.yml"
+owner = "core/release"
+classification = "supplier_inspection"
+reason = "Runs the read-only supplier inspection from the pinned controller and retains its two validated JSON records by run and attempt."
+evidence = ["pr:4862"]
+created = "2026-12-11"
+review_after = "2027-03-11"
+
+[allow.selector]
+ast_kind = "tracked_file"
+symbol = ".github/workflows/supplier-inspection.yml"
+target_fingerprint = "yml"
+glob = ".github/workflows/supplier-inspection.yml"
+
+[allow.last_seen]
+line = 1
+column = 1
+
+[[allow]]
+id = "allow-4862-supplier-run-record"
+kind = "non_rust_file"
+family = "python_tool"
+path = "scripts/dev/supplier_inspection_run.py"
+owner = "core/release"
+classification = "supplier_inspection"
+reason = "Checks the push and controller identities and binds the canonical inspection digest to the run and attempt."
+evidence = ["pr:4862"]
+created = "2026-12-11"
+review_after = "2027-03-11"
+
+[allow.selector]
+ast_kind = "tracked_file"
+symbol = "scripts/dev/supplier_inspection_run.py"
+target_fingerprint = "py"
+glob = "scripts/dev/supplier_inspection_run.py"
+
+[allow.last_seen]
+line = 1
+column = 1
+
+[[allow]]
+id = "allow-4862-supplier-expectations"
+kind = "non_rust_file"
+family = "configuration"
+path = "scripts/dev/supplier_qualification.example.json"
+owner = "core/release"
+classification = "supplier_inspection"
+reason = "Records the independently selected supplier source, exact path inventory and archive checksums consumed by the controller."
+evidence = ["pr:4862"]
+created = "2026-12-11"
+review_after = "2027-03-11"
+
+[allow.selector]
+ast_kind = "tracked_file"
+symbol = "scripts/dev/supplier_qualification.example.json"
+target_fingerprint = "json"
+glob = "scripts/dev/supplier_qualification.example.json"
+
+[allow.last_seen]
+line = 1
+column = 1
+
+[[allow]]
+id = "allow-4862-supplier-inspector"
+kind = "non_rust_file"
+family = "python_tool"
+path = "scripts/dev/supplier_qualification.py"
+owner = "core/release"
+classification = "supplier_inspection"
+reason = "Checks the three archive identities, Git source bytes, licenses and the protocol checksum in the snapshot lock."
+evidence = ["pr:4862"]
+created = "2026-12-11"
+review_after = "2027-03-11"
+
+[allow.selector]
+ast_kind = "tracked_file"
+symbol = "scripts/dev/supplier_qualification.py"
+target_fingerprint = "py"
+glob = "scripts/dev/supplier_qualification.py"
+
+[allow.last_seen]
+line = 1
+column = 1
+
+[[allow]]
+id = "allow-4862-supplier-regression"
+kind = "non_rust_file"
+family = "python_tool"
+path = "scripts/dev/test_supplier_source_bytes.py"
+owner = "core/release"
+classification = "supplier_inspection"
+reason = "Exercises rejection of modified supplier source even when the archive digest is recomputed."
+evidence = ["pr:4862"]
+created = "2026-12-11"
+review_after = "2027-03-11"
+
+[allow.selector]
+ast_kind = "tracked_file"
+symbol = "scripts/dev/test_supplier_source_bytes.py"
+target_fingerprint = "py"
+glob = "scripts/dev/test_supplier_source_bytes.py"
+
+[allow.last_seen]
+line = 1
+column = 1
