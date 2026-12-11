@@ -1,7 +1,7 @@
 [package]
 name = "effortless-repo-snapshot"
 description = "Exact repository source views and snapshot implementation for three-product extraction."
-version = "0.1.0"
+version = "0.1.1"
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
@@ -18,7 +18,7 @@ sha2.workspace = true
 toml.workspace = true
 
 [dev-dependencies]
-effortless-repo-protocol = { path = "../effortless-repo-protocol" }
+effortless-repo-protocol = { path = "../effortless-repo-protocol", version = "=0.1.1" }
 
 [lints]
 workspace = true

@@ -15,8 +15,9 @@ const LOCK_POLL_INTERVAL: Duration = Duration::from_millis(100);
 /// Cross-process lock for a single repository mutation target.
 #[derive(Debug)]
 pub struct MutationLock {
-    file: Option<File>,
-    lock_path: Option<PathBuf>,
+    // Keep the advisory lock until the guard drops. Leave its directory entry
+    // in place so subsequent writers and already-open waiters use one file.
+    _file: File,
 }
 
 impl MutationLock {
@@ -71,10 +72,7 @@ impl MutationLock {
         loop {
             match file.try_lock() {
                 Ok(()) => {
-                    return Ok(Self {
-                        file: Some(file),
-                        lock_path: Some(path),
-                    });
+                    return Ok(Self { _file: file });
                 }
                 Err(TryLockError::WouldBlock) => {
                     if start.elapsed() >= timeout {
@@ -100,20 +98,6 @@ impl MutationLock {
     }
 }
 
-impl Drop for MutationLock {
-    /// Release the OS advisory lock (via File drop) and clean up the lock file
-    /// from temp to prevent unbounded accumulation (#2781).
-    fn drop(&mut self) {
-        // Drop the file handle first to release the OS advisory lock.
-        // On Windows, the lock must be released before the file can be deleted.
-        self.file.take();
-        // Best-effort cleanup: remove the lock file from temp.
-        if let Some(path) = self.lock_path.take() {
-            let _ = fs::remove_file(&path);
-        }
-    }
-}
-
 pub(crate) fn lock_path(target: &Path) -> PathBuf {
     let absolute_target = if target.is_absolute() {
         target.to_path_buf()
@@ -132,13 +116,9 @@ pub(crate) fn lock_path(target: &Path) -> PathBuf {
 /// Sanitize a fingerprint into a filename-safe lock file stem.
 ///
 /// Fingerprints embed `fnv1a64:<hex>`; on Windows a colon in a filename is an
-/// NTFS alternate data stream, which made the lock invisible to `dir`/Explorer
-/// and let `Drop`'s `remove_file` delete only the stream instead of the lock
-/// file (#4378). Replacing the colon with `-` keeps the same lock directory and
-/// a regular, inspectable `fnv1a64-<hex>.lock` file whose name still shows the
-/// full fingerprint to operators. POSIX is unchanged: the new name is legal
-/// there too. Lock residue left under the old colon-bearing name by earlier
-/// versions is orphaned in temp (never re-locked) and harmless.
+/// NTFS alternate data stream. Keep a regular, inspectable file on all
+/// platforms. Consumers using the older colon-bearing name require a
+/// quiescent handover or a common external writer lock.
 pub(crate) fn lock_file_stem(fingerprint: &str) -> String {
     fingerprint.replace(':', "-")
 }

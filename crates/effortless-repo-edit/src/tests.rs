@@ -132,21 +132,18 @@ fn lock_path_file_name_is_windows_safe() {
 }
 
 #[test]
-fn dropped_lock_removes_its_lock_file() -> Result<(), Box<dyn std::error::Error>> {
-    let root = TempRoot::new("drop-removes")?;
+fn dropped_lock_preserves_the_file_for_waiters() -> Result<(), Box<dyn std::error::Error>> {
+    let root = TempRoot::new("persistent-lock")?;
     let target = root.path().join("policy/allow.toml");
-
     let lock = MutationLock::acquire(&target)?;
-    assert!(
-        lock_path(&target).exists(),
-        "acquire must create the lock file"
-    );
+    let path = lock_path(&target);
+    let waiter = fs::OpenOptions::new().read(true).write(true).open(&path)?;
     drop(lock);
-
-    assert!(
-        !lock_path(&target).exists(),
-        "Drop must remove the lock file so temp does not accumulate (#2781)"
-    );
+    let _next = MutationLock::acquire(&target)?;
+    assert!(matches!(
+        waiter.try_lock(),
+        Err(std::fs::TryLockError::WouldBlock)
+    ));
     Ok(())
 }
 
