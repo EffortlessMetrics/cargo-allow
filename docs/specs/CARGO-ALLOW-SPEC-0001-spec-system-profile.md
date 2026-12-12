@@ -217,7 +217,7 @@ reliable. It must not lint prose quality or general Markdown style.
 - Linked support-tier surface:
   [CARGO-ALLOW-SUPPORT-0001](../status/SUPPORT_TIERS.md).
 - Linked active goal:
-  [CARGO-ALLOW-GOAL-0001](../../.allow/goals/active.toml).
+  [CARGO-ALLOW-GOAL-0001](../../.allow/goals/archive/CARGO-ALLOW-GOAL-0001-spec-system-profile.toml).
 - Linked closeout:
   [CARGO-ALLOW-CLOSEOUT-0001](../../plans/spec-system/closeout.md).
 - Linked profile and artifact ledgers: this spec declares policy impact for
@@ -356,7 +356,7 @@ fields. It does not duplicate support-tier rows or execute proof commands.
 ## Active Goal Impact
 
 The profile should support
-[`CARGO-ALLOW-GOAL-0001`](../../.allow/goals/active.toml) as an active
+[`CARGO-ALLOW-GOAL-0001`](../../.allow/goals/archive/CARGO-ALLOW-GOAL-0001-spec-system-profile.toml) as an active
 execution manifest when profile requirements enable active-goal checks.
 
 The active goal manifest should link to known proposal, spec, and plan

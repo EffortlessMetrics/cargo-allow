@@ -38,7 +38,7 @@ explicit authorization.
 - Support-tier surface:
   [CARGO-ALLOW-SUPPORT-0001](../../docs/status/SUPPORT_TIERS.md)
 - Active goal:
-  [CARGO-ALLOW-GOAL-0002](../../.codex/goals/active.toml)
+  [CARGO-ALLOW-GOAL-0002](../../.allow/goals/archive/CARGO-ALLOW-GOAL-0002-migration-evidence-parity.toml)
 - Migration guide:
   [docs/migration-from-xtask.md](../../docs/migration-from-xtask.md)
 - PR queue and gap inventory:

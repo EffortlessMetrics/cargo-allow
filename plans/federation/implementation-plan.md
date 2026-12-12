@@ -37,7 +37,7 @@ CARGO-ALLOW-SPEC-0007 and CARGO-ALLOW-ADR-0001.
 - ADR:
   [CARGO-ALLOW-ADR-0001](../../docs/adr/CARGO-ALLOW-ADR-0001-multi-ledger-federation.md)
 - Active goal:
-  [CARGO-ALLOW-GOAL-0003](../../.allow/goals/active.toml)
+  [CARGO-ALLOW-GOAL-0003](../../.allow/goals/archive/CARGO-ALLOW-GOAL-0003-portable-governance-substrate.toml)
 - Gap inventory:
   [plans/migration-parity/gap-inventory.md](../migration-parity/gap-inventory.md)
 

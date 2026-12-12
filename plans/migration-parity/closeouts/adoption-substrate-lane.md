@@ -107,12 +107,12 @@ implementation.
 ### Structural identity D8 (post-import-d8)
 
 - Scanner limitation examples and claim-boundary docs in
-  [docs/identity.md](../../docs/identity.md) and
-  [docs/claim-boundaries.md](../../docs/claim-boundaries.md).
+  [docs/identity.md](../../../docs/identity.md) and
+  [docs/claim-boundaries.md](../../../docs/claim-boundaries.md).
 - Per-field stable/hint/ambiguous/missing table and fixture-backed examples
   referencing `tests/fixtures/structural-identity/`; links from
-  [gap-inventory.md](../../plans/structural-identity/gap-inventory.md) and
-  [implementation-plan.md](../../plans/structural-identity/implementation-plan.md).
+  [gap-inventory.md](../../../plans/structural-identity/gap-inventory.md) and
+  [implementation-plan.md](../../../plans/structural-identity/implementation-plan.md).
 - Documentation-only; no scanner, matcher, or diff behavior changes.
 - Closes structural identity execution lane D1–D8.
 
