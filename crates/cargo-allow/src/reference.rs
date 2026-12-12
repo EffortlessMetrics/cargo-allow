@@ -585,6 +585,83 @@ mod tests {
         Ok(())
     }
 
+    /// Check the actual parser and frozen registry against the guide index
+    /// (#4333). A linked page must teach the command it claims to cover.
+    #[test]
+    fn command_maturity_and_guide_links_follow_the_cli() -> Result<(), Box<dyn std::error::Error>> {
+        use std::collections::BTreeSet;
+        let docs = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs");
+        let tiers = std::fs::read_to_string(docs.join("status/SUPPORT_TIERS.md"))?;
+        let table = tiers
+            .split_once("## Command maturity")
+            .ok_or("missing maturity table")?
+            .1
+            .split_once("## Claim boundaries")
+            .ok_or("missing table boundary")?
+            .0;
+        let registry = std::fs::read_to_string(
+            docs.join("dogfood/fixtures/getting-started/published-command-registry.toml"),
+        )?
+        .parse::<toml::Table>()?;
+        let published = registry
+            .get("subcommands")
+            .and_then(toml::Value::as_array)
+            .ok_or("published subcommands missing")?
+            .iter()
+            .filter_map(toml::Value::as_str)
+            .collect::<BTreeSet<_>>();
+        let command = CargoAllowCli::command();
+        let visible = command
+            .get_subcommands()
+            .filter(|cmd| !cmd.is_hide_set() && cmd.get_name() != "help")
+            .map(clap::Command::get_name)
+            .collect::<BTreeSet<_>>();
+        let mut rows = BTreeSet::new();
+        for line in table.lines().filter(|line| line.starts_with("| `")) {
+            let mut fields = line.trim_matches('|').split('|').map(str::trim);
+            let name = fields.next().ok_or("missing command")?.trim_matches('`');
+            assert!(rows.insert(name), "duplicate maturity row for {name}");
+            let channel = fields.next().ok_or("missing published tier")?;
+            assert_eq!(
+                channel,
+                if published.contains(name) {
+                    "Stable"
+                } else {
+                    "Not included"
+                },
+                "{name}"
+            );
+            let tier = fields.next().ok_or("missing source tier")?;
+            assert!(
+                matches!(
+                    tier,
+                    "Stable" | "Stabilizing" | "Experimental" | "Compatibility" | "Advisory"
+                ),
+                "{name}: {tier}"
+            );
+            let (_, target) = fields
+                .next()
+                .and_then(|field| field.strip_suffix(')'))
+                .and_then(|field| field.rsplit_once("]("))
+                .ok_or("missing guide link")?;
+            let text = std::fs::read_to_string(docs.join("status").join(target))?;
+            let taught = ["cargo-allow", "cargo allow"].iter().any(|prefix| {
+                text.split(&format!("{prefix} ")).skip(1).any(|tail| {
+                    tail.split(|ch: char| !ch.is_ascii_lowercase() && ch != '-')
+                        .next()
+                        == Some(name)
+                })
+            });
+            assert!(taught, "{target} does not show the {name} command");
+        }
+        assert_eq!(
+            rows, visible,
+            "command maturity drifted from the public CLI"
+        );
+        assert!(published.is_subset(&rows));
+        Ok(())
+    }
+
     #[test]
     fn support_reference_tracks_checked_matrix() -> Result<(), String> {
         let support = parse_packaged_support_reference(PACKAGE_MANIFEST)

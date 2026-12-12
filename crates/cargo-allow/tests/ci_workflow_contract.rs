@@ -343,40 +343,63 @@ fn ci_surfaces_exist_on_disk_and_stay_in_published_command_set() {
     }
 
     let published: std::collections::BTreeSet<&str> = published_subcommands().into_iter().collect();
-    let ci_bodies = [DIFF_WORKFLOW, CHECK_WORKFLOW, RUN_IN_CI, CI_DOC];
-    for body in ci_bodies {
-        for line in body.lines() {
-            let trimmed = line.trim_start();
-            if trimmed.starts_with('#')
-                || trimmed.starts_with("- name:")
-                || trimmed.starts_with("name:")
-            {
-                continue;
-            }
-            let flat = line.replace('`', " ");
-            if let Some(idx) = flat.find("cargo-allow ") {
-                let after = flat
-                    .get(idx.saturating_add("cargo-allow ".len())..)
-                    .unwrap_or("");
-                let token = after.split_whitespace().next().unwrap_or("");
-                if token.is_empty() || token.starts_with('-') || token == "…" || token == "..." {
-                    continue;
-                }
-                if !token.chars().all(|c| c.is_ascii_lowercase() || c == '-') {
-                    continue;
-                }
-                if token == "why" {
-                    std::panic::panic_any(format!(
-                        "Published CI surfaces must not teach `why` without a separate candidate guide: {line}"
-                    ));
-                }
-                if !published.contains(token) {
-                    // Prose such as "Use cargo-allow in CI" is not a subcommand teaching.
-                    continue;
-                }
-            }
+    for (body, markdown) in [
+        (DIFF_WORKFLOW, false),
+        (CHECK_WORKFLOW, false),
+        (RUN_IN_CI, true),
+        (CI_DOC, true),
+    ] {
+        let commands = example_commands(body, markdown);
+        assert!(!commands.is_empty(), "no CI examples exercised");
+        for command in commands {
+            assert!(
+                published.contains(command),
+                "unpublished CI command: {command}"
+            );
         }
     }
+}
+
+// Ignore prose, but check standalone commands from the YAML and fenced
+// examples against the registry. The published 0.1.11 CLI includes why.
+fn example_commands(body: &str, markdown: bool) -> Vec<&str> {
+    let mut in_code = !markdown;
+    let mut commands = Vec::new();
+    for line in body.lines().map(str::trim) {
+        if markdown && line.starts_with("```") {
+            in_code = !in_code;
+            continue;
+        }
+        if !in_code {
+            continue;
+        }
+        let line = line.strip_prefix("- ").unwrap_or(line);
+        let line = line.strip_prefix("run:").unwrap_or(line).trim_start();
+        if let Some(command) = line
+            .strip_prefix("cargo-allow ")
+            .or_else(|| line.strip_prefix("cargo allow "))
+            .and_then(|tail| tail.split_whitespace().next())
+            && !command.starts_with('-')
+        {
+            commands.push(command);
+        }
+    }
+    commands
+}
+
+#[test]
+fn published_command_check_recognizes_unreleased_examples_and_ignores_prose() {
+    let fixture =
+        "cargo-allow has a CLI.\n```bash\ncargo-allow why --help\ncargo allow cadence\n```";
+    let commands = example_commands(fixture, true);
+    assert_eq!(commands, ["why", "cadence"]);
+    let published = published_subcommands();
+    assert!(published.contains(&"why"));
+    assert!(!published.contains(&"cadence"));
+    assert_eq!(
+        example_commands("  - run: cargo-allow check", false),
+        ["check"]
+    );
 }
 
 #[test]

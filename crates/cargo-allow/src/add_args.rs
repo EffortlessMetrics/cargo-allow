@@ -33,9 +33,9 @@ pub(crate) struct AddArgs {
     #[arg(long, requires = "path")]
     pub(super) line: Option<u32>,
     /// Glob scope for a broad baseline (e.g. `src/foo.rs`, `src/**/*.rs`).
-    /// Instead of receipting one occurrence, this receipts every current
-    /// in-scope finding and pins the count as `occurrence_limit`, so the N+1th
-    /// in-scope occurrence fails `check --mode no-new` (#2056). Mutually
+    /// Pins the current in-scope count as `occurrence_limit`. More specific
+    /// entries can take precedence, leaving room under this limit for new
+    /// findings. Inspect occurrence headroom before adoption. Mutually
     /// exclusive with --path/--line.
     #[arg(long, conflicts_with = "path")]
     pub(super) glob: Option<String>,
