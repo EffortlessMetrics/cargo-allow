@@ -1,4 +1,4 @@
-//! Real-process backup collision regressions for #4714 / PR #4716.
+//! Real-process init backup and bootstrap collision regressions (#4714, #3721).
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -321,5 +321,207 @@ fn init_config_symlink_noncolliding_summaries_preserve_writer_refusal() -> Resul
             "noncolliding config-link route changed protected bytes",
         )?;
     }
+    Ok(())
+}
+
+// #3721: every selected spec-system file, including the final template, is
+// preflighted before the first profile, backup, ledger or directory write.
+const PROFILE: &str = ".allow/profiles/spec-system.toml";
+const LAST_TEMPLATE: &str = "docs/templates/pr-body.md";
+
+fn spec_init(root: &Root, args: &[&str]) -> Result<Output, std::io::Error> {
+    Command::new(env!("CARGO_BIN_EXE_cargo-allow"))
+        .current_dir(&root.0)
+        .args(["init", "--profile", "spec-system", "--root", "."])
+        .args(args)
+        .output()
+}
+
+#[test]
+fn spec_system_init_preflights_complete_file_set() -> Result<(), Box<dyn std::error::Error>> {
+    for config in [
+        ".allow/artifacts/./doc-artifacts.toml",
+        "docs/status/../templates/pr-body.md",
+        "docs/templates/pr-body.md/child",
+        "docs/templates",
+        "policy/unused/../allow.toml",
+        ".allow/config.toml",
+        ".git/config",
+        ".allow/goals/active.toml",
+        ".allow/compatibility/intent-delegation.toml",
+    ] {
+        let root = Root::new()?;
+        for mode in ["--dry-run", "--force"] {
+            let output = spec_init(&root, &["--config", config, mode])?;
+            require(
+                !output.status.success(),
+                format!("accepted {config}/{mode}"),
+            )?;
+            require(
+                fs::read_dir(&root.0)?.next().is_none(),
+                format!("created files or directories for {config}/{mode}"),
+            )?;
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn spec_system_init_preserves_kept_files_and_only_backs_up_primary()
+-> Result<(), Box<dyn std::error::Error>> {
+    let root = Root::new()?;
+    let template = root.0.join(LAST_TEMPLATE);
+    fs::create_dir_all(root.0.join("docs/templates"))?;
+    fs::write(&template, b"keep this template")?;
+    let preview = spec_init(&root, &["--dry-run"])?;
+    require(
+        preview.status.success()
+            && String::from_utf8(preview.stdout)?.contains(&format!("would keep {LAST_TEMPLATE}"))
+            && !root.0.join(".allow").exists(),
+        "preview changed state or lost the keep action",
+    )?;
+    let first = spec_init(&root, &[])?;
+    require(
+        first.status.success()
+            && String::from_utf8(first.stdout)?.contains(&format!("kept {LAST_TEMPLATE}"))
+            && fs::read(&template)? == b"keep this template",
+        "non-force init replaced a kept file",
+    )?;
+    let profile = root.0.join(PROFILE);
+    let saved = fs::read(&profile)?;
+    let force = spec_init(&root, &["--force"])?;
+    require(
+        force.status.success()
+            && fs::read(profile.with_extension("toml.bak"))? == saved
+            && fs::read(&template)? != b"keep this template"
+            && !template.with_extension("toml.bak").exists(),
+        "forced init lost the primary backup or changed the secondary backup contract",
+    )?;
+    Ok(())
+}
+
+#[test]
+fn spec_system_init_refuses_invalid_last_target_before_writing()
+-> Result<(), Box<dyn std::error::Error>> {
+    for case in ["file-parent", "directory", "hard-link", "selected-policy"] {
+        let root = Root::new()?;
+        let template = root.0.join(LAST_TEMPLATE);
+        let parent = root.0.join("docs/templates");
+        fs::create_dir_all(root.0.join("docs"))?;
+        let policy = root.0.join("allow.toml");
+        fs::write(&policy, POLICY)?;
+        match case {
+            "file-parent" => fs::write(&parent, b"blocked")?,
+            "directory" => fs::create_dir_all(&template)?,
+            "hard-link" => {
+                fs::create_dir(&parent)?;
+                fs::hard_link(&policy, &template)?;
+            }
+            "selected-policy" => {
+                fs::create_dir(&parent)?;
+                fs::write(&template, POLICY)?;
+                fs::write(
+                    root.0.join("Cargo.toml"),
+                    format!("[package.metadata.cargo-allow]\nconfig = \"{LAST_TEMPLATE}\"\n"),
+                )?;
+            }
+            _ => return Err("unexpected fixture".into()),
+        }
+        let output = spec_init(&root, &["--force"])?;
+        require(
+            !output.status.success()
+                && !root.0.join(".allow").exists()
+                && !root.0.join("docs/proposals").exists()
+                && fs::read(&policy)? == POLICY,
+            format!("{case} left partial writes"),
+        )?;
+        if matches!(case, "hard-link" | "selected-policy") {
+            require(
+                fs::read(&template)? == POLICY,
+                format!("changed {case} bytes"),
+            )?;
+        }
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn spec_system_init_rejects_redirected_parents_and_leaves() -> Result<(), Box<dyn std::error::Error>>
+{
+    use std::os::unix::fs::symlink;
+    for case in [
+        "parent",
+        "dangling-parent",
+        "leaf",
+        "dangling-leaf",
+        "backup",
+    ] {
+        let root = Root::new()?;
+        let foreign = Root::new()?;
+        let sentinel = foreign.0.join("untouched");
+        fs::write(&sentinel, POLICY)?;
+        let profile = root.0.join(PROFILE);
+        let parent = root.0.join("docs/templates");
+        let link = match case {
+            "parent" | "dangling-parent" => parent,
+            "backup" => {
+                require(
+                    spec_init(&root, &[])?.status.success(),
+                    "fixture init failed",
+                )?;
+                fs::write(root.0.join(LAST_TEMPLATE), b"original template")?;
+                profile.with_extension("toml.bak")
+            }
+            _ => root.0.join(LAST_TEMPLATE),
+        };
+        fs::create_dir_all(link.parent().ok_or("missing parent")?)?;
+        let destination = match case {
+            "parent" => foreign.0.clone(),
+            "dangling-parent" | "dangling-leaf" => foreign.0.join("absent"),
+            _ => sentinel.clone(),
+        };
+        symlink(&destination, &link)?;
+        let before = bytes(&profile)?;
+        let output = spec_init(&root, &["--force"])?;
+        require(
+            !output.status.success()
+                && bytes(&profile)? == before
+                && fs::read_link(&link)? == destination
+                && fs::read(&sentinel)? == POLICY
+                && fs::read_dir(&foreign.0)?.count() == 1,
+            format!("{case} was followed, replaced or left partial writes"),
+        )?;
+        if case == "backup" {
+            require(
+                fs::read(root.0.join(LAST_TEMPLATE))? == b"original template",
+                "backup refusal changed a secondary",
+            )?;
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn spec_system_init_reserves_live_policy_backup() -> Result<(), Box<dyn std::error::Error>> {
+    let root = Root::new()?;
+    let config = "policy/allow.profile";
+    require(
+        spec_init(&root, &["--config", config])?.status.success(),
+        "fixture init failed",
+    )?;
+    let (_, backup) = root.seed("policy/allow.toml", true)?;
+    let profile = root.0.join(config);
+    let before = fs::read(&profile)?;
+    let template = root.0.join(LAST_TEMPLATE);
+    fs::write(&template, b"unchanged")?;
+    let output = spec_init(&root, &["--config", config, "--force"])?;
+    require(
+        !output.status.success()
+            && fs::read(&backup)? == BACKUP
+            && fs::read(&profile)? == before
+            && fs::read(&template)? == b"unchanged",
+        "primary replacement could alias a live policy backup",
+    )?;
     Ok(())
 }
