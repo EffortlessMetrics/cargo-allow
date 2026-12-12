@@ -1,6 +1,5 @@
 use allow_core::{
     AllowConfig, AllowEntry, CargoAllowError, CargoAllowErrorKind, CargoAllowResult, Finding,
-    normalize_path,
 };
 use allow_match::{CheckMode, evaluate};
 use allow_policy::validate_policy;
@@ -286,7 +285,7 @@ fn render_and_emit(args: &RefreshArgs, inputs: &[RefreshEmitInput<'_>]) -> Cargo
                 first.inventory_facts.source.as_str()
             ),
             portable_identity: format!("worktree:refresh:{}:{}", policy_path, first.entry.id),
-            root_path: normalize_path(first.root),
+            root_path: allow_report::source_tree_path_text(first.root),
             policy_path,
             allow_id: first.entry.id.clone(),
             write_requested: args.write,

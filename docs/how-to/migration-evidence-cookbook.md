@@ -85,6 +85,11 @@ result without overwriting any earlier reports. Add missing selectors
 to older suggestions. If you move the reviewed ledger, update the path
 before running the command.
 
+Keep the repository and output paths representable in UTF-8. Migration
+refuses a path it cannot reproduce in the summary before writing a
+candidate or backup. On Unix a backslash in a directory name is literal.
+Keep the quoting on the suggested command so the shell preserves it.
+
 ```bash
 policy=target/cargo-allow/migrated-allow.toml
 cargo-allow worklist --config "$policy" --item-kind baseline_debt --format json

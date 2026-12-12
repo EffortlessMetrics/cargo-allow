@@ -631,7 +631,7 @@ fn diff_summary(
         crate::core_command_summary::DiffSummaryFactsV1 {
             repository_identity: "local-repository:current".to_string(),
             portable_identity: format!("diff:{base}:{}", head.unwrap_or("current-worktree")),
-            root_path: normalize_path(root),
+            root_path: allow_report::source_tree_path_text(root),
             base: base.to_string(),
             head: head.map(str::to_string),
             result_class: result_class_v1,

@@ -434,7 +434,7 @@ fn why_summary(
         crate::core_command_summary::WhySummaryFactsV1 {
             tool_version: env!("CARGO_PKG_VERSION").to_string(),
             subject,
-            root_path: normalize_path(root),
+            root_path: allow_report::source_tree_path_text(root),
             completeness,
             coverage_limitation,
             location,
@@ -505,7 +505,7 @@ fn why_target_summary(
         crate::core_command_summary::WhySummaryFactsV1 {
             tool_version: env!("CARGO_PKG_VERSION").to_string(),
             subject,
-            root_path: normalize_path(root),
+            root_path: allow_report::source_tree_path_text(root),
             completeness,
             coverage_limitation: None,
             location,

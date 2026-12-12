@@ -1,6 +1,6 @@
 use allow_core::{
     AllowConfig, AllowEntry, CargoAllowError, CargoAllowErrorKind, CargoAllowResult, Finding,
-    MatchOutcome, MatchStatus, normalize_path,
+    MatchOutcome, MatchStatus,
 };
 use allow_match::{CheckMode, evaluate};
 use std::path::Path;
@@ -185,7 +185,7 @@ fn explain_summary(
         crate::core_command_summary::ExplainSummaryFactsV1 {
             tool_version: env!("CARGO_PKG_VERSION").to_string(),
             subject,
-            root_path: normalize_path(root),
+            root_path: allow_report::source_tree_path_text(root),
             completeness,
             coverage_limitation,
             allow_id: facts.entry.id.clone(),

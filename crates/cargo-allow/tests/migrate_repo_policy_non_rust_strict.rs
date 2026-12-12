@@ -403,6 +403,124 @@ fn cross_checkout_import_binds_evidence_and_output_to_one_root()
     Ok(())
 }
 
+#[cfg(unix)]
+#[test]
+fn migrate_replays_the_literal_tree_from_an_unrelated_checkout()
+-> Result<(), Box<dyn std::error::Error>> {
+    let work = TempRoot::new("migrate-literal")?;
+    let root = work.0.join("back\\slash-cafe\u{301}");
+    let other = work.0.join("back/slash-café");
+    fs::create_dir(&root)?;
+    fs::create_dir_all(&other)?;
+    fs::write(root.join("input.toml"), migration_input())?;
+    fs::write(other.join("input.toml"), "policy = \"cargo-allow\"\n")?;
+    git_init(&root);
+    let root = root.canonicalize()?;
+    let policy = root.join("target/draft.toml");
+    let summary = root.join("target/summary.json");
+    let command = root.join("target/command.json");
+    let result = isolated(env!("CARGO_BIN_EXE_cargo-allow"))
+        .current_dir(&other)
+        .args(["migrate", "--from"])
+        .arg(root.join("input.toml"))
+        .arg("--out")
+        .arg(&policy)
+        .args(["--summary-format", "json", "--summary-output"])
+        .arg(&summary)
+        .arg("--command-summary-output")
+        .arg(&command)
+        .output()?;
+    assert!(result.status.success(), "{result:?}");
+    let record: serde_json::Value = serde_json::from_slice(&fs::read(summary)?)?;
+    let core: serde_json::Value = serde_json::from_slice(&fs::read(command)?)?;
+    let actual = root.to_str().ok_or("expected a UTF-8 fixture")?;
+    assert_eq!(record["inventory"]["root"], actual);
+    assert_eq!(record["mutation_receipt"]["repo_root"], actual);
+    assert_eq!(record["output"]["path"].as_str(), policy.to_str());
+    for field in [
+        &record["mutation_receipt"]["next_commands"][0],
+        &record["closeout"]["next_queues"][0]["command"],
+    ] {
+        assert!(
+            field.as_str().is_some_and(|s| s.contains(actual)),
+            "{field}"
+        );
+    }
+    let args = core["primary_action"]["args"]
+        .as_array()
+        .ok_or("missing action")?;
+    assert_eq!(
+        args.last().and_then(serde_json::Value::as_str),
+        Some(actual)
+    );
+    let replay = isolated(env!("CARGO_BIN_EXE_cargo-allow"))
+        .current_dir(&other)
+        .args(
+            args.iter()
+                .map(|arg| arg.as_str().ok_or("invalid argv"))
+                .collect::<Result<Vec<_>, _>>()?,
+        )
+        .args(["--format", "json"])
+        .output()?;
+    assert!(replay.status.success(), "{replay:?}");
+    assert!(String::from_utf8(replay.stdout)?.contains("new-entry"));
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn migrate_refuses_lossy_selectors_before_replacing_the_candidate()
+-> Result<(), Box<dyn std::error::Error>> {
+    use std::os::unix::ffi::OsStrExt;
+    let work = TempRoot::new("migrate-utf8")?;
+    let bad = work.0.join(std::ffi::OsStr::from_bytes(b"wrong\xff-name"));
+    let decoy = work.0.join("wrong\u{fffd}-name");
+    let good = work.0.join("source");
+    let alias = work.0.join("alias");
+    for dir in [&bad, &decoy, &good] {
+        fs::create_dir(dir)?;
+        fs::write(dir.join("input.toml"), migration_input())?;
+        fs::write(dir.join("draft.toml"), "policy = \"cargo-allow\"\n")?;
+        git_init(dir);
+    }
+    std::os::unix::fs::symlink(&bad, &alias)?;
+    for (source, dest, selector) in [
+        (&bad, &good, "--root"),
+        (&good, &bad, "--output"),
+        (&good, &alias, "--output"),
+    ] {
+        let policy = dest.join("draft.toml");
+        let result = isolated(env!("CARGO_BIN_EXE_cargo-allow"))
+            .current_dir(&work.0)
+            .args(["migrate", "--from"])
+            .arg(source.join("input.toml"))
+            .args(["--force", "--out"])
+            .arg(&policy)
+            .args([
+                "--summary-format",
+                "json",
+                "--summary-output",
+                "summary.json",
+            ])
+            .output()?;
+        assert_eq!(result.status.code(), Some(2), "{result:?}");
+        let message = String::from_utf8_lossy(&result.stderr);
+        assert!(
+            message.contains("UTF-8") && message.contains(selector),
+            "{message}"
+        );
+        assert!(!work.0.join("summary.json").exists());
+        assert!(!policy.with_extension("toml.bak").exists());
+        for dir in [&bad, &decoy, &good] {
+            assert_eq!(
+                fs::read_to_string(dir.join("draft.toml"))?,
+                "policy = \"cargo-allow\"\n"
+            );
+        }
+    }
+    Ok(())
+}
+
 fn migration_input() -> &'static str {
     r#"policy = "cargo-allow"
 owner = "review"

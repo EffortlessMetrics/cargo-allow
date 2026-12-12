@@ -1,4 +1,4 @@
-use allow_core::{CargoAllowError, CargoAllowErrorKind, CargoAllowResult, normalize_path};
+use allow_core::{CargoAllowError, CargoAllowErrorKind, CargoAllowResult};
 use allow_inventory::resolve_source_tree_root;
 use allow_policy::starter_policy;
 #[cfg(test)]
@@ -172,7 +172,7 @@ fn init_summary(
         crate::core_command_summary::InitSummaryFactsV1 {
             repository_identity: "local-repository:current".to_string(),
             portable_identity: format!("worktree:init:{config_path}"),
-            root_path: normalize_path(root),
+            root_path: allow_report::source_tree_path_text(root),
             config_path: config_path.to_string(),
             dry_run: args.dry_run,
             force: args.force,

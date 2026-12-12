@@ -117,6 +117,18 @@ fn append_migration(
     allow_policy::append_policy_entries(&original, &incoming.allow)
 }
 
+fn require_replay_path(path: &Path, selector: &str) -> CargoAllowResult<()> {
+    if path.to_str().is_none() {
+        return Err(CargoAllowError::with_kind(
+            CargoAllowErrorKind::Usage,
+            format!(
+                "migrate needs a UTF-8 {selector} path to replay the exact repository and policy"
+            ),
+        ));
+    }
+    Ok(())
+}
+
 pub(crate) fn cmd_migrate(args: &MigrateArgs) -> CargoAllowResult<()> {
     require_json_summary_output(args.summary_format, args.summary_output.as_deref())?;
     if args.update && args.force {
@@ -142,6 +154,11 @@ pub(crate) fn cmd_migrate(args: &MigrateArgs) -> CargoAllowResult<()> {
         Some(out) if out.is_absolute() => out.clone(),
         Some(out) => cwd.join(out),
     };
+    // A lossy selector could successfully check a *different* policy.
+    // Check both the requested and held spellings before taking a lock or
+    // creating a backup. A linked parent may change the resolved name.
+    require_replay_path(&repository_root, "--root")?;
+    require_replay_path(&output_absolute, "--output")?;
     let mut protected = vec![
         repository_root.join("Cargo.toml"),
         repository_root.join(allow_policy::federation::FEDERATION_CONFIG_REL_PATH),
@@ -184,6 +201,7 @@ pub(crate) fn cmd_migrate(args: &MigrateArgs) -> CargoAllowResult<()> {
         &protected,
     )?;
     let mutation_target = destination.target();
+    require_replay_path(mutation_target.normalized_absolute(), "--output")?;
     let _mutation_lock = MutationLock::acquire_for_target(mutation_target)
         .map_err(crate::extraction_repo_edit_runtime::map_repo_edit_error)?;
     let before = destination.checked_digest()?;
@@ -328,7 +346,7 @@ pub(crate) fn cmd_migrate(args: &MigrateArgs) -> CargoAllowResult<()> {
         crate::core_command_summary::MigrateSummaryFactsV1 {
             repository_identity: format!("local-repository:{}", migration.repository_identity),
             portable_identity: format!("worktree:migrate:{output_path}"),
-            root_path: repository_root.to_string_lossy().replace('\\', "/"),
+            root_path: allow_report::source_tree_path_text(&repository_root),
             output_path,
             portable_output: portable_output.is_some(),
             input_path: migration.context.input_path.clone(),

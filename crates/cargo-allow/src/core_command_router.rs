@@ -363,7 +363,7 @@ pub(crate) fn build_report_summary_from_facts(
         )
     };
 
-    let root_path = allow_core::normalize_path(facts.root);
+    let root_path = allow_report::source_tree_path_text(facts.root);
     let primary_action = if completeness != CompletenessV1::Complete {
         Some(
             CoreCommandActionV1::command(

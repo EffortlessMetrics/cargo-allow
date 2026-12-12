@@ -60,11 +60,24 @@ fn git_source_tree_root(
     if !output.status.success() {
         return Ok(None);
     }
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let Some(root) = stdout.lines().find(|line| !line.trim().is_empty()) else {
+    // --show-toplevel writes one path and a record terminator. Spaces,
+    // embedded newlines and (on Unix) non-UTF-8 bytes can all name a
+    // different worktree. Never trim, split or replace them.
+    let bytes = output.stdout.strip_suffix(b"\n").unwrap_or(&output.stdout);
+    if bytes.is_empty() {
         return Ok(None);
+    }
+    #[cfg(unix)]
+    let root = {
+        use std::os::unix::ffi::OsStrExt;
+        Path::new(std::ffi::OsStr::from_bytes(bytes))
     };
-    canonical_dir(Path::new(root.trim())).map(Some)
+    #[cfg(not(unix))]
+    let root = Path::new(
+        std::str::from_utf8(bytes.strip_suffix(b"\r").unwrap_or(bytes))
+            .map_err(|_| CargoAllowError::new("Git returned a non-UTF-8 worktree path"))?,
+    );
+    canonical_dir(root).map(Some)
 }
 
 fn canonical_dir(path: &Path) -> CargoAllowResult<PathBuf> {
@@ -185,6 +198,36 @@ mod tests {
         let discovered = discover_source_tree_root_with_git_env(&unrelated_start, &env)?;
 
         assert_eq!(discovered, work_tree.canonicalize()?);
+        fs::remove_dir_all(root)?;
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn git_root_discovery_preserves_native_path_bytes() -> Result<(), Box<dyn std::error::Error>> {
+        use std::os::unix::ffi::OsStrExt;
+        let root = temp_root("git-work-tree-bytes")?;
+        // Each lossy spelling also exists, so a wrong selection would
+        // silently evaluate another tree instead of failing to open it.
+        fs::create_dir(root.join("repo"))?;
+        fs::create_dir(root.join("repo\u{fffd}"))?;
+        for name in [
+            b"repo ".as_slice(),
+            b"repo\nsuffix",
+            #[cfg(target_os = "linux")]
+            b"repo\xff",
+        ] {
+            let actual = root.join(std::ffi::OsStr::from_bytes(name));
+            let status = Command::new("git")
+                .args(["init", "-q"])
+                .arg(&actual)
+                .status()?;
+            assert!(status.success(), "git init failed: {status}");
+            assert_eq!(
+                git_source_tree_root(&actual, &[])?,
+                Some(actual.canonicalize()?)
+            );
+        }
         fs::remove_dir_all(root)?;
         Ok(())
     }
