@@ -76,12 +76,12 @@ output is written. Fix the legacy dates to a span of 120 days or less and
 re-run. See [Migration from xtask](../migration-from-xtask.md).
 
 Review the generated output before replacing `policy/allow.toml`.
-The source candidate's `mutation_receipt.next_commands` selects the file
-just written for `list` and `check`. If `migrate-summary.json` includes
-`follow_up_queues` or `evidence_repair_queues`, pass the candidate with
-`--config` as shown below while reviewing those queues. Without it, a
-worklist may describe a different ledger. Follow-up rows route generated `baseline_debt`;
-unsafe evidence repair rows may include a focused `--kind unsafe` command.
+On the source candidate, `mutation_receipt.next_commands` selects the file
+just written for `list` and `check`. Commands in `follow_up_queues`,
+`evidence_repair_queues` and `closeout.next_queues` carry the same
+`--config` and `--root` selection. Check the paths when using an older
+summary or moving the ledger. Follow-up rows route generated `baseline_debt`.
+Unsafe evidence repair rows may include a focused `--kind unsafe` command.
 The first `check --mode no-new` after replacing the policy still reports new
 non-Rust findings for the not-yet-retired legacy policy files and other
 unreceipted infrastructure files; the

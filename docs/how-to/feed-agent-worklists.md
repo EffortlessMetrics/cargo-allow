@@ -55,11 +55,12 @@ with `--limit`/`--offset` as shown above.
 
 ## Route Migration Closeout
 
-When a migration summary reports `follow_up_queues` or
-`evidence_repair_queues`, assign the exact `command` or `unsafe_command` from
-that row. The examples below assume the migrated ledger is already active.
-For an uninstalled [migration candidate](migration-evidence-cookbook.md#run-closeout-queues),
-append `--config target/cargo-allow/migrated-allow.toml` to each command.
+On the source candidate, the `command` and `unsafe_command` fields in
+`follow_up_queues`, `evidence_repair_queues` and `closeout.next_queues`
+select the migrated file and its repository. Verify those paths before
+assigning the command. For older summaries, add any missing `--config` and
+`--root` arguments when reviewing a [migration candidate](migration-evidence-cookbook.md#run-closeout-queues).
+The examples below assume the migrated ledger is already active.
 
 ```bash
 cargo-allow worklist --item-kind baseline_debt --format json

@@ -78,10 +78,12 @@ invalid in the scanned source tree.
 
 ## Run Closeout Queues
 
-Use the queue that matches the summary signal. Supply `--config` for
-the migrated draft, including when following a command from the summary.
-Default discovery can select a different ledger or fail if none exists.
-After installing a reviewed ledger, substitute its actual path.
+Use the queue that matches the summary signal. On the source candidate,
+the suggested commands select the migrated draft with `--config` and its
+source repository with `--root`. The final no-new command prints its
+result without overwriting any earlier reports. Add missing selectors
+to older suggestions. If you move the reviewed ledger, update the path
+before running the command.
 
 ```bash
 policy=target/cargo-allow/migrated-allow.toml
