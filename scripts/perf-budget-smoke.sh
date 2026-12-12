@@ -975,19 +975,24 @@ measure_full_check_family
 log "measuring targeted why"
 why_root="${run_dir}/why-fixture"
 why_probe="scripts/perf-why-release-probe.sh"
-# Give setup and the timed CLI (including its Git children) the same private
-# home and selected Git. Build the environment before starting the timer.
+# Build one private Git environment for setup and the timed CLI before timing.
 why_home="${run_dir}/why-home"
 mkdir -p "${why_home}/cargo"
-why_git="$(type -P git)" || fail "why fixture requires Git"
-[[ "${why_git}" == /* ]] || why_git="${ROOT}/${why_git}"
 why_env=(
-  "PATH=${why_git%/*}:/usr/bin:/bin"
+  "PATH=${PATH}"
   "HOME=${why_home}" "USERPROFILE=${why_home}" "CARGO_HOME=${why_home}/cargo"
   GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
   GIT_TERMINAL_PROMPT=0 GIT_OPTIONAL_LOCKS=0
-  LANG=C LC_ALL=C NO_COLOR=1
+  LANG=C LC_ALL=C
 )
+# Keep the selected executable's loader paths and explicit CLI settings,
+# including the distinction between unset and empty. Never import Git selectors.
+for why_var in LD_LIBRARY_PATH DYLD_LIBRARY_PATH DYLD_FALLBACK_LIBRARY_PATH \
+  CARGO_ALLOW_REDACT_IDENTITY CARGO_ALLOW_QUIET NO_COLOR CLICOLOR_FORCE CARGO_TERM_COLOR; do
+  if [[ -v "${why_var}" ]]; then
+    why_env+=("${why_var}=${!why_var}")
+  fi
+done
 if command -v cygpath >/dev/null 2>&1; then
   why_env+=("SYSTEMROOT=${SYSTEMROOT:-C:\\Windows}" "TEMP=${why_home}" "TMP=${why_home}")
 fi

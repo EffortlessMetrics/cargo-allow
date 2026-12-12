@@ -1351,8 +1351,7 @@ class WhyProbeControls(unittest.TestCase):
             # invoking real Git if any caller selectors or benign markers survive.
             tools = root / "tools"
             tools.mkdir()
-            guard = """#!/usr/bin/env bash
-set -eu
+            guard = """set -eu
 [[ -z ${GIT_DIR+x} && -z ${GIT_WORK_TREE+x} && -z ${GIT_INDEX_FILE+x} ]]
 [[ -z ${GIT_COMMON_DIR+x} && -z ${GIT_OBJECT_DIRECTORY+x} && -z ${GIT_ALTERNATE_OBJECT_DIRECTORIES+x} ]]
 [[ -z ${GIT_PERF_MARKER+x} && -z ${PERF_CALLER_MARKER+x} ]]
@@ -1363,10 +1362,24 @@ set -eu
             trace = root / "dispatch"
             guard += 'echo "$1 $HOME" >> ' + shlex.quote(str(trace)) + '\n'
             git = tools / "git"
-            git.write_text(guard + "exec " + shlex.quote(shutil.which("git")) + ' "$@"\n', encoding="utf-8")
+            git.write_text("#!/usr/bin/env bash\n" + guard + "exec " + shlex.quote(shutil.which("git"))
+                           + ' "$@"\n', encoding="utf-8")
             git.chmod(0o755)
+            # A selected executable can depend on a launcher outside Git's
+            # directory, a library search path and explicit product settings.
+            runtime = root / "runtime tools"
+            runtime.mkdir()
+            launcher = runtime / "perf-why-launcher"
+            launcher.write_text("""#!/bin/sh
+set -eu
+[ "$LD_LIBRARY_PATH" = "$PWD/runtime tools" ]
+[ "$CARGO_ALLOW_REDACT_IDENTITY" = 1 ]
+[ "$CARGO_ALLOW_QUIET" = 1 ]
+exec bash "$@"
+""", encoding="utf-8")
+            launcher.chmod(0o755)
             child = root / "child.sh"
-            child.write_text(guard + """
+            child.write_text("#!/usr/bin/env perf-why-launcher\n" + guard + """
 [[ $HOME == "${3%/*}/why-home" ]]
 [[ $(git -C "$3" diff --cached --name-status) == $'A\t'"$7" ]]
 [[ $(git -C "$3" diff --name-status) == $'M\tpolicy/allow.toml' ]]
@@ -1379,7 +1392,9 @@ exit 17
             harness.write_text(bootstrap + measurement + row, encoding="utf-8")
             result = subprocess.run(["bash", str(harness)], cwd=root, capture_output=True, text=True,
                                     env={**setup_env, "CARGO_ALLOW_BIN": str(child),
-                                         "PATH": str(tools) + os.pathsep + setup_env["PATH"],
+                                         "PATH": os.pathsep.join((str(tools), str(runtime), setup_env["PATH"])),
+                                         "LD_LIBRARY_PATH": str(runtime),
+                                         "CARGO_ALLOW_REDACT_IDENTITY": "1", "CARGO_ALLOW_QUIET": "1",
                                          "GIT_PERF_MARKER": "caller", "PERF_CALLER_MARKER": "caller",
                                          "GIT_COMMON_DIR": "marker", "GIT_OBJECT_DIRECTORY": "marker",
                                          "GIT_ALTERNATE_OBJECT_DIRECTORIES": "marker",

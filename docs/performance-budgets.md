@@ -36,7 +36,9 @@ Its selector glob requires `full_fallback` evaluation, as in the historical
 sample. In a disposable clone, the harness stages `scripts/perf-why-release-probe.sh`
 and leaves a synthetic allowance in `policy/allow.toml` as an unstaged working-tree
 edit. Neither change is in the measured `HEAD`. Setup and the timed command use
-the same isolated environment. The receipt's repository counts describe the
+the same private home and isolated Git configuration. They retain the caller's
+executable and library search paths and explicit CLI settings such as
+`CARGO_ALLOW_REDACT_IDENTITY`. The receipt's repository counts describe the
 source checkout.
 The fixture allowance expires on 9999-12-31 and remains active on that day.
 Clone and fixture setup are outside the timer. Earlier receipts measured the
