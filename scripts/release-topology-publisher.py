@@ -389,6 +389,12 @@ def registry_checksum(name: str, version: str) -> str | None:
         fail(
             f"crates.io returned version {observed_version} for requested {name} {version}"
         )
+    if version_payload.get("crate") != name:
+        fail(f"crates.io did not identify the requested crate {name} {version}")
+    # The version endpoint can return HTTP 200 and a valid checksum even
+    # after a yank. Such a row cannot satisfy the dependency preflight.
+    if version_payload.get("yanked") is not False:
+        fail(f"crates.io did not confirm an unyanked version of {name} {version}")
     checksum = version_payload.get("checksum")
     return checksum_digest(checksum, f"crates.io checksum for {name} {version}")
 

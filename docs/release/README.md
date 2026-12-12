@@ -615,11 +615,19 @@ the same candidate and skips only rows already recorded as exact. It never
 rebuilds recovery from current `main`. Rehearsal runs do not read the registry
 token and do not invoke the upload path.
 
-Each crate is dry-run verified immediately before upload. The workflow waits for
-crates.io index visibility of the **exact published version** (up to 30 attempts,
-10 seconds apart) before publishing dependents. Visibility checks use
-[`scripts/verify-crate-registry-version.sh`](../../scripts/verify-crate-registry-version.sh)
-rather than a crate-name-only `cargo search` grep.
+The [publisher](../../scripts/release-topology-publisher.py) checks each
+package before upload. It waits for the **exact published version** on
+crates.io (up to 30 attempts, 10 seconds apart) before publishing dependents.
+It checks the crate name, version, yank status and checksum. An HTTP 200
+response alone cannot establish that a version is usable.
+
+For a separate public check, run
+`bash scripts/verify-crate-registry-version.sh CRATE VERSION` with curl and
+jq available. Add `--latest-stable` when checking the ordinary stable
+channel. That option also checks the named crate's `max_stable_version`.
+A newer prerelease can coexist with an older stable version. The script
+checks the registry checksum's format. Compare its value with the retained
+archive digest using the publisher before relying on byte equality.
 
 ### Verifying publish order locally
 

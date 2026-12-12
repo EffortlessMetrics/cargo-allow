@@ -787,10 +787,17 @@ def exercise_shared_registry_preflight() -> None:
         expect_failure(lambda: PUBLISHER.registry_checksum("fixture", "0.1.0"))
         PUBLISHER.crate_api = lambda _name, _version: {"version": {}}
         expect_failure(lambda: PUBLISHER.registry_checksum("fixture", "0.1.0"))
-        PUBLISHER.crate_api = lambda _name, _version: {
-            "version": {"num": "0.1.1", "checksum": DIGEST}
-        }
-        expect_failure(lambda: PUBLISHER.registry_checksum("fixture", "0.1.0"))
+        exact = {"crate": "fixture", "num": "0.1.0", "checksum": DIGEST, "yanked": False}
+        PUBLISHER.crate_api = lambda _name, _version: {"version": exact}
+        assert PUBLISHER.registry_checksum("fixture", "0.1.0") == DIGEST
+        for changed in (
+            exact | {"num": "0.1.1"}, exact | {"crate": "other"},
+            exact | {"yanked": True}, exact | {"yanked": 0}, exact | {"yanked": "false"},
+            {k: v for k, v in exact.items() if k != "crate"},
+            {k: v for k, v in exact.items() if k != "yanked"},
+        ):
+            PUBLISHER.crate_api = lambda _name, _version, row=changed: {"version": row}
+            expect_failure(lambda: PUBLISHER.registry_checksum("fixture", "0.1.0"))
     finally:
         PUBLISHER.registry_checksum = original
         PUBLISHER.crate_api = original_api
