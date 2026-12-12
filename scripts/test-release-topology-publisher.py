@@ -1733,6 +1733,44 @@ cargo() {
     print(f"release workflow authorization source: {len(scenarios)} scenarios passed")
 
 
+def exercise_binary_tree_lookup() -> None:
+    """A failed tree lookup must stop the job before any consumer is called."""
+    workflow = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+    runner = shutil.which("bash")
+    assert runner
+    for name in (
+        "Package tagged Linux executable archive",
+        "Verify tagged Linux executable archive",
+        "Verify tagged Linux executable attestation",
+    ):
+        script = workflow_run_step(workflow, name)
+        commands = r"""
+git() {
+    [[ "$*" == "rev-parse ${GITHUB_SHA}^{tree}" ]] || return 99
+    if [[ "$LOOKUP" == fail ]]; then return 17; fi
+    printf '%s\n' "$EXPECTED_TREE"
+}
+bash() { echo "consumed ${RELEASE_TREE}"; }
+gh()   { echo "consumed ${RELEASE_TREE}"; }
+"""
+        for lookup in ("pass", "fail"):
+            result = subprocess.run(
+                [runner, "--noprofile", "--norc", "-c", commands + script],
+                capture_output=True, text=True, check=False,
+                env={
+                    "PATH": "", "LOOKUP": lookup, "EXPECTED_TREE": "b" * 40,
+                    "GITHUB_REPOSITORY": "fixture/repository", "GITHUB_SHA": "a" * 40,
+                    "RELEASE_VERSION": "0.2.0", "OUTPUT_DIR": "assets",
+                },
+            )
+            if lookup == "pass":
+                assert result.returncode == 0 and result.stdout.strip(), (name, result)
+                assert set(result.stdout.splitlines()) == {"consumed " + "b" * 40}, result
+            else:
+                assert result.returncode == 17 and not result.stdout, (name, result)
+    print("release binary tree lookup: 6 scenarios passed")
+
+
 def exercise_publication_handoff() -> None:
     """Execute the downloaded-receipt → package → manifest workflow handoff.
 
@@ -2326,6 +2364,7 @@ def main() -> None:
     exercise_workflow_token_boundary()
     exercise_workflow_dispatch()
     exercise_authorization_source()
+    exercise_binary_tree_lookup()
     exercise_package_artifact_directory()
     exercise_main_receipt_shapes()
     exercise_shared_registry_preflight()

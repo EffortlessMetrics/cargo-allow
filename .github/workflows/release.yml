@@ -122,8 +122,8 @@ jobs:
             version=""
             tag=""
           fi
-          commit="$(git rev-parse HEAD^{commit})"
-          tree="$(git rev-parse HEAD^{tree})"
+          commit="$(git rev-parse "HEAD^{commit}")"
+          tree="$(git rev-parse "HEAD^{tree}")"
           if [ "${recovery}" = "true" ]; then
             tagged_commit="$(git rev-parse "${tag}^{commit}")"
             tagged_tree="$(git rev-parse "${tag}^{tree}")"
@@ -215,11 +215,11 @@ jobs:
           set -euo pipefail
           valid=false
           rehearsal=false
-          recovery=false
+          recovery_path=false
           authorization_digest=""
           if [ "${RECOVERY}" = "true" ]; then
             echo "Recovery path uses incident authorization owned outside this gate; clean authorization not applicable."
-            recovery=true
+            recovery_path=true
           elif [ "${EVENT}" = "workflow_dispatch" ]; then
             echo "Rehearsal dispatch performs no publication and reads no token; authorization gate not applicable."
             rehearsal=true
@@ -285,7 +285,7 @@ jobs:
           {
             echo "valid=${valid}"
             echo "rehearsal=${rehearsal}"
-            echo "recovery=${recovery}"
+            echo "recovery=${recovery_path}"
             echo "authorization_digest=${authorization_digest}"
           } >> "${GITHUB_OUTPUT}"
           # PR C: the authorize gate emits the single canonical operation
@@ -636,8 +636,8 @@ jobs:
           version="${RELEASE_VERSION}"
           [ -n "${version}" ] || { echo "::error::preflight did not resolve a release version"; exit 1; }
           if [ "${RECOVERY}" = "true" ]; then
-            [ "$(git rev-parse HEAD^{commit})" = "${RELEASE_COMMIT}" ] || { echo "::error::publish checkout commit differs from preflight"; exit 1; }
-            [ "$(git rev-parse HEAD^{tree})" = "${RELEASE_TREE}" ] || { echo "::error::publish checkout tree differs from preflight"; exit 1; }
+            [ "$(git rev-parse "HEAD^{commit}")" = "${RELEASE_COMMIT}" ] || { echo "::error::publish checkout commit differs from preflight"; exit 1; }
+            [ "$(git rev-parse "HEAD^{tree}")" = "${RELEASE_TREE}" ] || { echo "::error::publish checkout tree differs from preflight"; exit 1; }
           fi
           bash scripts/release-version-preflight.sh "${version}"
       - name: Resolve crates.io API token
@@ -660,8 +660,8 @@ jobs:
           RELEASE_TREE: ${{ needs.preflight.outputs.tree }}
         run: |
           set -euo pipefail
-          [ "$(git rev-parse HEAD^{commit})" = "${RELEASE_COMMIT}" ] || { echo "::error::publish checkout commit differs from preflight"; exit 1; }
-          [ "$(git rev-parse HEAD^{tree})" = "${RELEASE_TREE}" ] || { echo "::error::publish checkout tree differs from preflight"; exit 1; }
+          [ "$(git rev-parse "HEAD^{commit}")" = "${RELEASE_COMMIT}" ] || { echo "::error::publish checkout commit differs from preflight"; exit 1; }
+          [ "$(git rev-parse "HEAD^{tree}")" = "${RELEASE_TREE}" ] || { echo "::error::publish checkout tree differs from preflight"; exit 1; }
           python3 scripts/release-topology-publisher.py \
             --mode cargo-allow \
             --registry-preflight \
@@ -1120,8 +1120,8 @@ jobs:
           fi
           [ -n "${AUTHORIZATION}" ] || { echo "::error::no compiled authorization for publication; tag pushes alone never authorize"; exit 1; }
           if [ "${RECOVERY}" = "true" ]; then
-            [ "$(git rev-parse HEAD^{commit})" = "${RELEASE_COMMIT}" ] || { echo "::error::publish checkout commit differs from preflight"; exit 1; }
-            [ "$(git rev-parse HEAD^{tree})" = "${RELEASE_TREE}" ] || { echo "::error::publish checkout tree differs from preflight"; exit 1; }
+            [ "$(git rev-parse "HEAD^{commit}")" = "${RELEASE_COMMIT}" ] || { echo "::error::publish checkout commit differs from preflight"; exit 1; }
+            [ "$(git rev-parse "HEAD^{tree}")" = "${RELEASE_TREE}" ] || { echo "::error::publish checkout tree differs from preflight"; exit 1; }
           fi
           publisher_args=(
             --mode cargo-allow
@@ -1673,7 +1673,8 @@ jobs:
         run: |
           set -euo pipefail
           version="${RELEASE_VERSION}"
-          export RELEASE_TREE="$(git rev-parse "${GITHUB_SHA}^{tree}")"
+          RELEASE_TREE="$(git rev-parse "${GITHUB_SHA}^{tree}")"
+          export RELEASE_TREE
           bash scripts/package-release-binary.sh --version "${version}" --target x86_64-unknown-linux-gnu --output-dir "${OUTPUT_DIR}"
       - name: Verify tagged Linux executable archive
         env:
@@ -1683,7 +1684,8 @@ jobs:
         run: |
           set -euo pipefail
           version="${RELEASE_VERSION}"
-          export RELEASE_TREE="$(git rev-parse "${GITHUB_SHA}^{tree}")"
+          RELEASE_TREE="$(git rev-parse "${GITHUB_SHA}^{tree}")"
+          export RELEASE_TREE
           archive="${OUTPUT_DIR}/cargo-allow-v${version}-x86_64-unknown-linux-gnu.tar.gz"
           bash scripts/verify-release-binary.sh --version "${version}" --receipt "${OUTPUT_DIR}/release-binary-install.receipt.json" "${archive}"
       - name: Attest tagged Linux executable archive
@@ -1699,7 +1701,8 @@ jobs:
         run: |
           set -euo pipefail
           version="${RELEASE_VERSION}"
-          export RELEASE_TREE="$(git rev-parse "${GITHUB_SHA}^{tree}")"
+          RELEASE_TREE="$(git rev-parse "${GITHUB_SHA}^{tree}")"
+          export RELEASE_TREE
           archive="${OUTPUT_DIR}/cargo-allow-v${version}-x86_64-unknown-linux-gnu.tar.gz"
           gh attestation verify "${archive}" --repo "${GITHUB_REPOSITORY}"
           ATTESTATION_VERIFIED=true bash scripts/verify-release-binary.sh --version "${version}" --receipt "${OUTPUT_DIR}/release-binary-install.receipt.json" "${archive}"
