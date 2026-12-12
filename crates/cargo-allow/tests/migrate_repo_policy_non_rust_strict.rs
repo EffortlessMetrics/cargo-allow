@@ -437,18 +437,20 @@ fn migrate_replays_the_literal_tree_from_an_unrelated_checkout()
     assert_eq!(record["inventory"]["root"], actual);
     assert_eq!(record["mutation_receipt"]["repo_root"], actual);
     assert_eq!(record["output"]["path"].as_str(), policy.to_str());
-    for field in [
-        &record["mutation_receipt"]["next_commands"][0],
-        &record["closeout"]["next_queues"][0]["command"],
+    for pointer in [
+        "/mutation_receipt/next_commands/0",
+        "/closeout/next_queues/0/command",
     ] {
-        assert!(
-            field.as_str().is_some_and(|s| s.contains(actual)),
-            "{field}"
-        );
+        let field = record
+            .pointer(pointer)
+            .and_then(serde_json::Value::as_str)
+            .ok_or(pointer)?;
+        assert!(field.contains(actual), "{pointer} = {field}");
     }
-    let args = core["primary_action"]["args"]
-        .as_array()
-        .ok_or("missing action")?;
+    let args = core
+        .pointer("/primary_action/args")
+        .and_then(serde_json::Value::as_array)
+        .ok_or("missing action arguments")?;
     assert_eq!(
         args.last().and_then(serde_json::Value::as_str),
         Some(actual)
