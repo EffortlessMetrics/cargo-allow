@@ -94,7 +94,10 @@ fn saved_migrate_output_covers_policy_migration_summary_contract() {
         receipt
             .pointer("/next_commands/1")
             .and_then(serde_json::Value::as_str)
-            .is_some_and(|command| command == "cargo-allow check --mode no-new"),
+            .is_some_and(|command| command
+                .starts_with("cargo-allow check --mode no-new --config ")
+                && command.contains("allow.migrated.toml")
+                && command.contains(" --root ")),
         "migrate receipt should route post-migration validation"
     );
     assert_eq!(

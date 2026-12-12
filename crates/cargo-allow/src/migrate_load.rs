@@ -125,7 +125,7 @@ pub(super) fn load_repo_policy_migration_config(
     })
 }
 
-fn repo_policy_source_tree_root(
+pub(super) fn repo_policy_source_tree_root(
     explicit_root: Option<&Path>,
     repo_policy: &Path,
 ) -> CargoAllowResult<PathBuf> {

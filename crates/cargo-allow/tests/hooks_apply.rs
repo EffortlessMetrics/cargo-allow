@@ -1322,7 +1322,7 @@ fn hooks_remove_refuses_symbolic_link_even_when_target_bytes_match() -> TestResu
 }
 
 #[test]
-fn hooks_apply_reports_created_hook_when_receipt_cannot_be_written() -> TestResult {
+fn hooks_apply_rejects_blocked_receipt_parent_before_creating_hook() -> TestResult {
     let fixture = Fixture::new("receipt-failure")?;
     init_git(&fixture.path)?;
     let plan = fixture.path.join("target/hook-plan.json");
@@ -1362,12 +1362,12 @@ fn hooks_apply_reports_created_hook_when_receipt_cannot_be_written() -> TestResu
         "apply unexpectedly wrote a receipt through a file parent",
     )?;
     require(
-        String::from_utf8_lossy(&output.stderr).contains("created managed hook"),
-        "receipt failure did not identify the created hook",
+        String::from_utf8_lossy(&output.stderr).contains("hook receipt"),
+        "apply did not identify the blocked receipt",
     )?;
     require(
-        fixture.path.join(".git/hooks/pre-commit").is_file(),
-        "receipt failure did not leave the created hook observable",
+        !fixture.path.join(".git/hooks/pre-commit").exists(),
+        "apply created a hook despite a blocked receipt parent",
     )?;
     Ok(())
 }
@@ -1545,4 +1545,99 @@ impl Drop for Fixture {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.path);
     }
+}
+
+#[test]
+fn hook_receipt_collisions_preserve_the_plan_hook_and_rollback_input() -> TestResult {
+    let fixture = Fixture::new("receipt-collisions")?;
+    init_git(&fixture.path)?;
+    let root = fixture.path.as_path();
+    let plan = "target/hook-plan.json";
+    let receipt = "target/applied.json";
+    let hook = ".git/hooks/pre-commit";
+    run_success(
+        root,
+        &[
+            "hooks",
+            "plan",
+            "--stage",
+            "pre-commit",
+            "--format",
+            "json",
+            "--output",
+            plan,
+        ],
+    )?;
+    let original = fs::read(root.join(plan))?;
+    for collision in ["target/./hook-plan.json", hook, "policy/allow.toml"] {
+        let output = run(
+            root,
+            &[
+                "hooks",
+                "apply",
+                "--plan",
+                plan,
+                "--accept",
+                "--receipt",
+                collision,
+            ],
+        )?;
+        require(
+            !output.status.success(),
+            "apply accepted a conflicting receipt",
+        )?;
+        assert_eq!(fs::read(root.join(plan))?, original);
+        assert!(!root.join(hook).exists());
+    }
+    run_success(
+        root,
+        &[
+            "hooks",
+            "apply",
+            "--plan",
+            plan,
+            "--accept",
+            "--receipt",
+            receipt,
+        ],
+    )?;
+    let before = fs::read(root.join(hook))?;
+    let rollback = fs::read(root.join(receipt))?;
+    for collision in [plan, receipt, hook] {
+        let output = run(
+            root,
+            &[
+                "hooks",
+                "remove",
+                "--receipt",
+                receipt,
+                "--plan",
+                plan,
+                "--accept",
+                "--result-receipt",
+                collision,
+            ],
+        )?;
+        require(
+            !output.status.success(),
+            "remove accepted a conflicting result receipt",
+        )?;
+        assert_eq!(fs::read(root.join(plan))?, original);
+        assert_eq!(fs::read(root.join(hook))?, before);
+        assert_eq!(fs::read(root.join(receipt))?, rollback);
+    }
+    run_success(
+        root,
+        &[
+            "hooks",
+            "remove",
+            "--receipt",
+            receipt,
+            "--plan",
+            plan,
+            "--accept",
+        ],
+    )?;
+    assert!(!root.join(hook).exists());
+    Ok(())
 }

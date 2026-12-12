@@ -186,6 +186,22 @@ pub(crate) fn config_path(root: &Path, config: Option<&Path>) -> Option<PathBuf>
     discover_config_path(root, config).path
 }
 
+/// Reserve both the selected ledger and conventional locations, even before
+/// they exist. A sidecar must never become a policy on the next invocation
+/// or replace the recovery copy created by a forced mutation.
+pub(crate) fn reserved_policy_paths(root: &Path) -> impl Iterator<Item = PathBuf> + '_ {
+    allow_policy::DISCOVERY_REL_PATHS
+        .into_iter()
+        .map(|path| root.join(path))
+        .chain(config_path(root, None))
+        .flat_map(|path| [path.with_extension("toml.bak"), path])
+        .chain([
+            root.join("Cargo.toml"),
+            root.join(allow_policy::federation::FEDERATION_CONFIG_REL_PATH),
+            root.join(crate::intent_provider::DEFAULT_INTENT_DELEGATION_CONFIG),
+        ])
+}
+
 /// Select one policy using the canonical precedence evaluator without the
 /// report-oriented fallback behavior of [`discover_config_path`].
 pub(crate) fn select_policy_path(

@@ -448,7 +448,7 @@ fn core_command_summary_migrate_distinguishes_candidate_and_update() -> Result<(
             && candidate.posture == CoreCommandPostureV1::Advisory
             && candidate.primary_action.as_ref().is_some_and(|action| {
                 action.args
-                    == strings(&["diff", "--config", "policy/allow.toml", "--root", "/repo"])
+                    == strings(&["list", "--config", "policy/allow.toml", "--root", "/repo"])
             })
             && candidate.next_proof.is_none(),
         "migrate candidate must remain advisory and reviewable",
@@ -470,7 +470,16 @@ fn core_command_summary_migrate_distinguishes_candidate_and_update() -> Result<(
             && update.posture == CoreCommandPostureV1::Satisfied
             && update.operation_effects.writes_repository
             && update.next_proof.as_ref().is_some_and(|action| {
-                action.args == strings(&["check", "--mode", "no-new", "--root", "/repo"])
+                action.args
+                    == strings(&[
+                        "check",
+                        "--mode",
+                        "no-new",
+                        "--config",
+                        "policy/allow.toml",
+                        "--root",
+                        "/repo",
+                    ])
             }),
         "migrate update must name its write and full proof",
     )

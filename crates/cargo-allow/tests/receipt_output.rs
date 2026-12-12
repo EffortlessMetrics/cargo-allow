@@ -1221,3 +1221,132 @@ fn check_summary_write_posture_reflects_artifact_emission() {
 
     remove_temp_root(root);
 }
+
+/// Every check output belongs to a single evaluation. In particular the
+/// --emit receipt must not lose gate posture, policy identity or run metadata.
+#[test]
+fn direct_and_emitted_receipts_describe_the_same_evaluation()
+-> Result<(), Box<dyn std::error::Error>> {
+    let root = temp_root("receipt-renderer-parity");
+    fs::create_dir_all(root.join("policy"))?;
+    let ledger = b"policy = \"cargo-allow\"\n";
+    fs::write(root.join("policy/allow.toml"), ledger)?;
+    fs::write(root.join("lib.rs"), "pub fn ok() {}\n")?;
+    git(&root, &["init", "-q"]);
+    // Keep this minimal ledger out of Git inventory. It has no self-entry.
+    git(&root, &["add", "lib.rs"]);
+    git(
+        &root,
+        &[
+            "-c",
+            "user.email=proof@example.invalid",
+            "-c",
+            "user.name=Proof",
+            "commit",
+            "-qm",
+            "fixture",
+        ],
+    );
+    for (mode, enforcement, verdict) in [
+        ("no-new", "enforcing", "passed"),
+        ("audit", "advisory", "advisory"),
+        ("strict", "enforcing", "passed"),
+        ("release", "enforcing", "passed"),
+    ] {
+        let result = cargo_allow_command()
+            .current_dir(&root)
+            .args([
+                "check",
+                "--mode",
+                mode,
+                "--format",
+                "markdown",
+                "--output",
+                "target/report.md",
+                "--receipt",
+                "target/direct.json",
+                "--artifact-dir",
+                "target/set",
+                "--emit",
+                "receipt,md,json",
+            ])
+            .output()?;
+        assert!(result.status.success(), "{mode}: {result:?}");
+        let bytes = fs::read(root.join("target/direct.json"))?;
+        assert_eq!(
+            bytes,
+            fs::read(root.join("target/set/check-receipt.receipt.json"))?
+        );
+        let receipt: serde_json::Value = serde_json::from_slice(&bytes)?;
+        assert_eq!(receipt.get("mode").and_then(|v| v.as_str()), Some(mode));
+        assert_eq!(
+            receipt.get("enforcement").and_then(|v| v.as_str()),
+            Some(enforcement)
+        );
+        assert_eq!(
+            receipt.get("policy_digest").and_then(|v| v.as_str()),
+            Some(allow_core::sha256_v1_bytes(ledger).as_str())
+        );
+        for key in [
+            "git_sha",
+            "started_at",
+            "run_id",
+            "lifecycle_posture",
+            "policy_config",
+        ] {
+            assert!(
+                receipt
+                    .get(key)
+                    .and_then(|v| v.as_str())
+                    .is_some_and(|s| !s.is_empty()),
+                "missing {key}: {receipt}"
+            );
+        }
+        let manifest: serde_json::Value = serde_json::from_slice(&fs::read(
+            root.join("target/set/check-artifact_set_manifest.json"),
+        )?)?;
+        assert_eq!(
+            manifest.get("result_class").and_then(|v| v.as_str()),
+            Some(verdict)
+        );
+        assert_eq!(
+            manifest.get("resolved_config_identity"),
+            receipt.get("policy_digest")
+        );
+        let md = fs::read_to_string(root.join("target/report.md"))?;
+        assert!(md.contains(&format!("passed ({enforcement})")));
+        assert_eq!(
+            md,
+            fs::read_to_string(root.join("target/set/check-markdown.md"))?
+        );
+    }
+    remove_temp_root(root);
+    Ok(())
+}
+
+#[test]
+fn explicit_human_format_takes_precedence_over_extension() -> Result<(), Box<dyn std::error::Error>>
+{
+    let root = temp_root("receipt-format-choice");
+    fs::create_dir_all(root.join("policy"))?;
+    fs::write(root.join("policy/allow.toml"), "policy = \"cargo-allow\"\n")?;
+    let path = root.join("report.json");
+    for (flags, machine) in [(vec![], true), (vec!["--format", "human"], false)] {
+        let result = cargo_allow_command()
+            .current_dir(&root)
+            .args(["check", "--mode", "audit", "--output", "report.json"])
+            .args(flags)
+            .output()?;
+        assert!(result.status.success(), "{result:?}");
+        let text = fs::read_to_string(&path)?;
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&text).is_ok(),
+            machine
+        );
+        if !machine {
+            assert!(text.contains("passed (advisory)"), "{text}");
+        }
+    }
+    remove_temp_root(root);
+    Ok(())
+}

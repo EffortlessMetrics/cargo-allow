@@ -221,3 +221,341 @@ fn check_bad_emit_value_writes_no_artifact_directory() {
     );
     remove_temp_root(root);
 }
+
+#[test]
+fn rejected_report_cannot_delete_an_existing_external_file()
+-> Result<(), Box<dyn std::error::Error>> {
+    let fixture = temp_root("external-output-sentinel");
+    let root = fixture.join("repository");
+    write_minimal_policy(&root);
+    let sentinel = fixture.join("keep.md");
+    fs::write(&sentinel, "prior content")?;
+    for extra in [vec![], vec!["--staged", "--phase", "precommit"]] {
+        for (cwd, path) in [(&root, "../keep.md"), (&fixture, "keep.md")] {
+            let result = cargo_allow_command()
+                .current_dir(cwd)
+                .arg("check")
+                .args(&extra)
+                .arg("--root")
+                .arg(&root)
+                .args(["--output", path])
+                .output()?;
+            assert!(!result.status.success());
+            assert!(
+                String::from_utf8_lossy(&result.stderr).contains("outside the source-tree root"),
+                "{result:?}"
+            );
+            assert_eq!(fs::read_to_string(&sentinel)?, "prior content");
+        }
+    }
+    remove_temp_root(fixture);
+    Ok(())
+}
+
+#[test]
+fn direct_and_nested_commands_protect_the_ledger_before_dispatch()
+-> Result<(), Box<dyn std::error::Error>> {
+    let root = temp_root("protect-ledger");
+    write_minimal_policy(&root);
+    let ledger = root.join("policy/allow.toml");
+    let before = fs::read(&ledger)?;
+    for command in [
+        "adopt",
+        "audit",
+        "check --mode audit",
+        "diff --base HEAD",
+        "list",
+        "explain allow-0001",
+        "worklist",
+        "why --path lib.rs --line 1 --kind panic",
+        "doctor",
+        "cadence",
+        "capabilities",
+        "vocabulary",
+        "tool identity",
+        "completions bash",
+        "reference",
+        "hooks plan",
+        "changie lint",
+        "changie schema --fragments",
+        "prune --stale",
+    ] {
+        let result = cargo_allow_command()
+            .current_dir(&root)
+            .args(command.split_whitespace())
+            .args(["--output", "policy/../policy/allow.toml"])
+            .output()?;
+        let stderr = String::from_utf8_lossy(&result.stderr);
+        assert_eq!(result.status.code(), Some(2), "{command}: {stderr}");
+        assert!(
+            stderr.contains("--output") && stderr.contains("policy"),
+            "{command}: {stderr}"
+        );
+        assert_eq!(fs::read(&ledger)?, before, "{command}");
+    }
+    let explicit = root.join("custom.toml");
+    fs::write(&explicit, &before)?;
+    for argv in [
+        vec![
+            "check",
+            "--config",
+            "custom.toml",
+            "--receipt",
+            "./custom.toml",
+        ],
+        vec![
+            "audit",
+            "--compat",
+            "--config",
+            "custom.toml",
+            "--output",
+            "custom.toml",
+        ],
+        vec![
+            "check",
+            "--compat",
+            "--receipt",
+            "policy/non-rust-allowlist.toml",
+        ],
+        vec!["doctor", "--support-bundle", "policy/allow.toml"],
+        vec![
+            "hooks",
+            "status",
+            "--plan",
+            "custom.toml",
+            "--output",
+            "custom.toml",
+        ],
+        vec![
+            "migrate",
+            "--from",
+            "custom.toml",
+            "--summary-output",
+            "custom.toml",
+        ],
+        vec![
+            "why",
+            "--path",
+            "custom.toml",
+            "--line",
+            "1",
+            "--kind",
+            "panic",
+            "--output",
+            "custom.toml",
+        ],
+    ] {
+        let result = cargo_allow_command()
+            .current_dir(&root)
+            .args(&argv)
+            .output()?;
+        assert_eq!(result.status.code(), Some(2), "{argv:?}: {result:?}");
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(
+            error.contains("may not overwrite") || error.contains("--summary-output must differ"),
+            "{argv:?}: {result:?}"
+        );
+        assert_eq!(fs::read(&explicit)?, before);
+        assert_eq!(fs::read(&ledger)?, before);
+        assert!(!root.join("policy/non-rust-allowlist.toml").exists());
+    }
+    remove_temp_root(root);
+    Ok(())
+}
+
+#[test]
+fn aliases_are_rejected_before_reports_receipts_or_artifacts_are_written()
+-> Result<(), Box<dyn std::error::Error>> {
+    let root = temp_root("report-aliases");
+    write_minimal_policy(&root);
+    for argv in [
+        vec!["check", "--output", "report", "--receipt", "./report"],
+        vec!["check", "--output", "report", "--receipt", "report/sub"],
+        vec![
+            "doctor",
+            "--output",
+            "report",
+            "--support-bundle",
+            "./report",
+        ],
+        vec![
+            "check",
+            "--output",
+            "report",
+            "--receipt",
+            "out/check-json.json",
+            "--artifact-dir",
+            "out",
+            "--emit",
+            "md,json",
+        ],
+        vec![
+            "audit",
+            "--output",
+            "report",
+            "--command-summary-output",
+            "out/audit-artifact_set_manifest.json",
+            "--artifact-dir",
+            "out",
+            "--emit",
+            "json",
+        ],
+        vec![
+            "diff",
+            "--base",
+            "HEAD",
+            "--output",
+            "report",
+            "--receipt",
+            "report",
+        ],
+        vec![
+            "why", "--path", "lib.rs", "--line", "1", "--kind", "panic", "--plan", "report",
+            "--output", "report",
+        ],
+    ] {
+        let result = cargo_allow_command()
+            .current_dir(&root)
+            .args(&argv)
+            .output()?;
+        assert_eq!(result.status.code(), Some(2), "{argv:?}: {result:?}");
+        assert!(
+            String::from_utf8_lossy(&result.stderr).contains("differ"),
+            "{argv:?}: {result:?}"
+        );
+        assert!(!root.join("report").exists() && !root.join("out").exists());
+    }
+    let sentinel = root.join("report");
+    fs::write(&sentinel, "prior")?;
+    fs::hard_link(&sentinel, root.join("alias"))?;
+    let result = cargo_allow_command()
+        .current_dir(&root)
+        .args(["check", "--output", "report", "--receipt", "alias"])
+        .output()?;
+    assert!(!result.status.success());
+    assert_eq!(fs::read_to_string(&sentinel)?, "prior");
+    assert_eq!(fs::read_to_string(root.join("alias"))?, "prior");
+    remove_temp_root(root);
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn redirected_parents_and_artifact_links_preserve_their_targets()
+-> Result<(), Box<dyn std::error::Error>> {
+    use std::os::unix::fs::symlink;
+    let fixture = temp_root("report-redirection");
+    let root = fixture.join("repository");
+    write_minimal_policy(&root);
+    fs::create_dir_all(root.join("out"))?;
+    let ledger = root.join("policy/allow.toml");
+    let before = fs::read(&ledger)?;
+    symlink(&ledger, root.join("out/check-json.json"))?;
+    symlink(root.join("policy"), root.join("ledger-dir"))?;
+    symlink(&fixture, root.join("external"))?;
+    fs::write(fixture.join("prior"), "prior")?;
+    for argv in [
+        vec![
+            "check",
+            "--output",
+            "report",
+            "--artifact-dir",
+            "out",
+            "--emit",
+            "md,json",
+        ],
+        vec!["list", "--output", "ledger-dir/allow.toml"],
+        vec!["check", "--output", "external/prior"],
+        vec!["check", "--receipt", "external/receipt"],
+        vec!["check", "--output", "out/check-json.json"],
+    ] {
+        let result = cargo_allow_command()
+            .current_dir(&root)
+            .args(&argv)
+            .output()?;
+        assert!(!result.status.success(), "{argv:?}: {result:?}");
+        assert_eq!(fs::read(&ledger)?, before);
+        assert!(root.join("out/check-json.json").is_symlink());
+        assert_eq!(fs::read_to_string(fixture.join("prior"))?, "prior");
+        assert!(!fixture.join("receipt").exists() && !root.join("report").exists());
+        assert_eq!(fs::read_dir(root.join("out"))?.count(), 1);
+    }
+    remove_temp_root(fixture);
+    Ok(())
+}
+
+#[test]
+fn git_inputs_are_preserved_on_success_and_failure_paths() -> Result<(), Box<dyn std::error::Error>>
+{
+    let root = temp_root("selected-inventory");
+    write_minimal_policy(&root);
+    fs::write(root.join("src.rs"), "fn tracked() {}")?;
+    fs::write(root.join("local.rs"), "fn local() {}")?;
+    for args in [["init", "-q"].as_slice(), &["add", "--", "src.rs"]] {
+        assert!(
+            Command::new("git")
+                .current_dir(&root)
+                .args(args)
+                .env_remove("GIT_DIR")
+                .env_remove("GIT_INDEX_FILE")
+                .env_remove("GIT_WORK_TREE")
+                .status()?
+                .success()
+        );
+    }
+    for args in [
+        vec!["check", "--mode", "audit", "--output", "src.rs"],
+        vec![
+            "check",
+            "--staged",
+            "--phase",
+            "precommit",
+            "--receipt",
+            "./src.rs",
+        ],
+        vec!["check", "--include-untracked", "--output", "local.rs"],
+        vec!["check", "--config", "missing.toml", "--output", "src.rs"],
+    ] {
+        let result = cargo_allow_command()
+            .current_dir(&root)
+            .args(&args)
+            .env_remove("GIT_DIR")
+            .env_remove("GIT_WORK_TREE")
+            .env_remove("GIT_INDEX_FILE")
+            .output()?;
+        assert_eq!(result.status.code(), Some(2), "{args:?}: {result:?}");
+        assert!(
+            String::from_utf8_lossy(&result.stderr).contains("Git inventory"),
+            "{result:?}"
+        );
+        assert_eq!(fs::read(root.join("src.rs"))?, b"fn tracked() {}");
+        assert_eq!(fs::read(root.join("local.rs"))?, b"fn local() {}");
+    }
+    remove_temp_root(root);
+    Ok(())
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_output_aliases_are_refused_before_writes() -> Result<(), Box<dyn std::error::Error>> {
+    let root = temp_root("windows-output");
+    write_minimal_policy(&root);
+    let policy = root.join("policy/allow.toml");
+    let before = fs::read(&policy)?;
+    for name in [
+        "policy/ALLOW.toml",
+        "policy/allow.toml.",
+        "policy/allow.toml ",
+        "policy/allow.toml:report",
+    ] {
+        let result = cargo_allow_command()
+            .current_dir(&root)
+            .args(["check", "--output", name, "--receipt", "untouched.json"])
+            .output()?;
+        assert!(!result.status.success(), "{name:?}: {result:?}");
+        assert_eq!(fs::read(&policy)?, before);
+        assert!(!root.join("untouched.json").exists());
+    }
+    remove_temp_root(root);
+    Ok(())
+}

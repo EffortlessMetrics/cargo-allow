@@ -1690,16 +1690,9 @@ fn why_plan_conflicts_with_the_summary_across_resolution_bases() -> Result<(), S
             String::from_utf8_lossy(&output.stderr)
         ),
     )?;
-    // The plan is written before the summary stage, so the guard's job is to
-    // refuse rather than to prevent the write: what must not happen is the
-    // sidecar replacing the plan on its way out.
-    let artifact = fs::read_to_string(root.join("collision.json"))
-        .map_err(|error| format!("read the contested artifact: {error}"))?;
-    let artifact: Value = serde_json::from_str(&artifact)
-        .map_err(|error| format!("parse the contested artifact: {error}"))?;
     require(
-        field(&artifact, &["operation_effects"]).is_none(),
-        "the add-finding plan must survive; the summary must not overwrite it",
+        !root.join("collision.json").exists(),
+        "a summary collision must be refused before writing the add-finding plan",
     )?;
 
     remove_temp_root(root)

@@ -106,7 +106,7 @@ fn check_compat_binds_legacy_policy_digest_and_guards_the_selected_policy() {
         .arg("--artifact-dir")
         .arg(root.join("artifacts"))
         .arg("--emit")
-        .arg("json")
+        .arg("json,receipt")
         .arg("--receipt")
         .arg(root.join("compat-receipt.json"))
         .arg("--format")
@@ -141,6 +141,13 @@ fn check_compat_binds_legacy_policy_digest_and_guards_the_selected_policy() {
         receipt_text.contains(&expected_digest),
         "the compat receipt must carry the legacy policy digest: {receipt_text}"
     );
+
+    assert!(
+        receipt_text.contains("policy/network-allowlist.toml"),
+        "{receipt_text}"
+    );
+    let emitted = fs::read_to_string(root.join("artifacts/check-receipt.receipt.json"));
+    assert_eq!(emitted.as_deref().ok(), Some(receipt_text.as_str()));
 
     remove_root(&root);
 }
@@ -235,4 +242,257 @@ expires = "permanent"
     }
 
     remove_root(&root);
+}
+
+// Exact #4824 source bytes. README.md is exempt from the legacy inventory,
+// so declarations must be reported even when no entry expands to a finding.
+const NON_RUST_POLICY: &str = "policy/non-rust-allowlist.toml";
+const UNMAPPED_SOURCE: &str = r#"schema_version = 1
+policy = "non-rust-allowlist"
+owner = "fixture"
+status = "advisory"
+
+[[allow]]
+id = "fixture-readme"
+path = "README.md"
+owner = "fixture"
+reason = "The fixture grants one exact Markdown path."
+language = "markdown"
+approval_ticket = "FIXTURE-4824"
+"#;
+
+type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+struct NonRustFixture(PathBuf);
+
+impl NonRustFixture {
+    fn new(label: &str) -> std::io::Result<Self> {
+        let root = Self(unique_root(label));
+        fs::create_dir_all(root.0.join("policy"))?;
+        fs::write(root.0.join("README.md"), "# Fixture\n")?;
+        git_init(&root.0);
+        fs::write(root.0.join(NON_RUST_POLICY), UNMAPPED_SOURCE)?;
+        Ok(root)
+    }
+
+    fn cli(&self, command: &str) -> Command {
+        let mut cli = Command::new(env!("CARGO_BIN_EXE_cargo-allow"));
+        cli.current_dir(&self.0).arg(command);
+        cli
+    }
+}
+
+impl Drop for NonRustFixture {
+    fn drop(&mut self) {
+        remove_root(&self.0);
+    }
+}
+
+fn assert_unmapped_report(text: &str, format: &str, schema: &jsonschema::Validator) -> TestResult {
+    assert!(
+        !text.contains("FIXTURE-4824"),
+        "{format} disclosed a field value"
+    );
+    assert_eq!(text.matches("approval_ticket").count(), 1);
+    assert_eq!(text.matches("language").count(), 1);
+    assert_eq!(text.matches("fixture-readme").count(), 2);
+    if matches!(format, "json" | "sarif") {
+        let mut report: serde_json::Value = serde_json::from_str(text)?;
+        let pointer = if format == "json" {
+            schema
+                .validate(&report)
+                .map_err(|error| error.to_string())?;
+            "/legacy_compatibility"
+        } else {
+            "/runs/0/properties/legacy_compatibility"
+        };
+        assert_eq!(
+            report.pointer(pointer),
+            Some(&serde_json::json!({
+                "affected_entries": 1,
+                "unmapped_fields": [
+                    {"entry_id": "fixture-readme", "field": "approval_ticket"},
+                    {"entry_id": "fixture-readme", "field": "language"}
+                ]
+            }))
+        );
+        if format == "json" {
+            let row = report
+                .pointer_mut("/legacy_compatibility/unmapped_fields/0")
+                .and_then(serde_json::Value::as_object_mut)
+                .ok_or("missing row")?;
+            row.insert("value".into(), serde_json::json!("must be rejected"));
+            assert!(!schema.is_valid(&report));
+        }
+    } else {
+        assert!(text.contains("Unmapped legacy fields (1 affected entry)"));
+        if format == "markdown" {
+            assert!(text.contains(
+                "| `fixture-readme` | `approval_ticket` |\n| `fixture-readme` | `language` |"
+            ));
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn non_rust_compat_reports_unmapped_keys_in_direct_and_emitted_reports() -> TestResult {
+    let root = NonRustFixture::new("compat-reports-unmapped")?;
+    let schema = jsonschema::validator_for(&serde_json::from_str(include_str!(
+        "../../../docs/schemas/report.schema.json"
+    ))?)?;
+    for command in ["check", "audit"] {
+        let dir = root.0.join(format!("{command}-reports"));
+        for (format, ext) in [
+            ("human", "txt"),
+            ("json", "json"),
+            ("html", "html"),
+            ("markdown", "md"),
+            ("sarif", "json"),
+        ] {
+            let mut cli = root.cli(command);
+            cli.args(["--compat", "--kind", "non-rust", "--format", format]);
+            if command == "check" {
+                cli.args(["--mode", "no-new"]);
+            }
+            if format == "human" {
+                cli.arg("--artifact-dir")
+                    .arg(&dir)
+                    .args(["--emit", "json,html,markdown,sarif"]);
+            }
+            let output = cli.output()?;
+            assert!(output.status.success(), "{output:?}");
+            assert_unmapped_report(&String::from_utf8(output.stdout)?, format, &schema)?;
+            if format != "human" {
+                let emitted = fs::read_to_string(dir.join(format!("{command}-{format}.{ext}")))?;
+                assert_unmapped_report(&emitted, format, &schema)?;
+            }
+        }
+    }
+    assert_eq!(
+        fs::read(root.0.join(NON_RUST_POLICY))?,
+        UNMAPPED_SOURCE.as_bytes()
+    );
+    assert!(!root.0.join("policy/allow.toml").exists());
+    Ok(())
+}
+
+#[test]
+fn non_rust_compat_preserves_tracked_policy_verdict_and_strict_migrations() -> TestResult {
+    let root = NonRustFixture::new("compat-unmapped-tracked")?;
+    assert!(
+        Command::new("git")
+            .current_dir(&root.0)
+            .args(["add", NON_RUST_POLICY])
+            .status()?
+            .success()
+    );
+    // The tracked policy itself is a new configuration file. Mapping
+    // diagnostics must neither suppress nor add to that failure.
+    let output = root
+        .cli("check")
+        .args([
+            "--compat", "--kind", "non-rust", "--mode", "no-new", "--format", "markdown",
+        ])
+        .output()?;
+    assert_eq!(output.status.code(), Some(1));
+    let report = String::from_utf8(output.stdout)?;
+    assert!(report.contains("failed (1 new)") && report.contains(NON_RUST_POLICY));
+    assert!(report.contains("Unmapped legacy fields (1 affected entry)"));
+    assert_eq!(report.matches("fixture-readme").count(), 2);
+
+    for (flag, source) in [("--from", NON_RUST_POLICY), ("--repo-policy", "policy")] {
+        let target = root.0.join(format!("output{flag}.toml"));
+        let output = root
+            .cli("migrate")
+            .args([flag, source, "--out"])
+            .arg(&target)
+            .output()?;
+        assert!(!output.status.success() && !target.exists());
+        let error = String::from_utf8(output.stderr)?;
+        assert!(
+            error.contains("unsupported field")
+                && (error.contains("language") || error.contains("approval_ticket")),
+            "{error}"
+        );
+        assert_eq!(
+            fs::read(root.0.join(NON_RUST_POLICY))?,
+            UNMAPPED_SOURCE.as_bytes()
+        );
+        assert_eq!(fs::read(root.0.join("README.md"))?, b"# Fixture\n");
+    }
+    Ok(())
+}
+
+#[test]
+fn non_rust_compat_counts_source_entries_and_omits_empty_disclosures() -> TestResult {
+    let root = NonRustFixture::new("compat-unmapped-count")?;
+    fs::create_dir_all(root.0.join("docs"))?;
+    fs::write(root.0.join("docs/guide.md"), "# Guide\n")?;
+    assert!(
+        Command::new("git")
+            .current_dir(&root.0)
+            .args(["add", "docs/guide.md"])
+            .status()?
+            .success()
+    );
+    let second = r#"
+[[allow]]
+path = "docs/guide.md"
+owner = "fixture"
+reason = "The guide is part of the fixture."
+created = "2026-05-09"
+expires = "permanent"
+language = { name = "HIDDEN_FIELD_VALUE" }
+"#;
+    fs::write(
+        root.0.join("other.toml"),
+        format!("{UNMAPPED_SOURCE}{second}"),
+    )?;
+    let output = root
+        .cli("check")
+        .args([
+            "--compat",
+            "--config",
+            "other.toml",
+            "--mode",
+            "no-new",
+            "--format",
+            "json",
+        ])
+        .output()?;
+    assert!(output.status.success(), "{output:?}");
+    let text = String::from_utf8(output.stdout)?;
+    assert!(!text.contains("HIDDEN_FIELD_VALUE"));
+    let report: serde_json::Value = serde_json::from_str(&text)?;
+    assert_eq!(
+        report.pointer("/legacy_compatibility"),
+        Some(&serde_json::json!({
+            "affected_entries": 2,
+            "unmapped_fields": [
+                {"entry_id": "fixture-readme", "field": "approval_ticket"},
+                {"entry_id": "fixture-readme", "field": "language"},
+                {"entry_id": "legacy-non-rust-0001", "field": "language"}
+            ]
+        }))
+    );
+
+    // Canonical audit ignores the legacy file. An all-mapped compat read
+    // likewise preserves the existing report shape.
+    let mapped = UNMAPPED_SOURCE
+        .split_once("language =")
+        .ok_or("missing test key")?
+        .0;
+    fs::write(root.0.join("mapped.toml"), mapped)?;
+    for args in [vec![], vec!["--compat", "--config", "mapped.toml"]] {
+        let output = root
+            .cli("audit")
+            .args(args)
+            .args(["--format", "json"])
+            .output()?;
+        assert!(output.status.success(), "{output:?}");
+        let report: serde_json::Value = serde_json::from_slice(&output.stdout)?;
+        assert!(report.get("legacy_compatibility").is_none());
+    }
+    Ok(())
 }

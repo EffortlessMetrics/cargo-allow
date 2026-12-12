@@ -1,0 +1,693 @@
+//! Resolve the public CLI's file outputs as one set before dispatch (#3720).
+//! A report may be replaced, but never at the expense of an input or another
+//! output. Reuse the same held identity for error receipts and stale cleanup.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
+
+use allow_core::{CargoAllowError, CargoAllowErrorKind, CargoAllowResult};
+use allow_report::{EvaluationArtifactSetV1, RendererFormatV1};
+use clap::ArgMatches;
+use effortless_repo_edit::{
+    MutationTarget, MutationTargetOwnership, SingleTargetApplyMode, SingleTargetApplyRequest,
+    apply_single_target_with_target_and_expected_digest, assert_target_matches_held,
+    resolve_mutation_target, sha256_v1_bytes,
+};
+
+use crate::artifact_emit::{best_effort_canonical, parse_emit_formats};
+use crate::extraction_repo_edit_runtime::map_repo_edit_error;
+
+static OUTPUTS: OnceLock<Vec<Destination>> = OnceLock::new();
+
+fn usage(message: impl Into<String>) -> CargoAllowError {
+    CargoAllowError::with_kind(CargoAllowErrorKind::Usage, message)
+}
+
+fn artifact(message: impl Into<String>) -> CargoAllowError {
+    CargoAllowError::with_kind(CargoAllowErrorKind::Artifact, message)
+}
+
+fn path_arg<'a>(args: &'a ArgMatches, id: &str) -> Option<&'a Path> {
+    args.try_get_one::<PathBuf>(id)
+        .ok()
+        .flatten()
+        .map(PathBuf::as_path)
+}
+
+fn text_arg<'a>(args: &'a ArgMatches, id: &str) -> Option<&'a str> {
+    args.try_get_one::<String>(id)
+        .ok()
+        .flatten()
+        .map(String::as_str)
+}
+
+/// Read paths from the same parsed OS-native arguments used for dispatch.
+/// Subcommands share their flag contracts. Only the resolution bases and
+/// input/output roles that differ by command need special cases here.
+pub(crate) fn configure(matches: &ArgMatches, has_root: bool) -> CargoAllowResult<()> {
+    let Some((name, command)) = matches.subcommand() else {
+        return Ok(());
+    };
+    let (sub, args) = command.subcommand().unwrap_or(("", command));
+    // These two operations also have implicit destinations derived from a
+    // validated plan. Hold them in the hook transaction instead.
+    if name == "hooks" && matches!(sub, "apply" | "remove" | "run") {
+        return Ok(());
+    }
+    let mut files = Vec::new();
+    for (id, flag) in [
+        ("output", "--output"),
+        ("receipt", "--receipt"),
+        ("support_bundle", "--support-bundle"),
+        ("summary_output", "--summary-output"),
+        ("write_change_note_template", "--write-change-note-template"),
+        ("command_summary_output", "--command-summary-output"),
+    ] {
+        if let Some(path) = path_arg(args, id) {
+            files.push((flag, path.to_path_buf()));
+        }
+    }
+    if name == "why"
+        && let Some(plan) = path_arg(args, "plan")
+    {
+        files.push(("--plan", plan.to_path_buf()));
+    }
+    if let (Some(dir), Some(raw)) = (path_arg(args, "artifact_dir"), text_arg(args, "emit"))
+        && let Ok(formats) = parse_emit_formats(raw)
+    {
+        for format in formats
+            .into_iter()
+            .chain([RendererFormatV1::ArtifactSetManifest])
+        {
+            let member = EvaluationArtifactSetV1::artifact_file_name(name, format);
+            files.push(("--artifact-dir", dir.join(member)));
+        }
+    }
+    if files.is_empty() {
+        return Ok(());
+    }
+    let cwd = crate::current_dir()?;
+    let explicit_root = path_arg(command, "root");
+    // Repository-independent utilities must continue to work without Git.
+    let repository_command = has_root || name == "hooks" && sub == "status";
+    let root = if repository_command {
+        crate::resolve_source_tree_root(explicit_root, &cwd)?
+    } else {
+        cwd.ancestors()
+            .find(|dir| dir.join(".git").exists())
+            .unwrap_or(&cwd)
+            .to_path_buf()
+    };
+    let mut inputs = policy_inputs(&root);
+    let config = path_arg(args, "config");
+    let compat = args.try_get_one::<bool>("compat").ok().flatten() == Some(&true);
+    if compat {
+        if let Some(legacy) =
+            crate::compat::compat_selected_policy_path(config, &root, text_arg(args, "kind"))
+        {
+            inputs.push(cwd.join(legacy));
+        }
+    } else if let Some(config) = config {
+        inputs.push(root.join(config));
+    }
+    if name == "changie" {
+        inputs.extend([".changie.yaml", ".changie.yml"].map(|file| root.join(file)));
+        if let Some(config) = text_arg(args, "config") {
+            inputs.push(root.join(config));
+        }
+    }
+    if args
+        .try_get_one::<crate::ProfileArg>("profile")
+        .ok()
+        .flatten()
+        .is_some()
+        && let Some(file) =
+            allow_policy::spec_system::resolve_profile_config(&root, "spec-system", config).path
+    {
+        inputs.push(root.join(file));
+    }
+    for id in ["from", "from_plan", "write", "out", "binary"] {
+        if let Some(path) = path_arg(args, id) {
+            inputs.push(cwd.join(path));
+        }
+    }
+    if name == "migrate" {
+        if let Some(dir) = path_arg(args, "repo_policy") {
+            inputs.extend(crate::migrate::policy_directory_inputs(explicit_root, dir)?);
+        }
+        if let Some(output) = path_arg(args, "out") {
+            inputs.push(cwd.join(output).with_extension("toml.bak"));
+        }
+    }
+    if name == "hooks"
+        && let Some(path) = path_arg(args, "plan")
+    {
+        inputs.push(cwd.join(path));
+    }
+    if let Some(path) = path_arg(args, "path") {
+        inputs.push(if explicit_root.is_some() {
+            root.join(path)
+        } else {
+            cwd.join(path)
+        });
+    }
+
+    let mut outputs = Vec::new();
+    for (flag, file) in files {
+        let under_root =
+            flag == "--write-change-note-template" || (name == "adopt" && flag == "--output");
+        let contained = under_root
+            || matches!(
+                flag,
+                "--receipt" | "--support-bundle" | "--command-summary-output"
+            )
+            || (name == "check" && flag == "--output");
+        let absolute = if under_root {
+            root.join(file)
+        } else {
+            cwd.join(file)
+        };
+        let dest = Destination::hold(&root, flag, absolute, contained, &inputs)?;
+        for prior in &outputs {
+            dest.ensure_distinct(prior)?;
+        }
+        outputs.push(dest);
+    }
+    if repository_command {
+        let include_untracked =
+            args.try_get_one::<bool>("include_untracked").ok().flatten() == Some(&true);
+        reject_inventory_inputs(&root, &outputs, include_untracked)?;
+    }
+    OUTPUTS
+        .set(outputs)
+        .map_err(|_| artifact("report outputs already configured"))
+}
+
+fn reject_inventory_inputs(
+    root: &Path,
+    outputs: &[Destination],
+    include_untracked: bool,
+) -> CargoAllowResult<()> {
+    if !allow_inventory::git_worktree_metadata_present(root) {
+        return Ok(());
+    }
+    let files = if include_untracked {
+        allow_inventory::git_ls_files_include_untracked(root)
+    } else {
+        allow_inventory::git_ls_files(root)
+    }
+    .map_err(|error| {
+        CargoAllowError::with_kind(
+            CargoAllowErrorKind::Inventory,
+            format!("cannot verify output against repository inputs: {error}"),
+        )
+    })?;
+    let canonical_root = root.canonicalize()?;
+    for dest in outputs {
+        if let Ok(relative) = dest
+            .target
+            .normalized_absolute()
+            .strip_prefix(&canonical_root)
+            && files.iter().any(|path| same_target(relative, path))
+        {
+            return Err(usage(format!(
+                "{} may not overwrite a file in the selected Git inventory",
+                dest.flag
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn policy_inputs(root: &Path) -> Vec<PathBuf> {
+    crate::policy_config::reserved_policy_paths(root)
+        .chain([
+            root.join(allow_policy::spec_system::legacy_profile_rel_path(
+                "spec-system",
+            )),
+            root.join(allow_policy::spec_system::allow_profile_rel_path(
+                "spec-system",
+            )),
+        ])
+        .collect()
+}
+
+pub(crate) fn same_target(left: &Path, right: &Path) -> bool {
+    left == right || (cfg!(windows) && left.as_os_str().eq_ignore_ascii_case(right.as_os_str()))
+}
+
+pub(crate) fn overlaps(left: &Path, right: &Path) -> bool {
+    left.ancestors().any(|path| same_target(path, right))
+        || right.ancestors().any(|path| same_target(path, left))
+}
+
+// Detect replacement by another regular file as well as symlink redirection.
+// An existing directory is left to the writer's normal I/O failure path, so
+// the caller can still retain its classified diagnostic receipt.
+#[derive(Debug, PartialEq, Eq)]
+enum Leaf {
+    Absent,
+    Regular(u64, u64, String),
+    Directory,
+    BlockedParent,
+}
+
+fn leaf(path: &Path) -> CargoAllowResult<Leaf> {
+    let metadata = match fs::symlink_metadata(path) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Leaf::Absent),
+        Err(error) if error.kind() == std::io::ErrorKind::NotADirectory => {
+            return Ok(Leaf::BlockedParent);
+        }
+        Err(error) => {
+            return Err(artifact(format!(
+                "cannot inspect output {}: {error}",
+                path.display()
+            )));
+        }
+    };
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        if metadata.file_attributes() & 0x400 != 0 {
+            return Err(usage("output cannot be a reparse point"));
+        }
+    }
+    if metadata.is_dir() {
+        return Ok(Leaf::Directory);
+    }
+    if metadata.is_file() {
+        let digest = || fs::read(path).map(|bytes| sha256_v1_bytes(&bytes));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            if metadata.nlink() == 1 {
+                return Ok(Leaf::Regular(metadata.dev(), metadata.ino(), digest()?));
+            }
+        }
+        #[cfg(windows)]
+        {
+            let file = fs::File::open(path)?;
+            let info = winapi_util::file::information(&file)?;
+            if info.number_of_links() == 1 {
+                return Ok(Leaf::Regular(
+                    info.volume_serial_number(),
+                    info.file_index(),
+                    digest()?,
+                ));
+            }
+        }
+        #[cfg(not(any(unix, windows)))]
+        return Ok(Leaf::Regular(metadata.len(), 0, digest()?));
+    }
+    Err(usage(format!(
+        "output {} must be a single-owner regular file, not a link or special file",
+        path.display()
+    )))
+}
+
+pub(crate) struct Destination {
+    flag: &'static str,
+    root: PathBuf,
+    requested: PathBuf,
+    target: MutationTarget,
+    state: Mutex<Leaf>,
+}
+
+impl Destination {
+    pub(crate) fn hold(
+        root: &Path,
+        flag: &'static str,
+        requested: PathBuf,
+        contained: bool,
+        inputs: &[PathBuf],
+    ) -> CargoAllowResult<Self> {
+        if contained {
+            crate::assert_path_within_root(root, &requested)?;
+        }
+        #[cfg(windows)]
+        for component in requested.components() {
+            if let std::path::Component::Normal(name) = component {
+                let name = name.to_string_lossy();
+                if name.contains(':') || name.ends_with([' ', '.']) {
+                    return Err(usage(format!(
+                        "{flag} may not use alternate data streams or ambiguous Windows names"
+                    )));
+                }
+            }
+        }
+        let target = resolve_mutation_target(&requested, root).map_err(map_repo_edit_error)?;
+        let canonical = target.normalized_absolute();
+        if target.ownership() != MutationTargetOwnership::SourceTreeOwned
+            && (contained || crate::assert_path_within_root(root, &requested).is_ok())
+        {
+            return Err(CargoAllowError::with_kind(
+                CargoAllowErrorKind::InvalidConfig,
+                format!("{flag} resolves outside the source-tree root"),
+            ));
+        }
+        if !same_target(&best_effort_canonical(&requested), canonical) {
+            return Err(usage(format!("{flag} crosses an ambiguous path alias")));
+        }
+        if canonical
+            .components()
+            .any(|part| part.as_os_str().eq_ignore_ascii_case(".git"))
+        {
+            return Err(usage(format!("{flag} may not overwrite Git metadata")));
+        }
+        for input in inputs {
+            if overlaps(canonical, &best_effort_canonical(input)) {
+                let message = match flag {
+                    "--command-summary-output" => {
+                        "--command-summary-output must differ from --output, --receipt, and --config and may not overwrite the policy ledger or another input"
+                    }
+                    "--summary-output" => {
+                        "--summary-output must differ from the candidate or live policy output"
+                    }
+                    _ => "may not overwrite the selected policy config or another command input",
+                };
+                let prefix = if message.starts_with("--") {
+                    String::new()
+                } else {
+                    format!("{flag} ")
+                };
+                let protected = input.strip_prefix(root).unwrap_or(input);
+                return Err(usage(format!("{prefix}{message}: {}", protected.display())));
+            }
+        }
+        let state = Mutex::new(leaf(&requested)?);
+        Ok(Self {
+            flag,
+            root: root.to_owned(),
+            requested,
+            target,
+            state,
+        })
+    }
+
+    pub(crate) fn hook_receipt(
+        root: &Path,
+        path: &Path,
+        inputs: &[&Path],
+    ) -> CargoAllowResult<Self> {
+        let cwd = crate::current_dir()?;
+        let mut protected = policy_inputs(root);
+        protected.extend(inputs.iter().map(|input| cwd.join(input)));
+        let dest = Self::hold(root, "--receipt", cwd.join(path), true, &protected)?;
+        reject_inventory_inputs(root, std::slice::from_ref(&dest), false)?;
+        if matches!(
+            *dest
+                .state
+                .lock()
+                .map_err(|_| artifact("cannot verify hook receipt"))?,
+            Leaf::BlockedParent | Leaf::Directory
+        ) {
+            return Err(artifact(
+                "hook receipt requires a writable file destination",
+            ));
+        }
+        Ok(dest)
+    }
+
+    fn ensure_distinct(&self, other: &Self) -> CargoAllowResult<()> {
+        if !overlaps(
+            self.target.normalized_absolute(),
+            other.target.normalized_absolute(),
+        ) {
+            return Ok(());
+        }
+        if matches!(
+            (self.flag, other.flag),
+            ("--plan", "--output") | ("--output", "--plan")
+        ) {
+            return Err(usage("--plan and --output must name different files"));
+        }
+        if self.flag == "--command-summary-output" || other.flag == "--command-summary-output" {
+            return Err(usage(
+                "--command-summary-output must differ from all other output files and must not contain or be beneath their file targets",
+            ));
+        }
+        Err(usage(format!(
+            "{} and {} must name different files and neither may contain the other",
+            self.flag, other.flag
+        )))
+    }
+
+    fn recheck(&self, state: &Leaf) -> CargoAllowResult<()> {
+        let current = assert_target_matches_held(&self.target, &self.requested, &self.root)
+            .map_err(map_repo_edit_error)?;
+        if !same_target(
+            &best_effort_canonical(&self.requested),
+            current.normalized_absolute(),
+        ) || &leaf(&self.requested)? != state
+        {
+            return Err(artifact(format!(
+                "{} target changed after preflight",
+                self.flag
+            )));
+        }
+        Ok(())
+    }
+
+    pub(crate) fn target(&self) -> &MutationTarget {
+        &self.target
+    }
+
+    /// A mutating caller also binds its own apply receipt to the observed
+    /// preimage. Never convert an absent destination into a replace target.
+    pub(crate) fn checked_digest(&self) -> CargoAllowResult<Option<String>> {
+        let state = self
+            .state
+            .lock()
+            .map_err(|_| artifact("cannot verify output state"))?;
+        self.recheck(&state)?;
+        match &*state {
+            Leaf::Regular(_, _, digest) => Ok(Some(digest.clone())),
+            Leaf::Absent => Ok(None),
+            _ => Err(artifact(format!(
+                "{} requires a regular file destination",
+                self.flag
+            ))),
+        }
+    }
+
+    pub(crate) fn write(
+        &self,
+        contents: &str,
+        mode: SingleTargetApplyMode,
+    ) -> CargoAllowResult<()> {
+        let mut state = self
+            .state
+            .lock()
+            .map_err(|_| artifact("cannot verify report output state"))?;
+        self.recheck(&state)?;
+        if *state == Leaf::BlockedParent {
+            return Err(artifact(format!(
+                "parent of {} is not a directory",
+                self.requested.display()
+            )));
+        }
+        if *state == Leaf::Absent || mode == SingleTargetApplyMode::CreateNewOnly {
+            // A file installed after a successful absence check must never
+            // be overwritten. The atomic link installs complete bytes only.
+            install(
+                self.target.normalized_absolute(),
+                contents,
+                SingleTargetApplyMode::CreateNewOnly,
+            )?;
+        } else if *state == Leaf::Directory {
+            return Err(artifact(format!(
+                "{} is a directory",
+                self.requested.display()
+            )));
+        } else if self.target.ownership() == MutationTargetOwnership::SourceTreeOwned {
+            let Leaf::Regular(_, _, expected) = &*state else {
+                return Err(artifact("report requires a regular file"));
+            };
+            apply_single_target_with_target_and_expected_digest(
+                SingleTargetApplyRequest {
+                    repository_root: &self.root,
+                    target: &self.requested,
+                    contents,
+                    caller_reference: Some("cargo-allow:report"),
+                    lock_identity: Some(self.target.target_fingerprint().to_string()),
+                    mode,
+                },
+                &self.target,
+                expected,
+            )
+            .into_result()
+            .map_err(map_repo_edit_error)?;
+        } else {
+            // Only explicitly selected legacy export destinations may be external.
+            install(self.target.normalized_absolute(), contents, mode)?;
+        }
+        let installed = leaf(&self.requested)?;
+        if !matches!(&installed, Leaf::Regular(_, _, actual) if *actual == sha256_v1_bytes(contents.as_bytes()))
+        {
+            return Err(artifact("output changed during installation"));
+        }
+        *state = installed;
+        Ok(())
+    }
+
+    fn remove_stale(&self) {
+        if self.flag == "--output"
+            && self.target.ownership() == MutationTargetOwnership::SourceTreeOwned
+            && let Ok(state) = self.state.lock()
+            && matches!(*state, Leaf::Regular(..))
+            && self.recheck(&state).is_ok()
+        {
+            let _ = fs::remove_file(self.target.normalized_absolute());
+        }
+    }
+}
+
+fn install(path: &Path, contents: &str, mode: SingleTargetApplyMode) -> CargoAllowResult<()> {
+    if mode == SingleTargetApplyMode::CreateNewOnly {
+        effortless_repo_edit::write_file_create_new_atomic(path, contents)
+    } else {
+        effortless_repo_edit::write_file(path, contents)
+    }
+    .map_err(map_repo_edit_error)
+}
+
+fn selected(path: &Path) -> CargoAllowResult<Option<&'static Destination>> {
+    let Some(outputs) = OUTPUTS.get() else {
+        return Ok(None);
+    };
+    let absolute = crate::current_dir()?.join(path);
+    outputs
+        .iter()
+        .find(|dest| dest.requested == absolute)
+        .map(Some)
+        .ok_or_else(|| {
+            artifact(format!(
+                "unregistered report destination {}",
+                path.display()
+            ))
+        })
+}
+
+pub(crate) fn write(path: &Path, contents: &str) -> CargoAllowResult<()> {
+    write_with_mode(path, contents, SingleTargetApplyMode::AtomicReplace)
+}
+
+pub(crate) fn create(path: &Path, contents: &str) -> CargoAllowResult<()> {
+    write_with_mode(path, contents, SingleTargetApplyMode::CreateNewOnly)
+}
+
+fn write_with_mode(
+    path: &Path,
+    contents: &str,
+    mode: SingleTargetApplyMode,
+) -> CargoAllowResult<()> {
+    match selected(path)? {
+        Some(destination) => destination.write(contents, mode),
+        // Standalone library-level tests and internal plumbing have no CLI plan.
+        None => install(path, contents, mode),
+    }
+}
+
+/// Cleanup is permitted only for the same output held by this invocation.
+/// Never unlink a path that was refused, escaped, or has since been replaced.
+pub(crate) fn remove_stale_report(path: &Path) {
+    if let Ok(Some(dest)) = selected(path) {
+        dest.remove_stale();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn fixture(label: &str) -> std::io::Result<PathBuf> {
+        let root = std::env::temp_dir().join(format!("held-report-{label}-{}", std::process::id()));
+        fs::create_dir(&root)?;
+        root.canonicalize()
+    }
+
+    #[test]
+    fn changed_file_blocks_replacement_and_failure_cleanup()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let root = fixture("changed")?;
+        let path = root.join("report");
+        fs::write(&path, "prior")?;
+        let dest = Destination::hold(&root, "--output", path.clone(), true, &[])?;
+        fs::write(&path, "other")?;
+        assert!(
+            dest.write("new", SingleTargetApplyMode::AtomicReplace)
+                .is_err()
+        );
+        dest.remove_stale();
+        assert_eq!(fs::read(&path)?, b"other");
+        let fresh = Destination::hold(&root, "--output", path.clone(), true, &[])?;
+        fresh.write("saved", SingleTargetApplyMode::AtomicReplace)?;
+        fs::rename(&path, root.join("moved"))?;
+        fs::write(&path, b"saved")?;
+        fresh.remove_stale();
+        assert_eq!(fs::read(&path)?, b"saved");
+        fs::remove_dir_all(root)?;
+        Ok(())
+    }
+
+    #[test]
+    fn newly_occupied_paths_are_never_replaced() -> Result<(), Box<dyn std::error::Error>> {
+        let root = fixture("occupied")?;
+        for name in ["file", "directory"] {
+            let path = root.join(name);
+            let dest = Destination::hold(&root, "--output", path.clone(), true, &[])?;
+            if name == "directory" {
+                fs::create_dir(&path)?;
+            } else {
+                fs::write(&path, b"late")?;
+            }
+            for mode in [
+                SingleTargetApplyMode::CreateNewOnly,
+                SingleTargetApplyMode::AtomicReplace,
+            ] {
+                assert!(dest.write("new", mode).is_err());
+                dest.remove_stale();
+            }
+        }
+        assert!(root.join("directory").is_dir());
+        assert_eq!(fs::read(root.join("file"))?, b"late");
+        fs::remove_dir_all(root)?;
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn parent_or_leaf_redirection_cannot_change_the_destination()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use std::os::unix::fs::symlink;
+        let root = fixture("link")?;
+        let directory = root.join("out");
+        let original = root.join("original");
+        fs::create_dir(&directory)?;
+        let path = directory.join("report");
+        let dest = Destination::hold(&root, "--output", path.clone(), true, &[])?;
+        fs::rename(&directory, &original)?;
+        symlink(&original, &directory)?;
+        assert!(
+            dest.write("new", SingleTargetApplyMode::CreateNewOnly)
+                .is_err()
+        );
+        assert!(!original.join("report").exists());
+        fs::remove_file(&directory)?;
+        fs::rename(&original, &directory)?;
+        let ledger = root.join("policy");
+        fs::write(&ledger, "keep")?;
+        symlink(&ledger, &path)?;
+        assert!(
+            dest.write("new", SingleTargetApplyMode::AtomicReplace)
+                .is_err()
+        );
+        dest.remove_stale();
+        assert_eq!(fs::read(&ledger)?, b"keep");
+        assert!(path.is_symlink());
+        fs::remove_dir_all(root)?;
+        Ok(())
+    }
+}

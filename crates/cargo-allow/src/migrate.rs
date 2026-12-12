@@ -1,6 +1,6 @@
-use allow_core::{CargoAllowError, CargoAllowErrorKind, CargoAllowResult};
+use allow_core::{AllowConfig, CargoAllowError, CargoAllowErrorKind, CargoAllowResult};
 use allow_policy::{render_policy, validate_policy};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crate::{
     HumanJsonFormat, MutationLock, current_dir, emit_stderr_text,
@@ -12,7 +12,7 @@ use crate::{
 };
 use effortless_repo_edit::{
     SingleTargetApplyMode, SingleTargetApplyRequest, apply_single_target_with_target,
-    assert_target_matches_held,
+    apply_single_target_with_target_and_expected_digest, assert_target_matches_held,
 };
 #[path = "migrate_args.rs"]
 mod migrate_args;
@@ -43,9 +43,51 @@ pub(crate) fn parity_migrate_args(root: PathBuf, from: PathBuf, out: PathBuf) ->
 #[cfg(test)]
 use crate::RootArgs;
 #[cfg(test)]
-use allow_core::{AllowConfig, FindingKind};
-#[cfg(test)]
-use std::path::Path;
+use allow_core::FindingKind;
+
+/// Use the loader's root and lane registry, including when --root selects a
+/// checkout other than the invoking directory.
+pub(crate) fn policy_directory_inputs(
+    explicit_root: Option<&Path>,
+    dir: &Path,
+) -> CargoAllowResult<Vec<PathBuf>> {
+    let root = migrate_load::repo_policy_source_tree_root(explicit_root, dir)?;
+    let dir = crate::root_relative_path(&root, dir);
+    Ok(allow_policy_legacy::list_legacy_policy_sources_in_dir(&dir)
+        .into_iter()
+        .map(|source| dir.join(source.file_name))
+        .collect())
+}
+
+fn append_migration(
+    path: &Path,
+    expected: &str,
+    incoming: &AllowConfig,
+) -> CargoAllowResult<String> {
+    let original = allow_core::read_text_file_capped(path).map_err(|error| {
+        CargoAllowError::with_kind(
+            CargoAllowErrorKind::InvalidConfig,
+            format!("cannot update existing policy: {error}"),
+        )
+    })?;
+    if allow_core::sha256_v1_bytes(original.as_bytes()) != expected {
+        return Err(CargoAllowError::with_kind(
+            CargoAllowErrorKind::Artifact,
+            "migration output changed during review",
+        ));
+    }
+    let mut header = allow_policy::parse_policy_at(path, &original)?;
+    header.allow.clear();
+    let mut proposed = incoming.clone();
+    proposed.allow.clear();
+    if header != proposed {
+        return Err(CargoAllowError::with_kind(
+            CargoAllowErrorKind::InvalidPolicy,
+            "migration policy settings differ from the current ledger. Review a separate --out candidate before changing ownership, enforcement or scope",
+        ));
+    }
+    allow_policy::append_policy_entries(&original, &incoming.allow)
+}
 
 pub(crate) fn cmd_migrate(args: &MigrateArgs) -> CargoAllowResult<()> {
     require_json_summary_output(args.summary_format, args.summary_output.as_deref())?;
@@ -68,16 +110,67 @@ pub(crate) fn cmd_migrate(args: &MigrateArgs) -> CargoAllowResult<()> {
         Some(out) if out.is_absolute() => out.clone(),
         Some(out) => cwd.join(out),
     };
+    let mut protected = vec![
+        repository_root.join("Cargo.toml"),
+        repository_root.join(allow_policy::federation::FEDERATION_CONFIG_REL_PATH),
+        repository_root.join(crate::intent_provider::DEFAULT_INTENT_DELEGATION_CONFIG),
+    ];
+    if let Some(from) = &args.from {
+        protected.push(cwd.join(from));
+    }
+    if let Some(dir) = &args.repo_policy {
+        protected.extend(policy_directory_inputs(args.root.root.as_deref(), dir)?);
+    }
+    let backup_path = output_absolute.with_extension("toml.bak");
+    let mut reserved = vec![output_absolute.as_path(), backup_path.as_path()];
+    reserved.extend(protected.iter().map(PathBuf::as_path));
     crate::command_support::reject_legacy_summary_output_collision(
         &repository_root,
         args.summary_output.as_deref(),
-        &[&output_absolute],
+        &reserved,
     )?;
-    let mutation_target =
-        effortless_repo_edit::resolve_mutation_target(&output_absolute, &repository_root)
-            .map_err(crate::extraction_repo_edit_runtime::map_repo_edit_error)?;
-    let _mutation_lock = MutationLock::acquire_for_target(&mutation_target)
+    crate::core_command_router::reject_configured_summary_output_collision(
+        &repository_root,
+        &reserved,
+        "--command-summary-output must differ from migration inputs, output and backup",
+    )?;
+    if output_absolute.is_symlink() {
+        return Err(CargoAllowError::with_kind(
+            CargoAllowErrorKind::Artifact,
+            "migrate output leaf is a symlink",
+        ));
+    }
+    let destination = crate::report_outputs::Destination::hold(
+        &repository_root,
+        "--output",
+        output_absolute.clone(),
+        args.update,
+        &protected,
+    )?;
+    let mutation_target = destination.target();
+    let _mutation_lock = MutationLock::acquire_for_target(mutation_target)
         .map_err(crate::extraction_repo_edit_runtime::map_repo_edit_error)?;
+    let before = destination.checked_digest()?;
+    let backup = if args.force && before.is_some() {
+        let backup = crate::report_outputs::Destination::hold(
+            &repository_root,
+            "migration backup",
+            backup_path.clone(),
+            false,
+            &protected,
+        )?;
+        if backup.checked_digest()?.is_some() {
+            return Err(CargoAllowError::with_kind(
+                CargoAllowErrorKind::Artifact,
+                "migration backup already exists. Preserve it and choose a new output path",
+            ));
+        }
+        let lock = MutationLock::acquire_for_target(backup.target())
+            .map_err(crate::extraction_repo_edit_runtime::map_repo_edit_error)?;
+        Some((backup, lock))
+    } else {
+        None
+    };
     let migration = match (&args.from, &args.repo_policy) {
         (Some(from), None) => load_single_file_migration_config(args.root.root.as_deref(), from)?,
         (None, Some(repo_policy)) => {
@@ -101,6 +194,9 @@ pub(crate) fn cmd_migrate(args: &MigrateArgs) -> CargoAllowResult<()> {
     // but still write the valid entries. This implements quarantine behavior
     // (#1860): a single bad entry does NOT abort the entire migration.
     if let Err(err) = validate_policy(&cfg) {
+        if args.update {
+            return Err(err);
+        }
         eprintln!("warning: migration produced {err}");
         eprintln!(
             "warning: the output file contains all migrated entries including any with validation issues"
@@ -122,7 +218,14 @@ pub(crate) fn cmd_migrate(args: &MigrateArgs) -> CargoAllowResult<()> {
             evidence_source_tree_files.as_ref(),
         )?;
     }
-    let rendered = render_policy(&cfg);
+    let rendered = match (args.update, before.as_deref()) {
+        (true, Some(digest)) => append_migration(&output_absolute, digest, &cfg)?,
+        _ => render_policy(&cfg),
+    };
+    destination.checked_digest()?;
+    if let Some((backup, _)) = &backup {
+        backup.checked_digest()?;
+    }
     let output_target = portable_relative_under_root(&repository_root, &output_absolute);
     let portable_output = output_target.as_ref().ok().map(|path| {
         path.to_string_lossy()
@@ -134,45 +237,53 @@ pub(crate) fn cmd_migrate(args: &MigrateArgs) -> CargoAllowResult<()> {
     match output_target {
         Ok(target) => {
             crate::policy_config::assert_path_within_root(&repository_root, &output_absolute)?;
-            let mode = if args.update {
+            let mode = if before.is_none() {
+                SingleTargetApplyMode::CreateNewOnly
+            } else if args.update {
                 SingleTargetApplyMode::AtomicReplace
             } else if args.force {
                 SingleTargetApplyMode::ReplaceWithBackup
             } else {
                 SingleTargetApplyMode::CreateNewOnly
             };
-            apply_single_target_with_target(
-                SingleTargetApplyRequest {
-                    repository_root: &repository_root,
-                    target: &target,
-                    contents: &rendered,
-                    caller_reference: Some(if args.update {
-                        "cargo-allow:migrate"
-                    } else {
-                        "cargo-allow:migrate:out"
-                    }),
-                    lock_identity: Some(
-                        target
-                            .to_string_lossy()
-                            .replace(std::path::MAIN_SEPARATOR, "/"),
-                    ),
-                    mode,
-                },
-                &mutation_target,
-            )
-            .into_result()
-            .map_err(crate::extraction_repo_edit_runtime::map_repo_edit_error)?;
+            let request = SingleTargetApplyRequest {
+                repository_root: &repository_root,
+                target: &target,
+                contents: &rendered,
+                caller_reference: Some(if args.update {
+                    "cargo-allow:migrate"
+                } else {
+                    "cargo-allow:migrate:out"
+                }),
+                lock_identity: Some(
+                    target
+                        .to_string_lossy()
+                        .replace(std::path::MAIN_SEPARATOR, "/"),
+                ),
+                mode,
+            };
+            let applied = match &before {
+                Some(digest) => apply_single_target_with_target_and_expected_digest(
+                    request,
+                    mutation_target,
+                    digest,
+                ),
+                None => apply_single_target_with_target(request, mutation_target),
+            };
+            applied
+                .into_result()
+                .map_err(crate::extraction_repo_edit_runtime::map_repo_edit_error)?;
         }
         Err(error) => {
             if args.update {
                 return Err(error);
             }
             write_external_migrate_output(
-                &mutation_target,
+                mutation_target,
                 &output_absolute,
                 &repository_root,
                 &rendered,
-                args.force,
+                backup.is_some(),
             )?;
         }
     }

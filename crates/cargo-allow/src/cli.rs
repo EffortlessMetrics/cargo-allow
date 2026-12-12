@@ -1,5 +1,5 @@
 use allow_core::{CargoAllowError, CargoAllowErrorKind, CargoAllowResult};
-use clap::{CommandFactory, Parser, Subcommand, ValueEnum};
+use clap::{CommandFactory, FromArgMatches, Parser, Subcommand, ValueEnum};
 use std::env;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
@@ -241,7 +241,22 @@ pub(crate) fn run() -> CargoAllowResult<()> {
     // when any argument is not valid UTF-8, which rejected otherwise supported
     // Unix repository roots before staged delegation could pass the path to
     // `Command::arg` as an `OsStr` (#2883).
-    let cli = CargoAllowCli::parse_from(normalized_args(env::args_os()));
+    let mut parser = CargoAllowCli::command();
+    let matches = parser
+        .try_get_matches_from_mut(normalized_args(env::args_os()))
+        .unwrap_or_else(|error| error.exit());
+    let mut cli = CargoAllowCli::from_arg_matches(&matches).unwrap_or_else(|error| error.exit());
+    // Preserve the distinction between an omitted format and explicit human
+    // output, even when a caller chose an extension such as .json (#3210).
+    if let Some(CargoAllowCommand::Check(args)) = cli.command.as_mut()
+        && !args.staged
+        && !args.staged_identity_only
+        && args.profile.is_none()
+        && let Some((_, check)) = matches.subcommand()
+        && check.value_source("format") == Some(clap::parser::ValueSource::DefaultValue)
+    {
+        args.format = check::infer_format_from_output(args.format, args.output.as_deref());
+    }
     // One shared style decision for the whole process (#2572). Renderers do
     // not read the environment themselves; `print_report` applies this only to
     // human output going to stdout.
@@ -274,6 +289,16 @@ pub(crate) fn run() -> CargoAllowResult<()> {
         return Ok(());
     };
     configure_summary_output(cli.command_summary_output, &command)?;
+    if let Some(cmd) = matches
+        .subcommand_name()
+        .and_then(|name| parser.find_subcommand(name))
+        && !cmd.is_hide_set()
+    {
+        crate::report_outputs::configure(
+            &matches,
+            cmd.get_arguments().any(|arg| arg.get_id() == "root"),
+        )?;
+    }
     let mut error_summary = crate::core_command_router::ErrorSummaryDisposition::Required;
     let result: CargoAllowResult<()> = match &command {
         CargoAllowCommand::Init(args) => init::cmd_init(args),
@@ -483,7 +508,7 @@ fn configure_summary_output(
             (SourceTreeRoot, args.config.clone()),
         ],
         CargoAllowCommand::Migrate(args) => vec![
-            (SourceTreeRoot, args.out.clone()),
+            (WorkingDirectory, args.out.clone()),
             (WorkingDirectory, args.summary_output.clone()),
         ],
         _ => {

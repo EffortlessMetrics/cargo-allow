@@ -18,12 +18,12 @@ pub(crate) struct MigrateArgs {
     /// `policy/allow.toml` is written (not the calling directory's).
     #[arg(long = "output", visible_alias = "out")]
     pub(crate) out: Option<PathBuf>,
-    /// Overwrite an existing output policy file.
+    /// Replace the entire output after preserving it as a new .toml.bak file.
     #[arg(long)]
     pub(crate) force: bool,
-    /// Update the output policy in place via atomic replace instead of
-    /// requiring --force when the target already exists. The output is
-    /// validated before writing and unrelated entries are preserved.
+    /// Append the validated entries to a compatible canonical policy.
+    /// Existing entries and comments are preserved. Conflicting IDs or
+    /// policy settings require reviewing a separate candidate first.
     /// Mutually exclusive with --force.
     #[arg(long)]
     pub(crate) update: bool,

@@ -63,6 +63,7 @@ mod prune;
 mod redaction_disclosure;
 mod reference;
 mod refresh;
+mod report_outputs;
 mod reporting;
 mod selector;
 mod spec_precommit;
