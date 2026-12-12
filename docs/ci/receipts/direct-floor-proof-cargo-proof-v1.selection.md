@@ -7,18 +7,18 @@ they are local activation witnesses, not a complete cross-crate feature graph.
 - Product: cargo-proof
 - Package roots: cargo-proof
 - Selected closure: cargo-proof, effortless-repo-protocol, effortless-rust-source-index, intent-protocol, proof-orchestrator, proof-protocol
-- Starting source commit: 13565beacd492ac0cd864bba6b3711013dccdccd
+- Starting source commit: ba6f335bd453bc9e5be68646745d4a07f897d16e
 - Workspace projection: cargo-allow.direct-floor-product-workspace.v1
 - Projected manifest digest: sha256:v1:d7920866352596500e11aadaca783a3aabb9d648c3ade074508ab45c8b4dfa02
 - Certified member paths: crates/effortless-repo-protocol, crates/effortless-rust-source-index, crates/intent-protocol, crates/proof-protocol, crates/proof-engine, crates/cargo-proof
 - Execution member paths: crates/effortless-repo-protocol, crates/effortless-rust-source-index, crates/intent-protocol, crates/proof-protocol, crates/proof-engine, crates/cargo-proof
-- Executed floor commit: ce8c79fac4b63f6d5dc38ce62956d612ff694b88
-- Executed floor tree: 1f2bf35aebaf43824bdd251f715b05ad4facbf48
+- Executed floor commit: 8b33d65769b821721ba24bf310b2c935f22bbdb6
+- Executed floor tree: f82435b621c77a60fd2b079cebb5670aa00b6166
 - Receipt: direct-floor-proof-cargo-proof-v1.json
-- Receipt SHA-256: sha256:v1:9a782841080379e35da2840acc7033694ae6d6b3367e52b5fa58516479b204ac
+- Receipt SHA-256: sha256:v1:dd3c26812e23b1fe381a249f60f42f5b979465384b437c1891abb55d7906b7c1
 - Manifest-set digest: 18db841f212518f4d9575251c764300c2962c7bbba0d96f72a68745a0698f8db
-- Starting lock digest: 0f1dc82202812f4db3d2e6820329b2da2f28deae57b393e79cbb68d05ff1b06c
-- Executed floor-lock digest: sha256:v1:6ecb7e4e8d750fe6878b68273859ed0245223b64ac71c250f0b10572aba08f03
+- Starting lock digest: dc3ac229ab8277b7328ed82d72a67cebb926e3f07781cab1e799b11e15b3896a
+- Executed floor-lock digest: sha256:v1:f7c9dac4d6243fc0312a6fd08b44a8149df0c2fdf5f95f4c5899082fa99ed198
 
 | Owner | Table | Optional dependency | Disposition | Reason | Activation witnesses |
 | --- | --- | --- | --- | --- | --- |
