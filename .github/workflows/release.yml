@@ -180,10 +180,9 @@ jobs:
   authorize:
     # #3790: exact one-use authorization gate. This job runs before any
     # CARGO_REGISTRY_TOKEN access or upload step. Tag pushes and dispatches
-    # are evidence of an attempted operation, never authority: only a
-    # Complete compilation of the out-of-tree authorization document against
-    # independently observed facts yields valid=true. Rehearsal dispatches
-    # stay zero-token by construction.
+    # record an attempted operation. A compiled document alone cannot prove
+    # authority. Clean publication stays blocked on #3760 until independent
+    # context and durable one-use selection are both available.
     permissions:
       actions: read
       contents: read
@@ -276,7 +275,12 @@ jobs:
             echo "${compiled}"
             authorization_digest="$(jq -er 'select(.result == "complete") | .authorization_digest | select(test("^sha256:[0-9a-f]{64}$"))' target/cargo-allow/authorization.compiled.receipt.json)"
             [ "${advertised}" = "${authorization_digest}" ] || { echo "::error::compiled authorization digest mismatch"; exit 1; }
-            valid=true
+            # #3760: the run supplies both the decision and its purported
+            # context. The transition above is a local copy, not a durable
+            # claim on the operation. Until the trusted producer and one-use
+            # readback are integrated, retain diagnostics and stop here.
+            echo "::error::Release authorization is incomplete: independent authority and durable one-use selection are unavailable (#3760)."
+            exit 1
           fi
           {
             echo "valid=${valid}"

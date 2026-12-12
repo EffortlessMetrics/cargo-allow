@@ -528,7 +528,19 @@ with the observed commit, tree, version, tag, retained freeze receipt,
 compiler checks the original bytes and repeats the expiry and registry
 freshness checks against the runner clock. It writes a compiled receipt and
 a local `selected_for_run` context copy only after both checks pass.
-Rehearsal dispatches and incident-owned recovery follow separate paths.
+The job then **fails before token access**, even for a consistent bundle.
+The producer would otherwise vouch for its own expected context. A local
+copy cannot exclude a competing run. [#3760](https://github.com/EffortlessMetrics/cargo-allow/issues/3760)
+must connect an independent authority readback and a durable one-use
+transition before the clean publication path can advance. Rehearsal
+dispatches and incident-owned recovery follow separate paths.
+
+Keep the compiled receipt, transition, manifest, checksum, result receipt
+and Actions output on separate paths. The release commands check the
+destinations against each other and their retained inputs before writing.
+A rejected transition produces no new compiled receipt. As with other
+multi-file exports, preserve any partial outputs after an I/O error for
+diagnosis and use a fresh directory for a retry.
 
 ## Canonical Path
 

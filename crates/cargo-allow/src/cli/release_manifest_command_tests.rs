@@ -1495,3 +1495,53 @@ fn null_marker_with_verified_existing_rows_completes() -> TestResult {
     }
     Ok(())
 }
+
+#[test]
+fn manifest_generation_and_validation_reserve_all_evidence_before_writing() -> TestResult {
+    let dir = fixture_dir("evidence-overlap");
+    prepare_fixture_dir(&dir)?;
+    let topology = dir.join("topology-publish.receipt.json");
+    write_receipt(&topology, &published_receipt_document())?;
+    let raw = receipt_bytes(&topology)?;
+    let args = generate_args(&dir, &topology);
+    let sidecar = args.output.with_extension("sha256");
+    for path in [&topology, &args.output, &sidecar] {
+        let mut collision = args.clone();
+        collision.result_out = path.clone();
+        expect_refusal(
+            cmd_release_manifest(&collision),
+            "generation result collision",
+        )?;
+        let mut collision = args.clone();
+        collision.github_output = Some(path.clone());
+        expect_refusal(
+            cmd_release_manifest(&collision),
+            "generation action collision",
+        )?;
+    }
+    if receipt_bytes(&topology)? != raw
+        || args.output.exists()
+        || sidecar.exists()
+        || args.result_out.exists()
+    {
+        return Err("generation collision left changes to release evidence".into());
+    }
+    cmd_release_manifest(&args)?;
+    let before = receipt_bytes(&args.output)?;
+    let checksum = receipt_bytes(&sidecar)?;
+    let mut validation = args.clone();
+    validation.manifest = Some(args.output.clone());
+    for path in [&topology, &args.output, &sidecar] {
+        validation.result_out = dir
+            .join(".")
+            .join(path.file_name().ok_or("missing filename")?);
+        expect_refusal(cmd_release_manifest(&validation), "validation collision")?;
+    }
+    if receipt_bytes(&topology)? != raw
+        || receipt_bytes(&args.output)? != before
+        || receipt_bytes(&sidecar)? != checksum
+    {
+        return Err("validation overwrote retained evidence".into());
+    }
+    Ok(())
+}

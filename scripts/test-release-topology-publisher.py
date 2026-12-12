@@ -1681,7 +1681,9 @@ cargo() {
     binding = "authorization-digest: sha256:" + DIGEST.upper()
     annotation = f"cargo-allow 0.2.0\n\n{reference}\n{binding}"
     scenarios = [
-        ("positive", annotation, {}, CANONICAL),
+        ("consistent-bundle", annotation, {}, CANONICAL),
+        ("dispatch-only", "", {}, CANONICAL),
+        ("comment-bundle", annotation, {"event":"issue_comment"}, CANONICAL),
         ("no-digest", reference, {}, CANONICAL),
         ("no-run", binding, {}, CANONICAL),
         ("malformed-run", annotation.replace("123", "123x"), {}, CANONICAL),
@@ -1706,20 +1708,28 @@ cargo() {
                 cwd=directory, text=True, capture_output=True, timeout=10,
                 env={
                     "PATH": "", "GITHUB_REPOSITORY": "fixture/repository", "GITHUB_REPOSITORY_ID": "42",
-                    "GITHUB_OUTPUT": str(output), "RECOVERY": "false", "EVENT": "push",
+                    "GITHUB_OUTPUT": str(output), "RECOVERY": "false",
+                    "EVENT": "workflow_dispatch" if name == "dispatch-only" else "push",
                     "VERSION": "0.2.0", "TAG": "v0.2.0", "COMMIT": "a" * 40, "TREE": "b" * 40,
                     "DIGEST": CANONICAL, "COMPILED": compiled, "MESSAGE": message,
                     "RUN_OBSERVATION": json.dumps(producer | change),
                 },
             )
-            assert (result.returncode == 0) == (name == "positive"), (name, result)
-            if name == "positive":
-                assert "valid=true" in output.read_text().splitlines()
-                assert f"authorization_digest={CANONICAL}" in output.read_text().splitlines()
+            receipt = directory / "target/cargo-allow/authorization.compiled.receipt.json"
+            if name == "dispatch-only":
+                assert result.returncode == 0, result
+                assert "rehearsal=true" in output.read_text().splitlines()
+                assert "valid=false" in output.read_text().splitlines()
+                assert not receipt.exists()
+                continue
+            assert result.returncode != 0 and not output.exists(), (name, result)
+            if name in {"consistent-bundle", "comment-bundle"}:
+                assert "independent authority and durable one-use selection" in result.stdout, result
+                assert json.loads(receipt.read_text())["authorization_digest"] == CANONICAL
+            elif name == "wrong-digest":
+                assert "compiled authorization digest mismatch" in result.stdout, result
             else:
-                assert not output.exists(), name
-                if name != "wrong-digest":
-                    assert not (directory / "target/cargo-allow/authorization/authorization.json").exists(), name
+                assert not (directory / "target/cargo-allow/authorization/authorization.json").exists(), name
     print(f"release workflow authorization source: {len(scenarios)} scenarios passed")
 
 

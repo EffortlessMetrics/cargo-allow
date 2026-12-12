@@ -80,6 +80,11 @@ fn test_release_workflow_authorize_gate_precedes_token_access() -> Result<(), Bo
             &format!("authorize gate must enforce {required}"),
         )?;
     }
+    require(
+        !authorize.lines().any(|line| line.trim() == "valid=true")
+            && authorize.contains("independent authority and durable one-use selection"),
+        "a run-supplied context and local transition must not unlock a publication credential",
+    )?;
     // Tag peel binding: the tag must resolve to the preflight commit/tree.
     require(
         authorize.contains("does not peel to the preflight"),

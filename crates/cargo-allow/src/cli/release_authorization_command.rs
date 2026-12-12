@@ -15,7 +15,9 @@ use allow_report::{
     render_release_authorization_v1, transition_authorization_consumption,
 };
 use clap::Parser;
-use std::path::{Path, PathBuf};
+#[cfg(test)]
+use std::path::Path;
+use std::path::PathBuf;
 
 fn invalid_authorization(message: impl Into<String>) -> CargoAllowError {
     CargoAllowError::with_kind(CargoAllowErrorKind::InvalidConfig, message.into())
@@ -94,6 +96,24 @@ pub(super) fn cmd_release_authorization(args: &ReleaseAuthorizationArgs) -> Carg
         return Err(invalid_authorization(
             "--transition-out is required with --transition-to",
         ));
+    }
+    if args.transition_out.is_some() && args.transition_to.is_none() {
+        return Err(invalid_authorization(
+            "--transition-to is required with --transition-out",
+        ));
+    }
+    let mut outputs = crate::report_outputs::EvidenceOutputs::new([
+        args.document.as_path(),
+        args.expected_context.as_path(),
+        args.freeze_receipt.as_path(),
+    ])?;
+    outputs.reserve(
+        &args.out_receipt,
+        "--out-receipt",
+        "cannot write authorization receipt",
+    )?;
+    if let Some(path) = &args.transition_out {
+        outputs.reserve(path, "--transition-out", "cannot write transition")?;
     }
     let raw = read_json(&args.document, "authorization decision")?;
     let document: ReleaseAuthorizationInputV1 = serde_json::from_slice(&raw).map_err(|error| {
@@ -187,11 +207,8 @@ pub(super) fn cmd_release_authorization(args: &ReleaseAuthorizationArgs) -> Carg
             )));
         }
     }
-    write_text(
-        &args.out_receipt,
-        &render_release_authorization_v1(&compiled)
-            .map_err(|error| invalid_authorization(format!("compiled receipt renders: {error}")))?,
-    )?;
+    let receipt = render_release_authorization_v1(&compiled)
+        .map_err(|error| invalid_authorization(format!("compiled receipt renders: {error}")))?;
     let operation_name = document.operation.name.clone();
     if let (Some(next), Some(out_path)) = (args.transition_to, args.transition_out.as_ref()) {
         let advanced = transition_authorization_consumption(context.use_observation.state, next)
@@ -201,30 +218,16 @@ pub(super) fn cmd_release_authorization(args: &ReleaseAuthorizationArgs) -> Carg
         let rendered = serde_json::to_string_pretty(&transitioned).map_err(|error| {
             invalid_authorization(format!("transitioned context renders: {error}"))
         })?;
-        write_text(out_path, &rendered)?;
+        outputs.write(out_path, &format!("{rendered}\n"))?;
     }
+    // The compiled receipt is the final local success marker. Do not
+    // create one for a rejected or unwritable transition.
+    outputs.write(&args.out_receipt, &format!("{receipt}\n"))?;
     println!(
         "authorization {} compiled complete for {}",
         compiled.authorization_digest, operation_name
     );
     Ok(())
-}
-
-fn write_text(path: &Path, text: &str) -> CargoAllowResult<()> {
-    if let Some(parent) = path
-        .parent()
-        .filter(|parent| !parent.as_os_str().is_empty())
-    {
-        std::fs::create_dir_all(parent).map_err(|error| {
-            invalid_authorization(format!(
-                "receipt parent {} creates: {error}",
-                parent.display()
-            ))
-        })?;
-    }
-    std::fs::write(path, format!("{text}\n")).map_err(|error| {
-        invalid_authorization(format!("receipt {} writes: {error}", path.display()))
-    })
 }
 
 #[cfg(test)]
@@ -616,12 +619,42 @@ mod tests {
         let mut args = write_args(&dir)?;
         let transitioned = dir.join("transitioned.json");
         args.transition_to = Some(ReleaseAuthorizationConsumptionV1::ConsumedComplete);
-        args.transition_out = Some(transitioned);
+        args.transition_out = Some(transitioned.clone());
         let error = cmd_release_authorization(&args)
             .err()
             .ok_or_else(|| "skipped transition was accepted".to_string())?;
+        if args.out_receipt.exists() || transitioned.exists() {
+            return Err("invalid transition left a successful artifact".into());
+        }
         if !error.to_string().contains("transition") {
             return Err(format!("unexpected transition error: {error}"));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn authorization_writes_cannot_alias_evidence_or_each_other()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dir = scratch_dir("collisions")?;
+        let args = write_args(&dir)?;
+        for input in [&args.document, &args.expected_context, &args.freeze_receipt] {
+            let before = std::fs::read(input)?;
+            let mut collision = args.clone();
+            collision.out_receipt = input.clone();
+            if cmd_release_authorization(&collision).is_ok() || std::fs::read(input)? != before {
+                return Err("receipt overwrote retained evidence".into());
+            }
+            let mut collision = args.clone();
+            collision.transition_to = Some(ReleaseAuthorizationConsumptionV1::SelectedForRun);
+            for destination in [input, &args.out_receipt] {
+                collision.transition_out = Some(destination.clone());
+                if cmd_release_authorization(&collision).is_ok()
+                    || std::fs::read(input)? != before
+                    || args.out_receipt.exists()
+                {
+                    return Err("transition collision was not rejected before writing".into());
+                }
+            }
         }
         Ok(())
     }
