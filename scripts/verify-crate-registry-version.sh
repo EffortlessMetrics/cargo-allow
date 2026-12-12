@@ -40,6 +40,10 @@ jq -se --arg name "$crate" --arg version "$version" '
 ' <<< "$exact" >/dev/null || fail "no exact unyanked $crate $version with a valid checksum"
 
 if [[ "${3:-}" == --latest-stable ]]; then
+  # A contradictory response must not promote a release candidate. A hyphen
+  # in build metadata alone has no effect on the stable channel.
+  [[ "${version%%+*}" != *-* ]] ||
+    fail "$crate $version is not confirmed as the latest stable version"
   package=$(request "$crate")
   jq -se --arg name "$crate" --arg version "$version" '
     length == 1 and (.[0].crate | .id == $name and .max_stable_version == $version)

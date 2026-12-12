@@ -69,6 +69,14 @@ verify=(bash scripts/verify-crate-registry-version.sh allow-core "$workspace_ver
 CASE=exact run_expect_success "exact" "${verify[@]}"
 CASE=exact run_expect_success "stable with a newer prerelease" "${verify[@]}" --latest-stable
 CASE=newer run_expect_success "older exact version" "${verify[@]}"
+for candidate in 0.2.0-rc.1 0.2.0-rc.1+one; do
+  CASE=exact workspace_version="$candidate" run_expect_success "exact $candidate" \
+    bash scripts/verify-crate-registry-version.sh allow-core "$candidate"
+  CASE=exact workspace_version="$candidate" run_expect_failure "contradictory stable designation" \
+    bash scripts/verify-crate-registry-version.sh allow-core "$candidate" --latest-stable
+done
+CASE=exact workspace_version=1.0.0+build-01 run_expect_success "hyphen in build metadata" \
+  bash scripts/verify-crate-registry-version.sh allow-core 1.0.0+build-01 --latest-stable
 for scenario in transport missing denied redirect wrong-name wrong-version yanked non-bool no-yank bad-checksum invalid extra; do
   CASE="$scenario" run_expect_failure "$scenario" "${verify[@]}"
 done
