@@ -20,6 +20,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 import time
 try:
@@ -428,6 +429,80 @@ def package_crate(name: str, version: str) -> tuple[Path, str]:
     return crate_path, sha256_file(crate_path)
 
 
+def packaged_lock(archive: Path, name: str, version: str) -> list[dict[str, Any]]:
+    """Read the packaged lock without extracting files or following links."""
+    expected = f"{name}-{version}/Cargo.lock"
+    try:
+        with tarfile.open(archive, "r:gz") as package:
+            locks = [m for m in package if Path(m.name).name == "Cargo.lock"]
+            if len(locks) != 1 or locks[0].name != expected:
+                fail(f"{name}: expected one packaged {expected}")
+            member = locks[0]
+            if not member.isfile() or not 0 < member.size <= 8 * 1024 * 1024:
+                fail(f"{name}: expected a bounded regular Cargo.lock")
+            handle = package.extractfile(member)
+            if handle is None:
+                fail(f"{name}: unreadable packaged Cargo.lock")
+            with handle:
+                lock = tomllib.load(handle)
+    except (OSError, EOFError, tarfile.TarError, ValueError) as error:
+        fail(f"{name}: invalid packaged Cargo.lock: {error}")
+    packages = lock.get("package")
+    if not isinstance(packages, list) or not all(
+        isinstance(row, dict) and isinstance(row.get("name"), str) for row in packages
+    ):
+        fail(f"{name}: malformed package list in Cargo.lock")
+    subjects = [row for row in packages if row["name"] == name]
+    if len(subjects) != 1 or subjects[0].get("version") != version or "source" in subjects[0]:
+        fail(f"{name}: packaged Cargo.lock belongs to a different subject")
+    return packages
+
+
+def verify_locked_prerequisites(
+    rows: list[dict[str, Any]], packages: dict[str, dict[str, Any]]
+) -> None:
+    """A rebuilt shared archive can have the public name and version but
+    different bytes. Check the locks that downstream Cargo will consume
+    against the same topology pins proven by the registry preflight.
+    """
+    shared = {
+        row["cargo_package_name"]: row for row in rows if row["product_family"] == "shared"
+    }
+    products = {
+        row["cargo_package_name"]: row for row in rows if row["product_family"] == "cargo-allow"
+    }
+    if len(shared) != 3 or "cargo-allow" not in products:
+        fail("missing product or shared prerequisite selection for packaged locks")
+    errors = []
+    for name, product in products.items():
+        version = product["package_version"]
+        path, _ = package_crate(name, version)
+        locked = packaged_lock(path, name, version)
+        required = {
+            dep["name"] for dep in packages[name].get("dependencies", [])
+            if dep.get("kind") != "dev" and dep["name"] in shared
+        }
+        if name == "cargo-allow":
+            required.update(shared)
+        for key, selected in shared.items():
+            found = [row for row in locked if row["name"] == key]
+            if not found and key not in required:
+                continue
+            checksum = canonical_receipt_checksum(
+                selected.get("expected_registry_checksum"), f"{key} registry pin"
+            )
+            if (
+                len(found) != 1
+                or found[0].get("version") != selected["package_version"]
+                or found[0].get("source") != "registry+https://github.com/rust-lang/crates.io-index"
+                or found[0].get("checksum") != checksum.removeprefix(CHECKSUM_PREFIX)
+            ):
+                errors.append(f"{name} -> {key} {selected['package_version']}")
+    if errors:
+        fail("packaged Cargo.lock disagrees with verified registry prerequisites: "
+             + ", ".join(errors) + ". Rebuild and requalify against the selected registry archives.")
+
+
 def shared_registry_preflight(
     rows: list[dict[str, Any]],
     *,
@@ -681,7 +756,7 @@ def main() -> int:
     parser.add_argument(
         "--registry-preflight",
         action="store_true",
-        help="prove cargo-allow shared registry rows and exit without publication",
+        help="verify shared registry rows and packaged dependency locks without publication",
     )
     parser.add_argument(
         "--package-only",
@@ -713,6 +788,8 @@ def main() -> int:
         fail("--package-only cannot be combined with --publish or --registry-preflight")
     if args.registry_preflight and args.mode != "cargo-allow":
         fail("--registry-preflight requires --mode cargo-allow")
+    if args.publish and args.mode == "all":
+        fail("--mode all cannot combine namespace and product publication")
     if bool(args.publication_receipt) != bool(args.publication_receipt_sha256):
         fail("--publication-receipt and --publication-receipt-sha256 are required together")
     if args.publication_receipt is not None:
@@ -818,6 +895,10 @@ def _main_selected(args: argparse.Namespace, invocation: _Invocation) -> int:
             receipt=receipt,
             receipt_path=args.receipt,
         )
+        if args.registry_preflight or args.publish:
+            # Before *any* product dry-run, upload or token lookup, including
+            # recovery. A local lock mismatch is not a publication incident.
+            verify_locked_prerequisites(rows, packages)
         if args.registry_preflight:
             receipt["complete"] = True
             write_receipt(args.receipt, receipt)

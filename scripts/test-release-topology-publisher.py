@@ -16,6 +16,7 @@ import shlex
 import subprocess
 from pathlib import Path
 import sys
+import tarfile
 import tempfile
 import textwrap
 from types import SimpleNamespace
@@ -33,6 +34,46 @@ SPEC.loader.exec_module(PUBLISHER)
 DIGEST = "a" * 64
 CANONICAL = f"sha256:{DIGEST}"
 TOKEN_KEY = "CARGO_REGISTRY_TOKEN"
+
+
+def fixture_archive(row, selected, *, drift=None, lock_mode="valid"):
+    """A real lock entry, including its subject, for the offline Cargo stub."""
+    name = row["cargo_package_name"]
+    version = row["package_version"]
+    if row["product_family"] != "cargo-allow":
+        return name.encode()
+    lock = f'version = 4\n[[package]]\nname = "{name}"\nversion = "{version}"\n'
+    for shared in selected:
+        if shared["product_family"] != "shared" or not shared["candidate_inclusion"]:
+            continue
+        checksum = shared["expected_registry_checksum"].removeprefix("sha256:")
+        key = shared["cargo_package_name"]
+        if name == drift and lock_mode == "absent":
+            continue
+        dep = (
+            f'[[package]]\nname = "{key}"\nversion = "{shared["package_version"]}"\n'
+            f'source = "registry+https://github.com/rust-lang/crates.io-index"\n'
+            f'checksum = "{checksum}"\n'
+        )
+        if name == drift:
+            if lock_mode == "checksum":
+                dep = dep.replace(checksum, "0" * 64)
+            elif lock_mode == "source":
+                dep = dep.replace("github.com", "example.invalid")
+            elif lock_mode == "version":
+                dep = dep.replace(shared["package_version"], "9.0.0")
+            elif lock_mode == "duplicate":
+                dep += dep
+        lock += dep
+    data = lock.encode()
+    out = io.BytesIO()
+    with tarfile.open(fileobj=out, mode="w:gz") as tar:
+        member = tarfile.TarInfo(f"{name}-{version}/Cargo.lock")
+        member.size = len(data)
+        tar.addfile(member, io.BytesIO(data))
+        if lock_mode == "two-locks" and name == drift:
+            tar.addfile(member, io.BytesIO(data))
+    return out.getvalue()
 
 
 class TokenBoundaryEnvironment(Mapping[str, str]):
@@ -81,12 +122,20 @@ def exercise_publisher_token_boundary() -> None:
                 ("conflicting-shared", "cargo-allow", ["--registry-preflight"], "conflict", "shared registry preflight blocked"),
                 ("unavailable-provider", "cargo-allow", ["--registry-preflight"], "unavailable", "fixture provider unavailable"),
                 ("publish-missing-shared", "cargo-allow", ["--publish", "--authorization", "issue:3790"], "missing", "shared registry preflight blocked"),
+                ("combined-upload", "all", ["--publish", "--authorization", "issue:3790"], "exact", "cannot combine namespace and product publication"),
                 ("missing-authorization", "cargo-allow", ["--publish"], "exact", "--authorization is required"),
                 ("invalid-authorization", "cargo-allow", ["--publish", "--authorization", "not a reference"], "exact", "authorization must be a bounded"),
                 ("cargo-dry-run-failure", "cargo-allow", ["--publish", "--authorization", "issue:3790"], "exact", "command failed (1)"),
                 ("missing-token", "cargo-allow", ["--publish", "--authorization", "issue:3790"], "exact", "CARGO_REGISTRY_TOKEN is required"),
                 ("publish", "cargo-allow", ["--publish", "--authorization", "issue:3790"], "exact", None),
             ]
+            for fault in ("checksum", "source", "version", "duplicate", "absent", "two-locks"):
+                refusal = "expected one packaged" if fault == "two-locks" else "Cargo.lock disagrees"
+                for label, flags in (
+                    ("preflight", ["--registry-preflight"]),
+                    ("upload", ["--publish", "--authorization", "issue:3790"]),
+                ):
+                    cases.append((f"drift-{label}-{fault}", "cargo-allow", flags, "exact", refusal))
             for mode in ("shared", "namespace", "all"):
                 for publish in (False, True):
                     cases.append((f"unsupported-preflight-{mode}-{publish}", mode,
@@ -138,7 +187,12 @@ def exercise_publisher_token_boundary() -> None:
                         archives = directory / "target/package"
                         archives.mkdir(parents=True)
                         for row in selected:
-                            (archives / f"{row['cargo_package_name']}-{row['package_version']}.crate").write_bytes(row["cargo_package_name"].encode())
+                            fault = name.split("-", 2)[2] if name.startswith("drift-") else "valid"
+                            data = fixture_archive(
+                                row, selected, drift="allow-diff" if fault == "source" else "cargo-allow",
+                                lock_mode=fault,
+                            ) if mode == "cargo-allow" else row["cargo_package_name"].encode()
+                            (archives / f"{row['cargo_package_name']}-{row['package_version']}.crate").write_bytes(data)
                     elif command[:2] == ["git", "rev-parse"]:
                         output = "a" * 40
                     elif command[:2] == ["cargo", "publish"]:
@@ -160,7 +214,9 @@ def exercise_publisher_token_boundary() -> None:
                         if registry_state == "conflict":
                             return "f" * 64
                         return row["expected_registry_checksum"].removeprefix("sha256:")
-                    return hashlib.sha256(package.encode()).hexdigest() if package in uploaded else None
+                    if package in uploaded:
+                        return PUBLISHER.sha256_file(directory / "target/package" / f"{package}-{_version}.crate")
+                    return None
 
                 PUBLISHER.subprocess = SimpleNamespace(run=process, PIPE=subprocess.PIPE, STDOUT=subprocess.STDOUT)
                 PUBLISHER.registry_checksum = registry
@@ -183,6 +239,11 @@ def exercise_publisher_token_boundary() -> None:
                     assert all(row["state"] == "published_verified" for row in data["rows"])
                 else:
                     assert not uploaded and environment.reads == 0
+                if name.startswith("drift-"):
+                    assert not any(c[:2] == ["cargo", "publish"] for c in commands)
+                    data = json.loads(receipt.read_text(encoding="utf-8"))
+                    assert data["complete"] is False and data["rows"] == []
+                    assert data["incident_state"] == "none" and data["first_irreversible_row"] is None
                 if name in {"missing-token", "cargo-dry-run-failure"}:
                     package_indices = [
                         i for i, command in enumerate(commands)
@@ -330,7 +391,9 @@ def exercise_invocation_boundary() -> None:
                 for row in all_rows:
                     name = row["cargo_package_name"]
                     if name not in excluded:
-                        (destination / f"{name}-{row['package_version']}.crate").write_bytes(name.encode())
+                        (destination / f"{name}-{row['package_version']}.crate").write_bytes(
+                            fixture_archive(row, all_rows)
+                        )
                 return subprocess.CompletedProcess(command, 0, "")
             if command in (["git", "rev-parse", "HEAD^{commit}"], ["git", "rev-parse", "HEAD^{tree}"]):
                 return subprocess.CompletedProcess(command, 0, "a" * 40)
@@ -341,7 +404,7 @@ def exercise_invocation_boundary() -> None:
             row = rows_by_name[name]
             if row["product_family"] == "shared":
                 return row["expected_registry_checksum"].removeprefix("sha256:")
-            return hashlib.sha256(name.encode()).hexdigest()
+            return PUBLISHER.sha256_file(root / "target/package" / f"{name}-{_version}.crate")
 
         def outer_process(command, **kwargs):
             outer_calls.append(list(command))
@@ -1000,6 +1063,7 @@ def exercise_cargo_allow_checksum_equality() -> None:
             "sha256_text",
             "validate_rows",
             "shared_registry_preflight",
+            "packaged_lock",
             "run",
             "_select_tool",
             "wait_for_checksum",
@@ -1007,11 +1071,18 @@ def exercise_cargo_allow_checksum_equality() -> None:
     }
     original_argv = sys.argv
     try:
+        pinned = [dict(row, expected_registry_checksum=CANONICAL) for row in shared_fixture_rows()]
         PUBLISHER.cargo_packages = lambda: {"cargo-allow": {}}
+        PUBLISHER.packaged_lock = lambda _path, _name, _version: [
+            {"name": row["cargo_package_name"], "version": row["package_version"],
+             "source": "registry+https://github.com/rust-lang/crates.io-index", "checksum": DIGEST}
+            for row in pinned
+        ]
         PUBLISHER.git_identity = lambda _kind: DIGEST
         PUBLISHER.load_rows = lambda _path, mode: (
             {"topology_id": "fixture-topology"},
             [
+                *pinned,
                 {
                     "logical_id": "cargo-allow",
                     "cargo_package_name": "cargo-allow",
@@ -1902,7 +1973,7 @@ def exercise_publication_handoff() -> None:
     topology, selected_rows = PUBLISHER.load_rows(topology_path, "cargo-allow")
     package_rows = [row for row in selected_rows if row["product_family"] == "cargo-allow"]
     package_bytes = {
-        row["cargo_package_name"]: f"fixture package {row['cargo_package_name']}\n".encode()
+        row["cargo_package_name"]: fixture_archive(row, selected_rows)
         for row in selected_rows
     }
     digest = lambda data: "sha256:" + hashlib.sha256(data).hexdigest()
@@ -1961,7 +2032,7 @@ def exercise_publication_handoff() -> None:
                 directory = publisher.package_target_dir() / "package"
                 directory.mkdir(parents=True, exist_ok=True)
                 for name in selected:
-                    data = ("fixture package " + name + "\\n").encode()
+                    data = (pathlib.Path("fixture-packages") / name).read_bytes()
                     if name == os.environ.get("CORRUPT_PACKAGE"):
                         data += b"changed"
                     (directory / (name + "-" + packages[name]["version"] + ".crate")).write_bytes(data)
@@ -1981,7 +2052,7 @@ def exercise_publication_handoff() -> None:
                     assert version == row["package_version"]
                     if row["product_family"] == "shared":
                         return row["expected_registry_checksum"].removeprefix("sha256:")
-                    return hashlib.sha256(("fixture package " + name + "\\n").encode()).hexdigest()
+                    return hashlib.sha256((pathlib.Path("fixture-packages") / name).read_bytes()).hexdigest()
                 publisher.registry_checksum = existing_checksum
             sys.argv = command
             raise SystemExit(publisher.main())
@@ -2002,6 +2073,9 @@ def exercise_publication_handoff() -> None:
             shutil.copy2(ROOT / "scripts/release-topology-publisher.py", directory / "scripts")
             shutil.copy2(topology_path, directory / "policy")
             shutil.copy2(ROOT / "Cargo.lock", directory)
+            (directory / "fixture-packages").mkdir()
+            for package_name, content in package_bytes.items():
+                (directory / "fixture-packages" / package_name).write_bytes(content)
             (directory / "scripts/workflow-python.py").write_text(shim, encoding="utf-8")
             evidence = directory / "target/cargo-allow"
             evidence.mkdir(parents=True)

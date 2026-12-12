@@ -6,6 +6,14 @@ publication before the registry token is available. The release still needs
 an independent authority check and a durable record that prevents a second
 run from consuming the same authorization.
 
+**The shared dependencies also block the candidate.** The registry has
+three selected `0.1.0` archives. A workspace build uses local sources for
+the same names and versions. Those sources have changed since publication.
+The candidate calls `apply_single_target_with_target_and_expected_digest`,
+which the published `effortless-repo-edit` lacks. See
+[Checking the packaged locks](#checking-the-packaged-locks) before using
+local install evidence in a freeze decision.
+
 The selected publication path uses a crates.io API token exposed only
 as `CARGO_REGISTRY_TOKEN`. Trusted Publishing remains optional post-release
 hardening.
@@ -51,6 +59,44 @@ the tested revision in the PR. Keep package, isolated install and rollback
 receipts separate. Repeat the [upgrade and rollback journey](../how-to/upgrade-and-rollback-0.1.11-to-0.2.0.md)
 using the published baseline and exact candidate packages. Check the
 restored policy and its gate result as well as the binary version.
+
+## Checking the packaged locks
+
+Run the read-only preflight on the exact candidate with no registry
+credential in the environment. Use a fresh checkout and receipt path.
+
+```bash
+python3 scripts/release-topology-publisher.py \
+  --mode cargo-allow --registry-preflight \
+  --receipt target/cargo-allow/shared-registry-preflight.receipt.json
+```
+
+The registry observation compares three public checksums with the
+[topology](../../policy/product-package-topology-v2.toml). The next check
+opens the product archives and compares the shared dependencies in their
+`Cargo.lock` files to those pins. Require a successful process exit and
+top-level `complete`. Three `already_published_exact` rows alone only
+establish registry state.
+
+The December 12 source walk reproduced a checksum mismatch for the snapshot
+dependency of `allow-diff` and all three dependencies of `cargo-allow`.
+Resolving against the actual public archives also failed to compile with
+`E0432`. The local 13-archive install can pass because it supplies freshly
+packaged local copies. Keep the two results separate.
+
+Before refreezing, reconcile the supplier versions, public checksums,
+dependency requirements and packaged locks. Repeat the locked install with
+the exact public prerequisites and rerun upgrade and rollback. Changing
+an archived lock by hand invalidates the package evidence.
+[Supplier inspection](https://github.com/EffortlessMetrics/cargo-allow/pull/4862)
+can establish the bytes of a proposed successor. Publication and product
+qualification each need their own evidence.
+
+For Linux and Windows smoke coverage, retain the row and harness receipts
+from each platform. The publication job verifies the aggregate shape and
+run binding. Its `verified_platforms` field copies the summarized platforms
+and cannot establish that the job read the underlying rows
+([#4827](https://github.com/EffortlessMetrics/cargo-allow/issues/4827)).
 
 ## Rehearsal receipt output
 
