@@ -1503,16 +1503,6 @@ def exercise_workflow_dispatch(workflow: str | None = None) -> None:
         raise AssertionError("workflow contract requires bash and python3")
     authorize = workflow_run_step(workflow, "Validate release authorization before token access")
     publish = workflow_run_step(workflow, "Publish cargo-allow topology rows in dependency order")
-    context = {
-        "needs.preflight.outputs.version": "0.2.0",
-        "needs.preflight.outputs.tag": "",
-        "needs.preflight.outputs.commit": "a" * 40,
-        "needs.preflight.outputs.tree": "b" * 40,
-        "github.run_id": "4423",
-    }
-    for key, value in context.items():
-        authorize = authorize.replace("${{ " + key + " }}", value)
-    authorize = authorize.replace("${{ needs.preflight.outputs.recovery }}", "${RECOVERY}")
     if re.search(r"\$\{\{", authorize + publish):
         raise AssertionError("workflow contract has an unbound expression")
 
@@ -1521,9 +1511,9 @@ def exercise_workflow_dispatch(workflow: str | None = None) -> None:
         root = Path(temporary)
         # Call absolute tool paths through functions: an executable shebang
         # cannot represent a Bash installation path containing spaces.
-        tool_paths = {"python3": python, "mkdir": shutil.which("mkdir"), "cat": shutil.which("cat")}
+        tool_paths = {"python3": python, "mkdir": shutil.which("mkdir"), "jq": shutil.which("jq")}
         if not all(tool_paths.values()):
-            raise AssertionError("workflow contract requires mkdir and cat")
+            raise AssertionError("workflow contract requires mkdir and jq")
         commands = "\n".join(
             f"{name}() {{ {shlex.quote(Path(path).as_posix())} \"$@\"; }}"
             for name, path in tool_paths.items() if path is not None
@@ -1548,7 +1538,7 @@ def exercise_workflow_dispatch(workflow: str | None = None) -> None:
             )
             env = {
                 "PATH": "",
-                "EVENT": "workflow_dispatch",
+                "EVENT": "workflow_dispatch", "GITHUB_RUN_ID": "4423",
                 "TAG": "",
                 "VERSION": "0.2.0",
                 "COMMIT": "a" * 40,
@@ -1580,6 +1570,7 @@ def exercise_workflow_dispatch(workflow: str | None = None) -> None:
             identity = json.loads((directory / "target/cargo-allow/release-operation-identity.json").read_text())
             assert identity["commit"] == "a" * 40 and identity["tree"] == "b" * 40
             assert identity["version"] == "0.2.0" and identity["authorization_digest"] == ""
+            assert identity["workflow_run_id"] == 4423 and identity["tag"] == ""
             assert identity["recovery"] is (recovery == "true")
             outputs = dict(line.split("=", 1) for line in (directory / "outputs").read_text().splitlines())
             assert outputs["valid"] == "false" and outputs["authorization_digest"] == ""
@@ -1634,15 +1625,6 @@ def exercise_authorization_source() -> None:
     """Exercise the tag consumer with local observations and no provider or credentials."""
     workflow = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
     script = workflow_run_step(workflow, "Validate release authorization before token access")
-    for key, value in {
-        "needs.preflight.outputs.version": "0.2.0",
-        "needs.preflight.outputs.tag": "v0.2.0",
-        "needs.preflight.outputs.commit": "a" * 40,
-        "needs.preflight.outputs.tree": "b" * 40,
-        "needs.preflight.outputs.recovery": "false",
-        "github.run_id": "77",
-    }.items():
-        script = script.replace("${{ " + key + " }}", value)
     assert "${{" not in script
     bash = shutil.which("bash")
     assert bash, "release authorization controls require bash"
@@ -1715,7 +1697,7 @@ cargo() {
                 cwd=directory, text=True, capture_output=True, timeout=10,
                 env={
                     "PATH": "", "GITHUB_REPOSITORY": "fixture/repository", "GITHUB_REPOSITORY_ID": "42",
-                    "GITHUB_OUTPUT": str(output), "RECOVERY": "false",
+                    "GITHUB_OUTPUT": output.as_posix(), "GITHUB_RUN_ID": "77", "RECOVERY": "false",
                     "EVENT": "workflow_dispatch" if name == "dispatch-only" else "push",
                     "VERSION": "0.2.0", "TAG": "v0.2.0", "COMMIT": "a" * 40, "TREE": "b" * 40,
                     "DIGEST": CANONICAL, "COMPILED": compiled, "MESSAGE": message,
@@ -1738,6 +1720,74 @@ cargo() {
             else:
                 assert not (directory / "target/cargo-allow/authorization/authorization.json").exists(), name
     print(f"release workflow authorization source: {len(scenarios)} scenarios passed")
+
+
+def exercise_workflow_receipts() -> None:
+    """Opaque ref names stay data. Decode the actual workflow's JSON, including typed fields."""
+    workflow = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+    for checkout in workflow.split("      - uses: actions/checkout@")[1:]:
+        assert "persist-credentials: false" in checkout.split("\n      - ", 1)[0]
+    bash = shutil.which("bash")
+    assert bash
+    commands = ""
+    for tool in ("jq", "mkdir"):
+        path = shutil.which(tool)
+        assert path, f"missing {tool}"
+        commands += f'{tool}() {{ {shlex.quote(Path(path).as_posix())} "$@"; }}\n'
+    for event, recovery in (("workflow_dispatch", False), ("workflow_dispatch", True), ("push", False)):
+        tag = "" if event == "workflow_dispatch" and not recovery else "v0.2.0"
+        ref = tag if event == "push" else 'review/candidate-"A"&$literal'
+        ctx = {
+            "github.event_name": event, "inputs.publish_recovery": recovery,
+            "matrix.os": "windows-latest", "steps.registry_token.outputs.source": "fixture",
+            "needs.preflight.outputs.version": "0.2.0", "needs.preflight.outputs.tag": tag,
+            "needs.preflight.outputs.commit": "a" * 40, "needs.preflight.outputs.tree": "b" * 40,
+            "needs.preflight.outputs.recovery": str(recovery).lower(),
+            "needs.preflight.outputs.authorization": "issue:77" if recovery else "",
+            "needs.preflight.outputs.recovery_receipt_run_id": "77" if recovery else "",
+            "needs.authorize.outputs.authorization_digest": CANONICAL if event == "push" else "",
+        }
+        for name in ("publish", "install-smoke"):
+            step = f"Record {name} receipt"
+            script = workflow_run_step(workflow, step)
+            assert "${{" not in script
+            block = workflow.split(f"      - name: {step}\n", 1)[1].split("        run: |", 1)[0]
+            env = {
+                "PATH": "", "GITHUB_EVENT_NAME": event, "GITHUB_REF_NAME": ref,
+                "GITHUB_SHA": "c" * 40, "GITHUB_RUN_ID": "991",
+            }
+            if os.name == "nt" and "SYSTEMROOT" in os.environ:
+                env["SYSTEMROOT"] = os.environ["SYSTEMROOT"]
+            if name == "install-smoke":
+                env["RELEASE_VERSION"] = "0.2.0"
+            for key, expr in re.findall(r"^          (\w+): \$\{\{ (.+) \}\}$", block, re.MULTILINE):
+                val = workflow_expression(expr, ctx, {})
+                env[key] = str(val).lower() if isinstance(val, bool) else val
+            with tempfile.TemporaryDirectory(prefix="release-receipt-") as tmp:
+                result = subprocess.run(
+                    [bash, "--noprofile", "--norc", "-c", commands + script],
+                    cwd=tmp, env=env, text=True, capture_output=True, timeout=10,
+                )
+                assert result.returncode == 0, result
+                path = Path(tmp) / f"target/cargo-allow/release-{name}.receipt.json"
+                receipt = json.loads(path.read_text(encoding="utf-8"))
+                expected = {
+                    "event": event, "ref": ref, "sha": "c" * 40,
+                    "version": "0.2.0", "workflow_run_id": 991,
+                }
+                if name == "publish":
+                    expected.update(
+                        tag=tag, candidate_commit="a" * 40, candidate_tree="b" * 40,
+                        authorization="issue:77" if recovery else "",
+                        authorization_digest=CANONICAL if event == "push" else "",
+                        recovery_receipt_run_id="77" if recovery else "", auth="fixture",
+                        recovery=recovery, dry_run=event == "workflow_dispatch" and not recovery,
+                    )
+                    assert type(receipt["recovery"]) is bool and type(receipt["dry_run"]) is bool
+                else:
+                    expected["os"] = "windows-latest"
+                assert receipt == expected, (receipt, expected)
+    print("workflow JSON receipts: 6 scenarios passed")
 
 
 def exercise_binary_tree_lookup() -> None:
@@ -2371,6 +2421,7 @@ def main() -> None:
     exercise_workflow_token_boundary()
     exercise_workflow_dispatch()
     exercise_authorization_source()
+    exercise_workflow_receipts()
     exercise_binary_tree_lookup()
     exercise_package_artifact_directory()
     exercise_main_receipt_shapes()
