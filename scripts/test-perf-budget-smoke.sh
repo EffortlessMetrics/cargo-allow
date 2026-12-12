@@ -1244,6 +1244,7 @@ import hashlib
 import json
 import os
 import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -1325,6 +1326,111 @@ def command_artifacts():
 
 def encoded(value):
     return (json.dumps(value, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+
+
+class WhyProbeControls(unittest.TestCase):
+    def test_fixture_isolates_setup_and_timed_command(self):
+        row = script.split('log "measuring targeted why"\n', 1)[1].split('log "measuring worklist"', 1)[0]
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for subdir in ("scripts", "policy"):
+                (root / subdir).mkdir()
+            (root / "policy/allow.toml").touch()
+            (root / "scripts/seed.sh").touch()
+            setup_env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+            setup_env.update(HOME=str(root), GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
+            for args in (["init", "-q"], ["add", "policy", "scripts"],
+                         ["-c", "user.name=perf", "-c", "user.email=perf@example.invalid",
+                          "commit", "-qm", "fixture"]):
+                subprocess.run(["git", *args], cwd=root, env=setup_env, check=True)
+            config, index = root / ".git/config", root / ".git/index"
+            external = root / "outside.index"
+            external.write_bytes(index.read_bytes())
+            before = {path: path.read_bytes() for path in (config, index, external)}
+            # Check the same boundary at clone, add and CLI dispatch. Stop before
+            # invoking real Git if any caller selectors or benign markers survive.
+            tools = root / "tools"
+            tools.mkdir()
+            guard = """set -eu
+[[ -z ${GIT_DIR+x} && -z ${GIT_WORK_TREE+x} && -z ${GIT_INDEX_FILE+x} ]]
+[[ -z ${GIT_COMMON_DIR+x} && -z ${GIT_OBJECT_DIRECTORY+x} && -z ${GIT_ALTERNATE_OBJECT_DIRECTORIES+x} ]]
+[[ -z ${GIT_PERF_MARKER+x} && -z ${PERF_CALLER_MARKER+x} ]]
+[[ $GIT_CONFIG_NOSYSTEM == 1 && $GIT_CONFIG_GLOBAL == /dev/null ]]
+[[ $GIT_TERMINAL_PROMPT == 0 && $GIT_OPTIONAL_LOCKS == 0 ]]
+[[ -d $HOME && $CARGO_HOME == "$HOME/cargo" && -d $CARGO_HOME ]]
+"""
+            trace = root / "dispatch"
+            guard += 'echo "$1 $HOME" >> ' + shlex.quote(str(trace)) + '\n'
+            git = tools / "git"
+            git.write_text("#!/usr/bin/env bash\n" + guard + "exec " + shlex.quote(shutil.which("git"))
+                           + ' "$@"\n', encoding="utf-8")
+            git.chmod(0o755)
+            # A selected executable can depend on a launcher outside Git's
+            # directory, a library search path and explicit product settings.
+            runtime = root / "runtime tools"
+            runtime.mkdir()
+            launcher = runtime / "perf-why-launcher"
+            launcher.write_text("""#!/bin/sh
+set -eu
+[ "$LD_LIBRARY_PATH" = "$PWD/runtime tools" ]
+[ "$CARGO_ALLOW_REDACT_IDENTITY" = 1 ]
+[ "$CARGO_ALLOW_QUIET" = 1 ]
+exec bash "$@"
+""", encoding="utf-8")
+            launcher.chmod(0o755)
+            child = root / "child.sh"
+            child.write_text("#!/usr/bin/env perf-why-launcher\n" + guard + """
+[[ $HOME == "${3%/*}/why-home" ]]
+[[ $(git -C "$3" diff --cached --name-status) == $'A\t'"$7" ]]
+[[ $(git -C "$3" diff --name-status) == $'M\tpolicy/allow.toml' ]]
+grep -Fxq 'expires = "9999-12-31"' "$3/policy/allow.toml"
+echo 'fixture Git isolation verified' >&2
+exit 17
+""", encoding="utf-8")
+            child.chmod(0o755)
+            harness = root / "scripts/probe.sh"
+            harness.write_text(bootstrap + measurement + row, encoding="utf-8")
+            result = subprocess.run(["bash", str(harness)], cwd=root, capture_output=True, text=True,
+                                    env={**setup_env, "CARGO_ALLOW_BIN": str(child),
+                                         "PATH": os.pathsep.join((str(tools), str(runtime), setup_env["PATH"])),
+                                         "LD_LIBRARY_PATH": str(runtime),
+                                         "CARGO_ALLOW_REDACT_IDENTITY": "1", "CARGO_ALLOW_QUIET": "1",
+                                         "GIT_PERF_MARKER": "caller", "PERF_CALLER_MARKER": "caller",
+                                         "GIT_COMMON_DIR": "marker", "GIT_OBJECT_DIRECTORY": "marker",
+                                         "GIT_ALTERNATE_OBJECT_DIRECTORIES": "marker",
+                                         "GIT_DIR": str(root / ".git"), "GIT_WORK_TREE": str(root),
+                                         "GIT_INDEX_FILE": str(external), "OUTPUT_DIR": str(root / "out")})
+            for path, original in before.items():
+                self.assertEqual(path.read_bytes(), original, str(path))
+            self.assertEqual(result.returncode, 1, result.stderr)
+            self.assertIn("fixture Git isolation verified", result.stderr)
+            self.assertIn("why_fast_path command failed (exit 17)", result.stderr)
+            calls = [line.split(" ", 1) for line in trace.read_text().splitlines()]
+            self.assertEqual([command for command, _ in calls], ["clone", "-C", "why", "-C", "-C"])
+            self.assertEqual(len({home for _, home in calls}), 1)
+
+    def test_binds_both_statuses_and_the_target(self):
+        probe = "scripts/perf-why-release-probe.sh"
+        valid = {"evaluation": {"scope": "full_fallback"},
+                 "finding": {"status": "matched", "kind": "non_rust_file", "family": "release_script",
+                             "path": probe, "line": 1},
+                 "outcome": {"status": "matched", "allow_id": "perf-why-probe"}}
+        with tempfile.TemporaryDirectory() as directory:
+            artifact = Path(directory) / "why.json"
+            validator = script.split("validate_why_probe() {", 1)[1].split("\n}", 1)[0]
+            command = 'py_path() { echo "$1"; }\nvalidate() {' + validator + '\n}\nvalidate "$1" "$2"'
+            for section, field, value in ((None, None, None), ("finding", "status", "review_due"),
+                                          ("outcome", "status", "review_due"), ("outcome", "allow_id", "other"),
+                                          ("finding", "path", "other.sh"), ("finding", "line", True),
+                                          ("finding", "line", 1.0), ("evaluation", "scope", "scoped")):
+                with self.subTest(section=section, field=field):
+                    report = copy.deepcopy(valid)
+                    if section:
+                        report[section][field] = value
+                    artifact.write_text(json.dumps(report), encoding="utf-8")
+                    result = subprocess.run(["bash", "-c", command, "bash", str(artifact), probe],
+                                            env={**os.environ, "py": sys.executable})
+                    self.assertEqual(result.returncode, int(section is not None))
 
 
 class FullCheckJsonControls(unittest.TestCase):
