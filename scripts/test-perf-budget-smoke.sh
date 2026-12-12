@@ -1244,6 +1244,7 @@ import hashlib
 import json
 import os
 import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -1328,7 +1329,7 @@ def encoded(value):
 
 
 class WhyProbeControls(unittest.TestCase):
-    def test_fixture_uses_its_own_git_index_and_worktree(self):
+    def test_fixture_isolates_setup_and_timed_command(self):
         row = script.split('log "measuring targeted why"\n', 1)[1].split('log "measuring worklist"', 1)[0]
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -1336,21 +1337,39 @@ class WhyProbeControls(unittest.TestCase):
                 (root / subdir).mkdir()
             (root / "policy/allow.toml").touch()
             (root / "scripts/seed.sh").touch()
-            setup_env = os.environ.copy()
-            for key in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"):
-                setup_env.pop(key, None)
+            setup_env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+            setup_env.update(HOME=str(root), GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
             for args in (["init", "-q"], ["add", "policy", "scripts"],
                          ["-c", "user.name=perf", "-c", "user.email=perf@example.invalid",
                           "commit", "-qm", "fixture"]):
                 subprocess.run(["git", *args], cwd=root, env=setup_env, check=True)
+            config, index = root / ".git/config", root / ".git/index"
             external = root / "outside.index"
-            before = (root / ".git/index").read_bytes()
-            external.write_bytes(before)
-            child = root / "child.sh"
-            child.write_text("""#!/usr/bin/env bash
+            external.write_bytes(index.read_bytes())
+            before = {path: path.read_bytes() for path in (config, index, external)}
+            # Check the same boundary at clone, add and CLI dispatch. Stop before
+            # invoking real Git if any caller selectors or benign markers survive.
+            tools = root / "tools"
+            tools.mkdir()
+            guard = """#!/usr/bin/env bash
 set -eu
 [[ -z ${GIT_DIR+x} && -z ${GIT_WORK_TREE+x} && -z ${GIT_INDEX_FILE+x} ]]
-git -C "$3" ls-files --error-unmatch -- "$7" >/dev/null
+[[ -z ${GIT_COMMON_DIR+x} && -z ${GIT_OBJECT_DIRECTORY+x} && -z ${GIT_ALTERNATE_OBJECT_DIRECTORIES+x} ]]
+[[ -z ${GIT_PERF_MARKER+x} && -z ${PERF_CALLER_MARKER+x} ]]
+[[ $GIT_CONFIG_NOSYSTEM == 1 && $GIT_CONFIG_GLOBAL == /dev/null ]]
+[[ $GIT_TERMINAL_PROMPT == 0 && $GIT_OPTIONAL_LOCKS == 0 ]]
+[[ -d $HOME && $CARGO_HOME == "$HOME/cargo" && -d $CARGO_HOME ]]
+"""
+            trace = root / "dispatch"
+            guard += 'echo "$1 $HOME" >> ' + shlex.quote(str(trace)) + '\n'
+            git = tools / "git"
+            git.write_text(guard + "exec " + shlex.quote(shutil.which("git")) + ' "$@"\n', encoding="utf-8")
+            git.chmod(0o755)
+            child = root / "child.sh"
+            child.write_text(guard + """
+[[ $HOME == "${3%/*}/why-home" ]]
+[[ $(git -C "$3" diff --cached --name-status) == $'A\t'"$7" ]]
+[[ $(git -C "$3" diff --name-status) == $'M\tpolicy/allow.toml' ]]
 grep -Fxq 'expires = "9999-12-31"' "$3/policy/allow.toml"
 echo 'fixture Git isolation verified' >&2
 exit 17
@@ -1359,13 +1378,21 @@ exit 17
             harness = root / "scripts/probe.sh"
             harness.write_text(bootstrap + measurement + row, encoding="utf-8")
             result = subprocess.run(["bash", str(harness)], cwd=root, capture_output=True, text=True,
-                                    env={**os.environ, "CARGO_ALLOW_BIN": str(child),
+                                    env={**setup_env, "CARGO_ALLOW_BIN": str(child),
+                                         "PATH": str(tools) + os.pathsep + setup_env["PATH"],
+                                         "GIT_PERF_MARKER": "caller", "PERF_CALLER_MARKER": "caller",
+                                         "GIT_COMMON_DIR": "marker", "GIT_OBJECT_DIRECTORY": "marker",
+                                         "GIT_ALTERNATE_OBJECT_DIRECTORIES": "marker",
                                          "GIT_DIR": str(root / ".git"), "GIT_WORK_TREE": str(root),
                                          "GIT_INDEX_FILE": str(external), "OUTPUT_DIR": str(root / "out")})
-            self.assertEqual(external.read_bytes(), before)
+            for path, original in before.items():
+                self.assertEqual(path.read_bytes(), original, str(path))
             self.assertEqual(result.returncode, 1, result.stderr)
             self.assertIn("fixture Git isolation verified", result.stderr)
             self.assertIn("why_fast_path command failed (exit 17)", result.stderr)
+            calls = [line.split(" ", 1) for line in trace.read_text().splitlines()]
+            self.assertEqual([command for command, _ in calls], ["clone", "-C", "why", "-C", "-C"])
+            self.assertEqual(len({home for _, home in calls}), 1)
 
     def test_binds_both_statuses_and_the_target(self):
         probe = "scripts/perf-why-release-probe.sh"

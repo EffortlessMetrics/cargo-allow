@@ -136,7 +136,7 @@ compare_semantic_json() {
 }
 
 why_fixture_command() {
-  env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE "$@"
+  env -i "${why_env[@]}" "$@"
 }
 
 validate_why_probe() {
@@ -975,6 +975,22 @@ measure_full_check_family
 log "measuring targeted why"
 why_root="${run_dir}/why-fixture"
 why_probe="scripts/perf-why-release-probe.sh"
+# Give setup and the timed CLI (including its Git children) the same private
+# home and selected Git. Build the environment before starting the timer.
+why_home="${run_dir}/why-home"
+mkdir -p "${why_home}/cargo"
+why_git="$(type -P git)" || fail "why fixture requires Git"
+[[ "${why_git}" == /* ]] || why_git="${ROOT}/${why_git}"
+why_env=(
+  "PATH=${why_git%/*}:/usr/bin:/bin"
+  "HOME=${why_home}" "USERPROFILE=${why_home}" "CARGO_HOME=${why_home}/cargo"
+  GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+  GIT_TERMINAL_PROMPT=0 GIT_OPTIONAL_LOCKS=0
+  LANG=C LC_ALL=C NO_COLOR=1
+)
+if command -v cygpath >/dev/null 2>&1; then
+  why_env+=("SYSTEMROOT=${SYSTEMROOT:-C:\\Windows}" "TEMP=${why_home}" "TMP=${why_home}")
+fi
 why_fixture_command git clone --shared --quiet "${ROOT}" "${why_root}" ||
   fail "why fixture clone failed"
 [[ ! -e "${why_root}/${why_probe}" ]] || fail "why fixture path already exists"

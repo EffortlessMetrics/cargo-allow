@@ -33,9 +33,11 @@ Schema validation.
 
 The `why_fast_path` sample queries a matched release script at line 1.
 Its selector glob requires `full_fallback` evaluation, as in the historical
-sample. A disposable clone adds one tracked script and one allowance to the
-measured commit. On #4859 at `cb008530`, that gives 2,646 tracked files and
-1,162 allowances. The receipt's repository counts describe the source checkout.
+sample. In a disposable clone, the harness stages `scripts/perf-why-release-probe.sh`
+and leaves a synthetic allowance in `policy/allow.toml` as an unstaged working-tree
+edit. Neither change is in the measured `HEAD`. Setup and the timed command use
+the same isolated environment. The receipt's repository counts describe the
+source checkout.
 The fixture allowance expires on 9999-12-31 and remains active on that day.
 Clone and fixture setup are outside the timer. Earlier receipts measured the
 live release-install allowance on a warmed checkout. Timings from the fresh
