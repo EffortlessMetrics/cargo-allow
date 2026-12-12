@@ -562,6 +562,8 @@ impl<'a> Default for InventoryContext<'a> {
 
 #[derive(Debug, Clone, Copy, Default)]
 pub struct ReportContext<'a> {
+    /// Source entry and key names omitted by legacy policy mapping.
+    pub legacy_compatibility: Option<&'a crate::LegacyCompatibility>,
     /// Terminal styling for human output. Defaults to
     /// [`Style::PLAIN`](crate::style::Style::PLAIN).
     ///
@@ -664,6 +666,16 @@ impl Default for DiffAnalysisContext<'static> {
 }
 
 impl<'a> ReportContext<'a> {
+    /// Only check and audit can evaluate a legacy policy. A reused
+    /// context must still produce a schema-valid diff report.
+    pub(crate) fn legacy_compatibility_for(
+        &self,
+        command: &str,
+    ) -> Option<&'a crate::LegacyCompatibility> {
+        self.legacy_compatibility
+            .filter(|_| matches!(command, REPORT_COMMAND_AUDIT | REPORT_COMMAND_CHECK))
+    }
+
     pub const fn source_syntax(
         inventory_source: &'a str,
         source_tree_root: Option<&'a str>,
@@ -674,6 +686,7 @@ impl<'a> ReportContext<'a> {
             // Plain by default: a context built here is not yet known to be
             // headed for an interactive terminal.
             style: crate::style::Style::PLAIN,
+            legacy_compatibility: None,
             inventory: InventoryContext::source_syntax(
                 inventory_source,
                 source_tree_root,

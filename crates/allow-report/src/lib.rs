@@ -669,6 +669,7 @@ pub use summary::{
 pub use why::{render_why_json, render_why_json_with_result_class, render_why_target_scan_json};
 pub use worklist::{render_worklist_human, render_worklist_human_styled, render_worklist_json};
 
+pub use non_rust::LegacyCompatibility;
 pub(crate) use non_rust::{FilePosture, non_rust_file_rows};
 pub(crate) use source_inventory::{
     render_source_inventory_html, render_source_inventory_human, render_source_inventory_json,

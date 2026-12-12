@@ -1,11 +1,115 @@
 use allow_core::{Finding, FindingKind, MatchOutcome, MatchStatus, normalize_path};
 use std::collections::BTreeMap;
 
-use crate::style::Style;
+use crate::style::{Style, sanitize_terminal_text};
 use crate::text::markdown_cell;
 
 const HUMAN_FILE_ROW_LIMIT: usize = 20;
 const MARKDOWN_FILE_ROW_LIMIT: usize = 30;
+
+/// Names omitted by a legacy read. No policy values or mapping assumptions
+/// cross this boundary. Empty disclosures are absent from the report.
+#[derive(Debug, serde::Serialize)]
+pub struct LegacyCompatibility {
+    affected_entries: usize,
+    unmapped_fields: Vec<UnmappedField>,
+}
+
+#[derive(Debug, PartialEq, Eq, PartialOrd, Ord, serde::Serialize)]
+struct UnmappedField {
+    entry_id: String,
+    field: String,
+}
+
+impl LegacyCompatibility {
+    /// Build a stable report with one row per source entry and field name.
+    pub fn from_unmapped_fields(
+        fields: impl IntoIterator<Item = (String, String)>,
+    ) -> Option<Self> {
+        let mut unmapped_fields = fields
+            .into_iter()
+            .map(|(entry_id, field)| UnmappedField { entry_id, field })
+            .collect::<Vec<_>>();
+        if unmapped_fields.is_empty() {
+            return None;
+        }
+        unmapped_fields.sort_unstable();
+        unmapped_fields.dedup();
+        let affected_entries = unmapped_fields
+            .chunk_by(|left, right| left.entry_id == right.entry_id)
+            .count();
+        Some(Self {
+            affected_entries,
+            unmapped_fields,
+        })
+    }
+
+    fn heading(&self) -> String {
+        let noun = if self.affected_entries == 1 {
+            "entry"
+        } else {
+            "entries"
+        };
+        format!(
+            "Unmapped legacy fields ({} affected {noun})",
+            self.affected_entries
+        )
+    }
+
+    pub(crate) fn push_human(&self, out: &mut String) {
+        out.push_str(&format!("\n{}\n  Entry ID | Field\n", self.heading()));
+        for row in &self.unmapped_fields {
+            out.push_str(&format!(
+                "  {} | {}\n",
+                sanitize_terminal_text(&row.entry_id),
+                sanitize_terminal_text(&row.field),
+            ));
+        }
+    }
+
+    pub(crate) fn push_markdown(&self, out: &mut String) {
+        out.push_str(&format!(
+            "\n## {}\n\n| Entry ID | Field |\n|---|---|\n",
+            self.heading()
+        ));
+        for row in &self.unmapped_fields {
+            out.push_str(&format!(
+                "| {} | {} |\n",
+                legacy_markdown_cell(&row.entry_id),
+                legacy_markdown_cell(&row.field)
+            ));
+        }
+    }
+
+    pub(crate) fn push_html(&self, out: &mut String) {
+        out.push_str(&format!("<h2>{}</h2>\n", self.heading()));
+        out.push_str("<table><thead><tr><th>Entry ID</th><th>Field</th></tr></thead><tbody>\n");
+        for row in &self.unmapped_fields {
+            out.push_str(&format!(
+                "<tr><td><code>{}</code></td><td><code>{}</code></td></tr>\n",
+                crate::text::html_escape(&sanitize_terminal_text(&row.entry_id)),
+                crate::text::html_escape(&sanitize_terminal_text(&row.field)),
+            ));
+        }
+        out.push_str("</tbody></table>\n");
+    }
+}
+
+/// A quoted TOML key can contain line breaks, pipes or backticks. A Markdown
+/// code span ends at a matching backtick run even after a backslash.
+fn legacy_markdown_cell(name: &str) -> String {
+    let text = sanitize_terminal_text(name).replace('|', "\\|");
+    if !text.contains('`') {
+        return format!("`{text}`");
+    }
+    let longest = text
+        .split(|ch| ch != '`')
+        .map(str::len)
+        .max()
+        .unwrap_or_default();
+    let fence = "`".repeat(longest + 1);
+    format!("{fence} {text} {fence}")
+}
 
 #[derive(Debug, Default)]
 pub(crate) struct FilePosture {
@@ -239,6 +343,48 @@ mod tests {
     use super::*;
     use allow_core::{Span, StructuralIdentity};
     use std::path::PathBuf;
+
+    #[test]
+    fn legacy_compatibility_is_absent_when_a_context_is_reused_for_diff() {
+        let legacy =
+            LegacyCompatibility::from_unmapped_fields([("entry".into(), "legacy_key".into())]);
+        let context = crate::ReportContext {
+            legacy_compatibility: legacy.as_ref(),
+            ..Default::default()
+        };
+        for render in [
+            crate::render_json_with_context,
+            crate::render_sarif_with_context,
+            crate::render_human_with_context,
+            crate::render_html_with_context,
+            crate::render_markdown_with_context,
+        ] {
+            assert!(render("audit", &[], &[], false, context).contains("legacy_key"));
+            assert!(!render("diff", &[], &[], false, context).contains("legacy_key"));
+        }
+    }
+
+    #[test]
+    fn legacy_compatibility_keeps_each_key_in_one_safe_row() -> Result<(), &'static str> {
+        let key = "name|``\n<tag>\x1b";
+        let legacy = LegacyCompatibility::from_unmapped_fields([
+            ("entry".into(), key.into()),
+            ("entry".into(), key.into()),
+        ])
+        .ok_or("missing disclosure")?;
+        assert_eq!(legacy.affected_entries, 1);
+        assert_eq!(legacy.unmapped_fields.len(), 1);
+        let mut out = String::new();
+        legacy.push_human(&mut out);
+        assert!(out.contains("entry | name|``\\n<tag>") && !out.contains('\x1b'));
+        out.clear();
+        legacy.push_markdown(&mut out);
+        assert!(out.contains("| `entry` | ``` name\\|``\\n<tag>") && !out.contains('\x1b'));
+        out.clear();
+        legacy.push_html(&mut out);
+        assert!(out.contains("&lt;tag&gt;") && !out.contains('\x1b'));
+        Ok(())
+    }
 
     #[test]
     fn render_non_rust_human_reports_file_inventory_and_rows() {
