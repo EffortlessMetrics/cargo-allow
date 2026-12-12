@@ -148,6 +148,10 @@ the frozen-candidate evidence tracked in [#2485].
 
 ## 4. Rollback Journey
 
+Switching binaries alone can leave a policy that `0.1.11` cannot load.
+Even a new starter ledger can contain [unsupported requirement keys](../products/cargo-allow/compatibility.md#restoring-a-0111-ledger).
+Keep the original ledger until you have compared the restored check result.
+
 1. Verify the retained binary with `check_version "$baseline_bin" 0.1.11`.
    If you must reinstall it, select the exact published `0.1.11` from crates.io
    in a separate install root and set `baseline_bin` to the resulting absolute
