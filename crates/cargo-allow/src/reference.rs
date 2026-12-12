@@ -78,6 +78,8 @@ struct ArgumentReference {
     id: String,
     short: Option<String>,
     long: Option<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    long_aliases: Vec<String>,
     help: Option<String>,
     required: bool,
     value_names: Vec<String>,
@@ -287,6 +289,12 @@ fn collect_arguments(command: &Command) -> Vec<ArgumentReference> {
             id: argument.get_id().to_string(),
             short: argument.get_short().map(|short| short.to_string()),
             long: argument.get_long().map(str::to_owned),
+            long_aliases: argument
+                .get_visible_aliases()
+                .unwrap_or_default()
+                .into_iter()
+                .map(str::to_owned)
+                .collect(),
             help: argument.get_help().map(ToString::to_string),
             required: argument.is_required_set(),
             value_names: argument
@@ -427,6 +435,13 @@ fn render_man_command(out: &mut String, command: &CommandReference) {
         details.push_str(&operator.description());
         details.push(' ');
     }
+    for arg in command
+        .arguments
+        .iter()
+        .filter(|arg| !arg.long_aliases.is_empty())
+    {
+        details.push_str(&format!("Equivalent options {}. ", argument_names(arg)));
+    }
     details.push_str(&command.usage);
     out.push_str(&format!("{}\n", roff_text(&details)));
     for child in &command.commands {
@@ -562,12 +577,17 @@ fn render_command_markdown(
 }
 
 fn argument_names(argument: &ArgumentReference) -> String {
-    match (&argument.short, &argument.long) {
+    let mut names = match (&argument.short, &argument.long) {
         (Some(short), Some(long)) => format!("-{short}, --{long}"),
         (Some(short), None) => format!("-{short}"),
         (None, Some(long)) => format!("--{long}"),
         (None, None) => argument.id.clone(),
+    };
+    for alias in &argument.long_aliases {
+        names.push_str(", --");
+        names.push_str(alias);
     }
+    names
 }
 
 fn markdown_text(value: &str) -> String {
@@ -621,6 +641,19 @@ mod tests {
             assert!(!text.contains("extraction-parity"));
             assert!(!text.contains("release-identity"));
         }
+        let output = reference
+            .commands
+            .iter()
+            .find(|cmd| cmd.name == "migrate")
+            .and_then(|cmd| {
+                cmd.arguments
+                    .iter()
+                    .find(|arg| arg.long.as_deref() == Some("output"))
+            })
+            .ok_or("missing migration output option")?;
+        assert_eq!(output.long_aliases, ["out"]);
+        assert!(markdown.contains("--output, --out"));
+        assert!(man.contains(&roff_text("--output, --out")));
         for (index, command) in reference.commands.iter().enumerate() {
             if command.name == "help" {
                 assert!(command.operator.is_none());
@@ -628,7 +661,9 @@ mod tests {
             }
             let operator =
                 operator_help::info(&command.name).ok_or_else(|| command.path.clone())?;
-            let row = &json["commands"][index]["operator"];
+            let row = json
+                .pointer(&format!("/commands/{index}/operator"))
+                .ok_or_else(|| command.path.clone())?;
             assert_eq!(row["group"], operator.group);
             assert_eq!(row["maturity"], operator.maturity);
             assert_eq!(row["write_posture"], operator.write_posture);

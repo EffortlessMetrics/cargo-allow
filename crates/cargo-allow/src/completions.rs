@@ -174,6 +174,14 @@ mod tests {
         ] {
             let script = render_completions(shell)
                 .unwrap_or_else(|err| std::panic::panic_any(format!("{shell}: {err}")));
+            let has_alias = if shell == Shell::Fish {
+                script.contains("-l out ")
+            } else {
+                script
+                    .split(|c: char| c.is_whitespace() || "'=,)".contains(c))
+                    .any(|token| token == "--out")
+            };
+            assert!(has_alias, "{shell} missing migration --out alias");
             for cmd in cli.get_subcommands().filter(|cmd| !cmd.is_hide_set()) {
                 let subcommand = cmd.get_name();
                 assert!(
