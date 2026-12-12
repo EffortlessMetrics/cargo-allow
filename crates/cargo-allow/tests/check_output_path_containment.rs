@@ -846,11 +846,26 @@ fn executable_cannot_be_its_own_identity_report() -> Result<(), Box<dyn std::err
     let executable = root.join(format!("copy{}", std::env::consts::EXE_SUFFIX));
     let original = env!("CARGO_BIN_EXE_cargo-allow");
     let size = fs::copy(original, &executable)?;
-    let output = Command::new(&executable)
+    let mut command = Command::new(&executable);
+    command
         .current_dir(&root)
         .args(["tool", "identity", "--format", "json", "--output"])
-        .arg(&executable)
-        .output()?;
+        .arg(&executable);
+    // A concurrent fork can inherit the writable descriptor during copy
+    // until exec closes it. Retry only a refused launch of the fresh copy.
+    // Once the CLI starts there is exactly one attempt at the report.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    let output = loop {
+        match command.output() {
+            Err(error)
+                if error.kind() == std::io::ErrorKind::ExecutableFileBusy
+                    && std::time::Instant::now() < deadline =>
+            {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            result => break result?,
+        }
+    };
     assert!(
         !output.status.success()
             && String::from_utf8_lossy(&output.stderr).contains("running executable"),
