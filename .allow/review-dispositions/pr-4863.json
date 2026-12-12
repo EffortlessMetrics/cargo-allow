@@ -1,0 +1,45 @@
+{
+  "schema_id": "cargo-allow.review-disposition.v1",
+  "schema_version": 1,
+  "repository": "EffortlessMetrics/cargo-allow",
+  "pr_number": 4863,
+  "base_ref": "main",
+  "base_sha": "a1f2fe5b1dd6e314ab7b3670152116d55e54637d",
+  "head_ref": "review/serde-audit-lock",
+  "head_sha": "5df3202addc2e690da752ab3e6b8e61405c46fd2",
+  "merge_base": "a1f2fe5b1dd6e314ab7b3670152116d55e54637d",
+  "review_protocol": "review-current-head-gen1",
+  "scope_claim_boundary": "pull-request:4863",
+  "reviewed_diff_digest": "sha256:v2:a258eb251c2f7629f33b21fdf9f77385b219747f05d050936920089dca044766",
+  "actor_class": "independent_model",
+  "reviewer_identity": "OpenAI Codex, delegated independent model. I reviewed the published parent and am not the author of the candidate changes.",
+  "independent_review": {
+    "proven": {
+      "reference": "Reconstructed commit 5df3202a and its sole parent 2119319c, reviewed previously. Relative to that parent the only edit is cargo_lock_digest in the committed package-candidate-v2 example. Independently hashed LF-normalized Cargo.lock bytes, confirmed all 13 example rows and every other field identical, and reproduced baseline drift on the parent and acceptance on this head with the unchanged validator. Five reader tests passed. Four direct-floor products reported current. The twelve previously reviewed paths retain identical blobs: Cargo.lock, eight floor receipt files, and three latency harness/test/documentation files. Prior independent targeted benchmark and producer full 22-sample qualification apply to the benchmark change on the parent; neither was rerun on this head."
+    }
+  },
+  "claimed_verdict": "review_clean",
+  "findings": [
+    {
+      "id": "4863-description-stale",
+      "severity": "advisory",
+      "owned_seam": "PR description and evidence scope",
+      "source_path": "Cargo.lock",
+      "source_line": 1,
+      "repair_route": "Update the PR description to cover the eight floor receipt files, latency fixture with tests and documentation, and package-candidate example digest.",
+      "claim_boundary": "The public description still says only Cargo.lock changes. This is a documentation advisory."
+    }
+  ],
+  "threads_inspected": [
+    "Public GitHub reviewThreads query returned zero threads, including outdated ones.",
+    "https://github.com/EffortlessMetrics/cargo-allow/pull/4863#pullrequestreview-6308227822 \u2014 Gemini commented on prior head ba6f335b; supplies no independent review of the refreshed receipts.",
+    "https://github.com/EffortlessMetrics/cargo-allow/pull/4863#issuecomment-7638500539 \u2014 CodeRabbit quota notice, no substantive review.",
+    "https://github.com/EffortlessMetrics/cargo-allow/pull/4863#issuecomment-7640183645 - Codecov reported coverage for the published PR, with no review finding."
+  ],
+  "required_ci": {
+    "owner": "Protected delivery owner verifies all required checks on the actual published revision.",
+    "observation_ref": "At review the public draft head was 2512d0e5. Its run https://github.com/EffortlessMetrics/cargo-allow/actions/runs/48903409789 concluded failure; operator-latency failed, aggregate test skipped, and review-readiness failed. The proposed descendant was reviewed locally and has no hosted result established by this review."
+  },
+  "evidence_class": "current_observation",
+  "reviewed_at_utc": "2026-12-12T00:41:07Z"
+}
