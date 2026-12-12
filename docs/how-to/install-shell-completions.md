@@ -18,8 +18,12 @@ mkdir -p "$completion_dir"
 cargo-allow completions bash > "$completion_dir/cargo-allow"
 ```
 
-Start a new shell, or source the generated file if your Bash completion setup
-loads files from that directory. To remove it:
+To try it in the current Bash session, run
+`source "$completion_dir/cargo-allow"`. Type `cargo-allow check --mo` and
+press Tab. Bash should complete the option to `--mode`. If only top-level
+commands work, regenerate the file and source it again.
+
+To remove it, delete the file and start a new shell.
 
 ```bash
 rm -f "${XDG_DATA_HOME:-$HOME/.local/share}/bash-completion/completions/cargo-allow"

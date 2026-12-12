@@ -55,7 +55,15 @@ fn render_completions(shell: Shell) -> CargoAllowResult<String> {
     // `generate` writes shell script text, so this conversion does not fail in
     // practice. Kept fallible rather than unwrapped: this is a panic-scanning
     // tool, and a "cannot happen" is not a reason to panic in its own binary.
-    String::from_utf8(buffer).map_err(completion_render_error)
+    let script = String::from_utf8(buffer).map_err(completion_render_error)?;
+    if matches!(shell, Shell::Bash) {
+        // clap_complete 4.6.11 encodes the binary's hyphen as "__" in
+        // Bash dispatch but as a subcommand boundary in the option tables.
+        // Align only the latter prefix. Preserve the registration name,
+        // actual subcommand boundaries and hyphens inside flag names.
+        return Ok(script.replace("cargo__subcmd__allow__subcmd__", "cargo__allow__subcmd__"));
+    }
+    Ok(script)
 }
 
 fn completion_render_error(error: std::string::FromUtf8Error) -> CargoAllowError {

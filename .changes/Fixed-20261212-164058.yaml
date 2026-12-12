@@ -1,0 +1,3 @@
+kind: Fixed
+body: Restore Bash completion of subcommands, options and values after the first command. Regenerate and reload the completion script after upgrading.
+time: 2026-12-12T16:40:58-05:00

@@ -31,6 +31,57 @@ fn completions_write_a_clean_script_to_stdout() {
     }
 }
 
+// A script can contain every command and option, pass `bash -n`, and still
+// never reach the subcommand's option table. Exercise the registered function
+// with the same word array and positional arguments Bash supplies on Tab.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn bash_completes_subcommands_options_aliases_and_values() -> std::io::Result<()> {
+    let result = Command::new("bash")
+        .env_remove("BASH_ENV")
+        .args(["--noprofile", "--norc", "-c"])
+        .arg(
+            r#"
+set -e
+source <("$1" completions bash)
+registration=$(complete -p cargo-allow)
+function_name=${registration#* -F }
+function_name=${function_name%% *}
+declare -F "$function_name" >/dev/null
+expect_completion() {
+    local expected=$1
+    shift
+    COMP_WORDS=(cargo-allow "$@")
+    COMP_CWORD=$#
+    "$function_name" cargo-allow "${COMP_WORDS[COMP_CWORD]}" "${COMP_WORDS[COMP_CWORD-1]}"
+    for word in "${COMPREPLY[@]}"; do
+        if [[ "$word" == "$expected" ]]; then return 0; fi
+    done
+    echo "missing $expected for ${COMP_WORDS[*]}, got ${COMPREPLY[*]}" >&2
+    return 1
+}
+expect_completion migrate mig
+expect_completion --output migrate --ou
+expect_completion --out migrate --ou
+expect_completion --mode check --mo
+expect_completion no-new check --mode no-
+expect_completion apply hooks ap
+expect_completion --help hooks apply --he
+expect_completion identity tool id
+expect_completion bash completions ba
+"#,
+        )
+        .arg("completion-test")
+        .arg(env!("CARGO_BIN_EXE_cargo-allow"))
+        .output()?;
+    assert!(
+        result.status.success(),
+        "Bash completion failed: {}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    Ok(())
+}
+
 /// `--output` is the documented way to install a completion script, so the
 /// file it writes must match what stdout produces.
 ///
