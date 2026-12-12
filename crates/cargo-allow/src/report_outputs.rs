@@ -122,10 +122,10 @@ pub(crate) fn configure(matches: &ArgMatches, has_root: bool) -> CargoAllowResul
         if let Some(legacy) =
             crate::compat::compat_selected_policy_path(config, &root, text_arg(args, "kind"))
         {
-            protect_policy(&mut inputs, cwd.join(legacy));
+            inputs.extend(crate::policy_config::policy_and_backups(cwd.join(legacy)));
         }
     } else if let Some(config) = config {
-        protect_policy(&mut inputs, root.join(config));
+        inputs.extend(crate::policy_config::policy_and_backups(root.join(config)));
     }
     if name == "changie" {
         inputs.extend([".changie.yaml", ".changie.yml"].map(|file| root.join(file)));
@@ -144,7 +144,7 @@ pub(crate) fn configure(matches: &ArgMatches, has_root: bool) -> CargoAllowResul
     }
     for id in ["from", "write", "out"] {
         if let Some(path) = path_arg(args, id) {
-            protect_policy(&mut inputs, cwd.join(path));
+            inputs.extend(crate::policy_config::policy_and_backups(cwd.join(path)));
         }
     }
     for id in ["from_plan", "binary"] {
@@ -156,7 +156,7 @@ pub(crate) fn configure(matches: &ArgMatches, has_root: bool) -> CargoAllowResul
         && let Some(dir) = path_arg(args, "repo_policy")
     {
         for policy in crate::migrate::policy_directory_inputs(explicit_root, dir)? {
-            protect_policy(&mut inputs, policy);
+            inputs.extend(crate::policy_config::policy_and_backups(policy));
         }
     }
     if name == "hooks"
@@ -265,27 +265,17 @@ fn reject_inventory_inputs(
     Ok(())
 }
 
-// A forced replacement derives a sibling backup from the actual mutation
-// target. Reserve both spellings before dispatch, even for a new candidate.
-fn protect_policy(inputs: &mut Vec<PathBuf>, path: PathBuf) {
-    let resolved = best_effort_canonical(&path);
-    if !same_target(&resolved, &path) {
-        inputs.push(resolved.with_extension("toml.bak"));
-    }
-    inputs.extend([path.with_extension("toml.bak"), path]);
-}
-
 fn policy_inputs(root: &Path) -> Vec<PathBuf> {
     let mut inputs: Vec<_> = crate::policy_config::reserved_policy_paths(root).collect();
-    for path in crate::policy_config::registered_ledger_paths(root).chain([
+    for path in [
         root.join(allow_policy::spec_system::legacy_profile_rel_path(
             "spec-system",
         )),
         root.join(allow_policy::spec_system::allow_profile_rel_path(
             "spec-system",
         )),
-    ]) {
-        protect_policy(&mut inputs, path);
+    ] {
+        inputs.extend(crate::policy_config::policy_and_backups(path));
     }
     // A normal command can be run between bootstrap and git add, or from
     // another checkout. These files are still inputs without --profile.

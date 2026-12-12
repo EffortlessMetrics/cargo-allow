@@ -165,12 +165,6 @@ pub(crate) fn cmd_add(args: &AddArgs) -> CargoAllowResult<()> {
         .map(MutationLock::acquire_for_target)
         .transpose()
         .map_err(crate::extraction_repo_edit_runtime::map_repo_edit_error)?;
-    if args.force
-        && !args.dry_run
-        && let Some(path) = &write_target
-    {
-        crate::policy_config::require_fresh_backup(path)?;
-    }
     let (selected_cfg, selected_policy_digest) =
         crate::policy_config::load_policy_at_path_with_digest(
             selected_policy_path.clone(),
@@ -574,6 +568,15 @@ pub(crate) fn cmd_add(args: &AddArgs) -> CargoAllowResult<()> {
     } else if args.write.is_some() {
         let absolute_target = write_target_after_containment(mutation_target.as_deref())?;
         let target = portable_relative_under_root(&mutation_root, absolute_target)?;
+        let held = resolved_mutation_target.as_ref().ok_or_else(|| {
+            CargoAllowError::with_kind(
+                CargoAllowErrorKind::Internal,
+                "internal error: add mutation target was not resolved",
+            )
+        })?;
+        if args.force {
+            crate::policy_config::require_fresh_backup(absolute_target, held)?;
+        }
         let mode = if args.force {
             SingleTargetApplyMode::ReplaceWithBackup
         } else {
@@ -599,12 +602,7 @@ pub(crate) fn cmd_add(args: &AddArgs) -> CargoAllowResult<()> {
                 ),
                 mode,
             },
-            resolved_mutation_target.as_ref().ok_or_else(|| {
-                CargoAllowError::with_kind(
-                    CargoAllowErrorKind::Internal,
-                    "internal error: add mutation target was not resolved",
-                )
-            })?,
+            held,
         )
         .into_result()
         .map_err(crate::extraction_repo_edit_runtime::map_repo_edit_error)?;

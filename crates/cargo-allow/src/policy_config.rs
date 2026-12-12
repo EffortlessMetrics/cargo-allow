@@ -29,19 +29,37 @@ pub(crate) fn policy_mutation_target(
     Ok(target)
 }
 
-/// Called under the primary writer lock. --force authorizes replacing the
-/// named file, not an unrelated file already occupying its recovery path.
-pub(crate) fn require_fresh_backup(path: &Path) -> CargoAllowResult<()> {
-    if path.try_exists()? {
-        let backup = path.with_extension("toml.bak");
-        if backup.try_exists()? || backup.is_symlink() {
-            return Err(CargoAllowError::with_kind(
-                CargoAllowErrorKind::Usage,
-                format!(
-                    "backup {} already exists. Preserve it and choose a new output path",
-                    backup.display()
-                ),
-            ));
+/// A forced write uses the resolved policy's sibling. Protect both it and
+/// the backup suggested by the requested spelling, including for a symlink.
+fn backup_paths(requested: &Path, resolved: &Path) -> impl Iterator<Item = PathBuf> + use<> {
+    let requested = requested.with_extension("toml.bak");
+    let resolved = resolved.with_extension("toml.bak");
+    let distinct = resolved != requested;
+    std::iter::once(requested).chain(distinct.then_some(resolved))
+}
+
+pub(crate) fn policy_and_backups(path: PathBuf) -> impl Iterator<Item = PathBuf> {
+    let resolved = crate::artifact_emit::best_effort_canonical(&path);
+    backup_paths(&path, &resolved).chain([path])
+}
+
+/// Called under the primary writer lock for a separate --write candidate.
+pub(crate) fn require_fresh_backup(
+    path: &Path,
+    target: &effortless_repo_edit::MutationTarget,
+) -> CargoAllowResult<()> {
+    let resolved = target.normalized_absolute();
+    if resolved.try_exists()? {
+        for backup in backup_paths(path, resolved) {
+            if backup.try_exists()? || backup.is_symlink() {
+                return Err(CargoAllowError::with_kind(
+                    CargoAllowErrorKind::Usage,
+                    format!(
+                        "backup {} already exists. Preserve it and choose a new output path",
+                        backup.display()
+                    ),
+                ));
+            }
         }
     }
     Ok(())
@@ -220,7 +238,7 @@ pub(crate) fn config_path(root: &Path, config: Option<&Path>) -> Option<PathBuf>
     discover_config_path(root, config).path
 }
 
-pub(crate) fn registered_ledger_paths(root: &Path) -> impl Iterator<Item = PathBuf> + '_ {
+fn registered_ledger_paths(root: &Path) -> impl Iterator<Item = PathBuf> + '_ {
     let ledgers = match load_federation_config(root).map(|loaded| loaded.outcome) {
         Ok(FederationLoadOutcome::Parsed(registry)) => registry.config.ledgers,
         _ => Vec::new(),
@@ -236,7 +254,8 @@ pub(crate) fn reserved_policy_paths(root: &Path) -> impl Iterator<Item = PathBuf
         .into_iter()
         .map(|path| root.join(path))
         .chain(config_path(root, None))
-        .flat_map(|path| [path.with_extension("toml.bak"), path])
+        .chain(registered_ledger_paths(root))
+        .flat_map(policy_and_backups)
         .chain([
             root.join("Cargo.toml"),
             root.join(allow_policy::federation::FEDERATION_CONFIG_REL_PATH),

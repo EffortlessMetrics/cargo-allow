@@ -868,3 +868,74 @@ fn executable_cannot_be_its_own_identity_report() -> Result<(), Box<dyn std::err
     remove_temp_root(root);
     Ok(())
 }
+
+#[cfg(unix)]
+#[test]
+fn aliased_candidates_and_discovered_ledgers_preserve_resolved_backups()
+-> Result<(), Box<dyn std::error::Error>> {
+    use std::os::unix::fs::symlink;
+    let root = temp_root("recovery-alias");
+    fs::create_dir_all(root.join("docs"))?;
+    fs::write(root.join("docs/test.md"), "fixture")?;
+    for args in [vec!["init", "-q"], vec!["add", "--", "docs/test.md"]] {
+        assert!(
+            Command::new("git")
+                .current_dir(&root)
+                .args(args)
+                .status()?
+                .success()
+        );
+    }
+    let policy = "policy = \"cargo-allow\"\n# prior bytes\n";
+    fs::write(root.join("custom.toml"), policy)?;
+    fs::write(root.join("custom.toml.bak"), "prior backup")?;
+    symlink("custom.toml", root.join("alias.toml"))?;
+    write_minimal_policy(&root);
+    for args in [
+        vec!["propose", "--write", "alias.toml", "--force"],
+        vec![
+            "add",
+            "--write",
+            "alias.toml",
+            "--force",
+            "--kind",
+            "non-rust",
+            "--path",
+            "docs/test.md",
+            "--line",
+            "1",
+            "--owner",
+            "team",
+            "--reason",
+            "reviewed fixture",
+            "--classification",
+            "reviewed_documentation",
+        ],
+    ] {
+        let result = cargo_allow_command()
+            .current_dir(&root)
+            .args(&args)
+            .output()?;
+        assert!(
+            !result.status.success()
+                && String::from_utf8_lossy(&result.stderr).contains("custom.toml.bak"),
+            "{args:?}: {result:?}"
+        );
+        assert_eq!(fs::read_to_string(root.join("custom.toml"))?, policy);
+        assert_eq!(fs::read(root.join("custom.toml.bak"))?, b"prior backup");
+        assert!(root.join("alias.toml").is_symlink());
+        assert!(!root.join("alias.toml.bak").exists());
+    }
+    fs::remove_file(root.join("policy/allow.toml"))?;
+    symlink("../custom.toml", root.join("policy/allow.toml"))?;
+    for flag in ["--output", "--receipt", "--command-summary-output"] {
+        let result = cargo_allow_command()
+            .current_dir(&root)
+            .args(["check", "--mode", "audit", flag, "custom.toml.bak"])
+            .output()?;
+        assert!(!result.status.success(), "{flag}: {result:?}");
+        assert_eq!(fs::read(root.join("custom.toml.bak"))?, b"prior backup");
+    }
+    remove_temp_root(root);
+    Ok(())
+}

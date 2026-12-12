@@ -12,7 +12,9 @@ use allow_policy::{
     validate_policy,
 };
 use allow_report::MutationReceipt;
-use effortless_repo_edit::{SingleTargetApplyMode, SingleTargetApplyRequest, apply_single_target};
+use effortless_repo_edit::{
+    SingleTargetApplyMode, SingleTargetApplyRequest, apply_single_target_with_target,
+};
 
 #[path = "propose_args.rs"]
 mod propose_args;
@@ -125,13 +127,13 @@ pub(crate) fn cmd_propose(args: &ProposeArgs) -> CargoAllowResult<()> {
         args.summary_output.as_deref(),
         &collision_targets,
     )?;
-    let _mutation_lock = if let Some(path) = &write_target {
-        let resolved = crate::policy_config::policy_mutation_target(path, &mutation_root)?;
-        let lock = MutationLock::acquire_for_target(&resolved)
+    let resolved_mutation_target = write_target
+        .as_ref()
+        .map(|path| crate::policy_config::policy_mutation_target(path, &mutation_root))
+        .transpose()?;
+    let _mutation_lock = if let Some(resolved) = &resolved_mutation_target {
+        let lock = MutationLock::acquire_for_target(resolved)
             .map_err(crate::extraction_repo_edit_runtime::map_repo_edit_error)?;
-        if args.force {
-            crate::policy_config::require_fresh_backup(path)?;
-        }
         Some(lock)
     } else {
         None
@@ -349,6 +351,15 @@ pub(crate) fn cmd_propose(args: &ProposeArgs) -> CargoAllowResult<()> {
             )));
         }
         let target = portable_relative_under_root(&root, absolute_target)?;
+        let held = resolved_mutation_target.as_ref().ok_or_else(|| {
+            CargoAllowError::with_kind(
+                allow_core::CargoAllowErrorKind::Internal,
+                "internal error: proposal target was not resolved",
+            )
+        })?;
+        if args.force {
+            crate::policy_config::require_fresh_backup(absolute_target, held)?;
+        }
         let mode = if args.force {
             SingleTargetApplyMode::ReplaceWithBackup
         } else {
@@ -361,18 +372,21 @@ pub(crate) fn cmd_propose(args: &ProposeArgs) -> CargoAllowResult<()> {
         } else {
             rendered
         };
-        apply_single_target(SingleTargetApplyRequest {
-            repository_root: &root,
-            target: &target,
-            contents: &contents,
-            caller_reference: Some("cargo-allow:propose"),
-            lock_identity: Some(
-                target
-                    .to_string_lossy()
-                    .replace(std::path::MAIN_SEPARATOR, "/"),
-            ),
-            mode,
-        })
+        apply_single_target_with_target(
+            SingleTargetApplyRequest {
+                repository_root: &root,
+                target: &target,
+                contents: &contents,
+                caller_reference: Some("cargo-allow:propose"),
+                lock_identity: Some(
+                    target
+                        .to_string_lossy()
+                        .replace(std::path::MAIN_SEPARATOR, "/"),
+                ),
+                mode,
+            },
+            held,
+        )
         .into_result()
         .map_err(crate::extraction_repo_edit_runtime::map_repo_edit_error)?;
         let _ = path;

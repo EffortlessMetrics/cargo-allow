@@ -150,7 +150,6 @@ pub(crate) fn cmd_migrate(args: &MigrateArgs) -> CargoAllowResult<()> {
     let caller = resolve_source_tree_root(None, &cwd)?;
     if !crate::report_outputs::same_target(&caller, &repository_root) {
         protected.extend(crate::policy_config::reserved_policy_paths(&caller));
-        protected.extend(crate::policy_config::registered_ledger_paths(&caller));
     }
     if let Some(from) = &args.from {
         protected.push(cwd.join(from));
