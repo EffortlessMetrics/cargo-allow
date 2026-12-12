@@ -5,7 +5,8 @@ Use this guide after `cargo-allow migrate` writes a canonical policy and a
 
 ## Read the Summary
 
-Start with the saved migration summary:
+Read the saved migration summary or generate a fresh one if the output
+paths are unused.
 
 ```bash
 cargo-allow migrate \
@@ -15,10 +16,9 @@ cargo-allow migrate \
   --summary-output target/cargo-allow/migrate-summary.json
 ```
 
-This re-runs migration into the same output path. The writer refuses to
-overwrite an existing file without `--force` (`E0007_ARTIFACT`), so add
-`--force` when an earlier migration run already created it; otherwise read the
-existing `target/cargo-allow/migrate-summary.json` directly.
+The writer refuses to overwrite an existing policy without `--force`
+(`E0007_ARTIFACT`). Preserve edits to an existing draft by using fresh
+output paths if you need to rerun migration.
 
 Read `closeout` first. It answers the migration handoff questions without chat
 memory:
@@ -33,7 +33,8 @@ memory:
 - `closeout.legacy_retirement`: which legacy source files were imported, whether
   retirement is `ready` or `blocked`, and the blocker signals.
 
-Important summary fields:
+Inspect the following fields. Zero-count broken and weak evidence fields
+can be absent.
 
 - `summary.entries_with_evidence`: migrated allow entries that have at least
   one evidence value.
@@ -77,19 +78,23 @@ invalid in the scanned source tree.
 
 ## Run Closeout Queues
 
-Use the queue that matches the summary signal:
+Use the queue that matches the summary signal. Supply `--config` for
+the migrated draft, including when following a command from the summary.
+Default discovery can select a different ledger or fail if none exists.
+After installing a reviewed ledger, substitute its actual path.
 
 ```bash
-cargo-allow worklist --item-kind baseline_debt --format json
-cargo-allow worklist --item-kind broken_evidence_link --format json
-cargo-allow worklist --item-kind weak_evidence_reference --format json
+policy=target/cargo-allow/migrated-allow.toml
+cargo-allow worklist --config "$policy" --item-kind baseline_debt --format json
+cargo-allow worklist --config "$policy" --item-kind broken_evidence_link --format json
+cargo-allow worklist --config "$policy" --item-kind weak_evidence_reference --format json
 ```
 
 For unsafe-specific evidence debt:
 
 ```bash
-cargo-allow worklist --kind unsafe --item-kind broken_evidence_link --format json
-cargo-allow worklist --kind unsafe --item-kind weak_evidence_reference --format json
+cargo-allow worklist --config "$policy" --kind unsafe --item-kind broken_evidence_link --format json
+cargo-allow worklist --config "$policy" --kind unsafe --item-kind weak_evidence_reference --format json
 ```
 
 The `--broken-evidence` and `--weak-evidence` shortcuts route to the same
@@ -104,12 +109,13 @@ zero items while the summary count is nonzero. Treat a zero-item queue as a
 prompt to close the entry in the ledger instead of proof the debt is gone:
 
 ```bash
-cargo-allow list --classification baseline_debt --format json
-cargo-allow explain allow-0042
+cargo-allow list --config "$policy" --format json
+cargo-allow explain allow-0042 --config "$policy"
 ```
 
-The closeout queues read the canonical policy: run them after installing
-`policy/allow.toml`, or pass `--config <migrated output>` on each command.
+Replace `allow-0042` with an ID from `allow_entries`. Start with the
+unfiltered list because `--classification baseline_debt` can return a
+usage error when the draft has no entries of that classification.
 
 For unsafe migration closeout, use the
 [unsafe migration evidence guide](close-unsafe-migration-evidence.md).
@@ -121,8 +127,8 @@ For each work item:
 1. Inspect the retained entry.
 
 ```bash
-cargo-allow explain allow-0042
-cargo-allow list --allow-id allow-0042 --format json
+cargo-allow explain allow-0042 --config "$policy"
+cargo-allow list --config "$policy" --allow-id allow-0042 --format json
 ```
 
 2. Choose the smallest honest repair:
@@ -136,8 +142,8 @@ cargo-allow list --allow-id allow-0042 --format json
 3. Re-run the focused queue and the no-new gate.
 
 ```bash
-cargo-allow worklist --allow-id allow-0042 --format json
-cargo-allow check --mode no-new
+cargo-allow worklist --config "$policy" --allow-id allow-0042 --format json
+cargo-allow check --config "$policy" --mode no-new
 ```
 
 ## Claim Boundary

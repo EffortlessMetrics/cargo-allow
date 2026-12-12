@@ -30,8 +30,22 @@ cargo-allow migrate \
   --out target/cargo-allow/bespoke-migrated.toml
 ```
 
-Re-running migration into an existing `--out` path requires `--force`; the
-writer refuses to overwrite otherwise (`E0007_ARTIFACT`).
+Use a fresh output path for each comparison. Keep the input files, output
+and summaries separate. The source candidate protects existing files in
+three ways.
+
+- Without a write override, an existing output stops migration.
+- `--update` appends a validated batch to an in-tree canonical ledger with
+  matching policy settings. Existing entries, comments and line endings
+  are preserved. Duplicate IDs, incompatible settings or broken local
+  evidence stop the update. Review a separate candidate to resolve them.
+- `--force` replaces the entire output after moving the previous file to
+  its `.toml.bak` sibling. An existing backup stops replacement. Retain it
+  until you have inspected the new file and verified the intended gate.
+
+The older published channel can replace unrelated entries during an
+update. On that channel, use a separate candidate and review the diff
+before adopting it.
 
 See [Bespoke xtask/ripr ledger migration](../migration-from-xtask.md#bespoke-xtaskripr-ledger-migration)
 for selector triples, advisory drift, and claim boundary.
@@ -53,9 +67,11 @@ output is written. Fix the legacy dates to a span of 120 days or less and
 re-run. See [Migration from xtask](../migration-from-xtask.md).
 
 Review the generated output before replacing `policy/allow.toml`.
-If `migrate-summary.json` includes `follow_up_queues` or
-`evidence_repair_queues`, run the listed worklist commands before treating
-migrated entries as reviewed. Follow-up rows route generated `baseline_debt`;
+The source candidate's `mutation_receipt.next_commands` selects the file
+just written for `list` and `check`. If `migrate-summary.json` includes
+`follow_up_queues` or `evidence_repair_queues`, pass the candidate with
+`--config` as shown below while reviewing those queues. Without it, a
+worklist may describe a different ledger. Follow-up rows route generated `baseline_debt`;
 unsafe evidence repair rows may include a focused `--kind unsafe` command.
 The first `check --mode no-new` after replacing the policy still reports new
 non-Rust findings for the not-yet-retired legacy policy files and other

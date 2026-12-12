@@ -1,18 +1,17 @@
 # Support
 
-This page states what the cargo-allow repository currently **proves**, not
-what it aspires to. Every claim below is backed by an executed CI job or a
-file in this repository, and the machine-readable source is
-[`docs/support-matrix.toml`](docs/support-matrix.toml).
-
-`crates/cargo-allow/tests/support_matrix.rs` fails closed if any row here
-drifts from the repository it describes.
+The [support matrix](docs/support-matrix.toml) records the evidence behind
+each platform and channel. The [matrix tests](crates/cargo-allow/tests/support_matrix.rs)
+compare its version, runner and schema entries with the workspace and CI.
+Use the [command maturity table](docs/status/SUPPORT_TIERS.md#command-maturity)
+to check whether a command is available on the stable channel.
 
 ## Versions
 
 | Channel | Version | Installable | Evidence |
 | --- | --- | --- | --- |
-| Published | `0.1.11` | yes | `cargo install cargo-allow --version 0.1.11 --locked` |
+| Published stable and rollback baseline | `0.1.11` | yes | `cargo install cargo-allow --version 0.1.11 --locked` |
+| Published prerelease | `0.2.0-rc.1` | yes | [Pilot and incident record](docs/release/0.2.0-rc.1.md) |
 | Source candidate | `0.2.0` | **no** | workspace version on `main`; deliberately unpublished pending the 0.2.0 blocker set ([#2501](https://github.com/EffortlessMetrics/cargo-allow/issues/2501), [`docs/release/0.2.0.md`](docs/release/0.2.0.md)) |
 
 Installing from `main` produces `cargo-allow 0.2.0`, which is a pre-release
@@ -20,19 +19,15 @@ candidate. Do not treat it as a published release.
 
 ## Rust version
 
-**MSRV: 1.95**, declared as `rust-version` under `[workspace.package]`.
+The published `0.1.11` requires Rust 1.85. The prerelease and current source
+candidate require Rust 1.95. The workspace declares the candidate minimum
+under `[workspace.package]`.
 
-CI proves it: the `msrv` job pins `dtolnay/rust-toolchain@1.95.0`, sets
-`RUSTUP_TOOLCHAIN=1.95.0` so the repository's `rust-toolchain.toml` cannot
-override that pin, and runs `cargo check --locked --all-targets` over the
-thirteen-package cargo-allow release set, plus
-`cargo test -p cargo-allow --bins --locked`. The full suite additionally runs
-on stable.
-
-The MSRV check is scoped to the release set, not the whole workspace (#3358):
-the cargo-intent and cargo-proof packages claim no toolchain yet and are
-proven only on stable. **The MSRV claim therefore covers the cargo-allow
-release set, not every package in the repository.**
+The full CI route pins the `msrv` job and `RUSTUP_TOOLCHAIN` to 1.95.0.
+It runs `cargo check --locked --all-targets` over the thirteen-package
+cargo-allow release set, plus `cargo test -p cargo-allow --bins --locked`.
+The complete release-set suite also runs on stable. The separate cargo-intent
+and cargo-proof products have no MSRV claim here.
 
 Two guards keep that honest, because a pin can be stated correctly and still be
 overridden at run time. `scripts/check-msrv-consistency.sh` proves the MSRV is
@@ -43,38 +38,42 @@ the declared MSRV series.
 
 ## Platforms
 
-`ci_proven` means the workspace test suite executes on that runner on every
-pull request. `ci_proven_bounded` means the release-set suite executes with a
-named fixture exclusion. Both are statements of executed evidence, not support
-promises — see *Not yet decided* below.
+The full proof route runs `test-core-platforms` with the release-set suite
+and a semantic fixture. The route can narrow for eligible changes. A skipped
+job supplies no new platform evidence. The matrix keeps macOS coverage
+bounded (`ci_proven_bounded`) because both macOS targets remain outside
+the selected final platform claims. Their CI suites include the scan cache.
 
-| Target | Tier | Evidence |
+| Target | Tier | Runner on the full route |
 | --- | --- | --- |
-| `x86_64-unknown-linux-gnu` | ci_proven | `test`, `msrv`, `package-smoke`, `shallow-diff-smoke` jobs on `ubuntu-latest`; release install-smoke on tag push |
-| `x86_64-pc-windows-msvc` | ci_proven | `test-core-platforms` runs the full release set; release install-smoke on tag push |
-| `aarch64-apple-darwin` | ci_proven_bounded | `test-core-platforms` runs the release set and semantic fixture on `macos-26`; persistent scan-cache fixture is excluded |
-| `x86_64-apple-darwin` | ci_proven_bounded | `test-core-platforms` runs the release set and semantic fixture on `macos-15-intel`; persistent scan-cache fixture is excluded |
+| `x86_64-unknown-linux-gnu` | ci_proven | `ubuntu-latest` |
+| `x86_64-pc-windows-msvc` | ci_proven | `windows-latest` |
+| `aarch64-apple-darwin` | ci_proven_bounded | `macos-26` |
+| `x86_64-apple-darwin` | ci_proven_bounded | `macos-15-intel` |
 
-macOS is listed explicitly rather than omitted. cargo-allow may well build
-there; this repository executes nothing that proves it.
+The separate `package-smoke` job checks the Linux candidate on `ubuntu-22.04`
+against a glibc 2.35 baseline. The post-publication `install-smoke` matrix
+covers `ubuntu-latest`, `windows-latest` and `macos-latest`. Each release
+requires evidence from its own selected candidate.
 
 ## Installation channels
 
 | Channel | Available | Notes |
 | --- | --- | --- |
-| crates.io | yes | published via Trusted Publishing; install verified by `scripts/release-install-smoke.sh` |
+| crates.io | yes | The gated publisher uses `CARGO_REGISTRY_TOKEN`. See [publication and installation checks](docs/release/README.md). |
 | Prebuilt binary archives | no | tracked by [#2464](https://github.com/EffortlessMetrics/cargo-allow/issues/2464) / [#2474](https://github.com/EffortlessMetrics/cargo-allow/issues/2474) |
 | `cargo-binstall` | no | tracked by [#2481](https://github.com/EffortlessMetrics/cargo-allow/issues/2481); depends on the archives |
 
 ## Artifact schemas
 
-All emitted artifacts are at **generation 1** (`*.v1`). The complete list is
-in the machine-readable matrix and is asserted against
-`allow_report::ARTIFACT_CONTRACTS`, so it cannot fall behind the code.
+The matrix lists the CLI artifact IDs checked against
+`allow_report::ARTIFACT_CONTRACTS`. Read each artifact's `schema_id` and
+`schema_version` against the [schema catalog](docs/schemas/README.md).
+Release evidence and command reports have separate version histories.
 
 ## Security
 
-Vulnerability reporting is documented in [`SECURITY.md`](SECURITY.md).
+Vulnerability reporting and response targets are documented in [`SECURITY.md`](SECURITY.md).
 
 ## Not yet decided
 
@@ -83,7 +82,6 @@ given plausible defaults, because publishing a commitment the project has not
 agreed to would be worse than publishing none:
 
 - how many published releases receive fixes;
-- acknowledgement and patch timeframes for a reported vulnerability;
 - whether fixes are backported to the previous minor, or fix-forward only;
 - which `ci_proven` platforms are *committed* support versus best-effort;
 - whether raising the MSRV requires a minor bump, and with what notice.

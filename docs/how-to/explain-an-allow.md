@@ -6,6 +6,12 @@ exception exists.
 > Maturity: `explain` and its companion `list` command are Stable in published
 > `0.1.11` and Stabilizing on current main. See the [command maturity table](../status/SUPPORT_TIERS.md#command-maturity).
 
+## Find the allow ID
+
+Run `cargo-allow list --format json` against the target ledger. Replace
+`allow-0042` below with an ID from that list. For a finding without a
+receipt, [use `why`](explain-why-a-finding.md).
+
 ## Human Output
 
 ```bash

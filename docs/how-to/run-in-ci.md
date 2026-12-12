@@ -43,8 +43,8 @@ explanation instead of a bare usage error. Keep first-run commands inside
 the offline
 registry
 ([`published-command-registry.toml`](../dogfood/fixtures/getting-started/published-command-registry.toml)).
-Do not teach candidate-only commands such as `why` as ordinary Published CI
-steps.
+Published `0.1.11` supports diagnosis with `why`. Reserve the plan flags
+(`why --plan` and `add --from-plan`) for a build that supports them.
 
 ## Pull-request posture
 

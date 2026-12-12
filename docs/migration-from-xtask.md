@@ -36,6 +36,20 @@ creates exact in-memory cargo-allow entries for the check. This avoids treating
 overlapping legacy globs as cargo-allow selector ambiguity during the
 side-by-side proof run.
 
+For non-Rust policies, `check --compat` and `audit --compat` report unmapped
+fields by entry ID and key, with a count of affected entries. The report
+includes entries with no matching file. JSON exposes
+`legacy_compatibility.affected_entries` and `legacy_compatibility.unmapped_fields`
+(rows of `entry_id` and `field`). SARIF puts the same object in the run's
+`properties`. These sections disappear when every field is mapped. Values are
+omitted. Both `migrate --from` and `migrate --repo-policy` still reject such
+fields to prevent data loss.
+
+The disclosure leaves the verdict unchanged. A tracked
+`policy/non-rust-allowlist.toml` is itself a configuration file in the inventory.
+A rule for `README.md` alone can therefore leave the policy file as a new
+finding and fail `--mode no-new`.
+
 Broad legacy `glob` entries must still carry a non-empty
 `broad_glob_reason`. cargo-allow rejects missing or whitespace-only scope
 justifications instead of treating a broad glob as a fully reviewed exception.

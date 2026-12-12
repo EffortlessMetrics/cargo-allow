@@ -13,11 +13,13 @@ This guide supplies the source-exception posture dimension only.
 
 ## Generate the Summary
 
-Run the reviewer-facing Markdown summary against the intended base:
+Fetch the intended base and check out the PR commit. The examples use
+`--head HEAD` to compare the committed snapshots. Omitting `--head`
+evaluates the current tracked worktree, including unstaged edits.
 
 ```bash
 cargo-allow diff \
-  --base origin/main \
+  --base origin/main --head HEAD \
   --format markdown \
   --output target/cargo-allow/pr-summary.md
 ```
@@ -26,7 +28,7 @@ For automation, save the JSON report:
 
 ```bash
 cargo-allow diff \
-  --base origin/main \
+  --base origin/main --head HEAD \
   --format json \
   --output target/cargo-allow/diff.json
 ```
@@ -48,12 +50,11 @@ compiler, build, unsafe-proof, test-adequacy, or coverage claim.
 
 ## Check Source Findings
 
-Use `new_findings` and `removed_findings` to separate attention from cleanup.
-
-New source findings mean the PR introduced an unreceipted source exception in
-the scanned inventory. Review whether the finding should be removed, narrowed,
-or intentionally receipted with owner, reason, classification, lifecycle, and
-evidence.
+Read `diff.summary.new_findings` and `diff.summary.removed_findings` as
+changes to the scanned inventory. A newly introduced finding can already
+have a receipt in the PR. Check `diff.summary.current_failures` and the
+head `outcomes` to identify unreceipted findings. Review any added receipt
+for scope, owner, reason, classification, lifecycle and evidence.
 
 Removed source findings are usually improvements. Confirm they were removed by
 the PR and not hidden by a broader ignored path or weaker policy.

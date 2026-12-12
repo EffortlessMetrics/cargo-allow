@@ -2,8 +2,8 @@
 
 ## Reporting a Vulnerability
 
-cargo-allow is a source-tree governance tool published to crates.io across
-ten workspace crates. We take security reports seriously.
+cargo-allow is a source-tree governance tool with ten product crates and three
+shared dependencies in the source candidate release set. We take security reports seriously.
 
 **Do not open a public GitHub issue for security vulnerabilities.**
 
@@ -46,7 +46,7 @@ cargo-allow is pre-1.0 software. Security fixes are applied to the latest
 - Vulnerabilities in cargo-allow's scanning, matching, or policy validation
   that could cause false-clean receipts (findings silently suppressed)
 - Path traversal or escape-valve bugs in policy/mutation paths
-- Supply-chain integrity issues in the release pipeline (OIDC, attestation)
+- Supply-chain integrity issues in publication credentials or attestation
 - Crashes or panics on untrusted input (policy files, source trees)
 
 **Out of scope:**
@@ -57,13 +57,19 @@ cargo-allow is pre-1.0 software. Security fixes are applied to the latest
 
 ## Hardening Measures
 
-cargo-allow employs the following supply-chain hardening:
+The [CI workflow](.github/workflows/ci.yml) checks supply-chain advisories,
+licenses, bans and sources with a checksum-verified `cargo-deny` binary.
+[Dependabot](.github/dependabot.yml) proposes dependency updates. Workflow
+checks cover action references, including exceptions for moving Rust toolchains.
 
-- **cargo-deny** CI job checking advisories, licenses, bans, and sources
-- **Dependabot** for automated dependency updates
-- **SHA-pinned GitHub Actions** in all workflows
-- **OIDC Trusted Publishing** for crates.io (no long-lived tokens)
-- **Keyless build provenance attestation** via GitHub Actions
-- **Windows CI matrix** (`test-windows` + `install-smoke`) for cross-platform
-  correctness
-- **Branch protection** (pending configuration — see #1900)
+The [release workflow](.github/workflows/release.yml) uses a crates.io API
+token supplied as `CARGO_REGISTRY_TOKEN` to the gated publisher. GitHub Actions
+uses an OIDC identity for a separate provenance attestation. See
+[release operations](docs/release/README.md) for the authorization boundary,
+manifest checks and remaining qualification work. Never include tokens in a
+report or attach a credential-bearing environment dump.
+
+The protected pull-request path runs required checks on the PR and merge
+group. The full platform suite runs on Linux, Windows and both macOS
+architectures. [Support](SUPPORT.md) distinguishes this CI coverage from
+the platforms selected for a release.

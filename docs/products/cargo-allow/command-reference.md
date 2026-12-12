@@ -26,8 +26,42 @@ use their command-specific summary flags, for example
 `add --summary-format json --summary-output <path>`; they write receipts and
 should be run from a clean, reviewable lane.
 
-The published command set is pinned by that registry; source-candidate commands
-are not automatically published commands.
+For the source candidate, use `cargo-allow reference --format markdown`
+or `cargo-allow reference --format json` for the full nested command tree.
+The [maturity table](../../status/SUPPORT_TIERS.md#command-maturity) links a
+guide for each public command.
+
+## Saving reports on the source candidate
+
+Keep generated files in a separate output directory. From the repository
+root, this example saves a Markdown report, a receipt and a second set of
+renderings from the same evaluation.
+
+```bash
+cargo-allow check --mode no-new --format markdown \
+  --output target/cargo-allow/check.md \
+  --receipt target/cargo-allow/check.receipt.json \
+  --artifact-dir target/cargo-allow/views --emit json,md,receipt
+```
+
+- `--output`, `--receipt` and `--command-summary-output` resolve from the
+  working directory. `adopt --output` resolves from the selected tree root.
+  For `check`, keep report and receipt paths inside the selected root. Use
+  absolute paths under that root when running from a different directory.
+- Each destination needs a distinct file. Avoid policy files, tracked inputs,
+  links, Git metadata and paths that would have to be both a file and a
+  directory. The artifact directory must stay separate from the policy.
+  On a collision the command refuses the request before writing either file.
+  With `--include-untracked`, use an ignored output directory to keep earlier
+  reports out of the selected Git inventory.
+- `check` infers the report format from a recognized extension only when
+  `--format` is absent. An explicit `--format human` wins even for a JSON
+  filename. Direct and emitted receipts share the same run ID, policy digest
+  and enforcement mode. An audit result remains advisory.
+- Check the exit status and the current receipt before consuming results.
+  A late renderer failure can leave earlier members on disk. The error path
+  can replace an evaluated receipt and clear a stale report, so a file's
+  presence alone does not qualify the run.
 
 Claim boundary: command output describes source-tree observations and ledger
 state. It is not a compiler, semantic analyzer, test runner, or release proof.

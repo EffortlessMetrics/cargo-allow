@@ -16,9 +16,36 @@ evidence for the published patch release, which stays the stable rollback
 baseline.
 
 The [ReleaseQualificationV1 blocker ledger](evidence/next-release-qualification.md)
-materializes the current-main go/no-go input for the prospective 0.2.0 final
-release (#2263). It classifies evidence and routes work; it is not release
-authorization.
+is a dated assessment for the commit recorded in the ledger (#2263).
+Use it to locate evidence and outstanding work. Rebuild qualification on the
+selected successor commit before the [final freeze](https://github.com/EffortlessMetrics/cargo-allow/issues/2501).
+A green PR or a rehearsal cannot authorize publication.
+
+## Walking a candidate
+
+Start with the installed executable in an isolated Git checkout. Save its
+version, `tool identity --format json`, the package checksums and the exact
+commit used to build it. Compare `reference --format json` and `--help` to
+the [command maturity table](../status/SUPPORT_TIERS.md#command-maturity).
+Repeat the following checks on a clean fixture and on a repository with
+known debt. The table covers the 24 public commands in the 2026-12-12
+source walk. The [published registry](../dogfood/fixtures/getting-started/published-command-registry.toml)
+defines the smaller rollback surface.
+
+| Commands | What to check |
+| --- | --- |
+| `tool`, `capabilities`, `vocabulary`, `reference`, `completions` | Check binary identity, advertised formats and nested help. Generate shell scripts without modifying the user's shell. |
+| `adopt`, `doctor`, `init` | Start with a missing policy, bootstrap once, then repeat. A conflicting spec-system file must stop bootstrap before any earlier file changes. |
+| `audit`, `check`, `diff` | Compare audit and no-new, staged and tracked input, an explicit base and a dirty checkout. Compare the selected policy and mode across receipts. Test colliding destinations and check that inputs survive errors. |
+| `list`, `explain`, `why`, `worklist`, `cadence` | Follow a known ID and an unreceipted location. Check recovery from an unknown ID, a bounded worklist and an explicit review date. |
+| `propose`, `add`, `refresh`, `prune`, `migrate` | Review a preview or separate candidate before applying changes. Compare policy bytes and evidence afterward. Try a duplicate ID, a retained backup and an unmapped legacy field. |
+| `hooks`, `changie`, `extraction-parity` | Plan, apply, inspect and remove a hook in a disposable repository. Check staged change notes and run parity from the source checkout with its fixtures. |
+
+Record observed exits, failures, repairs, retests and platform gaps against
+the tested revision in the PR. Keep package, isolated install and rollback
+receipts separate. Repeat the [upgrade and rollback journey](../how-to/upgrade-and-rollback-0.1.11-to-0.2.0.md)
+using the published baseline and exact candidate packages. Check the
+restored policy and its gate result as well as the binary version.
 
 ## Rehearsal receipt output
 
@@ -44,8 +71,9 @@ hostile directory replacement. The receipt remains characterization evidence,
 not complete zero-mutation proof or release authorization.
 
 `release-freeze compose` validates the `1.0` rehearsal schema before admitting
-its result. It requires exactly the eight named phases, `Complete` results for
-the seven reversible phases, and an explicit `Incomplete` authorization hold
+its result. It requires exactly nine named phases. The eight reversible phases,
+including `escaped_defect_corpus`, must report `Complete`. The
+`authorization_boundary` phase must report an explicit `Incomplete` hold
 with `token_present: false`. The aggregate must agree with that hold, and each
 of the seven zero-mutation proof flags must be a boolean `true`. Duplicate JSON
 keys, missing or unknown phases, unsuccessful outcomes, and absent or
@@ -149,6 +177,25 @@ preserves the original identity and evidence and separates containment from a
 new verified recovery version.
 
 ## Pre-publication package candidate smoke
+
+Run the documentation check from the workspace root with Python 3.11+ and
+the Rust toolchain available.
+
+```bash
+bash scripts/check-crate-docs.sh
+```
+
+It runs `cargo doc --no-deps --locked` with warnings denied for each selected
+crate and records the results in `target/cargo-allow/crate-docs.receipt.json`.
+This checks default-feature workspace documentation. Packaged assets and
+docs.rs rendering require separate evidence.
+
+The documentation check, Stage A, and the exact package-set harness read
+[`candidate-crate-set.toml`](../dogfood/fixtures/release/candidate-crate-set.toml)
+and check its ten product crates and three shared prerequisites against the
+[V2 topology](../../policy/product-package-topology-v2.toml). They preserve
+fixture order for receipts. Publication follows the topology’s release order.
+If selection fails, correct the fixture or topology before rerunning the check.
 
 Before freezing a version/changelog candidate, prove the exact source tree
 packages cleanly and the installed binary still answers the first-hour surface
@@ -310,6 +357,24 @@ receipts are the durable evidence for the #2256 Stage A / #2278 Stage A+ /
 #2372 / #3357 candidate claims; Windows and macOS candidate smoke remain a
 documented follow-up.
 
+### Manifest verification before attestation
+
+Immediately before manifest attestation, the release workflow checks the
+manifest SHA-256 from generation and the topology digest from the publication
+receipt step. It rehashes the selected topology, binary package and binary
+install receipts. Missing or changed bytes block attestation and release.
+Both generation and verification must report `complete`.
+
+`cargo-allow release-manifest --manifest <file>` alone checks the typed
+document offline. That structural result cannot qualify attestation. In
+validation mode, `--require-result complete` also requires the retained
+evidence inputs. Supply
+`--expected-manifest-sha256`, `--expected-topology-receipt-sha256`,
+`--topology-receipt`, `--binary-package-receipt`, `--binary-install-receipt`
+and `--require-result complete` as in the [release workflow](../../.github/workflows/release.yml).
+The caller selects the files independently. Paths in the manifest are
+compared to those selections and never used to open files.
+
 ## Nonpublishing GNU candidate compatibility
 
 The existing `package-smoke` job runs its package/install/journey chain on
@@ -414,6 +479,7 @@ Complete these checks before the `0.2.0` tag-triggered cargo-allow release:
 | --- | --- |
 | GitHub Actions crates.io token | Repository secret `CARGO_REGISTRY_TOKEN` is available to the guarded release workflow; its value is never printed or retained |
 | Namespace rail reconciled | The twelve-row namespace workflow receipt, exact crates.io checksums, and V2 topology publication state agree before tag authorization |
+| Final authorization bundle and custody verified | After a Complete #2501 freeze and separate #3760 authorization, verify the independent producer, exact bundle bytes and one-use state before any tag operation. See the [current hold](#authorization-gated-tag-pushes-3790). |
 | Workflow dry-run green on `main` | **Actions → Release → Run workflow**; preflight passes and publish runs `cargo publish --dry-run` only ([Manual dry-run](#manual-dry-run)) |
 | Release prep merged | Version bump, `docs/release/X.Y.Z.md`, and `docs/release/github/vX.Y.Z.md` on `main` before tagging |
 | No-new guard green on release head | `cargo-allow check --mode no-new` receipt on the commit to tag |
@@ -425,26 +491,44 @@ non-publishing `workflow_dispatch` rehearsal.
 
 ## Authorization-gated tag pushes (#3790)
 
-A pushed tag is evidence of an attempted operation, never authority. The
-release workflow refuses every tag-triggered run before token access unless
-the tag carries the authorization binding and the out-of-tree authorization
-document compiles `Complete` against independently observed facts:
+**Release hold.** No checked-in workflow currently produces the
+`release-authorization` input bundle. The authorizing run must retain
+`authorization.json`, `expected-context.json` and `freeze.receipt.json` at the
+artifact root. The `release-authorization-gate` artifact contains outputs of
+the validation step and cannot supply these inputs. The namespace rail uses
+separate authorization.
+
+Keep the tag operation blocked until the [authorization contract](release-authorization-v1.md)
+and [final tag transaction](final-tag-transaction-v1.md) are integrated for
+the selected release. A successful run for the same commit does not establish
+that the producer had authority or that its one-use state is still current.
+The tag syntax below describes the consumer interface only.
+
+The tag must carry one run ID and one digest. The workflow checks both
+against GitHub and the retained decision before a registry credential can
+be selected.
 
 ```bash
 git tag -a v0.2.0 -m "cargo-allow 0.2.0
 
 authorization-run-id: <authorizing workflow run id>
-authorization-digest: sha256:<64 hex characters, lower or upper case, optional>"
+authorization-digest: sha256:<64 hex characters, lower or upper case>"
 git push origin v0.2.0
 ```
 
-The `authorize` job verifies the tag peels to the preflight commit/tree,
-downloads the `release-authorization` artifact (immutable decision plus
-trusted expected context plus freeze receipt) from the named run, compiles it with
-`cargo-allow release-authorization validate`, transitions the use observation to
-`selected-for-run`, and propagates the digest to the publish receipt and the
-release manifest. Rehearsal dispatches and incident-owned recovery follow
-their own paths and never present clean authorization.
+The `authorize` job has read-only access to repository contents and Actions.
+It verifies the annotated tag peels to the preflight commit and tree. Before
+downloading the bundle, it checks the run ID, repository IDs, commit and
+successful completion. It accepts `workflow_dispatch` or `issue_comment`
+runs. A pull request artifact with the same name is ineligible.
+
+The job invokes `cargo-allow release-authorization --document … --expected-context …`
+with the observed commit, tree, version, tag, retained freeze receipt,
+`--expected-authorization-digest` and `--observed-at-unix-seconds`. The
+compiler checks the original bytes and repeats the expiry and registry
+freshness checks against the runner clock. It writes a compiled receipt and
+a local `selected_for_run` context copy only after both checks pass.
+Rehearsal dispatches and incident-owned recovery follow separate paths.
 
 ## Canonical Path
 
@@ -453,7 +537,8 @@ their own paths and never present clean authorization.
    GitHub release notes draft under `docs/release/github/vX.Y.Z.md`, and promote
    [`docs/dogfood/fixtures/getting-started/published-command-registry.toml`](../dogfood/fixtures/getting-started/published-command-registry.toml)
    so the Published first-run command contract matches the crates.io binary).
-2. Push an annotated tag matching the workspace version, carrying the
+2. Only after the [authorization hold](#authorization-gated-tag-pushes-3790)
+   has cleared, push an annotated tag matching the workspace version, carrying the
    authorization binding described in the section above. A tag without it is
    refused before token access:
 
@@ -465,17 +550,16 @@ their own paths and never present clean authorization.
    git push origin v0.2.0
    ```
 
-   The digest line is optional. When present it must be the
-   `sha256:`-prefixed 64-hex form above: the release workflow parses only that
-   shape, so an unprefixed digest is read as absent and the comparison against
-   the compiled authorization document is skipped.
+   Missing, duplicate or malformed bindings stop the operation before the
+   authorization download. A compiled digest mismatch stops it before the
+   publication job.
 
 3. The [Release workflow](../../.github/workflows/release.yml) runs:
    - **preflight** — `fmt`, `clippy`, `cargo test --workspace`, the
      topology-derived candidate preflight, and the default no-new guard.
    - **authorize** (#3790) — validates the out-of-tree authorization
-     document before any token access; rehearsal and recovery branch
-     without clean authority.
+     document before registry token access. Rehearsal and recovery take
+     separate branches.
    - **publish** — runs [release version preflight](../../scripts/release-version-preflight.sh)
      (tag/workspace alignment, internal dependency versions, CHANGELOG section,
      and release-record files; release-record checks skip on workflow_dispatch),

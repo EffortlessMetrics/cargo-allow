@@ -1,5 +1,7 @@
 # Run the Changie static sensor
 
+Use the source candidate for this guide. Published `0.1.11` lacks `changie`.
+
 `cargo allow changie lint` runs cargo-allow's Rust-native static analysis
 of your [Changie](https://changie.dev/) configuration and fragment
 population. It checks the statically checkable authoring contract your
@@ -9,7 +11,7 @@ configuration declares — nothing more, nothing less.
 cargo allow changie lint                  # saved worktree, default config names
 cargo allow changie lint --staged         # exact staged index bytes
 cargo allow changie lint --committed HEAD # exact committed tree
-cargo allow changie lint --config .changie.yml
+cargo allow changie lint --config .changie.yaml
 cargo allow changie lint --format json    # deterministic machine output
 cargo allow changie lint --format sarif   # SARIF 2.1.0 for tooling
 ```
@@ -88,7 +90,7 @@ type, or security proof.
 ## Supported versions and upgrades
 
 The checked support record is
-[`policy/changie-compatibility-matrix.toml`](../policy/changie-compatibility-matrix.toml).
+[`policy/changie-compatibility-matrix.toml`](../../policy/changie-compatibility-matrix.toml).
 It states exactly which upstream Changie releases are supported, the
 artifact identities behind each claim, the per-dimension results
 (official schema / config load / `new` authoring / batch / Rust static

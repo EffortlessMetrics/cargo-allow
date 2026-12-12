@@ -44,7 +44,8 @@ choosing a bootstrap or repair action. A passing audit is not approval.
 
 ## 2. Choose the check posture
 
-Use `check` when the result should be a reproducible gate or receipt:
+Use `check` for a reproducible gate or receipt. If there is no ledger yet,
+complete the bootstrap in step 3 first.
 
 ```bash
 cargo-allow check --mode no-new \
@@ -55,9 +56,12 @@ cargo-allow check --mode no-new \
 
 The modes have distinct intent:
 
-- `no-new` fails on new, expired, ambiguous, invalid-selector,
-  missing-required-field, and missing-evidence outcomes. This is the normal CI
-  gate.
+- `no-new` fails on new, ambiguous, invalid-selector, missing-required-field
+  and missing-evidence outcomes. Published `0.1.11` also fails on expired
+  outcomes. On current main, an expired exact match is advisory by default.
+  An expired broad matcher can expose new findings that still fail the
+  gate. Set `requirements.calendar_expiry_blocks_no_new = true` on current
+  main to make expiry itself blocking.
 - `audit` reports all advisory statuses without failing the command.
 - `check --mode strict` fails on every non-matched status except
   `location_drift`.
@@ -113,9 +117,9 @@ not a second source-exception ledger and cannot be combined with `--strict`.
 
 ## 4. Record one accepted finding
 
-Do not add an exception merely to make a check green. After the issue or review
-decision accepts one bounded exception, use the read-only plan followed by the
-atomic application route:
+Use this source-candidate workflow only after review accepts one bounded
+exception. Choose the actual `New` finding coordinates and supply the owner,
+reason and evidence. Track the evidence file in Git before planning.
 
 ```bash
 cargo-allow why --kind panic --path src/lib.rs --line 42 \
@@ -130,11 +134,10 @@ cargo-allow add --from-plan target/cargo-allow/add-plan.json --update \
 ```
 
 `why --plan` does not write policy. `add --from-plan --update` rescans and
-revalidates the plan before replacing the discovered ledger atomically. This
-plan-then-apply route is a current-main source-candidate workflow: published
-`0.1.11` does not support `why --plan`, `add --from-plan`, or `--update`. On
-current main, `add --from-plan --update` is always the apply route and cannot be
-combined with `--write` or omitted `--update`. For a manual-selector `add`, omit
+revalidates the plan before replacing the discovered ledger atomically.
+Published `0.1.11` supports manual `add --update` but lacks `why --plan`
+and `add --from-plan`. On current main, `add --from-plan` requires `--update`
+and conflicts with `--write`. For a manual-selector `add`, omit
 `--update` to preview; `--write <new-path>` writes a candidate policy file for
 inspection and does not update the live ledger. Recheck the selected finding and
 then run the full `check` against the changed head.
