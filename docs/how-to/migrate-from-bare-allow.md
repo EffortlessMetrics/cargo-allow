@@ -25,11 +25,15 @@ so the ledger is visible to the default scan.
 cargo-allow check --kind lint-exception --format human
 ```
 
-The check output is the attribute inventory: every `#[allow]`, `#[expect]`,
-`#[deny]`, `#[forbid]`, and `#[warn]` finding with its file location and
-attribute family. Use `--format json` or `why` (Step 5) for per-occurrence
-detail. After `init`, `list` shows the ledger's self-receipt. Unreceipted
-attributes appear as new findings in `check`.
+The check lists recognized `allow`, `expect`, `deny`, `forbid` and `warn`
+attributes by location and family. A tool prefix inside the argument list
+works, as in `#[allow(clippy::unwrap_used)]`. A tool prefix on the attribute
+name, as in `#[clippy::allow(dead_code)]`, puts it outside the
+[current scanner patterns](../status/SUPPORT_TIERS.md#claim-boundaries).
+
+Use `--format json` or `why` (Step 5) for per-occurrence detail. After
+`init`, `list` shows the ledger's self-receipt. Unreceipted findings appear
+as new in `check`.
 
 Running this with `--compat --kind lint-exception` instead requires a legacy
 `policy/clippy-exceptions.toml` file and fails with
