@@ -1,0 +1,3 @@
+kind: Fixed
+body: Check the release authorization reference, time and digest before use and verify the selected receipt bytes before attestation.
+time: 2026-12-12T15:39:53.94981565-05:00

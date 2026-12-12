@@ -51,6 +51,13 @@ pub(crate) struct ReleaseAuthorizationArgs {
     /// Independently resolved release tag.
     #[arg(long)]
     pub(super) expected_tag: String,
+    /// Digest carried by the independently read annotated tag.
+    #[arg(long, requires = "observed_at_unix_seconds")]
+    pub(super) expected_authorization_digest: Option<String>,
+    /// Re-evaluate expiry and registry freshness at release entry. Offline
+    /// replay without this option uses only the retained observation time.
+    #[arg(long, requires = "expected_authorization_digest")]
+    pub(super) observed_at_unix_seconds: Option<u64>,
     /// Retained freeze receipt bytes; their digest must equal the trusted claim.
     #[arg(long)]
     pub(super) freeze_receipt: PathBuf,
@@ -144,6 +151,41 @@ pub(super) fn cmd_release_authorization(args: &ReleaseAuthorizationArgs) -> Carg
             compiled.result,
             reasons.join("; ")
         )));
+    }
+    if let (Some(digest), Some(now)) = (
+        &args.expected_authorization_digest,
+        args.observed_at_unix_seconds,
+    ) {
+        if !compiled.authorization_digest.eq_ignore_ascii_case(digest) {
+            return Err(invalid_authorization(
+                "tag-advertised authorization digest differs from the compiled document",
+            ));
+        }
+        // Keep the receipt bound to the original expected-context bytes.
+        // Reuse the same compiler for a second decision at the independently
+        // observed time so a previously valid bundle cannot stop the clock.
+        if now < context.evaluated_at_unix_seconds {
+            return Err(invalid_authorization(
+                "trusted context is dated after the release-entry observation",
+            ));
+        }
+        let mut live = context.clone();
+        live.evaluated_at_unix_seconds = now;
+        let observed = serde_json::to_vec(&live)
+            .map_err(|error| invalid_authorization(format!("release-entry context: {error}")))?;
+        let current = compile_release_authorization_v1(&document, &observed);
+        if current.result != ReleaseAuthorizationResultV1::Complete {
+            return Err(invalid_authorization(format!(
+                "authorization at release entry is {:?}: {}",
+                current.result,
+                current
+                    .findings
+                    .iter()
+                    .map(|finding| finding.reason.as_str())
+                    .collect::<Vec<_>>()
+                    .join("; ")
+            )));
+        }
     }
     write_text(
         &args.out_receipt,
@@ -372,6 +414,8 @@ mod tests {
             expected_tree: "b".repeat(40),
             expected_version: RELEASE_AUTHORIZATION_FINAL_VERSION.to_string(),
             expected_tag: RELEASE_AUTHORIZATION_FINAL_TAG.to_string(),
+            expected_authorization_digest: None,
+            observed_at_unix_seconds: None,
             freeze_receipt: receipt_path,
             out_receipt: dir.join("compiled.receipt.json"),
             transition_to: None,
@@ -467,6 +511,8 @@ mod tests {
             expected_tree: "t".to_string(),
             expected_version: "0.2.0".to_string(),
             expected_tag: "v0.2.0".to_string(),
+            expected_authorization_digest: None,
+            observed_at_unix_seconds: None,
             freeze_receipt: PathBuf::from("freeze.json"),
             out_receipt: PathBuf::from("receipt.json"),
             transition_to: Some(ReleaseAuthorizationConsumptionV1::SelectedForRun),

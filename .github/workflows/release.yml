@@ -184,6 +184,9 @@ jobs:
     # Complete compilation of the out-of-tree authorization document against
     # independently observed facts yields valid=true. Rehearsal dispatches
     # stay zero-token by construction.
+    permissions:
+      actions: read
+      contents: read
     needs: preflight
     runs-on: ubuntu-latest
     outputs:
@@ -224,38 +227,55 @@ jobs:
           else
             [ -n "${TAG}" ] || { echo "::error::tag-push run without a release tag cannot authorize"; exit 1; }
             git fetch origin "refs/tags/${TAG}:refs/tags/${TAG}" || { echo "::error::release tag ${TAG} is not observable"; exit 1; }
-            [ "$(git rev-parse "${TAG}^{commit}")" = "${COMMIT}" ] || { echo "::error::release tag does not peel to the preflight commit"; exit 1; }
-            [ "$(git rev-parse "${TAG}^{tree}")" = "${TREE}" ] || { echo "::error::release tag does not peel to the preflight tree"; exit 1; }
+            [ "$(git rev-parse "refs/tags/${TAG}^{commit}")" = "${COMMIT}" ] || { echo "::error::release tag does not peel to the preflight commit"; exit 1; }
+            [ "$(git rev-parse "refs/tags/${TAG}^{tree}")" = "${TREE}" ] || { echo "::error::release tag does not peel to the preflight tree"; exit 1; }
             # #3790: read the annotated tag object itself, never the peeled
             # commit message. A lightweight tag has no tag object and can
             # never carry authorization references.
             tag_obj="$(git rev-parse "refs/tags/${TAG}^{tag}")" || { echo "::error::release tag ${TAG} is not an annotated tag object; lightweight tags never authorize"; exit 1; }
             tag_message="$(git cat-file -p "${tag_obj}")"
-            run_id="$(printf '%s' "${tag_message}" | sed -n 's/^authorization-run-id: \([0-9][0-9]*\)$/\1/p' | head -n 1)"
-            [ -n "${run_id}" ] || { echo "::error::release tag carries no authorization-run-id; tag push is evidence of an attempt, never authority"; exit 1; }
-            advertised="$(printf '%s' "${tag_message}" | sed -n 's/^authorization-digest: \(sha256:[0-9a-fA-F]\{64\}\)$/\1/p' | head -n 1)"
+            run_ref="$(sed -n '/^authorization-run-id:/p' <<< "${tag_message}")"
+            digest_ref="$(sed -n '/^authorization-digest:/p' <<< "${tag_message}")"
+            if [[ ! ${run_ref} =~ ^authorization-run-id:\ ([1-9][0-9]*)$ ]]; then
+              echo "::error::the annotated tag must select one authorization run"; exit 1
+            fi
+            run_id="${BASH_REMATCH[1]}"
+            if [[ ! ${digest_ref} =~ ^authorization-digest:\ (sha256:[0-9a-fA-F]{64})$ ]]; then
+              echo "::error::the annotated tag must select one authorization digest"; exit 1
+            fi
+            advertised="$(printf '%s' "${BASH_REMATCH[1]}" | tr 'A-F' 'a-f')"
+            # A pull request or unrelated run can upload an artifact of the
+            # same name. Require a successful producer on this frozen commit
+            # before downloading anything. Custody still belongs to #3760.
+            gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${run_id}" |
+              jq -e --arg id "${run_id}" --arg repo "${GITHUB_REPOSITORY_ID}" --arg commit "${COMMIT}" '
+                (.id | tostring) == $id and (.repository.id | tostring) == $repo
+                and (.head_repository.id | tostring) == $repo and .head_sha == $commit
+                and (.event == "workflow_dispatch" or .event == "issue_comment")
+                and .status == "completed" and .conclusion == "success"
+              ' >/dev/null || { echo "::error::authorization run does not match the frozen candidate"; exit 1; }
             mkdir -p target/cargo-allow/authorization
             gh run download "${run_id}" --name release-authorization --dir target/cargo-allow/authorization --repo "${GITHUB_REPOSITORY}"
             [ -f target/cargo-allow/authorization/authorization.json ] || { echo "::error::authorization run ${run_id} holds no authorization decision"; exit 1; }
             [ -f target/cargo-allow/authorization/expected-context.json ] || { echo "::error::authorization run ${run_id} holds no trusted expected context"; exit 1; }
             [ -f target/cargo-allow/authorization/freeze.receipt.json ] || { echo "::error::authorization run ${run_id} holds no freeze receipt"; exit 1; }
-            compiled="$(cargo run -p cargo-allow --locked --quiet -- release-authorization validate \
+            observed_at="$(date -u +%s)"
+            compiled="$(cargo run -p cargo-allow --locked --quiet -- release-authorization \
               --document target/cargo-allow/authorization/authorization.json \
               --expected-context target/cargo-allow/authorization/expected-context.json \
               --expected-commit "${COMMIT}" \
               --expected-tree "${TREE}" \
               --expected-version "${VERSION}" \
               --expected-tag "${TAG}" \
+              --expected-authorization-digest "${advertised}" \
+              --observed-at-unix-seconds "${observed_at}" \
               --freeze-receipt target/cargo-allow/authorization/freeze.receipt.json \
               --out-receipt target/cargo-allow/authorization.compiled.receipt.json \
               --transition-to selected-for-run \
               --transition-out target/cargo-allow/authorization.selected.json)"
             echo "${compiled}"
-            authorization_digest="$(printf '%s' "${compiled}" | sed -n 's/^authorization \(sha256:[0-9a-f]*\) compiled complete.*/\1/p' | head -n 1)"
-            [ -n "${authorization_digest}" ] || { echo "::error::authorization digest missing from validator output"; exit 1; }
-            if [ -n "${advertised}" ] && [ "${advertised}" != "${authorization_digest}" ]; then
-              echo "::error::tag-advertised authorization digest differs from the compiled document"; exit 1;
-            fi
+            authorization_digest="$(jq -er 'select(.result == "complete") | .authorization_digest | select(test("^sha256:[0-9a-f]{64}$"))' target/cargo-allow/authorization.compiled.receipt.json)"
+            [ "${advertised}" = "${authorization_digest}" ] || { echo "::error::compiled authorization digest mismatch"; exit 1; }
             valid=true
           fi
           {
@@ -1741,19 +1761,26 @@ jobs:
             target/cargo-allow/release-manifest-v2.json
           if-no-files-found: warn
       - name: Require the typed Complete manifest before attestation
-        # #2497: the exact manifest bytes are re-validated by the typed
-        # authority immediately before attestation. An incomplete payload, a
-        # stale result, or bytes that changed after generation fails this job
-        # so no attestation or release step can run.
+        id: verify_manifest
+        # #3761: select the retained inputs independently of the manifest.
+        env:
+          EXPECTED_MANIFEST_SHA256: ${{ steps.release_manifest.outputs.manifest_sha256 }}
+          EXPECTED_TOPOLOGY_RECEIPT_SHA256: ${{ steps.publication_receipt.outputs.topology_sha256 }}
         run: |
+          set -euo pipefail
           cargo run -p cargo-allow --locked --quiet -- release-manifest \
             --manifest target/cargo-allow/release-manifest-v2.json \
+            --expected-manifest-sha256 "${EXPECTED_MANIFEST_SHA256}" \
+            --expected-topology-receipt-sha256 "${EXPECTED_TOPOLOGY_RECEIPT_SHA256}" \
+            --topology-receipt target/cargo-allow/topology-publish.receipt.json \
+            --binary-package-receipt target/cargo-allow/release-assets/release-binary.receipt.json \
+            --binary-install-receipt target/cargo-allow/release-assets/release-binary-install.receipt.json \
             --require-result complete \
-            --result-out target/cargo-allow/release-manifest-v2.result.json \
+            --result-out target/cargo-allow/release-manifest-v2.verified.result.json \
             --github-output "${GITHUB_OUTPUT}"
       - name: Attest release manifest
         # #2497: attestation runs only on the typed Complete result.
-        if: success() && steps.release_manifest.outputs.result == 'complete'
+        if: success() && steps.release_manifest.outputs.result == 'complete' && steps.verify_manifest.outputs.result == 'complete'
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: target/cargo-allow/release-manifest-v2.json
@@ -1777,7 +1804,7 @@ jobs:
           sha256sum -c release-manifest-v2.sha256
       - name: Create GitHub Release (draft until manifest attached)
         # #2497: release creation runs only on the typed Complete result.
-        if: success() && steps.release_manifest.outputs.result == 'complete'
+        if: success() && steps.release_manifest.outputs.result == 'complete' && steps.verify_manifest.outputs.result == 'complete'
         uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3.0.3
         with:
           tag_name: ${{ github.ref_name }}
@@ -1787,7 +1814,7 @@ jobs:
           prerelease: ${{ needs.publish.outputs.github_prerelease == 'true' }}
       - name: Attach release manifest to GitHub Release
         # #2497: attachment runs only on the typed Complete result.
-        if: success() && steps.release_manifest.outputs.result == 'complete'
+        if: success() && steps.release_manifest.outputs.result == 'complete' && steps.verify_manifest.outputs.result == 'complete'
         uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3.0.3
         with:
           tag_name: ${{ github.ref_name }}
@@ -1801,7 +1828,7 @@ jobs:
             target/cargo-allow/release-assets/release-binary-install.receipt.json
       - name: Publish release after manifest attached
         # #2497: public visibility runs only on the typed Complete result.
-        if: success() && steps.release_manifest.outputs.result == 'complete'
+        if: success() && steps.release_manifest.outputs.result == 'complete' && steps.verify_manifest.outputs.result == 'complete'
         uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3.0.3
         with:
           tag_name: ${{ github.ref_name }}

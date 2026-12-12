@@ -176,9 +176,10 @@ fn generate_args(dir: &Path, receipt: &Path) -> ReleaseManifestArgs {
         runner: "ubuntu-latest".to_string(),
         binary_package_receipt: None,
         binary_install_receipt: None,
-        topology_receipt: receipt.to_path_buf(),
+        topology_receipt: Some(receipt.to_path_buf()),
         require_published_topology: false,
         expected_topology_receipt_sha256: None,
+        expected_manifest_sha256: None,
         manifest: None,
         output: dir.join("release-manifest-v2.json"),
         require_result: None,
@@ -270,7 +271,7 @@ fn published_manifest_generates_and_revalidates_complete() -> TestResult {
     }
     let emitted = std::fs::read_to_string(&github_output)
         .map_err(|error| format!("github output: {error}"))?;
-    if emitted != "result=complete\n" {
+    if emitted != format!("result=complete\nmanifest_sha256={recorded_digest}\n") {
         return Err(format!("github output drifted: {emitted:?}").into());
     }
     let sidecar = std::fs::read_to_string(args.output.with_extension("sha256"))
@@ -288,11 +289,17 @@ fn published_manifest_generates_and_revalidates_complete() -> TestResult {
         return Err("the checksum sidecar drifted from the manifest bytes".into());
     }
 
-    // Validate mode re-reads the exact bytes and reaches the same result.
+    // A structural readback remains available offline. A caller requiring
+    // Complete for progression cannot omit all evidence inputs.
     let mut validate_args = generate_args(&dir, &receipt);
     validate_args.manifest = Some(args.output.clone());
-    validate_args.require_result = Some("complete".to_string());
+    validate_args.topology_receipt = None;
     cmd_release_manifest(&validate_args)?;
+    validate_args.require_result = Some("complete".to_string());
+    expect_refusal(
+        cmd_release_manifest(&validate_args),
+        "missing retained evidence",
+    )?;
     Ok(())
 }
 
@@ -517,6 +524,7 @@ fn validate_mode_records_typed_diagnostics_for_incomplete_payloads() -> TestResu
     write_receipt(&tampered_path, &tampered)?;
     let mut validate_args = generate_args(&dir, &receipt);
     validate_args.manifest = Some(tampered_path);
+    validate_args.topology_receipt = None;
     validate_args.require_result = Some("complete".to_string());
     validate_args.result_out = dir.join("tampered-result.json");
     let error = expect_refusal(cmd_release_manifest(&validate_args), "incomplete payload")?;
@@ -1194,6 +1202,20 @@ fn verified_attestation_binary_completes_without_diagnostics() -> TestResult {
     });
     if !install_verified {
         return Err("the verified install receipt must be retained as verified evidence".into());
+    }
+    args.manifest = Some(args.output.clone());
+    args.expected_manifest_sha256 = Some(canonical_sha256(&receipt_bytes(&args.output)?));
+    args.expected_topology_receipt_sha256 = Some(canonical_sha256(&receipt_bytes(&receipt)?));
+    cmd_release_manifest(&args)?;
+    let install = args
+        .binary_install_receipt
+        .as_ref()
+        .ok_or("missing install receipt")?;
+    std::fs::write(install, b"{}")?;
+    expect_refusal(cmd_release_manifest(&args), "replaced retained install")?;
+    let result: Value = serde_json::from_slice(&receipt_bytes(&args.result_out)?)?;
+    if str_field_of(&result, &["result"])? != "checksum_conflict" {
+        return Err("evidence mismatch was not recorded as a checksum conflict".into());
     }
     Ok(())
 }

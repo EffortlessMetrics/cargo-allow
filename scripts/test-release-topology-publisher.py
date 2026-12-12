@@ -1622,6 +1622,107 @@ def exercise_workflow_dispatch(workflow: str | None = None) -> None:
             scenarios += 1
     print(f"release workflow dispatch contract: {scenarios} scenarios passed")
 
+
+def exercise_authorization_source() -> None:
+    """Exercise the tag consumer with local observations and no provider or credentials."""
+    workflow = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+    script = workflow_run_step(workflow, "Validate release authorization before token access")
+    for key, value in {
+        "needs.preflight.outputs.version": "0.2.0",
+        "needs.preflight.outputs.tag": "v0.2.0",
+        "needs.preflight.outputs.commit": "a" * 40,
+        "needs.preflight.outputs.tree": "b" * 40,
+        "needs.preflight.outputs.recovery": "false",
+        "github.run_id": "77",
+    }.items():
+        script = script.replace("${{ " + key + " }}", value)
+    assert "${{" not in script
+    bash = shutil.which("bash")
+    assert bash, "release authorization controls require bash"
+    commands = ""
+    for name in ("cat", "jq", "mkdir", "sed", "tr"):
+        tool = shutil.which(name)
+        assert tool, f"release authorization controls require {name}"
+        commands += f'{name}() {{ {shlex.quote(tool)} "$@"; }}\n'
+    commands += r"""
+date() { printf '115\n'; }
+git() {
+  case "$*" in
+    "fetch origin refs/tags/v0.2.0:refs/tags/v0.2.0") ;;
+    "rev-parse refs/tags/v0.2.0^{commit}") printf '%s\n' "$COMMIT" ;;
+    "rev-parse refs/tags/v0.2.0^{tree}") printf '%s\n' "$TREE" ;;
+    "rev-parse refs/tags/v0.2.0^{tag}") printf '%s\n' annotated ;;
+    "cat-file -p annotated") printf '%s\n' "$MESSAGE" ;;
+    *) return 97 ;;
+  esac
+}
+gh() {
+  case "$*" in
+    "api repos/fixture/repository/actions/runs/123") printf '%s\n' "$RUN_OBSERVATION" ;;
+    "run download 123 --name release-authorization --dir target/cargo-allow/authorization --repo fixture/repository")
+      for file in authorization.json expected-context.json freeze.receipt.json; do
+        printf '{}\n' > "target/cargo-allow/authorization/$file"
+      done ;;
+    *) return 97 ;;
+  esac
+}
+cargo() {
+  [[ "$*" == "run -p cargo-allow --locked --quiet -- release-authorization --document "* ]] || return 97
+  [[ "$*" == *" --expected-authorization-digest $DIGEST --observed-at-unix-seconds 115 "* ]] || return 98
+  printf '{"result":"complete","authorization_digest":"%s"}\n' "$COMPILED" > target/cargo-allow/authorization.compiled.receipt.json
+}
+"""
+    producer = {
+        "id": 123, "repository": {"id": 42}, "head_repository": {"id": 42},
+        "event": "workflow_dispatch", "head_sha": "a" * 40,
+        "status": "completed", "conclusion": "success",
+    }
+    reference = "authorization-run-id: 123"
+    binding = "authorization-digest: sha256:" + DIGEST.upper()
+    annotation = f"cargo-allow 0.2.0\n\n{reference}\n{binding}"
+    scenarios = [
+        ("positive", annotation, {}, CANONICAL),
+        ("no-digest", reference, {}, CANONICAL),
+        ("no-run", binding, {}, CANONICAL),
+        ("malformed-run", annotation.replace("123", "123x"), {}, CANONICAL),
+        ("multiple-runs", annotation + "\n" + reference, {}, CANONICAL),
+        ("multiple-digests", annotation + "\n" + binding, {}, CANONICAL),
+        ("wrong-digest", annotation, {}, "sha256:" + "b" * 64),
+    ]
+    for name, change in (
+        ("different-run", {"id": 124}), ("fork", {"head_repository": {"id": 1}}),
+        ("wrong-repo", {"repository": {"id": 1}}), ("pr", {"event": "pull_request"}),
+        ("stale", {"head_sha": "c" * 40}), ("failed", {"conclusion": "failure"}),
+        ("unfinished", {"status": "in_progress"}),
+    ):
+        scenarios.append((name, annotation, change, CANONICAL))
+    with tempfile.TemporaryDirectory(prefix="authorization-consumer-") as temporary:
+        for name, message, change, compiled in scenarios:
+            directory = Path(temporary) / name
+            directory.mkdir()
+            output = directory / "output"
+            result = subprocess.run(
+                [bash, "--noprofile", "--norc", "-c", commands + script],
+                cwd=directory, text=True, capture_output=True, timeout=10,
+                env={
+                    "PATH": "", "GITHUB_REPOSITORY": "fixture/repository", "GITHUB_REPOSITORY_ID": "42",
+                    "GITHUB_OUTPUT": str(output), "RECOVERY": "false", "EVENT": "push",
+                    "VERSION": "0.2.0", "TAG": "v0.2.0", "COMMIT": "a" * 40, "TREE": "b" * 40,
+                    "DIGEST": CANONICAL, "COMPILED": compiled, "MESSAGE": message,
+                    "RUN_OBSERVATION": json.dumps(producer | change),
+                },
+            )
+            assert (result.returncode == 0) == (name == "positive"), (name, result)
+            if name == "positive":
+                assert "valid=true" in output.read_text().splitlines()
+                assert f"authorization_digest={CANONICAL}" in output.read_text().splitlines()
+            else:
+                assert not output.exists(), name
+                if name != "wrong-digest":
+                    assert not (directory / "target/cargo-allow/authorization/authorization.json").exists(), name
+    print(f"release workflow authorization source: {len(scenarios)} scenarios passed")
+
+
 def exercise_publication_handoff() -> None:
     """Execute the downloaded-receipt → package → manifest workflow handoff.
 
@@ -1639,7 +1740,8 @@ def exercise_publication_handoff() -> None:
         "Package crates for manifest checksums",
         "Generate release manifest",
     )
-    scripts = {name: workflow_run_step(workflow, name) for name in names}
+    verify_step = "Require the typed Complete manifest before attestation"
+    scripts = {name: workflow_run_step(workflow, name) for name in (*names, verify_step)}
     bash = shutil.which("bash")
     python = shutil.which("python3")
     cargo = shutil.which("cargo")
@@ -1659,7 +1761,7 @@ def exercise_publication_handoff() -> None:
     )
     if build.returncode != 0:
         raise AssertionError("typed manifest authority failed to build: " + build.stderr)
-    harness_binary = ROOT / "target" / "debug" / (
+    harness_binary = Path(os.environ.get("CARGO_TARGET_DIR") or ROOT / "target") / "debug" / (
         "cargo-allow.exe" if os.name == "nt" else "cargo-allow"
     )
     if not harness_binary.is_file():
@@ -1902,6 +2004,72 @@ def exercise_publication_handoff() -> None:
             row["registry_checksum"] for row in published["rows"]
         ]
         scenarios += 1
+
+        # Use the actual generation output, never a digest recovered from
+        # the manifest under test. Exercise the pre-attestation job's argv.
+        outputs = dict(line.split("=", 1) for line in (directory / "outputs").read_text().splitlines())
+        assert outputs["manifest_sha256"] == result_receipt["manifest_sha256"]
+        context["steps.release_manifest.outputs.manifest_sha256"] = outputs["manifest_sha256"]
+        result = invoke(directory, context, verify_step)
+        assert result.returncode == 0, result.stdout + result.stderr
+        verified = receipt.parent / "release-manifest-v2.verified.result.json"
+        assert json.loads(verified.read_bytes())["result"] == "complete"
+        scenarios += 1
+
+        manifest_path = receipt.parent / "release-manifest-v2.json"
+        for path in (manifest_path, receipt, receipt.parent / "release-assets/release-binary.receipt.json",
+                     receipt.parent / "release-assets/release-binary-install.receipt.json"):
+            saved = path.read_bytes()
+            path.write_bytes(saved + b"\n")
+            result = invoke(directory, context, verify_step)
+            assert result.returncode != 0, f"accepted byte drift in {path}"
+            assert json.loads(verified.read_bytes())["result"] == "checksum_conflict"
+            if path != manifest_path:
+                path.unlink()
+                result = invoke(directory, context, verify_step)
+                assert result.returncode != 0, f"accepted absent receipt {path}"
+                assert json.loads(verified.read_bytes())["result"] == "missing_artifact"
+                scenarios += 1
+            path.write_bytes(saved)
+            scenarios += 1
+
+        # Rebind the outer digest to isolate the evidence checks. A
+        # well-shaped false digest, duplicate role, or redirected path
+        # must still fail even when the envelope digest itself matches.
+        saved = manifest_path.read_bytes()
+        for mutation, expected in (("digest", "checksum_conflict"), ("duplicate", "identity_conflict"),
+                                   ("redirect", "identity_conflict")):
+            changed = json.loads(saved)
+            claims = changed["payload"]["consumed_evidence"]
+            if mutation == "digest":
+                claims[1]["sha256"] = "sha256:" + "0" * 64
+            elif mutation == "duplicate":
+                claims[1] = claims[0]
+            else:
+                claims[1]["path"] = "../not-a-workflow-input.json"
+            changed["artifact_references"] = [entry["path"] for entry in claims]
+            altered = json.dumps(changed).encode()
+            manifest_path.write_bytes(altered)
+            result = invoke(directory, context, verify_step, EXPECTED_MANIFEST_SHA256=digest(altered))
+            assert result.returncode != 0, f"accepted changed evidence: {mutation}"
+            assert json.loads(verified.read_bytes())["result"] == expected
+            scenarios += 1
+        manifest_path.write_bytes(saved)
+
+        # The convenience wrapper must forward the gate's authorization
+        # digest to the same typed public-entry command.
+        shutil.copy2(ROOT / "scripts/generate-release-manifest.sh", directory / "scripts")
+        generate = scripts[names[2]]
+        scripts[names[2]] = "bash scripts/generate-release-manifest.sh\n"
+        try:
+            result = invoke(directory, context, names[2], VERSION="0.2.0", TREE=tree)
+            assert result.returncode == 0, result.stdout + result.stderr
+            result = invoke(directory, context, names[2], VERSION="0.2.0", TREE=tree,
+                            AUTHORIZATION_DIGEST="sha256:" + "0" * 64)
+            assert result.returncode != 0 and "authorization differs" in result.stderr
+        finally:
+            scripts[names[2]] = generate
+        scenarios += 2
 
         # Seed a second handoff with an actual completed publisher receipt.
         # Every immutable row already exists exactly, so no upload marker exists.
@@ -2147,6 +2315,7 @@ def main() -> None:
     exercise_invocation_boundary()
     exercise_workflow_token_boundary()
     exercise_workflow_dispatch()
+    exercise_authorization_source()
     exercise_package_artifact_directory()
     exercise_main_receipt_shapes()
     exercise_shared_registry_preflight()
