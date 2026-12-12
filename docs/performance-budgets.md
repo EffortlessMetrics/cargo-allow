@@ -31,6 +31,16 @@ artifact SHA-256 digests, so a same-size substitution also refuses. Derived hook
 overhead remains signed. These are targeted contract checks, not full JSON
 Schema validation.
 
+The `why_fast_path` sample queries a matched release script at line 1.
+Its selector glob requires `full_fallback` evaluation, as in the historical
+sample. A disposable clone adds one tracked script and one allowance to the
+measured commit. On #4859 at `cb008530`, that gives 2,646 tracked files and
+1,162 allowances. The receipt's repository counts describe the source checkout.
+The fixture allowance expires on 9999-12-31 and remains active on that day.
+Clone and fixture setup are outside the timer. Earlier receipts measured the
+live release-install allowance on a warmed checkout. Timings from the fresh
+clone can differ because of filesystem cache state.
+
 The current hosted matrix requires 22 samples: 2 cold, 4 warm, 6 targeted,
 6 agent-loop, 1 cadence, 2 delta and 1 incremental rows. Its explicit cache
 modes are 3 on and 1 off; the other 18 rows do not explicitly select a cache
@@ -140,7 +150,7 @@ Initial targets (revised per the 2026-10-16 hosted re-baseline, #4495/#4496):
 
 | Budget | Target | Rationale |
 | --- | ---: | --- |
-| `why` on one finding | < 2,000 ms (re-baselined from < 500 ms) | hosted release measures 1,173 ms; the fast path skips the tree walk but still loads the ledger and scans one file |
+| `why` on one finding | < 2,000 ms (re-baselined from < 500 ms) | historical hosted sample measured 1,173 ms; this matched release-script fixture requires full evaluation |
 | `check --mode no-new` (this repo) | < 5,000 ms | met on the hosted reference (4,509 ms) |
 | One-file incremental | < 2,000 ms (0.3 aspiration) | not met at self-hosted scale; matching, not parsing, dominates — see the #4339 section |
 
@@ -180,7 +190,7 @@ it. One pass per sample; the retained receipt ships with the CI run.
 | `worklist --format json` (targeted) | 1,620 ms | < 4,000 ms | < 8,000 ms |
 | `agent_loop_worklist` (in-loop) | 4,817 ms | < 8,000 ms (retained) | < 8,000 ms |
 | `why --plan` on one new finding | 126 ms | < 2,000 ms (retained) | < 2,000 ms |
-| `why` fast path | 1,173 ms | < 2,000 ms (re-baselined) | < 500 ms (0.2.0 aspiration) |
+| Targeted `why` (matched release script) | 1,173 ms | < 2,000 ms (re-baselined) | < 500 ms (0.2.0 aspiration) |
 | `add --from-plan --update` | 1,078 ms | < 6,000 ms (re-baselined) | < 12,000 ms |
 | `check --mode no-new` (warm) | 4,509 ms | < 5,000 ms — now met on the hosted reference | < 5,000 ms |
 | `audit --format json` (warm) | 1,757 ms | < 4,000 ms (re-baselined) | < 8,000 ms |
@@ -219,7 +229,7 @@ captured stdout of both paired hooks samples; advisory targets are not.
 | Full `check --format json` report | 8,388,608 B | read the receipt or command summary for a bounded gate result | 7,124,531 B (2026-10-10 Linux observation below) |
 | `check` receipt | 16,384 B | 65,536 B | 9,520 B |
 | Paired `hooks_wrapped_check` / `hooks_bare_check` captured stdout | 524,288 B each | 65,536 B | hosted receipt (human check output, not the JSON receipt) |
-| `why.json` (fast path, matched) | 8,192 B | 65,536 B | 3,165 B |
+| `why.json` (targeted, matched) | 8,192 B | 65,536 B | 3,165 B |
 | `why --plan` plan artifact | 12,288 B | 65,536 B | 7,328 B |
 | `add` summary JSON | 4,096 B | 65,536 B | 2,448 B |
 | `--command-summary-output` (any supported command) | 4,096 B | ≤ 4,096 B (already compliant) | 2,099–2,901 B |
@@ -343,7 +353,8 @@ The `audit`/`check` cost is dominated by:
 3. File classification of every non-Rust file
 4. Findings × entries matching (O(n×m))
 
-The `why` fast path (#2425) eliminates items 1-3 for one-file questions.
+The `why` fast path (#2425) eliminates items 1-3 when locality is proven. The matched release-script
+benchmark records `evaluation.scope = full_fallback` and includes the repository scan.
 Future optimization targets: bucket policy entries by kind/family/path before
 matching, compile globs once, and add bounded parallelism for independent file
 parses.

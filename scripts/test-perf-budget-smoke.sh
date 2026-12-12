@@ -1327,6 +1327,70 @@ def encoded(value):
     return (json.dumps(value, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
 
 
+class WhyProbeControls(unittest.TestCase):
+    def test_fixture_uses_its_own_git_index_and_worktree(self):
+        row = script.split('log "measuring targeted why"\n', 1)[1].split('log "measuring worklist"', 1)[0]
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for subdir in ("scripts", "policy"):
+                (root / subdir).mkdir()
+            (root / "policy/allow.toml").touch()
+            (root / "scripts/seed.sh").touch()
+            setup_env = os.environ.copy()
+            for key in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"):
+                setup_env.pop(key, None)
+            for args in (["init", "-q"], ["add", "policy", "scripts"],
+                         ["-c", "user.name=perf", "-c", "user.email=perf@example.invalid",
+                          "commit", "-qm", "fixture"]):
+                subprocess.run(["git", *args], cwd=root, env=setup_env, check=True)
+            external = root / "outside.index"
+            before = (root / ".git/index").read_bytes()
+            external.write_bytes(before)
+            child = root / "child.sh"
+            child.write_text("""#!/usr/bin/env bash
+set -eu
+[[ -z ${GIT_DIR+x} && -z ${GIT_WORK_TREE+x} && -z ${GIT_INDEX_FILE+x} ]]
+git -C "$3" ls-files --error-unmatch -- "$7" >/dev/null
+grep -Fxq 'expires = "9999-12-31"' "$3/policy/allow.toml"
+echo 'fixture Git isolation verified' >&2
+exit 17
+""", encoding="utf-8")
+            child.chmod(0o755)
+            harness = root / "scripts/probe.sh"
+            harness.write_text(bootstrap + measurement + row, encoding="utf-8")
+            result = subprocess.run(["bash", str(harness)], cwd=root, capture_output=True, text=True,
+                                    env={**os.environ, "CARGO_ALLOW_BIN": str(child),
+                                         "GIT_DIR": str(root / ".git"), "GIT_WORK_TREE": str(root),
+                                         "GIT_INDEX_FILE": str(external), "OUTPUT_DIR": str(root / "out")})
+            self.assertEqual(external.read_bytes(), before)
+            self.assertEqual(result.returncode, 1, result.stderr)
+            self.assertIn("fixture Git isolation verified", result.stderr)
+            self.assertIn("why_fast_path command failed (exit 17)", result.stderr)
+
+    def test_binds_both_statuses_and_the_target(self):
+        probe = "scripts/perf-why-release-probe.sh"
+        valid = {"evaluation": {"scope": "full_fallback"},
+                 "finding": {"status": "matched", "kind": "non_rust_file", "family": "release_script",
+                             "path": probe, "line": 1},
+                 "outcome": {"status": "matched", "allow_id": "perf-why-probe"}}
+        with tempfile.TemporaryDirectory() as directory:
+            artifact = Path(directory) / "why.json"
+            validator = script.split("validate_why_probe() {", 1)[1].split("\n}", 1)[0]
+            command = 'py_path() { echo "$1"; }\nvalidate() {' + validator + '\n}\nvalidate "$1" "$2"'
+            for section, field, value in ((None, None, None), ("finding", "status", "review_due"),
+                                          ("outcome", "status", "review_due"), ("outcome", "allow_id", "other"),
+                                          ("finding", "path", "other.sh"), ("finding", "line", True),
+                                          ("finding", "line", 1.0), ("evaluation", "scope", "scoped")):
+                with self.subTest(section=section, field=field):
+                    report = copy.deepcopy(valid)
+                    if section:
+                        report[section][field] = value
+                    artifact.write_text(json.dumps(report), encoding="utf-8")
+                    result = subprocess.run(["bash", "-c", command, "bash", str(artifact), probe],
+                                            env={**os.environ, "py": sys.executable})
+                    self.assertEqual(result.returncode, int(section is not None))
+
+
 class FullCheckJsonControls(unittest.TestCase):
     def invoke(self, artifacts=None, *, raw=None, missing=(), sizes=None, status=0, clock="normal"):
         values = command_artifacts() if artifacts is None else artifacts

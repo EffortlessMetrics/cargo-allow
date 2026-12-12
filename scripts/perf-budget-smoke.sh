@@ -135,6 +135,27 @@ compare_semantic_json() {
   cmp -s "${left}" "${right}" || fail "${label} semantic JSON differs"
 }
 
+why_fixture_command() {
+  env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE "$@"
+}
+
+validate_why_probe() {
+  "${py}" - "$(py_path "$1")" "$2" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+report = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+finding, outcome = report["finding"], report["outcome"]
+if not (report["evaluation"]["scope"] == "full_fallback"
+        and finding["path"] == sys.argv[2] and type(finding["line"]) is int and finding["line"] == 1
+        and finding["kind"] == "non_rust_file" and finding["family"] == "release_script"
+        and finding["status"] == outcome["status"] == "matched"
+        and outcome["allow_id"] == "perf-why-probe"):
+    sys.exit(1)
+PY
+}
+
 validate_full_check_json() {
   local report="$1" command_receipt="$2" reference_receipt="$3" audit_report="$4" diagnostic
   if ! diagnostic="$("${py}" - "$(py_path "${report}")" \
@@ -607,9 +628,13 @@ measure() {
   mkdir -p "$(dirname "${artifact}")" "$(dirname "${semantic}")"
   argv_json="$(encode_argv "$@")"
   observe_full_check_day "${name}" "before"
+  local -a executable=("${binary}")
+  if [[ "${name}" == "why_fast_path" ]]; then
+    executable=(why_fixture_command "${binary}")
+  fi
   start="$(now_ms)"
   local rc=0
-  "${binary}" "$@" >"${stdout_path}" 2>"${stderr_path}" || rc=$?
+  "${executable[@]}" "$@" >"${stdout_path}" 2>"${stderr_path}" || rc=$?
   if (( rc != 0 )) && { (( rc != 1 )) || [[ "${posture_ok}" != "1" ]]; }; then
     cat "${stdout_path}" >&2
     cat "${stderr_path}" >&2
@@ -626,6 +651,9 @@ measure() {
   else
     grep -Fq "${marker%%passed*}" "${semantic}" || \
       fail "${name} posture-failed output still needs a rendered result marker"
+  fi
+  if [[ "${name}" == "why_fast_path" ]]; then
+    validate_why_probe "${semantic}" "${why_probe}" || fail "why_fast_path did not match the expected fixture allowance"
   fi
   if (( elapsed > hard_ceiling_ms )); then
     fail "${name} exceeded the ${hard_ceiling_ms}ms catastrophic ceiling (${elapsed}ms)"
@@ -945,10 +973,39 @@ measure_full_check_family() {
 measure_full_check_family
 
 log "measuring targeted why"
+why_root="${run_dir}/why-fixture"
+why_probe="scripts/perf-why-release-probe.sh"
+why_fixture_command git clone --shared --quiet "${ROOT}" "${why_root}" ||
+  fail "why fixture clone failed"
+[[ ! -e "${why_root}/${why_probe}" ]] || fail "why fixture path already exists"
+printf '%s\n' '#!/bin/sh' >"${why_root}/${why_probe}"
+why_fixture_command git -C "${why_root}" add -- "${why_probe}"
+cat >>"${why_root}/policy/allow.toml" <<EOF
+
+[[allow]]
+id = "perf-why-probe"
+kind = "non_rust_file"
+family = "release_script"
+path = "${why_probe}"
+owner = "perf"
+classification = "release_automation_script"
+reason = "Synthetic tracked script for the operator-latency benchmark."
+evidence = ["doc:docs/performance-budgets.md"]
+expires = "9999-12-31"
+
+[allow.selector]
+ast_kind = "tracked_file"
+target_fingerprint = "sh"
+glob = "${why_probe}"
+
+[allow.last_seen]
+line = 1
+column = 1
+EOF
 measure "targeted" "why_fast_path" \
   "artifacts/why-fast-path.json" "artifacts/why-fast-path.json" \
   '"status": "matched"' \
-  why --kind non_rust_file --path scripts/release-install-smoke.sh --line 1 \
+  why --root "$(native_path "${why_root}")" --kind non_rust_file --path "${why_probe}" --line 1 \
   --format json --output "${artifact_dir}/why-fast-path.json"
 
 log "measuring worklist"
