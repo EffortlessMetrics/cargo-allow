@@ -51,6 +51,7 @@ candidate_only_subcommands = [
   "capabilities",
   "adopt",
   "cadence",
+  "reference",
 ]
 
 # Root/shared flags taught on the Published path (docs may use these).
