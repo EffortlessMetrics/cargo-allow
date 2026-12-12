@@ -229,7 +229,7 @@ expires = "permanent"
             .arg("--root")
             .arg(&root)
             .arg("--artifact-dir")
-            .arg(root.join("artifacts"))
+            .arg(root.join("target/artifacts"))
             .arg("--emit")
             .arg("json")
             .output()

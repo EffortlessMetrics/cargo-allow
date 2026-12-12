@@ -296,14 +296,6 @@ pub(crate) fn validate_destination_name(requested: &Path, flag: &str) -> CargoAl
             }
         }
     }
-    // A missing directory followed by ".." makes a lexical leaf
-    // inaccessible even if the normalized target already exists. Do
-    // not install one path then try to verify or clean up another.
-    for prefix in requested.ancestors().filter(|p| p.ends_with("..")) {
-        if !prefix.is_dir() {
-            return Err(usage(format!("{flag} has an unresolved parent traversal")));
-        }
-    }
     if git_metadata_path(requested) {
         return Err(usage(format!("{flag} may not overwrite Git metadata")));
     }
@@ -433,6 +425,14 @@ impl Destination {
             crate::assert_path_within_root(root, &requested)?;
         }
         validate_destination_name(&requested, flag)?;
+        // A missing directory followed by ".." makes a lexical leaf
+        // inaccessible even if the normalized target already exists. Do
+        // not install one path then try to verify or clean up another.
+        for prefix in requested.ancestors().filter(|p| p.ends_with("..")) {
+            if !prefix.is_dir() {
+                return Err(usage(format!("{flag} has an unresolved parent traversal")));
+            }
+        }
         let target = resolve_mutation_target(&requested, root).map_err(map_repo_edit_error)?;
         let canonical = target.normalized_absolute();
         if target.ownership() != MutationTargetOwnership::SourceTreeOwned
