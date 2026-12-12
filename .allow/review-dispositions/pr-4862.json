@@ -1,0 +1,47 @@
+{
+  "schema_id": "cargo-allow.review-disposition.v1",
+  "schema_version": 1,
+  "repository": "EffortlessMetrics/cargo-allow",
+  "pr_number": 4862,
+  "base_ref": "main",
+  "base_sha": "0d7c1778b09bbdfeca9d5087acc69b46cbf83602",
+  "head_ref": "review/supplier-inspection-custody",
+  "head_sha": "7fb007bbc3c3a8273c19574aa4f8c51a66409e11",
+  "merge_base": "0d7c1778b09bbdfeca9d5087acc69b46cbf83602",
+  "review_protocol": "review-current-head-gen1",
+  "scope_claim_boundary": "pull-request:4862",
+  "reviewed_diff_digest": "sha256:v2:44cf601a71f0dbdba559c14e2e12e59c8d2ed9c03f43ff09305e5e4369314018",
+  "actor_class": "independent_model",
+  "reviewer_identity": "OpenAI Codex, delegated independent model. I reviewed the preceding composition and did not author the implementation or lifecycle fix.",
+  "independent_review": {
+    "proven": {
+      "reference": "Reconstructed 7fb007bbc3c3a8273c19574aa4f8c51a66409e11, tree 711bf5b6c3efd09318b25dfaecf49abca1fb9c2a, on sole parent d9c76fe8bacc42b5ab91c040fee0458794e04882. Only scripts/test-merge-group-lifecycle.py differs from that reviewed parent. The real suite changed from 19/20 on the parent to 21/21 on this revision. Independently invoked its workflow-discovery test with the parsed workflow maps: exact supplier configuration passed; extra event, extra branch, wildcard path, additional literal path, missing push, identically triggered other workflow and broadened ci.yml push each failed. No production trigger, permission or runtime bytes changed. At parent d9c76fe8 I had verified both reconstructions from draft 7ad9b276c5d1335da5c85da1e6b83830819a2831 via inventory repair 10b1a04ef1340c3bf59ab50fbd674eeb20005fb4 and from landed main 0d7c1778b09bbdfeca9d5087acc69b46cbf83602. Prior reviewed files are .allow/revisions/4862-supplier-inspection.toml, policy/allow.toml, .github/workflows/supplier-inspection.yml and scripts/dev/{supplier_qualification.example.json,supplier_qualification.py,supplier_inspection_run.py,test_supplier_source_bytes.py}. Five literal inventory additions matched their change note; one tracked neighboring Python control remained new. I independently fetched supplier 83791f49d6de693be29aa016ecb35aae99d3fdcb and reproduced all three pinned 0.1.1 Cargo archives offline on 1.95.0. Source-byte, license, exact-subject and custody checks, collision and attempt mismatch refusals and downstream product/publication rejection were reviewed on that parent. On this exact revision I reran the controller using those archives with a simulated push context; inspection digest b17f148320b631dee27363ea35bffb7e2c58ad3c16c513df9b2f6b3ce4437f7d was unchanged and the companion recorded the new controller commit. Workflow retains contents:read, checkout without persisted credentials, a pinned success-only upload of two files named by run/attempt, and no OIDC or publication step. Event and upload were not hosted verification."
+    }
+  },
+  "claimed_verdict": "review_clean",
+  "findings": [
+    {
+      "id": "4862-archive-member-index",
+      "severity": "advisory",
+      "owned_seam": "Supplier archive inspection",
+      "source_path": "scripts/dev/supplier_qualification.py",
+      "source_line": 62,
+      "repair_route": "If larger inputs are admitted, index members once while retaining duplicate and type checks.",
+      "claim_boundary": "No correctness failure was observed with the three pinned archives."
+    }
+  ],
+  "threads_inspected": [
+    "https://github.com/EffortlessMetrics/cargo-allow/pull/4862#discussion_r4895127599 - Not blocking: the three selected Cargo archives contain only regular files (18 protocol, 23 snapshot, 21 edit). Rejecting unexpected member types is consistent with this inspection contract.",
+    "https://github.com/EffortlessMetrics/cargo-allow/pull/4862#discussion_r4895127605 - Advisory: repeated member searches are quadratic, with the cost bounded here by the three authenticated inputs.",
+    "https://github.com/EffortlessMetrics/cargo-allow/pull/4862#discussion_r4895127627 - Diagnostic advisory only: the outer handler catches KeyError and refuses the run when an expected variable is absent.",
+    "https://github.com/EffortlessMetrics/cargo-allow/pull/4862#discussion_r4895127637 - Portability advisory: the local regression helper uses symlinks. The workflow targets Ubuntu and does not invoke that helper.",
+    "https://github.com/EffortlessMetrics/cargo-allow/pull/4862#discussion_r4895283427 - Previous blocker addressed by the sole test-file delta. The exact main push and five paths are admitted only for the named workflow. The lifecycle suite and independent negative controls passed.",
+    "GitHub showed all five conversations open on public draft 7ad9b276. Inspected submitted reviews 6308131985 and 6308347297 and the bot conversation comment 7638249516."
+  ],
+  "required_ci": {
+    "owner": "Delivery owner verifies terminal required checks at the exact published head.",
+    "observation_ref": "Public PR head 7ad9b276 remained a draft. Its ordinary run 48895608326 failed pregate and skipped queue lifecycle testing. The local review and simulated event on the new candidate establish no hosted required-check outcome."
+  },
+  "evidence_class": "current_observation",
+  "reviewed_at_utc": "2026-12-12T08:05:12Z"
+}
