@@ -52,8 +52,8 @@ fn workflow_construction_inventory_covers_the_live_denominator() {
         .collect();
     assert_eq!(
         workflows.len(),
-        11,
-        "eleven current workflows with the review-readiness queue publisher retained: {workflows:?}"
+        12,
+        "expected twelve current workflows: {workflows:?}"
     );
     for expected in [
         ".github/workflows/ci.yml",
@@ -67,6 +67,7 @@ fn workflow_construction_inventory_covers_the_live_denominator() {
         ".github/workflows/campaign-issue-closeout.yml",
         ".github/workflows/feature-configuration-qualification.yml",
         ".github/workflows/sensor-burden-audit.yml",
+        ".github/workflows/supplier-inspection.yml",
     ] {
         assert!(paths.contains(&expected), "{expected} is inventoried");
     }

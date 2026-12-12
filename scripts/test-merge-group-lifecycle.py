@@ -257,6 +257,36 @@ class WorkflowWiringTests(unittest.TestCase):
             with self.subTest(workflow=name):
                 check_queue_root(self.workflows[name])
 
+    def assert_supplier_inspection_trigger(self, events):
+        self.assertEqual(events, {"push": {
+            "branches": ["main"],
+            "paths": [
+                "scripts/dev/supplier_qualification.example.json",
+                "scripts/dev/supplier_qualification.py",
+                "scripts/dev/supplier_inspection_run.py",
+                "scripts/test-package-byte-authority.py",
+                ".github/workflows/supplier-inspection.yml",
+            ],
+        }})
+
+    def test_supplier_inspection_rejects_changed_trigger_branch_or_path(self):
+        actual = triggers(self.workflows["supplier-inspection.yml"])
+        for label in ("extra event", "missing push", "other branch", "wildcard path", "missing path"):
+            with self.subTest(change=label):
+                events = copy.deepcopy(actual)
+                if label == "extra event":
+                    events["workflow_dispatch"] = {}
+                elif label == "missing push":
+                    del events["push"]
+                elif label == "other branch":
+                    events["push"]["branches"].append("topic")
+                elif label == "wildcard path":
+                    events["push"]["paths"][0] = "scripts/dev/**"
+                else:
+                    events["push"]["paths"].pop()
+                with self.assertRaises(AssertionError):
+                    self.assert_supplier_inspection_trigger(events)
+
     def test_no_development_or_periodic_wrapper_survives(self):
         # Step 1 keeps pull_request alongside merge_group for the first queue
         # landing; the queue roots and sentinel are the deliberate exceptions.
@@ -267,7 +297,9 @@ class WorkflowWiringTests(unittest.TestCase):
                 if name not in step_one_roots:
                     self.assertFalse(DEVELOPMENT_EVENTS & set(events))
                 self.assertNotIn("schedule", events)
-                if "push" in events:
+                if name == "supplier-inspection.yml":
+                    self.assert_supplier_inspection_trigger(events)
+                elif "push" in events:
                     if name == "release.yml":
                         self.assertEqual(events["push"], {"tags": ["v*"]})
                     elif name == "release-authorized.yml":

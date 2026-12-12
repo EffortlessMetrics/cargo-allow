@@ -1,0 +1,32 @@
+# Exact tracked-file admissions proposed for the supplier inspection controller in PR #4862.
+schema_version = 1
+
+[[records]]
+allow_ids = ["allow-4862-supplier-expectations"]
+change_kinds = ["added_allow"]
+after_fingerprint = "sha256:v1:032a4b2e35d2c880a97fd49222c8c3e0eccc365c8a33d86a2cec5278387c2c6e"
+reason = "Records the independently selected supplier source, exact path inventory and archive checksums consumed by the controller."
+
+[[records]]
+allow_ids = ["allow-4862-supplier-inspector"]
+change_kinds = ["added_allow"]
+after_fingerprint = "sha256:v1:fd8fe262beed6ea8830fd16b1771b5a29a5745a71d37c838f9fc6f64bc5bc04d"
+reason = "Checks the three archive identities, Git source bytes, licenses and the protocol checksum in the snapshot lock."
+
+[[records]]
+allow_ids = ["allow-4862-supplier-regression"]
+change_kinds = ["added_allow"]
+after_fingerprint = "sha256:v1:8f1b468b5e75e83de049f7d9f2241020922c9c926110ecc49f69446a22fb9b10"
+reason = "Exercises rejection of modified supplier source even when the archive digest is recomputed."
+
+[[records]]
+allow_ids = ["allow-4862-supplier-run-record"]
+change_kinds = ["added_allow"]
+after_fingerprint = "sha256:v1:6dd50dbfa6b9bd686c0232cbb48272f482acb1c313e5eeed9f33ab686ebada79"
+reason = "Checks the push and controller identities and binds the canonical inspection digest to the run and attempt."
+
+[[records]]
+allow_ids = ["allow-4862-supplier-workflow"]
+change_kinds = ["added_allow"]
+after_fingerprint = "sha256:v1:5cf30d8f3a798b085158d655555e44fd7d342a25d893b028bdab7ec853389801"
+reason = "Runs the read-only supplier inspection from the pinned controller and retains its two validated JSON records by run and attempt."

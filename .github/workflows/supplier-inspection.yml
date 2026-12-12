@@ -1,0 +1,66 @@
+name: Inspect reviewed supplier archives
+on:
+  push:
+    branches: [main]
+    paths:
+      - scripts/dev/supplier_qualification.example.json
+      - scripts/dev/supplier_qualification.py
+      - scripts/dev/supplier_inspection_run.py
+      - scripts/test-package-byte-authority.py
+      - .github/workflows/supplier-inspection.yml
+permissions:
+  contents: read
+jobs:
+  inspect:
+    if: github.repository == 'EffortlessMetrics/cargo-allow' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      PIN_SHA256: fd12b8e0151a5a42f5bdcb0e12fa694bf61d97c223dfe533fba76dd33e69919c
+      PIN_FILE: controller/scripts/dev/supplier_qualification.example.json
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          path: controller
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify controller and fetch reviewed supplier source
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C controller rev-parse HEAD)" = "$GITHUB_SHA"
+          echo "$PIN_SHA256  $PIN_FILE" | sha256sum --check --status
+          commit=$(jq -er .commit "$PIN_FILE")
+          tree=$(jq -er .tree "$PIN_FILE")
+          base=$(jq -er .base "$PIN_FILE")
+          for oid in "$commit" "$tree" "$base"; do [[ "$oid" =~ ^[0-9a-f]{40}$ ]]; done
+          git -C controller merge-base --is-ancestor "$base" HEAD
+          git init -q candidate
+          GIT_TERMINAL_PROMPT=0 git -C candidate -c credential.helper= fetch --no-tags --depth=2 \
+            https://github.com/EffortlessMetrics/cargo-allow.git refs/heads/qualification/suppliers-0.1.1
+          test "$(git -C candidate rev-parse FETCH_HEAD)" = "$commit"
+          test "$(git -C candidate rev-parse "$commit^{tree}")" = "$tree"
+          test "$(git -C candidate rev-list --parents -1 "$commit")" = "$commit $base"
+          git -C candidate checkout -q --detach "$commit"
+      - name: Reconstruct archives locally and inspect
+        id: inspect
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.95.0 --profile minimal
+          target="$RUNNER_TEMP/supplier-package-target"
+          mkdir "$target"
+          (cd candidate && cargo +1.95.0 package --locked --no-verify --target-dir "$target" \
+            -p effortless-repo-protocol -p effortless-repo-snapshot -p effortless-repo-edit)
+          python3 -I controller/scripts/dev/supplier_inspection_run.py --repo candidate \
+            --archives "$target/package" --output-dir "$RUNNER_TEMP/supplier-inspection"
+      - name: Retain the validated inspection pair
+        if: success() && steps.inspect.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: supplier-inspection-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/supplier-inspection/inspection.json
+            ${{ runner.temp }}/supplier-inspection/inspection-run.json
+          if-no-files-found: error

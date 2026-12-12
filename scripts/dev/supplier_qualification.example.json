@@ -1,0 +1,23 @@
+{
+  "base": "a1f2fe5b1dd6e314ab7b3670152116d55e54637d",
+  "commit": "83791f49d6de693be29aa016ecb35aae99d3fdcb",
+  "tree": "b8de3e3d2d66b9ee2a67dda3abe6c35da44fd7c0",
+  "paths": [
+    "Cargo.lock",
+    "crates/effortless-repo-edit/Cargo.toml",
+    "crates/effortless-repo-edit/src/mutation_lock.rs",
+    "crates/effortless-repo-edit/src/tests.rs",
+    "crates/effortless-repo-protocol/Cargo.toml",
+    "crates/effortless-repo-snapshot/Cargo.toml",
+    "crates/effortless-repo-snapshot/src/tests.rs",
+    "crates/effortless-repo-snapshot/tests/fixtures/repo-snapshot/parity-committed-head-v1.toml",
+    "crates/effortless-repo-snapshot/tests/fixtures/repo-snapshot/parity-source-view-staged-v1.toml",
+    "crates/effortless-repo-snapshot/tests/fixtures/repo-snapshot/parity-staged-deletion-dirty-replacement-v1.toml",
+    "crates/effortless-repo-snapshot/tests/fixtures/repo-snapshot/parity-staged-index-v1.toml"
+  ],
+  "archives": {
+    "effortless-repo-protocol": "fdafe8f58df1d4073a522006b36fed0315c3a04d188bc8662c092d38017aac6b",
+    "effortless-repo-snapshot": "8c367cfc8c3f9576acc620ab5fbb19353c7477402123dae1d88694312899253d",
+    "effortless-repo-edit": "bfc2dccf6f869e5f99ed25ac3b3528d56fb7e8735e3ae7e34bf7d6043981635e"
+  }
+}
