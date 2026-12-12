@@ -98,6 +98,55 @@ run binding. Its `verified_platforms` field copies the summarized platforms
 and cannot establish that the job read the underlying rows
 ([#4827](https://github.com/EffortlessMetrics/cargo-allow/issues/4827)).
 
+### Why the two RC.1 checksums differed
+
+On 2026-12-12 we repeated the historical packaging steps offline on Linux.
+Both Cargo 1.98.0 and 1.100.0 reproduced the six retained `allow-diff`
+checksums and the five retained `cargo-allow` checksums in the
+[incident record](evidence/rc1-publication-incident.v1.json). The final
+checkout also reproduced all ten product checksums in the attested
+[GitHub manifest](https://github.com/EffortlessMetrics/cargo-allow/releases/tag/v0.2.0-rc.1).
+None of those final ten checksums matched the published RC.1 crate bytes.
+
+Two earlier commits reproduced the disputed public archives exactly.
+The table shows SHA-256 prefixes. Each comparison uses the same clean
+checkout for both packaging methods.
+
+| Product | Commit | 13-package workspace | Individual package and crates.io | Changed lock entries |
+| --- | --- | --- | --- | --- |
+| `allow-diff` | `f8bbd3a83b6286cf00693cfdb951c4c21ae24ace` | `86fe2512fda53f78` | `ae3f4ed17b887764` | The snapshot dependency |
+| `cargo-allow` | `73d0c7813e078c6d439c4f31cdeea760df56d788` | `42b652369e26dbc4` | `212dfcc89d7ce217` | All three shared packages and nine product libraries |
+
+In both comparisons the only changed archive member was `Cargo.lock`.
+The workspace lock entries matched locally rebuilt prerequisites. The
+individual builds picked up the published prerequisites. For the CLI this
+also changed the library checksums, because the library uploads came from
+an earlier checkout.
+
+To repeat the comparison, use a fresh worktree for each commit, a populated
+offline registry cache and no credentials. Set `product` to the package in
+the table and `evidence` to an empty directory outside the checkout. Save
+the first archive before Cargo reuses its path.
+
+```bash
+set -eu
+unset CARGO_TARGET_DIR
+export CARGO_NET_OFFLINE=true
+python3 scripts/release-topology-publisher.py --mode cargo-allow \
+  --package-only --receipt target/rc-package-only.json
+archive="target/package/${product}-0.2.0-rc.1.crate"
+cp "$archive" "$evidence/workspace.crate"
+cargo package --locked --offline --no-verify -p "$product"
+cp "$archive" "$evidence/individual.crate"
+sha256sum "$evidence/workspace.crate" "$evidence/individual.crate"
+```
+
+The replay explains the bytes. It cannot recover a missing upload response
+or turn a rebuilt archive into a retained producing artifact. Keep both
+[`PublishedAcrossCandidateHistory` classifications](incidents/2026-08-24-rc1-tag-movement.md)
+and the original attempt history. A fresh final freeze needs one immutable
+source and exact agreement across the packaged dependency graph.
+
 ## Rehearsal receipt output
 
 `python scripts/release-rehearsal.py --commit HEAD` emits its characterization
