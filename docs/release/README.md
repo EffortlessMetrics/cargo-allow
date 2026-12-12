@@ -28,8 +28,8 @@ version, `tool identity --format json`, the package checksums and the exact
 commit used to build it. Compare `reference --format json` and `--help` to
 the [command maturity table](../status/SUPPORT_TIERS.md#command-maturity).
 Repeat the following checks on a clean fixture and on a repository with
-known debt. The table covers the 24 public commands in the 2026-12-12
-source walk. The [published registry](../dogfood/fixtures/getting-started/published-command-registry.toml)
+known debt. The table covers 23 public commands and the internal extraction
+check in the 2026-12-12 source walk. The [published registry](../dogfood/fixtures/getting-started/published-command-registry.toml)
 defines the smaller rollback surface.
 
 | Commands | What to check |

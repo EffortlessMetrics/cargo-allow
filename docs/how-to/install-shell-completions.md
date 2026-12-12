@@ -130,6 +130,9 @@ cargo run -p cargo-allow -- reference --format man > cargo-allow.1
 These references are generated from the exact Clap graph of the binary. They
 describe command grammar, options, defaults, value choices, and the
 product-level support versions/channels embedded from `docs/support-matrix.toml`.
-Mutation posture and release-archive packaging remain separate contracts under
-issue #2479. Regenerate every reference after a binary upgrade; regenerate the
-manpage after every upgrade when installing it on a Unix-like system.
+On the source candidate, each top-level product command also has an
+`operator` record with its help group, maturity and policy or hook write
+behavior. The JSON root includes the scan's `claim_boundary`. The Markdown
+reference and manpage include the same details. Internal commands are
+excluded from these outputs and from generated shell completions.
+Regenerate the references and manpage after upgrading the binary.

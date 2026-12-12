@@ -161,13 +161,25 @@ mod tests {
     }
 
     /// The point of generating from the clap graph is that completions list
-    /// the real subcommands. Spot-check the ones an operator reaches first.
+    /// the same public command inventory as root help and the reference.
     #[test]
-    fn scripts_include_the_first_hour_subcommands() {
-        for shell in [Shell::Bash, Shell::Zsh, Shell::Fish] {
+    fn shell_completions_cover_all_public_commands() {
+        let cli = CargoAllowCli::command();
+        for shell in [
+            Shell::Bash,
+            Shell::Zsh,
+            Shell::Fish,
+            Shell::PowerShell,
+            Shell::Elvish,
+        ] {
             let script = render_completions(shell)
                 .unwrap_or_else(|err| std::panic::panic_any(format!("{shell}: {err}")));
-            for subcommand in ["init", "check", "audit", "why", "add", "doctor"] {
+            for cmd in cli.get_subcommands().filter(|cmd| !cmd.is_hide_set()) {
+                let subcommand = cmd.get_name();
+                assert!(
+                    crate::cli::operator_help::info(subcommand).is_some(),
+                    "{subcommand}"
+                );
                 assert!(
                     script.contains(subcommand),
                     "{shell} completion script should mention `{subcommand}`"

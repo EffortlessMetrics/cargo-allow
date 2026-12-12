@@ -3,15 +3,14 @@ use clap::{Command, CommandFactory, Parser, ValueEnum};
 use serde::Serialize;
 use std::path::PathBuf;
 
-use crate::cli::CargoAllowCli;
+use crate::cli::{CargoAllowCli, operator_help};
 use crate::emit_text;
 
 /// Generate a deterministic command reference from the installed binary's
 /// Clap command graph and the checked product support matrix.
 ///
-/// The reference deliberately projects only product-level support/channel
-/// facts here. The matrix remains the source of truth; this command does not
-/// duplicate per-command support annotations or release qualification claims.
+/// Includes the same source-candidate command groups, maturity and write
+/// behavior as root help. Published channels remain a separate projection.
 #[derive(Debug, Clone, Parser)]
 pub(crate) struct ReferenceArgs {
     /// Reference format.
@@ -37,6 +36,7 @@ struct CliReference {
     name: String,
     version: &'static str,
     support: SupportReference,
+    claim_boundary: &'static str,
     about: Option<String>,
     usage: String,
     arguments: Vec<ArgumentReference>,
@@ -65,6 +65,8 @@ struct CommandReference {
     name: String,
     path: String,
     aliases: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    operator: Option<operator_help::OperatorInfo>,
     about: Option<String>,
     usage: String,
     arguments: Vec<ArgumentReference>,
@@ -124,6 +126,7 @@ fn build_reference() -> CargoAllowResult<CliReference> {
         name,
         version: env!("CARGO_PKG_VERSION"),
         support: parse_packaged_support_reference(PACKAGE_MANIFEST)?,
+        claim_boundary: operator_help::BOUNDARY,
         about,
         usage,
         arguments,
@@ -254,7 +257,13 @@ fn collect_command(command: &Command, parent_path: &str) -> CommandReference {
         .map(|subcommand| collect_command(subcommand, &path))
         .collect();
 
+    let operator = if parent_path == "cargo-allow" {
+        operator_help::info(&name)
+    } else {
+        None
+    };
     CommandReference {
+        operator,
         name,
         path,
         aliases,
@@ -337,6 +346,7 @@ fn render_manpage(reference: &CliReference) -> String {
         "{}\n",
         roff_text(reference.about.as_deref().unwrap_or(""))
     ));
+    out.push_str(&format!("{}\n", roff_text(reference.claim_boundary)));
     render_man_support(&mut out, &reference.support);
     render_man_arguments(&mut out, &reference.arguments);
     out.push_str(".SH COMMANDS\n");
@@ -413,6 +423,10 @@ fn render_man_command(out: &mut String, command: &CommandReference) {
     if !details.is_empty() {
         details.push(' ');
     }
+    if let Some(operator) = &command.operator {
+        details.push_str(&operator.description());
+        details.push(' ');
+    }
     details.push_str(&command.usage);
     out.push_str(&format!("{}\n", roff_text(&details)));
     for child in &command.commands {
@@ -448,6 +462,7 @@ fn render_markdown(reference: &CliReference) -> String {
         markdown_text(&reference.support.published_version),
         markdown_text(&reference.support.candidate_version)
     ));
+    out.push_str(&format!("{}\n\n", markdown_text(reference.claim_boundary)));
     out.push_str("## Support channels\n\n");
     out.push_str("| Channel | Available | Command | Evidence |\n| --- | ---: | --- | --- |\n");
     for channel in &reference.support.channels {
@@ -478,10 +493,18 @@ fn render_markdown(reference: &CliReference) -> String {
 }
 
 fn render_command_tree_markdown(out: &mut String, command: &CommandReference) {
+    let about = match &command.operator {
+        Some(operator) => Some(format!(
+            "{} {}",
+            command.about.as_deref().unwrap_or_default(),
+            operator.description()
+        )),
+        None => command.about.clone(),
+    };
     render_command_markdown(
         out,
         &command.path,
-        command.about.as_deref(),
+        about.as_deref(),
         &command.usage,
         &command.arguments,
     );
@@ -585,6 +608,44 @@ mod tests {
         Ok(())
     }
 
+    #[test]
+    fn command_reference_projects_operator_metadata_for_each_public_command() -> Result<(), String>
+    {
+        let reference = build_reference().map_err(|error| error.to_string())?;
+        let markdown = render_markdown(&reference);
+        let man = render_manpage(&reference);
+        let json = serde_json::to_value(&reference).map_err(|error| error.to_string())?;
+        assert_eq!(json["claim_boundary"], operator_help::BOUNDARY);
+        for text in [&markdown, &man, &json.to_string()] {
+            assert!(text.contains(operator_help::BOUNDARY));
+            assert!(!text.contains("extraction-parity"));
+            assert!(!text.contains("release-identity"));
+        }
+        for (index, command) in reference.commands.iter().enumerate() {
+            if command.name == "help" {
+                assert!(command.operator.is_none());
+                continue;
+            }
+            let operator =
+                operator_help::info(&command.name).ok_or_else(|| command.path.clone())?;
+            let row = &json["commands"][index]["operator"];
+            assert_eq!(row["group"], operator.group);
+            assert_eq!(row["maturity"], operator.maturity);
+            assert_eq!(row["write_posture"], operator.write_posture);
+            assert!(
+                markdown.contains(&markdown_text(&operator.description())),
+                "{}",
+                command.name
+            );
+            assert!(
+                man.contains(&roff_text(&operator.description())),
+                "{}",
+                command.name
+            );
+        }
+        Ok(())
+    }
+
     /// Check the actual parser and frozen registry against the guide index
     /// (#4333). A linked page must teach the command it claims to cover.
     #[test]
@@ -632,6 +693,8 @@ mod tests {
                 "{name}"
             );
             let tier = fields.next().ok_or("missing source tier")?;
+            let operator = operator_help::info(name).ok_or("command missing from root help")?;
+            assert_eq!(operator.maturity, tier, "{name}");
             assert!(
                 matches!(
                     tier,

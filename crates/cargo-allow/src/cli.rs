@@ -18,6 +18,7 @@ mod dependency_graph_delta_command;
 mod dependency_graph_evidence_command;
 mod frozen_subject_lock_command;
 mod minimum_version_selection_command;
+pub(crate) mod operator_help;
 mod reconcile_package_publication_command;
 pub(crate) mod release_authorization_command;
 mod release_final_tag_bridge;
@@ -46,6 +47,7 @@ pub(crate) const COMMAND_SUMMARY_SUPPORTED_COMMANDS: &str = "adopt, doctor, audi
     name = "cargo-allow",
     about = "Source-tree exception ledger and policy scanner for Rust repositories",
     version,
+    override_help = operator_help::root_help(),
     propagate_version = true
 )]
 pub(crate) struct CargoAllowCli {
@@ -140,7 +142,8 @@ pub(crate) enum CargoAllowCommand {
     Reference(reference::ReferenceArgs),
     /// Plan, inspect, apply, or remove checked local hooks.
     Hooks(hooks::HooksArgs),
-    /// Emit runtime parity evidence for extraction stages.
+    /// Emit internal runtime parity evidence for extraction stages.
+    #[command(hide = true)]
     ExtractionParity(extraction_parity_command::ParityArgs),
     /// Run the Rust-native Changie static sensor over one exact source subject.
     Changie(changie::ChangieArgs),
@@ -285,14 +288,13 @@ pub(crate) fn run() -> CargoAllowResult<()> {
                 format!("failed to print help: {e}"),
             )
         })?;
-        println!();
         return Ok(());
     };
     configure_summary_output(cli.command_summary_output, &command)?;
     if let Some(cmd) = matches
         .subcommand_name()
         .and_then(|name| parser.find_subcommand(name))
-        && !cmd.is_hide_set()
+        && (!cmd.is_hide_set() || matches!(command, CargoAllowCommand::ExtractionParity(_)))
     {
         crate::report_outputs::configure(
             &matches,

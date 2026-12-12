@@ -46,7 +46,10 @@ It helps teams answer:
 
 ## The First Useful Run
 
-The first useful run should feel small:
+Run `cargo-allow doctor`, then `cargo-allow audit`. Both leave policy
+unchanged. On the source candidate, `cargo-allow --help` groups commands
+by task and `cargo-allow reference` lists their maturity and write behavior.
+Review the target first because `init` and `migrate` write by default.
 
 ```text
 one repo

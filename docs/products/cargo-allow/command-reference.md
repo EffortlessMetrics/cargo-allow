@@ -5,6 +5,14 @@ This is a core quick-reference, not an exhaustive command inventory. The
 is the canonical, complete list for the published `0.1.11` channel; consult it
 before treating a command as part of the supported install surface.
 
+On the source candidate, use `cargo-allow --help` for groups and
+`cargo-allow reference` for maturity and write behavior. Start with
+`cargo-allow doctor` and `cargo-allow audit`. Both leave policy untouched.
+`init` and `migrate` write by default. In the Advanced group, `hooks apply`
+and `hooks remove` change the managed Git hook. See the
+[command maturity table](../../status/SUPPORT_TIERS.md#command-maturity)
+before carrying examples across channels.
+
 The supported product command surface is the source-tree ledger and its
 review/evidence helpers:
 
