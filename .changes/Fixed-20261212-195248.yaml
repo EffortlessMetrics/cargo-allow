@@ -1,0 +1,3 @@
+kind: Fixed
+body: Reject missing, malformed, or incomplete candidate lists before checking Rust documentation or packaged crates.
+time: 2026-12-12T19:52:48Z

@@ -98,6 +98,56 @@ expect_failure env PATH="${work}/no-cargo:${PATH}" CARGO_ALLOW_BIN= RELEASE_TAG=
   bash scripts/package-release-binary.sh --candidate --version 9.9.9 --output-dir "${work}/missing-installed"
 [[ ! -e "${work}/unexpected-cargo-call" ]] || { printf 'missing candidate invoked Cargo\n' >&2; exit 1; }
 
+# A failed crate reader must stop both callers before Cargo runs. A
+# process substitution routed through mapfile used to hide the failure.
+selection="${work}/selection"
+fixture="docs/dogfood/fixtures/release/candidate-crate-set.toml"
+mkdir -p "${selection}/scripts" "${selection}/policy" "${selection}/$(dirname "${fixture}")"
+cp Cargo.toml "${selection}/"
+cp policy/product-package-topology-v2.toml "${selection}/policy/"
+cp scripts/{check-crate-docs.sh,package-candidate-smoke.sh} \
+  scripts/{exact_candidate_package_identity.py,release-topology-publisher.py} "${selection}/scripts/"
+printf 'crates = [\n' >"${selection}/${fixture}"
+for script in check-crate-docs.sh package-candidate-smoke.sh; do
+  if PATH="${work}/no-cargo:${PATH}" GIT_DIR="$(git rev-parse --absolute-git-dir)" \
+    PACKAGE_DIR="${selection}/target/stage-a" CRATE_DOCS_RECEIPT="${selection}/target/docs.json" \
+    bash "${selection}/scripts/${script}" >"${work}/selection.log" 2>&1; then
+    printf '%s accepted malformed crate selection\n' "${script}" >&2
+    exit 1
+  fi
+  grep -Fq 'candidate-crate-set.toml:' "${work}/selection.log"
+  [[ ! -e "${work}/unexpected-cargo-call" && ! -e "${selection}/target" ]]
+done
+
+# The valid fixture must exercise every package even when one build fails.
+cp "${fixture}" "${selection}/${fixture}"
+cat >"${selection}/cargo" <<'EOF'
+#!/usr/bin/env bash
+[[ "$*" == "doc --no-deps --locked -p $5" ]] || exit 90
+[[ "$RUSTDOCFLAGS" == "-D warnings" && -z "${CARGO_ENCODED_RUSTDOCFLAGS:-}" ]] || exit 90
+if [[ "$5" == allow-core ]]; then echo 'fixture rustdoc error' >&2; exit 101; fi
+EOF
+chmod 0755 "${selection}/cargo"
+if PATH="${selection}:${PATH}" GIT_DIR="$(git rev-parse --absolute-git-dir)" \
+  CRATE_DOCS_RECEIPT="${selection}/docs.json" CARGO_ENCODED_RUSTDOCFLAGS="-Awarnings" \
+  bash "${selection}/scripts/check-crate-docs.sh" >"${work}/docs.log" 2>&1; then
+  printf 'check-crate-docs accepted a failed cargo doc\n' >&2
+  exit 1
+fi
+grep -Fq 'fixture rustdoc error' "${work}/docs.log"
+python3 - "${selection}/docs.json" "${fixture}" <<'PYTEST'
+import json, sys, tomllib
+from pathlib import Path
+
+receipt = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+names = tomllib.loads(Path(sys.argv[2]).read_text(encoding="utf-8"))["crates"]
+assert receipt["result"] == "doc_warnings" and receipt["doc_warnings_count"] == 1
+assert receipt["rows"] == [
+    {"name": name, "result": "doc_warnings" if name == "allow-core" else "warning_clean"}
+    for name in names
+]
+PYTEST
+
 python3 scripts/test-release-topology-publisher.py
 python3 scripts/test-release-topology-publisher.py --manifest-handoff
 python3 scripts/test-final-package-docs.py
