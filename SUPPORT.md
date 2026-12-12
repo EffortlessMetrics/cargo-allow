@@ -19,8 +19,8 @@ candidate. Do not treat it as a published release.
 
 ## Rust version
 
-The published `0.1.11` requires Rust 1.85. The prerelease and current source
-candidate require Rust 1.95. The workspace declares the candidate minimum
+The prerelease and current source candidate require Rust 1.95.
+The workspace declares the candidate minimum
 under `[workspace.package]`.
 
 The full CI route pins the `msrv` job and `RUSTUP_TOOLCHAIN` to 1.95.0.

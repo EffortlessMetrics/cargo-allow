@@ -9,7 +9,7 @@ no-new-debt enforcement path — the same path cargo-allow dogfoods on itself.
 
 ## Prerequisites
 
-- Rust 1.85+ for `0.1.11`, or Rust 1.95+ for `0.2.0-rc.1` and current main
+- Rust 1.95+ for `0.2.0-rc.1` and current main
 - C toolchain (GCC/Clang on Unix-like systems or MSVC on Windows) to compile
   cargo-allow's tree-sitter parser dependency
 - `cargo-allow` installed: `cargo install cargo-allow --version 0.1.11 --locked`

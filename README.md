@@ -223,8 +223,8 @@ Most users start from the surface they already own.
 
 ## First Run
 
-Published `0.1.11` requires Rust 1.85 or newer. The `0.2.0-rc.1` prerelease
-and current source candidate require Rust 1.95 or newer. Building cargo-allow
+The `0.2.0-rc.1` prerelease and current source candidate require Rust 1.95
+or newer. Building cargo-allow
 also requires a C toolchain for tree-sitter (GCC/Clang on Unix-like systems
 or MSVC on Windows). These requirements apply only to cargo-allow itself.
 

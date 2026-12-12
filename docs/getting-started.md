@@ -338,6 +338,14 @@ git add -- policy/allow.toml
 cargo-allow check --mode no-new
 ```
 
+On published `0.1.11`, if the check flags the newly tracked ledger, inspect
+it with `cargo-allow why --kind non-rust --path policy/allow.toml --line 1`.
+If the file belongs in the inventory and you have reviewed its contents,
+adapt the owner and reason in
+`cargo-allow add --kind non-rust --path policy/allow.toml --line 1 --owner maintainers --reason "Reviewed exception ledger for this repository." --classification source_exception_policy --update`.
+Review and stage the updated ledger, then rerun the check. Skip this step
+when the ledger is already covered. Review any other findings individually.
+
 For code-scanning integrations, export the same check as SARIF.
 
 ```bash
