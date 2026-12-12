@@ -1,9 +1,14 @@
 # Release Operations
 
-Future cargo-allow releases publish from GitHub Actions when a version tag is
-pushed. The selected publication path uses a crates.io API token exposed only
-as `CARGO_REGISTRY_TOKEN`; Trusted Publishing is optional post-release
-hardening, not a release prerequisite.
+**Keep the final tag on hold.** A version tag starts GitHub Actions. The
+[authorization job](#authorization-gated-tag-pushes-3790) stops clean
+publication before the registry token is available. The release still needs
+an independent authority check and a durable record that prevents a second
+run from consuming the same authorization.
+
+The selected publication path uses a crates.io API token exposed only
+as `CARGO_REGISTRY_TOKEN`. Trusted Publishing remains optional post-release
+hardening.
 
 This document is the operator source of truth for automated release
 prerequisites. `0.2.0-rc.1` is the latest published cargo-allow release (see
@@ -134,7 +139,10 @@ The namespace publication and the cargo-allow tag release are distinct,
 irreversible operations. A document, issue, pull request, rehearsal, or merged
 authorization-file template does not authorize either operation.
 
-Run them in this order:
+Work through these stages in order. Check the retained publication evidence
+before entering either workflow. If a version already exists, reconcile its
+checksum with the original publication receipt before proceeding. Follow
+[incident recovery](incident-recovery.md) for partial or conflicting results.
 
 1. **Rehearse without publishing.** A normal `workflow_dispatch` of
    [`.github/workflows/release.yml`](../../.github/workflows/release.yml) and

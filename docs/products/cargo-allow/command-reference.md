@@ -69,8 +69,10 @@ cargo-allow check --mode no-new --format markdown \
   links, Git metadata and paths that would have to be both a file and a
   directory. The artifact directory must stay separate from the policy.
   On a collision the command refuses the request before writing either file.
-  With `--include-untracked`, use an ignored output directory to keep earlier
-  reports out of the selected Git inventory.
+  A successful report can replace an untracked file outside the inventory
+  if you name it as the destination. Use a fresh path under an ignored
+  directory such as `target/cargo-allow/`. With `--include-untracked`,
+  non-ignored files from earlier runs can become protected inputs.
 - Outside Git, use a fresh file or save repeated reports under `target/`.
   Existing files elsewhere can be inventory inputs. When working across
   checkouts, the caller's tracked files and registered ledgers are protected
