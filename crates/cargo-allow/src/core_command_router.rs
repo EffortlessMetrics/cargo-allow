@@ -135,7 +135,7 @@ pub(crate) fn write_summary_artifact(
 /// success projection its command wrote or this typed failure classification,
 /// never a missing file for a configured run that failed.
 pub(crate) fn write_error_summary_artifact(
-    context: Option<(&'static str, Option<&Path>)>,
+    context: Option<(&'static str, Option<PathBuf>)>,
     error: &CargoAllowError,
 ) {
     let Some((operation, root_override)) = context else {
@@ -147,7 +147,7 @@ pub(crate) fn write_error_summary_artifact(
     let Ok(cwd) = std::env::current_dir() else {
         return;
     };
-    let Ok(root) = allow_inventory::resolve_source_tree_root(root_override, cwd) else {
+    let Ok(root) = allow_inventory::resolve_source_tree_root(root_override.as_deref(), cwd) else {
         return;
     };
     // The failure path holds no rendered detail artifact, so the subject keeps

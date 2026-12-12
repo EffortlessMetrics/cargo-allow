@@ -2,7 +2,7 @@ use allow_core::{CargoAllowError, CargoAllowErrorKind, CargoAllowResult};
 use clap::{CommandFactory, FromArgMatches, Parser, Subcommand, ValueEnum};
 use std::env;
 use std::ffi::OsStr;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use crate::{
     add, adoption, audit, cadence, capabilities, changie, check, completions, diff, doctor,
@@ -403,22 +403,32 @@ pub(crate) fn run() -> CargoAllowResult<()> {
 ///
 /// This mirrors the supported-set arms in [`configure_summary_output`]; a
 /// command outside the set has no sidecar to write, so the context is `None`.
-fn summary_error_context(command: &CargoAllowCommand) -> Option<(&'static str, Option<&Path>)> {
+fn summary_error_context(command: &CargoAllowCommand) -> Option<(&'static str, Option<PathBuf>)> {
     match command {
-        CargoAllowCommand::Adopt(args) => Some(("adopt", args.root.root.as_deref())),
-        CargoAllowCommand::Doctor(args) => Some(("doctor", args.root.root.as_deref())),
-        CargoAllowCommand::Audit(args) => Some(("audit", args.root.root.as_deref())),
-        CargoAllowCommand::Check(args) => Some(("check", args.root.root.as_deref())),
-        CargoAllowCommand::Diff(args) => Some(("diff", args.root.root.as_deref())),
-        CargoAllowCommand::Init(args) => Some(("init", args.root.root.as_deref())),
-        CargoAllowCommand::Propose(args) => Some(("propose", args.root.root.as_deref())),
-        CargoAllowCommand::Add(args) => Some(("add", args.root.root.as_deref())),
-        CargoAllowCommand::Refresh(args) => Some(("refresh", args.root.root.as_deref())),
-        CargoAllowCommand::Prune(args) => Some(("prune", args.root.root.as_deref())),
-        CargoAllowCommand::Migrate(args) => Some(("migrate", args.root.root.as_deref())),
-        CargoAllowCommand::Explain(args) => Some(("explain", args.root.root.as_deref())),
-        CargoAllowCommand::Why(args) => Some(("why", args.root.root.as_deref())),
-        CargoAllowCommand::Worklist(args) => Some(("worklist", args.root.root.as_deref())),
+        CargoAllowCommand::Adopt(args) => Some(("adopt", args.root.root.clone())),
+        CargoAllowCommand::Doctor(args) => Some(("doctor", args.root.root.clone())),
+        CargoAllowCommand::Audit(args) => Some(("audit", args.root.root.clone())),
+        CargoAllowCommand::Check(args) => Some(("check", args.root.root.clone())),
+        CargoAllowCommand::Diff(args) => Some(("diff", args.root.root.clone())),
+        CargoAllowCommand::Init(args) => Some(("init", args.root.root.clone())),
+        CargoAllowCommand::Propose(args) => Some(("propose", args.root.root.clone())),
+        CargoAllowCommand::Add(args) => Some(("add", args.root.root.clone())),
+        CargoAllowCommand::Refresh(args) => Some(("refresh", args.root.root.clone())),
+        CargoAllowCommand::Prune(args) => Some(("prune", args.root.root.clone())),
+        CargoAllowCommand::Migrate(args) => {
+            // Use the same tree as the output hold and mutation even when the
+            // import selected a different checkout without an explicit --root.
+            let root = migrate::migration_root(
+                args.root.root.as_deref(),
+                args.from.as_deref(),
+                args.repo_policy.as_deref(),
+            )
+            .ok()?;
+            Some(("migrate", Some(root)))
+        }
+        CargoAllowCommand::Explain(args) => Some(("explain", args.root.root.clone())),
+        CargoAllowCommand::Why(args) => Some(("why", args.root.root.clone())),
+        CargoAllowCommand::Worklist(args) => Some(("worklist", args.root.root.clone())),
         _ => None,
     }
 }

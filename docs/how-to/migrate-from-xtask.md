@@ -30,6 +30,15 @@ cargo-allow migrate \
   --out target/cargo-allow/bespoke-migrated.toml
 ```
 
+On the source candidate, `--from` selects the input file's Git checkout.
+Outside Git it selects the file's directory, moving up one level for a
+`policy/` directory. Likewise, `--repo-policy incoming/policy` selects
+`incoming/`. To import into a different repository, pass `--root` for that
+tree and check its evidence before updating. A relative `--repo-policy`
+then resolves from that root. Relative `--from` and explicit `--out` paths
+resolve from the working directory. The default output is
+`policy/allow.toml` under the selected root.
+
 Use a fresh output path for each comparison. Keep the input files, output
 and summaries separate. The source candidate protects existing files in
 three ways.

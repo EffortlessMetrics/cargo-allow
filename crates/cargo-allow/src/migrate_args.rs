@@ -10,12 +10,15 @@ pub(crate) struct MigrateArgs {
     /// Legacy, bespoke xtask/ripr (`dialect = "xtask-ripr"`), or canonical policy file to migrate.
     #[arg(long)]
     pub(crate) from: Option<PathBuf>,
-    /// Directory containing compatible legacy policy files.
+    /// Directory containing compatible legacy policy files. With --root,
+    /// relative directories start there. Otherwise a directory named policy
+    /// selects its own parent as the migrated tree.
     #[arg(long)]
     pub(crate) repo_policy: Option<PathBuf>,
     /// Output canonical policy path. Relative paths resolve against the
     /// working directory; when omitted, the migrated tree's own
-    /// `policy/allow.toml` is written (not the calling directory's).
+    /// `policy/allow.toml` is written. Use --root to select the destination
+    /// tree explicitly when importing from a different repository.
     #[arg(long = "output", visible_alias = "out")]
     pub(crate) out: Option<PathBuf>,
     /// Replace the entire output after preserving it as a new .toml.bak file.

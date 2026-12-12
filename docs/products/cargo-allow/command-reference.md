@@ -54,6 +54,10 @@ cargo-allow check --mode no-new --format markdown \
   On a collision the command refuses the request before writing either file.
   With `--include-untracked`, use an ignored output directory to keep earlier
   reports out of the selected Git inventory.
+- Outside Git, use a fresh file or save repeated reports under `target/`.
+  Existing files elsewhere can be inventory inputs. When working across
+  checkouts, the caller's tracked files and registered ledgers are protected
+  alongside those of the selected repository.
 - `check` infers the report format from a recognized extension only when
   `--format` is absent. An explicit `--format human` wins even for a JSON
   filename. Direct and emitted receipts share the same run ID, policy digest

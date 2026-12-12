@@ -1330,11 +1330,11 @@ fn explicit_human_format_takes_precedence_over_extension() -> Result<(), Box<dyn
     let root = temp_root("receipt-format-choice");
     fs::create_dir_all(root.join("policy"))?;
     fs::write(root.join("policy/allow.toml"), "policy = \"cargo-allow\"\n")?;
-    let path = root.join("report.json");
+    let path = root.join("target/report.json");
     for (flags, machine) in [(vec![], true), (vec!["--format", "human"], false)] {
         let result = cargo_allow_command()
             .current_dir(&root)
-            .args(["check", "--mode", "audit", "--output", "report.json"])
+            .args(["check", "--mode", "audit", "--output", "target/report.json"])
             .args(flags)
             .output()?;
         assert!(result.status.success(), "{result:?}");

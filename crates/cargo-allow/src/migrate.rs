@@ -45,14 +45,42 @@ use crate::RootArgs;
 #[cfg(test)]
 use allow_core::FindingKind;
 
+/// Use one root for default writes, evidence, inventory and both receipts.
+/// With no override an imported policy identifies the tree being migrated.
+pub(crate) fn migration_root(
+    explicit: Option<&Path>,
+    from: Option<&Path>,
+    repo_policy: Option<&Path>,
+) -> CargoAllowResult<PathBuf> {
+    if let Some(root) = explicit {
+        return resolve_source_tree_root(Some(root), root);
+    }
+    if let Some(dir) = repo_policy {
+        let root = migrate_load::repo_policy_source_tree_root(None, dir)?;
+        return resolve_source_tree_root(Some(&root), &root);
+    }
+    if let Some(file) = from.filter(|file| file.is_file()) {
+        let root = resolve_source_tree_root(None, file)?;
+        // In a plain tree the fallback for "policy/input.toml" is the
+        // policy directory itself. Use its parent as for --repo-policy.
+        if !allow_inventory::git_worktree_metadata_present(&root)
+            && root.ends_with("policy")
+            && let Some(parent) = root.parent()
+        {
+            return Ok(parent.to_owned());
+        }
+        return Ok(root);
+    }
+    resolve_source_tree_root(None, current_dir()?)
+}
+
 /// Use the loader's root and lane registry, including when --root selects a
 /// checkout other than the invoking directory.
 pub(crate) fn policy_directory_inputs(
     explicit_root: Option<&Path>,
     dir: &Path,
 ) -> CargoAllowResult<Vec<PathBuf>> {
-    let root = migrate_load::repo_policy_source_tree_root(explicit_root, dir)?;
-    let dir = crate::root_relative_path(&root, dir);
+    let dir = migrate_load::repo_policy_directory(explicit_root, dir)?;
     Ok(allow_policy_legacy::list_legacy_policy_sources_in_dir(&dir)
         .into_iter()
         .map(|source| dir.join(source.file_name))
@@ -100,7 +128,11 @@ pub(crate) fn cmd_migrate(args: &MigrateArgs) -> CargoAllowResult<()> {
     // Resolve the canonical output identity before locking (#2487/#2491):
     // alias spellings of the same destination must converge on one lock key.
     let cwd = current_dir()?;
-    let repository_root = resolve_source_tree_root(args.root.root.as_deref(), &cwd)?;
+    let repository_root = migration_root(
+        args.root.root.as_deref(),
+        args.from.as_deref(),
+        args.repo_policy.as_deref(),
+    )?;
     let output_absolute = match &args.out {
         // The default ledger location belongs to the migrated tree, not to
         // the caller's working directory (#4508): `migrate --root <other>`
@@ -115,6 +147,11 @@ pub(crate) fn cmd_migrate(args: &MigrateArgs) -> CargoAllowResult<()> {
         repository_root.join(allow_policy::federation::FEDERATION_CONFIG_REL_PATH),
         repository_root.join(crate::intent_provider::DEFAULT_INTENT_DELEGATION_CONFIG),
     ];
+    let caller = resolve_source_tree_root(None, &cwd)?;
+    if !crate::report_outputs::same_target(&caller, &repository_root) {
+        protected.extend(crate::policy_config::reserved_policy_paths(&caller));
+        protected.extend(crate::policy_config::registered_ledger_paths(&caller));
+    }
     if let Some(from) = &args.from {
         protected.push(cwd.join(from));
     }
@@ -172,9 +209,10 @@ pub(crate) fn cmd_migrate(args: &MigrateArgs) -> CargoAllowResult<()> {
         None
     };
     let migration = match (&args.from, &args.repo_policy) {
-        (Some(from), None) => load_single_file_migration_config(args.root.root.as_deref(), from)?,
+        (Some(from), None) => load_single_file_migration_config(Some(&repository_root), from)?,
         (None, Some(repo_policy)) => {
-            load_repo_policy_migration_config(args.root.root.as_deref(), repo_policy)?
+            let dir = migrate_load::repo_policy_directory(args.root.root.as_deref(), repo_policy)?;
+            load_repo_policy_migration_config(Some(&repository_root), &dir)?
         }
         (Some(_), Some(_)) => {
             return Err(CargoAllowError::with_kind(

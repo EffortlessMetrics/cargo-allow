@@ -347,7 +347,15 @@ fn spec_system_init_preflights_complete_file_set() -> Result<(), Box<dyn std::er
         "policy/unused/../allow.toml",
         ".allow/config.toml",
         ".git/config",
+        "nested/.git/config",
+        ".allow/goals",
         ".allow/goals/active.toml",
+        #[cfg(windows)]
+        ".ALLOW/GOALS/another.toml",
+        #[cfg(windows)]
+        "profile:alternate",
+        #[cfg(windows)]
+        "profile.toml.",
         ".allow/compatibility/intent-delegation.toml",
     ] {
         let root = Root::new()?;

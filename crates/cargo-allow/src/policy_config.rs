@@ -186,6 +186,14 @@ pub(crate) fn config_path(root: &Path, config: Option<&Path>) -> Option<PathBuf>
     discover_config_path(root, config).path
 }
 
+pub(crate) fn registered_ledger_paths(root: &Path) -> impl Iterator<Item = PathBuf> + '_ {
+    let ledgers = match load_federation_config(root).map(|loaded| loaded.outcome) {
+        Ok(FederationLoadOutcome::Parsed(registry)) => registry.config.ledgers,
+        _ => Vec::new(),
+    };
+    ledgers.into_iter().map(|ledger| root.join(ledger.path))
+}
+
 /// Reserve both the selected ledger and conventional locations, even before
 /// they exist. A sidecar must never become a policy on the next invocation
 /// or replace the recovery copy created by a forced mutation.

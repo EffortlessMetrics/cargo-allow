@@ -152,6 +152,7 @@ fn bootstrap_error(message: impl Into<String>) -> CargoAllowError {
 // Check components before folding "..". Otherwise a symlink followed by ".."
 // can make the lexical read path differ from the target held by the writer.
 fn validate_file_path(path: &Path) -> CargoAllowResult<()> {
+    crate::report_outputs::validate_destination_name(path, "spec-system bootstrap")?;
     for component in path.ancestors().collect::<Vec<_>>().into_iter().rev() {
         let metadata = match fs::symlink_metadata(component) {
             Ok(metadata) => metadata,
@@ -362,11 +363,10 @@ pub(crate) fn cmd_spec_system_init(args: SpecSystemInitCommandArgs<'_>) -> Cargo
     }
     let legacy_compatibility = spec_system_legacy_compatibility(&root, &profile.path)?;
     if !legacy_compatibility {
-        if profile
-            .held
-            .normalized_absolute()
-            .starts_with(root.join(".allow/goals"))
-        {
+        if overlaps(
+            profile.held.normalized_absolute(),
+            &root.join(".allow/goals"),
+        ) {
             return Err(bootstrap_error(
                 "current spec-system bootstrap cannot place its profile inside legacy active-goal state",
             ));

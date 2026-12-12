@@ -88,10 +88,16 @@ pub(crate) fn configure(matches: &ArgMatches, has_root: bool) -> CargoAllowResul
         return Ok(());
     }
     let cwd = crate::current_dir()?;
-    let explicit_root = path_arg(command, "root");
+    let explicit_root = path_arg(command, "root").or_else(|| path_arg(args, "root"));
     // Repository-independent utilities must continue to work without Git.
     let repository_command = has_root || name == "hooks" && sub == "status";
-    let root = if repository_command {
+    let root = if name == "migrate" {
+        crate::migrate::migration_root(
+            explicit_root,
+            path_arg(args, "from"),
+            path_arg(args, "repo_policy"),
+        )?
+    } else if repository_command {
         crate::resolve_source_tree_root(explicit_root, &cwd)?
     } else {
         cwd.ancestors()
@@ -100,6 +106,16 @@ pub(crate) fn configure(matches: &ArgMatches, has_root: bool) -> CargoAllowResul
             .to_path_buf()
     };
     let mut inputs = policy_inputs(&root);
+    // Export paths can be caller-relative even when --root or an import
+    // selects another checkout. Protect the invoking checkout as well.
+    let caller = cwd
+        .ancestors()
+        .find(|dir| dir.join(".git").exists())
+        .unwrap_or(&cwd);
+    let distinct_caller = !same_target(&best_effort_canonical(caller), &root);
+    if distinct_caller {
+        inputs.extend(policy_inputs(caller));
+    }
     let config = path_arg(args, "config");
     let compat = args.try_get_one::<bool>("compat").ok().flatten() == Some(&true);
     if compat {
@@ -122,10 +138,8 @@ pub(crate) fn configure(matches: &ArgMatches, has_root: bool) -> CargoAllowResul
         .ok()
         .flatten()
         .is_some()
-        && let Some(file) =
-            allow_policy::spec_system::resolve_profile_config(&root, "spec-system", config).path
     {
-        inputs.push(root.join(file));
+        inputs.extend(crate::spec_system::protected_report_inputs(&root, config));
     }
     for id in ["from", "from_plan", "write", "out", "binary"] {
         if let Some(path) = path_arg(args, id) {
@@ -178,6 +192,14 @@ pub(crate) fn configure(matches: &ArgMatches, has_root: bool) -> CargoAllowResul
         let include_untracked =
             args.try_get_one::<bool>("include_untracked").ok().flatten() == Some(&true);
         reject_inventory_inputs(&root, &outputs, include_untracked)?;
+        if distinct_caller
+            && outputs.iter().any(|output| {
+                output.target.ownership() != MutationTargetOwnership::SourceTreeOwned
+                    && output.target.normalized_absolute().starts_with(caller)
+            })
+        {
+            reject_inventory_inputs(caller, &outputs, false)?;
+        }
     }
     OUTPUTS
         .set(outputs)
@@ -189,7 +211,26 @@ fn reject_inventory_inputs(
     outputs: &[Destination],
     include_untracked: bool,
 ) -> CargoAllowResult<()> {
+    let canonical_root = root.canonicalize()?;
     if !allow_inventory::git_worktree_metadata_present(root) {
+        // Filesystem fallback selects every regular file outside the default
+        // exclusions. Check only these leaves, without walking a second time
+        // or assuming that a truncated walk made a path safe to replace.
+        let options = allow_inventory::InventoryOptions::default();
+        for output in outputs {
+            if let Ok(relative) = output
+                .target
+                .normalized_absolute()
+                .strip_prefix(&canonical_root)
+                && !allow_core::source_tree_path_is_ignored(relative, &options.ignored)
+                && output.target.normalized_absolute().is_file()
+            {
+                return Err(usage(format!(
+                    "{} may not overwrite a filesystem inventory input. Choose a new path or write reports under target/",
+                    output.flag
+                )));
+            }
+        }
         return Ok(());
     }
     let files = if include_untracked {
@@ -203,7 +244,6 @@ fn reject_inventory_inputs(
             format!("cannot verify output against repository inputs: {error}"),
         )
     })?;
-    let canonical_root = root.canonicalize()?;
     for dest in outputs {
         if let Ok(relative) = dest
             .target
@@ -221,16 +261,58 @@ fn reject_inventory_inputs(
 }
 
 fn policy_inputs(root: &Path) -> Vec<PathBuf> {
-    crate::policy_config::reserved_policy_paths(root)
-        .chain([
-            root.join(allow_policy::spec_system::legacy_profile_rel_path(
-                "spec-system",
-            )),
-            root.join(allow_policy::spec_system::allow_profile_rel_path(
-                "spec-system",
-            )),
-        ])
-        .collect()
+    let mut inputs: Vec<_> = crate::policy_config::reserved_policy_paths(root)
+        .chain(
+            [
+                root.join(allow_policy::spec_system::legacy_profile_rel_path(
+                    "spec-system",
+                )),
+                root.join(allow_policy::spec_system::allow_profile_rel_path(
+                    "spec-system",
+                )),
+            ]
+            .into_iter()
+            .flat_map(|path| [path.with_extension("toml.bak"), path]),
+        )
+        .collect();
+    // Federation can read mirrors and advisory ledgers as well as the
+    // winning canonical path, even when they are not tracked yet.
+    inputs.extend(
+        crate::policy_config::registered_ledger_paths(root)
+            .flat_map(|path| [path.with_extension("toml.bak"), path]),
+    );
+    inputs
+}
+
+pub(crate) fn validate_destination_name(requested: &Path, flag: &str) -> CargoAllowResult<()> {
+    #[cfg(windows)]
+    for component in requested.components() {
+        if let std::path::Component::Normal(name) = component {
+            let name = name.to_string_lossy();
+            if name.contains(':') || name.ends_with([' ', '.']) {
+                return Err(usage(format!(
+                    "{flag} may not use alternate data streams or ambiguous Windows names"
+                )));
+            }
+        }
+    }
+    // A missing directory followed by ".." makes a lexical leaf
+    // inaccessible even if the normalized target already exists. Do
+    // not install one path then try to verify or clean up another.
+    for prefix in requested.ancestors().filter(|p| p.ends_with("..")) {
+        if !prefix.is_dir() {
+            return Err(usage(format!("{flag} has an unresolved parent traversal")));
+        }
+    }
+    if git_metadata_path(requested) {
+        return Err(usage(format!("{flag} may not overwrite Git metadata")));
+    }
+    Ok(())
+}
+
+pub(crate) fn git_metadata_path(path: &Path) -> bool {
+    path.components()
+        .any(|part| part.as_os_str().eq_ignore_ascii_case(".git"))
 }
 
 pub(crate) fn same_target(left: &Path, right: &Path) -> bool {
@@ -251,6 +333,30 @@ enum Leaf {
     Regular(u64, u64, String),
     Directory,
     BlockedParent,
+}
+
+// An output may be a large report. Never read an arbitrary destination
+// into memory to decide whether the CLI is allowed to write it.
+fn file_digest(path: &Path) -> std::io::Result<String> {
+    use sha2::{Digest, Sha256};
+    use std::io::{BufRead, BufReader};
+    let mut reader = BufReader::new(fs::File::open(path)?);
+    let mut digest = Sha256::new();
+    loop {
+        let chunk = reader.fill_buf()?;
+        if chunk.is_empty() {
+            break;
+        }
+        digest.update(chunk);
+        let count = chunk.len();
+        reader.consume(count);
+    }
+    let hex = digest
+        .finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect::<String>();
+    Ok(format!("sha256:v1:{hex}"))
 }
 
 fn leaf(path: &Path) -> CargoAllowResult<Leaf> {
@@ -278,7 +384,7 @@ fn leaf(path: &Path) -> CargoAllowResult<Leaf> {
         return Ok(Leaf::Directory);
     }
     if metadata.is_file() {
-        let digest = || fs::read(path).map(|bytes| sha256_v1_bytes(&bytes));
+        let digest = || file_digest(path);
         #[cfg(unix)]
         {
             use std::os::unix::fs::MetadataExt;
@@ -326,17 +432,7 @@ impl Destination {
         if contained {
             crate::assert_path_within_root(root, &requested)?;
         }
-        #[cfg(windows)]
-        for component in requested.components() {
-            if let std::path::Component::Normal(name) = component {
-                let name = name.to_string_lossy();
-                if name.contains(':') || name.ends_with([' ', '.']) {
-                    return Err(usage(format!(
-                        "{flag} may not use alternate data streams or ambiguous Windows names"
-                    )));
-                }
-            }
-        }
+        validate_destination_name(&requested, flag)?;
         let target = resolve_mutation_target(&requested, root).map_err(map_repo_edit_error)?;
         let canonical = target.normalized_absolute();
         if target.ownership() != MutationTargetOwnership::SourceTreeOwned
@@ -350,13 +446,20 @@ impl Destination {
         if !same_target(&best_effort_canonical(&requested), canonical) {
             return Err(usage(format!("{flag} crosses an ambiguous path alias")));
         }
-        if canonical
-            .components()
-            .any(|part| part.as_os_str().eq_ignore_ascii_case(".git"))
-        {
+        if git_metadata_path(canonical) {
             return Err(usage(format!("{flag} may not overwrite Git metadata")));
         }
         for input in inputs {
+            // A dangling input may acquire meaning when a report creates
+            // its target. An unresolved link cannot establish disjointness.
+            if input
+                .ancestors()
+                .any(|path| path.is_symlink() && !path.exists())
+            {
+                return Err(usage(format!(
+                    "{flag} cannot resolve a linked command input"
+                )));
+            }
             if overlaps(canonical, &best_effort_canonical(input)) {
                 let message = match flag {
                     "--command-summary-output" => {
@@ -538,10 +641,36 @@ impl Destination {
             && let Ok(state) = self.state.lock()
             && matches!(*state, Leaf::Regular(..))
             && self.recheck(&state).is_ok()
+            && is_check_report(&self.requested)
         {
             let _ = fs::remove_file(self.target.normalized_absolute());
         }
     }
+}
+
+// Error cleanup is different from a requested successful replacement.
+// Only remove recognizable cargo-allow check reports (#2663). An unrelated
+// untracked file must survive a mistyped --output and a failed evaluation.
+fn is_check_report(path: &Path) -> bool {
+    use std::io::Read;
+    let Ok(file) = fs::File::open(path) else {
+        return false;
+    };
+    let mut header = Vec::new();
+    if file.take(4096).read_to_end(&mut header).is_err() {
+        return false;
+    }
+    let text = String::from_utf8_lossy(&header);
+    (text.starts_with("{")
+        && (text.contains(r#""schema_id": "cargo-allow.report.v1""#)
+            && text.contains(r#""command": "check""#)
+            || text.contains("sarif-2.1.0.json") && text.contains(r#""name": "cargo-allow""#)))
+        || text.starts_with("# cargo-allow check\n\n**Result:**")
+        || (text.starts_with("<!doctype html>")
+            && text.contains("<title>cargo-allow check</title>"))
+        || text.starts_with("cargo-allow check\n\nFindings scanned:")
+        || (text.starts_with("Outcome: ")
+            && text.contains("\ncargo-allow check\n\nFindings scanned:"))
 }
 
 fn install(path: &Path, contents: &str, mode: SingleTargetApplyMode) -> CargoAllowResult<()> {
@@ -551,6 +680,56 @@ fn install(path: &Path, contents: &str, mode: SingleTargetApplyMode) -> CargoAll
         effortless_repo_edit::write_file(path, contents)
     }
     .map_err(map_repo_edit_error)
+}
+
+/// A command-local reservation for hidden release consumers. Inputs and
+/// all sidecars must be disjoint before any retained evidence is changed.
+pub(crate) struct EvidenceOutputs {
+    cwd: PathBuf,
+    inputs: Vec<PathBuf>,
+    outputs: Vec<Destination>,
+}
+
+impl EvidenceOutputs {
+    pub(crate) fn new<'a>(inputs: impl IntoIterator<Item = &'a Path>) -> CargoAllowResult<Self> {
+        let cwd = crate::current_dir()?.canonicalize()?;
+        let mut protected = policy_inputs(&cwd);
+        protected.extend(inputs.into_iter().map(|path| cwd.join(path)));
+        Ok(Self {
+            cwd,
+            inputs: protected,
+            outputs: Vec::new(),
+        })
+    }
+
+    pub(crate) fn reserve(
+        &mut self,
+        path: &Path,
+        flag: &'static str,
+        failure: &str,
+    ) -> CargoAllowResult<()> {
+        let held = Destination::hold(&self.cwd, flag, self.cwd.join(path), false, &self.inputs)?;
+        for prior in &self.outputs {
+            held.ensure_distinct(prior)?;
+        }
+        held.checked_digest()
+            .map_err(|error| artifact(format!("{failure} {}: {error}", path.display())))?;
+        self.outputs.push(held);
+        Ok(())
+    }
+
+    pub(crate) fn held(&self, path: &Path) -> CargoAllowResult<&Destination> {
+        let requested = self.cwd.join(path);
+        self.outputs
+            .iter()
+            .find(|output| output.requested == requested)
+            .ok_or_else(|| artifact("unregistered release evidence output"))
+    }
+
+    pub(crate) fn write(&self, path: &Path, text: &str) -> CargoAllowResult<()> {
+        self.held(path)?
+            .write(text, SingleTargetApplyMode::AtomicReplace)
+    }
 }
 
 fn selected(path: &Path) -> CargoAllowResult<Option<&'static Destination>> {

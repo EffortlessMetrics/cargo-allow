@@ -82,12 +82,26 @@ fn load_single_file_policy(
     ))
 }
 
+/// A directory named policy selects its own parent when no explicit
+/// root is given. In that case the directory was already caller-relative
+/// and must not be joined to the inferred root a second time.
+pub(super) fn repo_policy_directory(
+    explicit_root: Option<&Path>,
+    repo_policy: &Path,
+) -> CargoAllowResult<PathBuf> {
+    if explicit_root.is_none() && repo_policy.ends_with("policy") {
+        return Ok(current_dir()?.join(repo_policy));
+    }
+    let root = repo_policy_source_tree_root(explicit_root, repo_policy)?;
+    Ok(root_relative_path(&root, repo_policy))
+}
+
 pub(super) fn load_repo_policy_migration_config(
     explicit_root: Option<&Path>,
     repo_policy: &Path,
 ) -> CargoAllowResult<MigrationLoad> {
     let root = repo_policy_source_tree_root(explicit_root, repo_policy)?;
-    let repo_policy = root_relative_path(&root, repo_policy);
+    let repo_policy = repo_policy_directory(explicit_root, repo_policy)?;
     let inventory = inventory(&root, &InventoryOptions::default())?;
     let inventory_source = inventory.source;
     let files_scanned = inventory.files.len();

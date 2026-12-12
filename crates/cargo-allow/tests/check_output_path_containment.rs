@@ -559,3 +559,163 @@ fn windows_output_aliases_are_refused_before_writes() -> Result<(), Box<dyn std:
     remove_temp_root(root);
     Ok(())
 }
+
+#[test]
+fn filesystem_and_caller_inputs_survive_reports_and_error_cleanup()
+-> Result<(), Box<dyn std::error::Error>> {
+    let root = temp_root("report-input-roots");
+    write_minimal_policy(&root);
+    write_minimal_policy(&root.join("other"));
+    let policy = fs::read(root.join("policy/allow.toml"))?;
+    fs::write(root.join("source.rs"), "fn f() {}")?;
+    fs::create_dir(root.join("target"))?;
+    fs::write(root.join("target/keep"), "unrelated")?;
+    for args in [
+        vec!["check", "--output", "source.rs"],
+        vec!["check", "--config", "missing.toml", "--output", "source.rs"],
+        vec!["audit", "--root", "other", "--output", "policy/allow.toml"],
+        vec![
+            "check",
+            "--output",
+            "target/report.md",
+            "--receipt",
+            "missing/../receipt.json",
+        ],
+        vec![
+            "check",
+            "--config",
+            "missing.toml",
+            "--output",
+            "target/keep",
+        ],
+    ] {
+        let output = cargo_allow_command()
+            .current_dir(&root)
+            .args(&args)
+            .output()?;
+        assert!(!output.status.success(), "{args:?}: {output:?}");
+        assert_eq!(fs::read(root.join("source.rs"))?, b"fn f() {}");
+        assert_eq!(fs::read(root.join("policy/allow.toml"))?, policy);
+        assert_eq!(fs::read(root.join("target/keep"))?, b"unrelated");
+        assert!(!root.join("receipt.json").exists() && !root.join("target/report.md").exists());
+    }
+    // A prior real report must still be cleared after a failed evaluation.
+    for format in ["json", "human", "markdown", "html", "sarif"] {
+        let report = root.join("target/prior");
+        let saved = cargo_allow_command()
+            .current_dir(&root)
+            .args(["check", "--mode", "audit", "--format", format, "--output"])
+            .arg(&report)
+            .output()?;
+        assert!(
+            saved.status.success() && report.is_file(),
+            "{format}: {saved:?}"
+        );
+        let failed = cargo_allow_command()
+            .current_dir(&root)
+            .args(["check", "--config", "missing.toml", "--output"])
+            .arg(&report)
+            .output()?;
+        assert!(
+            !failed.status.success() && !report.exists(),
+            "{format}: {failed:?}"
+        );
+    }
+    remove_temp_root(root);
+    Ok(())
+}
+
+#[test]
+fn untracked_federation_and_bootstrap_files_are_reserved() -> Result<(), Box<dyn std::error::Error>>
+{
+    let root = temp_root("untracked-ledgers");
+    let mut git = Command::new("git");
+    git.current_dir(&root).args(["init", "-q"]);
+    for key in [
+        "GIT_DIR",
+        "GIT_INDEX_FILE",
+        "GIT_WORK_TREE",
+        "GIT_COMMON_DIR",
+    ] {
+        git.env_remove(key);
+    }
+    assert!(git.status()?.success());
+    let init = cargo_allow_command()
+        .current_dir(&root)
+        .args(["init", "--profile", "spec-system"])
+        .output()?;
+    assert!(init.status.success(), "{init:?}");
+    fs::write(root.join(".allow/profiles/spec-system.toml.bak"), "prior")?;
+    for name in [
+        ".allow/artifacts/doc-artifacts.toml",
+        "docs/status/SUPPORT_TIERS.md",
+        "docs/templates/pr-body.md",
+        ".allow/profiles/spec-system.toml.bak",
+    ] {
+        let saved = fs::read(root.join(name))?;
+        let result = cargo_allow_command()
+            .current_dir(&root)
+            .args(["doctor", "--profile", "spec-system", "--output", name])
+            .output()?;
+        assert!(!result.status.success(), "{name}: {result:?}");
+        assert_eq!(fs::read(root.join(name))?, saved);
+    }
+    write_minimal_policy(&root);
+    fs::write(
+        root.join(".allow/config.toml"),
+        r#"schema_version = "1.0"
+[[ledgers]]
+id = "source"
+path = "policy/allow.toml"
+dialect = "cargo-allow"
+role = "canonical"
+lanes = ["source-exception"]
+priority = 10
+[[ledgers]]
+id = "copy"
+path = "mirror.toml"
+dialect = "cargo-allow"
+role = "mirror"
+mirrors = "source"
+lanes = ["source-exception"]
+priority = 20
+"#,
+    )?;
+    fs::write(root.join("mirror.toml"), "policy = \"cargo-allow\"\n")?;
+    for args in [
+        ["check", "--output", "mirror.toml"],
+        ["doctor", "--support-bundle", "mirror.toml"],
+        ["check", "--receipt", "mirror.toml.bak"],
+    ] {
+        let result = cargo_allow_command()
+            .current_dir(&root)
+            .args(args)
+            .output()?;
+        assert!(!result.status.success(), "{args:?}: {result:?}");
+        assert_eq!(
+            fs::read(root.join("mirror.toml"))?,
+            b"policy = \"cargo-allow\"\n"
+        );
+        assert!(!root.join("mirror.toml.bak").exists());
+    }
+    remove_temp_root(root);
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn receipt_cannot_activate_a_dangling_ledger() -> Result<(), Box<dyn std::error::Error>> {
+    let root = temp_root("report-dangling");
+    fs::create_dir(root.join("policy"))?;
+    std::os::unix::fs::symlink("../report.json", root.join("policy/allow.toml"))?;
+    let result = cargo_allow_command()
+        .current_dir(&root)
+        .args(["check", "--receipt", "report.json"])
+        .output()?;
+    assert!(
+        !result.status.success() && !root.join("report.json").exists(),
+        "{result:?}"
+    );
+    remove_temp_root(root);
+    Ok(())
+}

@@ -127,27 +127,7 @@ fn migrate_preserves_original_policy_entries_and_refuses_conflicts()
     let policy = root.join("policy/allow.toml");
     let input = root.join("incoming.toml");
     fs::create_dir(root.join("policy"))?;
-    let incoming = r#"policy = "cargo-allow"
-owner = "review"
-status = "active"
-
-[[allow]]
-id = "new-entry"
-kind = "non_rust_file"
-family = "documentation"
-path = "new.md"
-owner = "docs"
-classification = "reviewed_documentation"
-reason = "Documentation owned by the release team."
-created = "2026-06-02"
-review_after = "2026-11-01"
-evidence = ["doc:new.md"]
-
-[allow.selector]
-ast_kind = "tracked_file"
-symbol = "new.md"
-target_fingerprint = "md"
-"#;
+    let incoming = migration_input();
     let old =
         format!("# critical comment\n{}", incoming.replace("new", "old")).replace('\n', "\r\n");
     fs::write(&policy, &old)?;
@@ -273,4 +253,176 @@ fn migrate_refuses_input_and_backup_collisions_before_mutation()
     assert_eq!(fs::read(&backup)?, b"old candidate");
     assert_eq!(fs::read(&output)?, first);
     Ok(())
+}
+
+#[test]
+fn directory_import_uses_the_inferred_tree_once() -> Result<(), Box<dyn std::error::Error>> {
+    let caller = TempRoot::new("nested-policy-root")?;
+    let selected = caller.0.join("incoming");
+    fs::create_dir_all(selected.join("policy"))?;
+    fs::create_dir(selected.join("docs"))?;
+    fs::write(selected.join("docs/guide.md"), "# readme\n")?;
+    fs::write(
+        selected.join("policy/non-rust-allowlist.toml"),
+        non_rust_policy_with_language()
+            .replace("README.md", "docs/guide.md")
+            .replace("language = \"markdown\"", "review_after = \"2027-02-01\""),
+    )?;
+    git_init(&selected);
+    let result = isolated(env!("CARGO_BIN_EXE_cargo-allow"))
+        .current_dir(&caller.0)
+        .args([
+            "migrate",
+            "--repo-policy",
+            "incoming/policy",
+            "--update",
+            "--summary-format",
+            "json",
+            "--summary-output",
+            "incoming/target/summary.json",
+        ])
+        .output()?;
+    assert!(result.status.success(), "{result:?}");
+    assert!(fs::read_to_string(selected.join("policy/allow.toml"))?.contains("shiplog-language"));
+    assert!(!caller.0.join("policy/allow.toml").exists());
+    let summary: serde_json::Value =
+        serde_json::from_slice(&fs::read(selected.join("target/summary.json"))?)?;
+    assert_eq!(
+        summary
+            .pointer("/inventory/root")
+            .and_then(serde_json::Value::as_str),
+        Some(allow_report::source_tree_path_text(&selected.canonicalize()?).as_str())
+    );
+    Ok(())
+}
+
+#[test]
+fn cross_checkout_import_binds_evidence_and_output_to_one_root()
+-> Result<(), Box<dyn std::error::Error>> {
+    let work = TempRoot::new("migrate-root")?;
+    let caller = work.0.join("caller");
+    let source = work.0.join("source");
+    fs::create_dir_all(caller.join("policy"))?;
+    fs::create_dir_all(source.join("policy"))?;
+    let incoming = migration_input();
+    let before = incoming.replace("new", "old");
+    fs::write(source.join("input.toml"), incoming)?;
+    fs::write(source.join("new.md"), "source-only evidence")?;
+    fs::write(caller.join("old.md"), "caller evidence")?;
+    fs::write(caller.join("policy/allow.toml"), &before)?;
+    git_init(&source);
+    git_init(&caller);
+    for extra in [
+        vec!["--root", "."],
+        vec!["--out", "policy/allow.toml"],
+        vec![
+            "--summary-format",
+            "json",
+            "--summary-output",
+            "policy/allow.toml",
+        ],
+    ] {
+        let result = isolated(env!("CARGO_BIN_EXE_cargo-allow"))
+            .current_dir(&caller)
+            .args(["migrate", "--from", "../source/input.toml", "--update"])
+            .args(&extra)
+            .output()?;
+        assert!(!result.status.success(), "{extra:?}: {result:?}");
+        assert_eq!(
+            fs::read_to_string(caller.join("policy/allow.toml"))?,
+            before
+        );
+        assert!(!source.join("policy/allow.toml").exists());
+    }
+    let result = isolated(env!("CARGO_BIN_EXE_cargo-allow"))
+        .current_dir(&caller)
+        .args([
+            "migrate",
+            "--from",
+            "../source/input.toml",
+            "--update",
+            "--command-summary-output",
+            "../source/target/command.json",
+            "--summary-format",
+            "json",
+            "--summary-output",
+            "../source/target/summary.json",
+        ])
+        .output()?;
+    assert!(result.status.success(), "{result:?}");
+    assert_eq!(
+        fs::read_to_string(caller.join("policy/allow.toml"))?,
+        before
+    );
+    assert!(fs::read_to_string(source.join("policy/allow.toml"))?.contains("new-entry"));
+    let read_summary = |name: &str| -> Result<serde_json::Value, Box<dyn std::error::Error>> {
+        Ok(serde_json::from_slice(&fs::read(
+            source.join("target").join(name),
+        )?)?)
+    };
+    let summary = read_summary("summary.json")?;
+    let command = read_summary("command.json")?;
+    let source_root = source.canonicalize()?;
+    for (record, pointer) in [
+        (&summary, "/inventory/root"),
+        (&summary, "/mutation_receipt/repo_root"),
+        (&command, "/primary_action/args/1"),
+        (&command, "/next_proof/args/6"),
+    ] {
+        let emitted = record
+            .pointer(pointer)
+            .and_then(serde_json::Value::as_str)
+            .ok_or(pointer)?;
+        assert_eq!(Path::new(emitted).canonicalize()?, source_root, "{pointer}");
+    }
+    assert_eq!(
+        command
+            .pointer("/subject/paths/0")
+            .and_then(serde_json::Value::as_str),
+        Some("policy/allow.toml")
+    );
+    let duplicate = isolated(env!("CARGO_BIN_EXE_cargo-allow"))
+        .current_dir(&caller)
+        .args([
+            "migrate",
+            "--from",
+            "../source/input.toml",
+            "--update",
+            "--command-summary-output",
+            "../source/target/error.json",
+        ])
+        .output()?;
+    assert!(!duplicate.status.success());
+    assert!(String::from_utf8_lossy(&duplicate.stderr).contains("duplicate allow id"));
+    assert_eq!(read_summary("error.json")?["operation"], "migrate");
+    assert!(!caller.join("target/error.json").exists());
+    assert_eq!(
+        fs::read_to_string(caller.join("policy/allow.toml"))?,
+        before
+    );
+    Ok(())
+}
+
+fn migration_input() -> &'static str {
+    r#"policy = "cargo-allow"
+owner = "review"
+status = "active"
+
+[[allow]]
+id = "new-entry"
+kind = "non_rust_file"
+family = "documentation"
+path = "new.md"
+owner = "docs"
+classification = "reviewed_documentation"
+reason = "Documentation owned by the release team."
+created = "2026-06-02"
+review_after = "2026-11-01"
+evidence = ["doc:new.md"]
+
+[allow.selector]
+ast_kind = "tracked_file"
+symbol = "new.md"
+target_fingerprint = "md"
+"#
 }
