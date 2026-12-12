@@ -158,17 +158,19 @@ pub(crate) fn cmd_add(args: &AddArgs) -> CargoAllowResult<()> {
     // aliases share one lock file.
     let resolved_mutation_target = mutation_target
         .as_ref()
-        .map(|target| {
-            let resolved = effortless_repo_edit::resolve_mutation_target(target, &mutation_root)?;
-            Ok::<_, effortless_repo_edit::RepoEditError>(resolved)
-        })
-        .transpose()
-        .map_err(crate::extraction_repo_edit_runtime::map_repo_edit_error)?;
+        .map(|target| crate::policy_config::policy_mutation_target(target, &mutation_root))
+        .transpose()?;
     let _mutation_lock = resolved_mutation_target
         .as_ref()
         .map(MutationLock::acquire_for_target)
         .transpose()
         .map_err(crate::extraction_repo_edit_runtime::map_repo_edit_error)?;
+    if args.force
+        && !args.dry_run
+        && let Some(path) = &write_target
+    {
+        crate::policy_config::require_fresh_backup(path)?;
+    }
     let (selected_cfg, selected_policy_digest) =
         crate::policy_config::load_policy_at_path_with_digest(
             selected_policy_path.clone(),

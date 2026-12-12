@@ -39,6 +39,15 @@ or `cargo-allow reference --format json` for the full nested command tree.
 The [maturity table](../../status/SUPPORT_TIERS.md#command-maturity) links a
 guide for each public command.
 
+## Keeping a recovery copy
+
+Before applying changes, save the current ledger in version control. An
+ordinary `init --force` rotates the previous policy into its `.toml.bak`
+sibling. A second forced initialization can replace that recovery copy.
+On the source candidate, `add --write`, `propose --write`, `migrate` and
+spec-system initialization refuse a forced replacement if a backup already
+occupies the recovery path. Move that backup somewhere safe first.
+
 ## Saving reports on the source candidate
 
 Keep generated files in a separate output directory. From the repository

@@ -125,14 +125,17 @@ pub(crate) fn cmd_propose(args: &ProposeArgs) -> CargoAllowResult<()> {
         args.summary_output.as_deref(),
         &collision_targets,
     )?;
-    let _mutation_lock = write_target
-        .as_ref()
-        .map(|target| {
-            let resolved = effortless_repo_edit::resolve_mutation_target(target, &mutation_root)?;
-            MutationLock::acquire_for_target(&resolved)
-        })
-        .transpose()
-        .map_err(crate::extraction_repo_edit_runtime::map_repo_edit_error)?;
+    let _mutation_lock = if let Some(path) = &write_target {
+        let resolved = crate::policy_config::policy_mutation_target(path, &mutation_root)?;
+        let lock = MutationLock::acquire_for_target(&resolved)
+            .map_err(crate::extraction_repo_edit_runtime::map_repo_edit_error)?;
+        if args.force {
+            crate::policy_config::require_fresh_backup(path)?;
+        }
+        Some(lock)
+    } else {
+        None
+    };
     let (root, cfg, findings, inventory_facts, _federation) = match selection {
         Ok((policy_path, federation)) => {
             let (cfg, policy_digest) = crate::policy_config::load_policy_at_path_with_digest(

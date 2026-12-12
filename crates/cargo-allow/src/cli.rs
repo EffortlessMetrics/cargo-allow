@@ -291,6 +291,11 @@ pub(crate) fn run() -> CargoAllowResult<()> {
         return Ok(());
     };
     configure_summary_output(cli.command_summary_output, &command)?;
+    // A descriptor cannot select a repository. Reject conflicting options
+    // before output preflight attempts to access that repository.
+    if let CargoAllowCommand::Capabilities(args) = &command {
+        capabilities::validate_provider_options(args)?;
+    }
     if let Some(cmd) = matches
         .subcommand_name()
         .and_then(|name| parser.find_subcommand(name))

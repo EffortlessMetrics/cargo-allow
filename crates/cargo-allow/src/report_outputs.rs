@@ -122,10 +122,10 @@ pub(crate) fn configure(matches: &ArgMatches, has_root: bool) -> CargoAllowResul
         if let Some(legacy) =
             crate::compat::compat_selected_policy_path(config, &root, text_arg(args, "kind"))
         {
-            inputs.push(cwd.join(legacy));
+            protect_policy(&mut inputs, cwd.join(legacy));
         }
     } else if let Some(config) = config {
-        inputs.push(root.join(config));
+        protect_policy(&mut inputs, root.join(config));
     }
     if name == "changie" {
         inputs.extend([".changie.yaml", ".changie.yml"].map(|file| root.join(file)));
@@ -133,25 +133,30 @@ pub(crate) fn configure(matches: &ArgMatches, has_root: bool) -> CargoAllowResul
             inputs.push(root.join(config));
         }
     }
-    if args
-        .try_get_one::<crate::ProfileArg>("profile")
-        .ok()
-        .flatten()
-        .is_some()
+    if config.is_some()
+        && args
+            .try_get_one::<crate::ProfileArg>("profile")
+            .ok()
+            .flatten()
+            .is_some()
     {
         inputs.extend(crate::spec_system::protected_report_inputs(&root, config));
     }
-    for id in ["from", "from_plan", "write", "out", "binary"] {
+    for id in ["from", "write", "out"] {
+        if let Some(path) = path_arg(args, id) {
+            protect_policy(&mut inputs, cwd.join(path));
+        }
+    }
+    for id in ["from_plan", "binary"] {
         if let Some(path) = path_arg(args, id) {
             inputs.push(cwd.join(path));
         }
     }
-    if name == "migrate" {
-        if let Some(dir) = path_arg(args, "repo_policy") {
-            inputs.extend(crate::migrate::policy_directory_inputs(explicit_root, dir)?);
-        }
-        if let Some(output) = path_arg(args, "out") {
-            inputs.push(cwd.join(output).with_extension("toml.bak"));
+    if name == "migrate"
+        && let Some(dir) = path_arg(args, "repo_policy")
+    {
+        for policy in crate::migrate::policy_directory_inputs(explicit_root, dir)? {
+            protect_policy(&mut inputs, policy);
         }
     }
     if name == "hooks"
@@ -260,27 +265,31 @@ fn reject_inventory_inputs(
     Ok(())
 }
 
+// A forced replacement derives a sibling backup from the actual mutation
+// target. Reserve both spellings before dispatch, even for a new candidate.
+fn protect_policy(inputs: &mut Vec<PathBuf>, path: PathBuf) {
+    let resolved = best_effort_canonical(&path);
+    if !same_target(&resolved, &path) {
+        inputs.push(resolved.with_extension("toml.bak"));
+    }
+    inputs.extend([path.with_extension("toml.bak"), path]);
+}
+
 fn policy_inputs(root: &Path) -> Vec<PathBuf> {
-    let mut inputs: Vec<_> = crate::policy_config::reserved_policy_paths(root)
-        .chain(
-            [
-                root.join(allow_policy::spec_system::legacy_profile_rel_path(
-                    "spec-system",
-                )),
-                root.join(allow_policy::spec_system::allow_profile_rel_path(
-                    "spec-system",
-                )),
-            ]
-            .into_iter()
-            .flat_map(|path| [path.with_extension("toml.bak"), path]),
-        )
-        .collect();
-    // Federation can read mirrors and advisory ledgers as well as the
-    // winning canonical path, even when they are not tracked yet.
-    inputs.extend(
-        crate::policy_config::registered_ledger_paths(root)
-            .flat_map(|path| [path.with_extension("toml.bak"), path]),
-    );
+    let mut inputs: Vec<_> = crate::policy_config::reserved_policy_paths(root).collect();
+    for path in crate::policy_config::registered_ledger_paths(root).chain([
+        root.join(allow_policy::spec_system::legacy_profile_rel_path(
+            "spec-system",
+        )),
+        root.join(allow_policy::spec_system::allow_profile_rel_path(
+            "spec-system",
+        )),
+    ]) {
+        protect_policy(&mut inputs, path);
+    }
+    // A normal command can be run between bootstrap and git add, or from
+    // another checkout. These files are still inputs without --profile.
+    inputs.extend(crate::spec_system::protected_report_inputs(root, None));
     inputs
 }
 
@@ -298,6 +307,14 @@ pub(crate) fn validate_destination_name(requested: &Path, flag: &str) -> CargoAl
     }
     if git_metadata_path(requested) {
         return Err(usage(format!("{flag} may not overwrite Git metadata")));
+    }
+    if same_target(
+        &best_effort_canonical(requested),
+        &best_effort_canonical(&std::env::current_exe()?),
+    ) {
+        return Err(usage(format!(
+            "{flag} may not replace the running executable"
+        )));
     }
     Ok(())
 }

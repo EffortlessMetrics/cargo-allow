@@ -653,12 +653,19 @@ fn untracked_federation_and_bootstrap_files_are_reserved() -> Result<(), Box<dyn
         ".allow/profiles/spec-system.toml.bak",
     ] {
         let saved = fs::read(root.join(name))?;
-        let result = cargo_allow_command()
-            .current_dir(&root)
-            .args(["doctor", "--profile", "spec-system", "--output", name])
-            .output()?;
-        assert!(!result.status.success(), "{name}: {result:?}");
-        assert_eq!(fs::read(root.join(name))?, saved);
+        for args in [
+            vec!["doctor", "--profile", "spec-system", "--output", name],
+            vec!["doctor", "--output", name],
+            vec!["audit", "--output", name],
+            vec!["reference", "--output", name],
+        ] {
+            let result = cargo_allow_command()
+                .current_dir(&root)
+                .args(&args)
+                .output()?;
+            assert!(!result.status.success(), "{args:?}: {result:?}");
+            assert_eq!(fs::read(root.join(name))?, saved);
+        }
     }
     write_minimal_policy(&root);
     fs::write(
@@ -715,6 +722,148 @@ fn receipt_cannot_activate_a_dangling_ledger() -> Result<(), Box<dyn std::error:
     assert!(
         !result.status.success() && !root.join("report.json").exists(),
         "{result:?}"
+    );
+    remove_temp_root(root);
+    Ok(())
+}
+
+#[test]
+fn reports_and_candidate_replacements_preserve_custom_recovery_files()
+-> Result<(), Box<dyn std::error::Error>> {
+    let root = temp_root("custom-backup");
+    assert!(
+        Command::new("git")
+            .current_dir(&root)
+            .args(["init", "-q"])
+            .status()?
+            .success()
+    );
+    fs::write(root.join("custom.toml"), "before")?;
+    let first = cargo_allow_command()
+        .current_dir(&root)
+        .args(["init", "--config", "custom.toml", "--force"])
+        .output()?;
+    assert!(first.status.success(), "{first:?}");
+    let before = fs::read(root.join("custom.toml"))?;
+    for args in [
+        vec![
+            "check",
+            "--mode",
+            "audit",
+            "--config",
+            "custom.toml",
+            "--output",
+            "custom.toml.bak",
+        ],
+        vec![
+            "check",
+            "--mode",
+            "audit",
+            "--config",
+            "custom.toml",
+            "--receipt",
+            "custom.toml.bak",
+        ],
+        vec![
+            "audit",
+            "--config",
+            "custom.toml",
+            "--output",
+            "custom.toml.bak",
+        ],
+        vec!["propose", "--write", "custom.toml", "--force"],
+    ] {
+        let result = cargo_allow_command()
+            .current_dir(&root)
+            .args(&args)
+            .output()?;
+        assert!(!result.status.success(), "{args:?}: {result:?}");
+        assert_eq!(fs::read(root.join("custom.toml"))?, before);
+        assert_eq!(fs::read(root.join("custom.toml.bak"))?, b"before");
+    }
+    // A collision must fail before replacing the candidate, including on
+    // the first --force when the backup is still absent.
+    fs::write(root.join("candidate.toml"), "held candidate")?;
+    write_minimal_policy(&root);
+    for op in ["propose", "add"] {
+        for flag in ["--summary-output", "--command-summary-output"] {
+            let result = cargo_allow_command()
+                .current_dir(&root)
+                .args([
+                    op,
+                    "--write",
+                    "candidate.toml",
+                    "--force",
+                    flag,
+                    "candidate.toml.bak",
+                ])
+                .output()?;
+            assert!(!result.status.success(), "{op} {flag}: {result:?}");
+            assert!(
+                String::from_utf8_lossy(&result.stderr).contains(flag),
+                "{result:?}"
+            );
+            assert_eq!(fs::read(root.join("candidate.toml"))?, b"held candidate");
+            assert!(!root.join("candidate.toml.bak").exists());
+        }
+    }
+    remove_temp_root(root);
+    Ok(())
+}
+
+#[test]
+fn policy_writers_refuse_nested_git_metadata() -> Result<(), Box<dyn std::error::Error>> {
+    let root = temp_root("nested-git");
+    fs::create_dir_all(root.join("sub/.git"))?;
+    fs::write(root.join("sub/.git/config"), "before")?;
+    for args in [
+        ["init", "--config", "sub/.git/config", "--force"],
+        ["propose", "--write", "sub/.git/config", "--force"],
+        ["migrate", "--out", "sub/.git/config", "--force"],
+    ] {
+        let mut command = cargo_allow_command();
+        command.current_dir(&root).args(args);
+        if args.first() == Some(&"migrate") {
+            write_minimal_policy(&root);
+            command.args(["--from", "policy/allow.toml"]);
+        }
+        let result = command.output()?;
+        assert!(
+            !result.status.success()
+                && String::from_utf8_lossy(&result.stderr).contains("Git metadata"),
+            "{args:?}: {result:?}"
+        );
+        assert_eq!(fs::read(root.join("sub/.git/config"))?, b"before");
+        assert!(!root.join("sub/.git/config.toml.bak").exists());
+    }
+    remove_temp_root(root);
+    Ok(())
+}
+
+#[test]
+fn executable_cannot_be_its_own_identity_report() -> Result<(), Box<dyn std::error::Error>> {
+    let root = temp_root("tool-identity");
+    let executable = root.join(format!("copy{}", std::env::consts::EXE_SUFFIX));
+    let original = env!("CARGO_BIN_EXE_cargo-allow");
+    let size = fs::copy(original, &executable)?;
+    let output = Command::new(&executable)
+        .current_dir(&root)
+        .args(["tool", "identity", "--format", "json", "--output"])
+        .arg(&executable)
+        .output()?;
+    assert!(
+        !output.status.success()
+            && String::from_utf8_lossy(&output.stderr).contains("running executable"),
+        "{output:?}"
+    );
+    assert_eq!(fs::metadata(&executable)?.len(), size);
+    assert!(
+        Command::new(&executable)
+            .current_dir(&root)
+            .arg("--version")
+            .output()?
+            .status
+            .success()
     );
     remove_temp_root(root);
     Ok(())

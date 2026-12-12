@@ -13,6 +13,40 @@ use allow_policy::{
 };
 use std::path::{Path, PathBuf};
 
+/// Apply the same metadata and executable exclusions to policy writers as
+/// to reports. Check the requested spelling and the target used for locking.
+pub(crate) fn policy_mutation_target(
+    path: &Path,
+    root: &Path,
+) -> CargoAllowResult<effortless_repo_edit::MutationTarget> {
+    crate::report_outputs::validate_destination_name(path, "policy destination")?;
+    let target = effortless_repo_edit::resolve_mutation_target(path, root)
+        .map_err(crate::extraction_repo_edit_runtime::map_repo_edit_error)?;
+    crate::report_outputs::validate_destination_name(
+        target.normalized_absolute(),
+        "policy destination",
+    )?;
+    Ok(target)
+}
+
+/// Called under the primary writer lock. --force authorizes replacing the
+/// named file, not an unrelated file already occupying its recovery path.
+pub(crate) fn require_fresh_backup(path: &Path) -> CargoAllowResult<()> {
+    if path.try_exists()? {
+        let backup = path.with_extension("toml.bak");
+        if backup.try_exists()? || backup.is_symlink() {
+            return Err(CargoAllowError::with_kind(
+                CargoAllowErrorKind::Usage,
+                format!(
+                    "backup {} already exists. Preserve it and choose a new output path",
+                    backup.display()
+                ),
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// Centralized "no policy config found" error constructor (#2824).
 /// Used by 18+ sites that previously copy-pasted this message.
 pub(crate) fn missing_policy_config_error() -> CargoAllowError {
