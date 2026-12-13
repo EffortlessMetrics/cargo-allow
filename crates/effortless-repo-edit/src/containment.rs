@@ -58,12 +58,39 @@ fn lexical_normalize(path: &Path) -> PathBuf {
 }
 
 fn canonicalize_with_missing_leaf(path: &Path) -> Option<PathBuf> {
+    canonicalize_with_missing_leaf_depth(path, 0)
+}
+
+fn canonicalize_with_missing_leaf_depth(path: &Path, depth: u32) -> Option<PathBuf> {
     if let Ok(canonical) = path.canonicalize() {
         return Some(canonical);
+    }
+    if depth > 40 {
+        return None;
     }
     let mut missing = Vec::new();
     let mut current = path.to_path_buf();
     while let Some(parent) = current.parent() {
+        // A dangling symlink fails canonicalize, and resolving only its
+        // parent would rebuild the path from the link's own name inside
+        // the tree. Resolve the link target instead, relative to the
+        // link's parent, so the comparison uses where writes would land.
+        if let Ok(metadata) = std::fs::symlink_metadata(&current)
+            && metadata.file_type().is_symlink()
+            && let Ok(target) = std::fs::read_link(&current)
+        {
+            let target_path = if target.is_absolute() {
+                target
+            } else {
+                parent.join(target)
+            };
+            let mut result = canonicalize_with_missing_leaf_depth(&target_path, depth + 1)
+                .unwrap_or_else(|| lexical_normalize(&target_path));
+            for component in missing.into_iter().rev() {
+                result.push(component);
+            }
+            return Some(result);
+        }
         if let Some(leaf) = current.file_name() {
             missing.push(leaf.to_os_string());
         }

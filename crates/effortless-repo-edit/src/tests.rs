@@ -273,6 +273,23 @@ fn create_file_link(_target: &Path, _link: &Path) -> std::io::Result<()> {
 }
 
 #[test]
+fn rejects_dangling_symlink_leaf_pointing_outside_root() -> Result<(), Box<dyn std::error::Error>> {
+    let root = TempRoot::new("containment-dangling-leaf")?;
+    let outside = TempRoot::new("containment-dangling-outside")?;
+    // The target does not exist: canonicalize fails on the link itself, so
+    // the containment check must resolve the link target explicitly.
+    let target = outside.path().join("not-created-yet.txt");
+    let link = root.path().join("report.md");
+    if create_file_link(&target, &link).is_err() {
+        return Ok(());
+    }
+    if assert_path_within_root(root.path(), Path::new("report.md")).is_ok() {
+        return Err("dangling symlink leaf escaping the root should fail".into());
+    }
+    Ok(())
+}
+
+#[test]
 fn write_file_reports_parent_creation_errors() -> Result<(), Box<dyn std::error::Error>> {
     let root = TempRoot::new("write-parent-error")?;
     let file_parent = root.path().join("not-a-directory");
