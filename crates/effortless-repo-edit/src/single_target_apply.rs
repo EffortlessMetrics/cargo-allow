@@ -362,9 +362,12 @@ fn apply_single_target_inner(
         SingleTargetApplyMode::CreateNewOnly => {
             write_file_no_overwrite(write_path, request.contents, false)
         }
-        SingleTargetApplyMode::ReplaceWithBackup => {
-            write_file_no_overwrite(write_path, request.contents, true)
-        }
+        SingleTargetApplyMode::ReplaceWithBackup => match bytes_before_digest.as_deref() {
+            Some(digest) => {
+                crate::atomic_write::replace_with_backup(write_path, request.contents, Some(digest))
+            }
+            None => crate::atomic_write::write_file_create_new_atomic(write_path, request.contents),
+        },
     };
 
     match write_result {
@@ -589,6 +592,45 @@ mod tests {
         let json = crate::apply_receipt::render_apply_receipt_json(&response.receipt, "");
         assert!(!json.contains(&root.path().to_string_lossy().to_string()));
         assert_eq!(fs::read_to_string(&target)?, "existing\n");
+        Ok(())
+    }
+
+    #[test]
+    fn force_refuses_a_late_creation_edit_or_removal() -> Result<(), Box<dyn std::error::Error>> {
+        let root = TempRoot::new("force-preimage")?;
+        for (name, before, after) in [
+            ("created.toml", None, Some("arrived")),
+            ("edited.toml", Some("first"), Some("later")),
+            ("removed.toml", Some("first"), None),
+        ] {
+            let path = root.path().join(name);
+            if let Some(bytes) = before {
+                fs::write(&path, bytes)?;
+            }
+            let held = crate::resolve_mutation_target(&path, root.path())?;
+            let mut change = || {
+                let _ = match after {
+                    Some(bytes) => fs::write(&path, bytes),
+                    None => fs::remove_file(&path),
+                };
+            };
+            let result = apply_single_target_inner(
+                SingleTargetApplyRequest {
+                    repository_root: root.path(),
+                    target: Path::new(name),
+                    contents: "candidate",
+                    caller_reference: Some("test:force-race"),
+                    lock_identity: Some(held.target_fingerprint().to_owned()),
+                    mode: SingleTargetApplyMode::ReplaceWithBackup,
+                },
+                Some(&held),
+                Some(&mut change),
+                None,
+            );
+            assert!(!result.receipt.applied(), "{name}");
+            assert_eq!(fs::read_to_string(&path).ok().as_deref(), after);
+            assert!(!path.with_extension("toml.bak").try_exists()?);
+        }
         Ok(())
     }
 

@@ -8,8 +8,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 static NEXT_TEMP_ID: AtomicU64 = AtomicU64::new(0);
 
-/// Atomically write `contents` to `path`: write to a sibling temp file, then
-/// `fs::rename` into place. On any error the destination is left untouched.
+/// Replace a file with a synced sibling. A parent sync error following the
+/// rename means the new bytes are visible but durability is unconfirmed.
 pub fn write_file(path: impl AsRef<Path>, contents: &str) -> RepoEditResult<()> {
     let path = path.as_ref();
     if let Some(parent) = path.parent() {
@@ -17,98 +17,220 @@ pub fn write_file(path: impl AsRef<Path>, contents: &str) -> RepoEditResult<()> 
             RepoEditError::new(format!("failed to create {}: {e}", parent.display()))
         })?;
     }
-    let existing_permissions = match fs::metadata(path) {
-        Ok(metadata) => Some(metadata.permissions()),
+    let permissions = match fs::metadata(path) {
+        Ok(meta) => Some(meta.permissions()),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
-        Err(error) => {
+        Err(error) => return Err(inspect_error(path, error)),
+    };
+    let tmp = stage_file(path, contents.as_bytes(), permissions.as_ref())?;
+    tmp.install(path)
+}
+
+fn inspect_error(path: &Path, error: std::io::Error) -> RepoEditError {
+    RepoEditError::new(format!("failed to inspect {}: {error}", path.display()))
+}
+
+fn regular_file(path: &Path) -> RepoEditResult<fs::Metadata> {
+    let meta = fs::symlink_metadata(path).map_err(|e| inspect_error(path, e))?;
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        if meta.permissions().readonly() || meta.file_attributes() & 0x400 != 0 {
             return Err(RepoEditError::new(format!(
-                "failed to inspect {}: {error}",
+                "cannot replace a read-only file or reparse point {}",
                 path.display()
             )));
         }
-    };
-    let (tmp, mut file) = create_unique_temp(path)?;
-    if let Err(e) = file.write_all(contents.as_bytes()) {
-        let _ = fs::remove_file(&tmp);
+    }
+    if !meta.is_file() {
         return Err(RepoEditError::new(format!(
-            "failed to write {}: {e}",
-            tmp.display()
+            "cannot back up a non-regular file {}",
+            path.display()
         )));
     }
-    if let Some(permissions) = existing_permissions
-        && let Err(error) = fs::set_permissions(&tmp, permissions)
+    Ok(meta)
+}
+
+fn file_digest(path: &Path) -> RepoEditResult<String> {
+    let file = fs::File::open(path).map_err(|e| inspect_error(path, e))?;
+    crate::digest::sha256_v1_reader(file).map_err(|e| inspect_error(path, e))
+}
+
+fn verify_original(path: &Path, before: &fs::Metadata, digest: &str) -> RepoEditResult<()> {
+    let now = regular_file(path)?;
+    if !same_object(before, &now) {
+        return Err(RepoEditError::new(
+            "target identity changed before replacement",
+        ));
+    }
+    if before.len() != now.len()
+        || before.permissions() != now.permissions()
+        || file_digest(path)? != digest
     {
-        let _ = fs::remove_file(&tmp);
+        return Err(RepoEditError::new(
+            "target bytes or permissions changed before replacement",
+        ));
+    }
+    Ok(())
+}
+
+/// Keep the primary visible until the final rename. A backup error never
+/// authorizes moving an unverified sibling back over the primary.
+pub(crate) fn replace_with_backup(
+    path: &Path,
+    contents: &str,
+    expected: Option<&str>,
+) -> RepoEditResult<()> {
+    let meta = regular_file(path)?;
+    let original = fs::File::open(path).map_err(|e| inspect_error(path, e))?;
+    let permissions = meta.permissions();
+    let tmp = stage_file(path, contents.as_bytes(), Some(&permissions))?;
+    let bak = path.with_extension("toml.bak");
+    let result = (|| -> RepoEditResult<()> {
+        let staged = stage_file(&bak, original, Some(&permissions))?;
+        staged.check()?;
+        let digest = file_digest(&staged.path)?;
+        if expected.is_some_and(|value| value != digest) {
+            return Err(RepoEditError::new(
+                "target bytes changed after policy observation",
+            ));
+        }
+        verify_original(path, &meta, &digest)?;
+        staged.install(&bak)?;
+        verify_original(path, &meta, &digest)
+    })();
+    if let Err(error) = result {
         return Err(RepoEditError::new(format!(
-            "failed to preserve permissions for {}: {error}",
-            path.display()
+            "failed to back up {} -> {}: {error}; inspect both files before retrying",
+            path.display(),
+            bak.display()
         )));
     }
-    if let Err(error) = file.flush() {
-        let _ = fs::remove_file(&tmp);
-        return Err(RepoEditError::new(format!(
-            "failed to flush {}: {error}",
-            tmp.display()
-        )));
+    tmp.install(path).map_err(|error| {
+        RepoEditError::new(format!(
+            "{error}; backup retained at {}; inspect both files before retrying",
+            bak.display()
+        ))
+    })
+}
+
+// Keep the creating handle until installation or cleanup. If the temporary
+// name no longer identifies our file, leave the replacement alone.
+struct StagedFile {
+    path: PathBuf,
+    file: fs::File,
+    installed: bool,
+}
+
+fn same_object(a: &fs::Metadata, b: &fs::Metadata) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        (a.dev(), a.ino()) == (b.dev(), b.ino())
     }
-    if let Err(error) = file.sync_all() {
-        let _ = fs::remove_file(&tmp);
-        return Err(RepoEditError::new(format!(
-            "failed to sync {}: {error}",
-            tmp.display()
-        )));
+    #[cfg(not(unix))]
+    {
+        // Portable metadata cannot prove file identity on every filesystem.
+        // On Windows reject different creation times and reparse points.
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::MetadataExt;
+            if b.file_attributes() & 0x400 != 0 {
+                return false;
+            }
+        }
+        a.created().ok() == b.created().ok() && a.len() == b.len()
     }
-    if let Err(error) = fs::rename(&tmp, path) {
-        let _ = fs::remove_file(&tmp);
-        return Err(RepoEditError::new(format!(
-            "failed to save {}: {error}",
-            path.display()
-        )));
+}
+
+impl StagedFile {
+    fn owned(&self) -> bool {
+        match (self.file.metadata(), fs::symlink_metadata(&self.path)) {
+            (Ok(held), Ok(named)) => named.is_file() && same_object(&held, &named),
+            _ => false,
+        }
     }
-    sync_parent_directory(path)
+
+    fn check(&self) -> RepoEditResult<()> {
+        if !self.owned() {
+            return Err(RepoEditError::new(format!(
+                "temporary file identity changed at {}",
+                self.path.display()
+            )));
+        }
+        Ok(())
+    }
+
+    fn install(mut self, path: &Path) -> RepoEditResult<()> {
+        self.check()?;
+        fs::rename(&self.path, path).map_err(|error| {
+            RepoEditError::new(format!("failed to save {}: {error}", path.display()))
+        })?;
+        self.installed = true;
+        sync_parent_directory(path).map_err(|error| {
+            RepoEditError::new(format!(
+                "installed {} but durability is unconfirmed: {error}",
+                path.display()
+            ))
+        })
+    }
+}
+
+impl Drop for StagedFile {
+    fn drop(&mut self) {
+        if !self.installed && self.owned() {
+            let _ = fs::remove_file(&self.path);
+        }
+    }
+}
+
+fn stage_file(
+    path: &Path,
+    mut source: impl std::io::Read,
+    permissions: Option<&fs::Permissions>,
+) -> RepoEditResult<StagedFile> {
+    let (tmp, file) = create_unique_temp(path, permissions.is_some())?;
+    let mut stage = StagedFile {
+        path: tmp,
+        file,
+        installed: false,
+    };
+    let prepared = (|| -> std::io::Result<()> {
+        std::io::copy(&mut source, &mut stage.file)?;
+        stage.file.flush()?;
+        if let Some(permissions) = permissions {
+            stage.file.set_permissions(permissions.clone())?;
+        }
+        stage.file.sync_all()
+    })();
+    prepared.map_err(|error| {
+        RepoEditError::new(format!("failed to prepare {}: {error}", path.display()))
+    })?;
+    Ok(stage)
 }
 
 /// Write `contents` to `path` only if it does not already exist (unless
-/// `force` is set). With `force`, the existing file is backed up before
-/// replacement.
+/// `force` is set). Force rotates the existing file's `.toml.bak` before
+/// replacing the primary. Each rename is atomic. The pair is not a transaction.
 pub fn write_file_no_overwrite(
     path: impl AsRef<Path>,
     contents: &str,
     force: bool,
 ) -> RepoEditResult<()> {
     let path = path.as_ref();
+    if force {
+        return match fs::symlink_metadata(path) {
+            Ok(_) => replace_with_backup(path, contents, None),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                write_file_create_new_atomic(path, contents)
+            }
+            Err(e) => Err(inspect_error(path, e)),
+        };
+    }
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|e| {
             RepoEditError::new(format!("failed to create {}: {e}", parent.display()))
         })?;
-    }
-    if force {
-        let bak = path.with_extension("toml.bak");
-        let had_backup = path.exists();
-        if path.exists() {
-            fs::rename(path, &bak).map_err(|e| {
-                RepoEditError::new(format!(
-                    "failed to back up {} -> {}: {e}",
-                    path.display(),
-                    bak.display()
-                ))
-            })?;
-        }
-        return match write_file(path, contents) {
-            Ok(()) => Ok(()),
-            Err(error) if had_backup => {
-                if let Err(restore_error) = fs::rename(&bak, path) {
-                    return Err(RepoEditError::new(format!(
-                        "{error}; failed to restore {} from {}: {restore_error}",
-                        path.display(),
-                        bak.display()
-                    )));
-                }
-                sync_parent_directory(path)?;
-                Err(error)
-            }
-            Err(error) => Err(error),
-        };
     }
     let mut file = OpenOptions::new()
         .write(true)
@@ -171,43 +293,19 @@ pub fn write_file_create_new_atomic_with_permissions(
         )));
     }
 
-    let (tmp, mut file) = create_unique_temp(path)?;
-    let prepare_result: RepoEditResult<()> = (|| {
-        file.write_all(contents.as_bytes()).map_err(|error| {
-            RepoEditError::new(format!("failed to write {}: {error}", tmp.display()))
-        })?;
-        file.flush().map_err(|error| {
-            RepoEditError::new(format!("failed to flush {}: {error}", tmp.display()))
-        })?;
-        if let Some(permissions) = permissions {
-            fs::set_permissions(&tmp, permissions).map_err(|error| {
-                RepoEditError::new(format!(
-                    "failed to set permissions for {}: {error}",
-                    tmp.display()
-                ))
-            })?;
-        }
-        file.sync_all().map_err(|error| {
-            RepoEditError::new(format!("failed to sync {}: {error}", tmp.display()))
-        })?;
-        Ok(())
-    })();
-    if let Err(error) = prepare_result {
-        let _ = fs::remove_file(&tmp);
-        return Err(error);
-    }
-    if let Err(error) = fs::hard_link(&tmp, path) {
-        let _ = fs::remove_file(&tmp);
-        return Err(RepoEditError::new(format!(
+    let stage = stage_file(path, contents.as_bytes(), permissions.as_ref())?;
+    stage.check()?;
+    fs::hard_link(&stage.path, path).map_err(|error| {
+        RepoEditError::new(format!(
             "failed to save {} without overwrite: {error}; create-only mode requires hard-link support on this filesystem",
             path.display()
-        )));
-    }
-    let _ = fs::remove_file(&tmp);
+        ))
+    })?;
+    drop(stage);
     sync_parent_directory(path)
 }
 
-fn create_unique_temp(path: &Path) -> RepoEditResult<(PathBuf, std::fs::File)> {
+fn create_unique_temp(path: &Path, _private: bool) -> RepoEditResult<(PathBuf, std::fs::File)> {
     let base_name = path
         .file_name()
         .map(|value| value.to_os_string())
@@ -217,11 +315,15 @@ fn create_unique_temp(path: &Path) -> RepoEditResult<(PathBuf, std::fs::File)> {
         let mut name = base_name.clone();
         name.push(format!(".tmp-{}-{id}", std::process::id()));
         let candidate = path.with_file_name(name);
-        match OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&candidate)
-        {
+        let mut options = OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        if _private {
+            // Keep private data private even before the final permissions are applied.
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        match options.open(&candidate) {
             Ok(file) => return Ok((candidate, file)),
             Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
             Err(error) => {
@@ -277,6 +379,28 @@ pub(crate) fn sibling_tmp_path(path: &Path) -> PathBuf {
         .unwrap_or_default();
     name.push(".tmp");
     path.with_file_name(name)
+}
+
+#[cfg(test)]
+#[test]
+fn substituted_stage_is_neither_installed_nor_cleaned_up() -> Result<(), Box<dyn std::error::Error>>
+{
+    let path = std::env::temp_dir().join(format!("repo-edit-swap-{}", std::process::id()));
+    fs::create_dir(&path)?;
+    let primary = path.join("data.toml");
+    fs::write(&primary, "before")?;
+    let stage = stage_file(&primary, "after".as_bytes(), None)?;
+    let name = stage.path.clone();
+    fs::rename(&name, path.join("moved"))?;
+    fs::write(&name, "a different file")?;
+    let result = stage.install(&primary);
+    let before = fs::read(&primary)?;
+    let substitute = fs::read(&name)?;
+    fs::remove_dir_all(&path)?;
+    if result.is_ok() || before != b"before" || substitute != b"a different file" {
+        return Err("installation or cleanup accepted a substituted stage".into());
+    }
+    Ok(())
 }
 
 #[cfg(unix)]
