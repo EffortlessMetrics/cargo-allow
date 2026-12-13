@@ -1,3 +1,3 @@
 kind: Documentation
-body: Separate the published 0.1.11 Rust 1.85 floor from the 0.2.0-rc.1 and 0.2.0 source-candidate Rust 1.95 floor in the Getting Started prerequisites.
+body: Use Rust 1.88.0 or newer for a locked 0.1.11 install or rollback. The manifest declares 1.85, but Rust 1.85.0, 1.86.0 and 1.87.0 reject the published code. The 0.2.0-rc.1 and 0.2.0 source candidate require Rust 1.95.
 time: 2026-11-23T18:07:30.000000000-05:00

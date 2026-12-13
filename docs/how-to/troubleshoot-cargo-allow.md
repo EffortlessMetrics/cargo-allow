@@ -10,6 +10,7 @@ Channel note: `why` shipped in Published `0.1.11`. Use it freely alongside
 
 | Symptom | Meaning | Next command |
 | --- | --- | --- |
+| `E0658` in `allow-policy` during a locked `0.1.11` install | Rust 1.85.0 through 1.87.0 reject a let chain | Check `rustc --version` in the install directory. Use [Rust 1.88.0 or newer](../../SUPPORT.md#rust-version) and keep `--locked`. |
 | `no policy config found` / doctor suggests init | Policy file missing | `cargo-allow doctor`, then `cargo-allow init` or `cargo-allow propose` (preview, then `--write`) |
 | Empty inventory / no tracked files | Fresh or empty tree, or inventory cannot see sources | `cargo-allow doctor --format json`; confirm checkout and `--root` |
 | Inventory `completeness: fallback` or partial | Git inventory failed or scan was capped | `cargo-allow doctor`; read inventory warning; fix git checkout or narrow scope |

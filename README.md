@@ -226,10 +226,14 @@ Most users start from the surface they already own.
 
 ## First Run
 
+Use Rust **1.88.0 or newer** to install published `0.1.11`. Its manifest
+declares 1.85, but the locked build needs newer Rust syntax.
+See [tested compiler versions](SUPPORT.md#rust-version).
+
 The `0.2.0-rc.1` prerelease and current source candidate require Rust 1.95
-or newer. Building cargo-allow
-also requires a C toolchain for tree-sitter (GCC/Clang on Unix-like systems
-or MSVC on Windows). These requirements apply only to cargo-allow itself.
+or newer. Building cargo-allow also requires a C toolchain for tree-sitter
+(GCC/Clang on Unix-like systems or MSVC on Windows). Scanning a repository
+does not require compiling it.
 
 Install:
 

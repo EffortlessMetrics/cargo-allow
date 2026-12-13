@@ -19,6 +19,14 @@ candidate. Do not treat it as a published release.
 
 ## Rust version
 
+For a fresh **0.1.11** install, use Rust **1.88.0 or newer**. The published
+manifest declares 1.85. Locked installs on Linux x86_64 failed with
+`E0658` on Rust 1.85.0, 1.86.0 and 1.87.0. The published `allow-policy`
+0.1.11 uses a let chain in `src/entry_validation.rs` at line 115. Rust
+1.88.0 built the locked package and the installed binary reported
+`cargo-allow 0.1.11`. Keep a verified copy for [rollback](docs/how-to/upgrade-and-rollback-0.1.11-to-0.2.0.md#4-rollback-journey).
+This corrects the installation advice in the historical 0.1.11 release notes.
+
 The prerelease and current source candidate require Rust 1.95.
 The workspace declares the candidate minimum
 under `[workspace.package]`.

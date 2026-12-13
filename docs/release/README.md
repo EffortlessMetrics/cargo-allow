@@ -422,8 +422,10 @@ omit / candidate-mismatch (`CandidateStale`) / missing-metadata
 
 Post-publication registry install remains
 [scripts/release-install-smoke.sh](../../scripts/release-install-smoke.sh)
-(Stage B). Published `0.1.11` stays on Rust 1.85; the unpublished `0.2.0`
-candidate uses Rust 1.95.
+(Stage B). Use Rust 1.88.0 or newer to reinstall the published `0.1.11`
+baseline. The historical manifest declares 1.85, but the locked build
+[failed on older compilers](../../SUPPORT.md#rust-version).
+The unpublished `0.2.0` candidate uses Rust 1.95.
 
 ## Linux binary archive contract
 

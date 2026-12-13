@@ -325,7 +325,7 @@ jobs:
   # different source candidate). Rows are read-only candidate proof: no
   # secret is read, nothing is published, no tag is touched. The selected
   # matrix follows #3737 — Linux and Windows x86_64 on Rust 1.95 are
-  # required rows; macOS and the Rust 1.85 rollback-guidance lane are
+  # required rows; macOS and the historical Rust 1.85 lane are
   # explicitly NotIncluded (that classification is declared in the gate
   # script, never inferred from absent YAML). One auditable publication path
   # keeps its single workflow; this stage only adds proof before publish.

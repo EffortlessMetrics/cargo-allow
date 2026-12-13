@@ -16,9 +16,12 @@ the published final release. The [final release record](../release/0.2.0.md)
 and [RC.1 incident record](../release/incidents/2026-08-24-rc1-tag-movement.md)
 explain why those identities are separate.
 
-Building or installing from source uses Rust 1.85 or later for published
-`0.1.11` and Rust 1.95 or later for `0.2.0`. See [Support](../../SUPPORT.md)
-for exact platform evidence and installation routes.
+Keep the verified `0.1.11` executable so you can roll back without rebuilding.
+For a fresh locked install, use Rust **1.88.0 or newer** for `0.1.11`
+and Rust **1.95 or newer** for `0.2.0-rc.1` or the source candidate.
+The `0.1.11` manifest declares 1.85, but the published dependency
+`allow-policy` uses syntax rejected by the older compiler.
+See [tested versions](../../SUPPORT.md#rust-version).
 
 This is an operator guide, not a compatibility guarantee. The exact
 upgrade-and-rollback qualification is tracked in [#2485]. A successful policy
@@ -153,9 +156,19 @@ Even a new starter ledger can contain [unsupported requirement keys](../products
 Keep the original ledger until you have compared the restored check result.
 
 1. Verify the retained binary with `check_version "$baseline_bin" 0.1.11`.
-   If you must reinstall it, select the exact published `0.1.11` from crates.io
-   in a separate install root and set `baseline_bin` to the resulting absolute
-   path before verifying it. Do not rerun with a binary selected by `PATH`.
+   If you must reinstall, use a fresh install root. This Linux example
+   assumes rustup with Rust 1.88.0 installed. It selects that toolchain for
+   one command, even in a checkout that pins an older compiler.
+
+   ```bash
+   rollback_root="$(mktemp -d)" &&
+     cargo +1.88.0 install cargo-allow --version 0.1.11 --locked --registry crates-io --root "$rollback_root" &&
+     baseline_bin="$rollback_root/bin/cargo-allow" &&
+     check_version "$baseline_bin" 0.1.11
+   ```
+
+   Stop if installation or verification fails. Keep using the verified
+   absolute path throughout recovery.
 2. Leave the repository and both baseline and upgrade receipts in place.
    Remove only specific files the upgrade created if you have verified they
    are disposable and not shared. Do not remove the entire output directory.
