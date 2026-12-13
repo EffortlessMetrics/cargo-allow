@@ -1,19 +1,17 @@
 use crate::error::{RepoEditError, RepoEditResult};
 use std::path::{Component, Path, PathBuf};
 
-/// Rejects paths that escape via `..` traversal or absolute paths outside the
-/// root (#1791). Purely lexical for not-yet-created output paths.
+/// Rejects paths that escape via `..` traversal, absolute paths outside the
+/// root, or a symlinked ancestor or leaf that resolves outside the root
+/// (#1791). The canonical check is authoritative whenever an existing
+/// ancestor can be resolved; the lexical check is the fallback for paths
+/// whose ancestors do not exist yet.
 pub fn assert_path_within_root(root: &Path, path: &Path) -> RepoEditResult<()> {
     let joined = if path.is_absolute() {
         path.to_path_buf()
     } else {
         root.join(path)
     };
-    let normalized = lexical_normalize(&joined);
-    let root_normalized = lexical_normalize(root);
-    if normalized.starts_with(&root_normalized) {
-        return Ok(());
-    }
     if let (Ok(canonical_root), Some(canonical_joined)) =
         (root.canonicalize(), canonicalize_with_missing_leaf(&joined))
     {
@@ -22,12 +20,22 @@ pub fn assert_path_within_root(root: &Path, path: &Path) -> RepoEditResult<()> {
         if canonical_joined.starts_with(&canonical_root) {
             return Ok(());
         }
+        return Err(outside_root_error(root, path));
     }
-    Err(RepoEditError::new(format!(
+    let normalized = lexical_normalize(&joined);
+    let root_normalized = lexical_normalize(root);
+    if normalized.starts_with(&root_normalized) {
+        return Ok(());
+    }
+    Err(outside_root_error(root, path))
+}
+
+fn outside_root_error(root: &Path, path: &Path) -> RepoEditError {
+    RepoEditError::new(format!(
         "output path {} is outside the source-tree root {}",
         path.display(),
         root.display()
-    )))
+    ))
 }
 
 fn lexical_normalize(path: &Path) -> PathBuf {

@@ -186,6 +186,93 @@ fn rejects_parent_escape_outside_root() -> Result<(), Box<dyn std::error::Error>
 }
 
 #[test]
+fn rejects_symlinked_parent_that_resolves_outside_root() -> Result<(), Box<dyn std::error::Error>> {
+    let root = TempRoot::new("containment-symlink-parent")?;
+    let outside = TempRoot::new("containment-outside")?;
+    fs::write(outside.path().join("sentinel.txt"), "sentinel")?;
+    let link = root.path().join("escape");
+    if create_dir_link(outside.path(), &link).is_err() {
+        // Symlink creation needs privilege on some Windows hosts; the
+        // canonical-containment code path cannot be exercised there.
+        return Ok(());
+    }
+    if assert_path_within_root(root.path(), Path::new("escape/report.md")).is_ok() {
+        return Err("symlinked parent escaping the root should fail".into());
+    }
+    // A not-yet-created nested path under a real in-root parent stays valid.
+    assert_path_within_root(root.path(), Path::new("nested/report.md"))?;
+    Ok(())
+}
+
+#[test]
+fn rejects_symlink_leaf_that_resolves_outside_root() -> Result<(), Box<dyn std::error::Error>> {
+    let root = TempRoot::new("containment-symlink-leaf")?;
+    let outside = TempRoot::new("containment-leaf-outside")?;
+    let target = outside.path().join("sentinel.txt");
+    fs::write(&target, "sentinel")?;
+    let link = root.path().join("report.md");
+    if create_file_link(&target, &link).is_err() {
+        return Ok(());
+    }
+    if assert_path_within_root(root.path(), Path::new("report.md")).is_ok() {
+        return Err("symlink leaf escaping the root should fail".into());
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+fn create_dir_link(target: &Path, link: &Path) -> std::io::Result<()> {
+    std::os::unix::fs::symlink(target, link)
+}
+
+#[cfg(windows)]
+fn create_dir_link(target: &Path, link: &Path) -> std::io::Result<()> {
+    // Directory symlinks need privilege on Windows; a junction resolves the
+    // same way through canonicalize and needs none, so fall back to it.
+    std::os::windows::fs::symlink_dir(target, link).or_else(|_| {
+        let status = std::process::Command::new("cmd")
+            .args(["/c", "mklink", "/J"])
+            .arg(link)
+            .arg(target)
+            .status()?;
+        if status.success() {
+            Ok(())
+        } else {
+            Err(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                "mklink /J failed",
+            ))
+        }
+    })
+}
+
+#[cfg(not(any(unix, windows)))]
+fn create_dir_link(_target: &Path, _link: &Path) -> std::io::Result<()> {
+    Err(std::io::Error::new(
+        std::io::ErrorKind::Unsupported,
+        "symlinks unsupported",
+    ))
+}
+
+#[cfg(unix)]
+fn create_file_link(target: &Path, link: &Path) -> std::io::Result<()> {
+    std::os::unix::fs::symlink(target, link)
+}
+
+#[cfg(windows)]
+fn create_file_link(target: &Path, link: &Path) -> std::io::Result<()> {
+    std::os::windows::fs::symlink_file(target, link)
+}
+
+#[cfg(not(any(unix, windows)))]
+fn create_file_link(_target: &Path, _link: &Path) -> std::io::Result<()> {
+    Err(std::io::Error::new(
+        std::io::ErrorKind::Unsupported,
+        "symlinks unsupported",
+    ))
+}
+
+#[test]
 fn write_file_reports_parent_creation_errors() -> Result<(), Box<dyn std::error::Error>> {
     let root = TempRoot::new("write-parent-error")?;
     let file_parent = root.path().join("not-a-directory");
