@@ -446,7 +446,13 @@ tag/commit/tree identity into both receipts, attests the exact archive, verifies
 that attestation with `gh attestation verify`, and only then regenerates the
 manifest and attaches the archive, sidecars, receipts, and manifest together.
 The `ATTESTATION_VERIFIED=true` receipt flag is reserved for that verified
-workflow handoff; the verifier does not claim an attestation on its own.
+workflow handoff. The local archive smoke test cannot set it on its own.
+For both archive and manifest, verify the producer's bundle and the GitHub
+readback against the tag, commit, release workflow and GitHub-hosted runner.
+The signed certificate and provenance statement must identify the same
+current run and attempt. An earlier attempt can sign identical bytes, as
+three builds did for the RC.1 archive. If either check fails, stop before
+creating the GitHub release and retain the run and attempt IDs.
 Windows/macOS archives,
 universal Linux compatibility, and source-build fallback replacement remain
 separate lanes (#2464, #2474, #2476).

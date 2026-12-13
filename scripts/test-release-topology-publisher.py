@@ -1879,7 +1879,8 @@ git() {
     printf '%s\n' "$EXPECTED_TREE"
 }
 bash() { echo "consumed ${RELEASE_TREE}"; }
-gh()   { echo "consumed ${RELEASE_TREE}"; }
+gh()   { :; }
+jq()   { :; }
 """
         for lookup in ("pass", "fail"):
             result = subprocess.run(
@@ -1889,6 +1890,9 @@ gh()   { echo "consumed ${RELEASE_TREE}"; }
                     "PATH": "", "LOOKUP": lookup, "EXPECTED_TREE": "b" * 40,
                     "GITHUB_REPOSITORY": "fixture/repository", "GITHUB_SHA": "a" * 40,
                     "RELEASE_VERSION": "0.2.0", "OUTPUT_DIR": "assets",
+                    "GITHUB_REF": "refs/tags/v0.2.0", "ATTESTATION_BUNDLE": "bundle",
+                    "GITHUB_SERVER_URL": "https://github.com",
+                    "GITHUB_RUN_ID": "42", "GITHUB_RUN_ATTEMPT": "1",
                 },
             )
             if lookup == "pass":
@@ -1897,6 +1901,99 @@ gh()   { echo "consumed ${RELEASE_TREE}"; }
             else:
                 assert result.returncode == 17 and not result.stdout, (name, result)
     print("release binary tree lookup: 6 scenarios passed")
+
+
+def exercise_signed_artifacts() -> None:
+    """Run the exact post-signing guards with controlled GitHub CLI readbacks."""
+    workflow = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+    runner = shutil.which("bash")
+    assert runner and shutil.which("jq"), "release provenance fixtures need Bash and jq"
+    run = "https://github.com/fixture/repository/actions/runs/42/attempts/3"
+
+    def proof(certificate=run, statement=run):
+        return json.dumps([{"verificationResult": {
+            "signature": {"certificate": {"runInvocationURI": certificate}},
+            "statement": {"predicate": {"runDetails": {"metadata": {
+                "invocationId": statement,
+            }}}},
+        }}])
+
+    valid = proof()
+    options = {
+        "PATH": os.environ["PATH"], "GITHUB_SERVER_URL": "https://github.com",
+        "GITHUB_REPOSITORY": "fixture/repository", "GITHUB_SHA": "a" * 40,
+        "GITHUB_RUN_ID": "42", "GITHUB_RUN_ATTEMPT": "3", "GITHUB_REF": "refs/tags/v0.2.0",
+        "RELEASE_VERSION": "0.2.0", "OUTPUT_DIR": "assets",
+        "ATTESTATION_BUNDLE": "local proof.json", "LOCAL": valid, "PUBLIC": valid,
+    }
+    cases = [
+        ("current", {}), ("absent", {"ATTESTATION_BUNDLE": ""}),
+        ("wrong tag", {"GITHUB_REF": "refs/tags/v0.2.0-rc.1"}),
+        ("no output", {"LOCAL": ""}), ("invalid JSON", {"PUBLIC": "{"}),
+        ("no match", {"PUBLIC": "[]"}), ("multiple documents", {"PUBLIC": valid + valid}),
+        ("old local certificate", {"LOCAL": proof(certificate=run[:-1] + "2")}),
+        ("old public statement", {"PUBLIC": proof(statement=run.replace("/42/", "/41/"))}),
+        ("split evidence", {"PUBLIC": json.dumps([
+            *json.loads(proof(certificate="elsewhere")), *json.loads(proof(statement="elsewhere")),
+        ])}),
+        ("local failure after output", {"FAIL": "local"}),
+        ("public failure after output", {"FAIL": "public"}),
+    ]
+    stubs = r"""
+git() { printf '%040d\n' 1; }
+bash() { [[ "$ATTESTATION_VERIFIED" == true ]] && echo installed; }
+gh() {
+    local expected=(attestation verify "$ARTIFACT" --repo fixture/repository
+        --signer-workflow fixture/repository/.github/workflows/release.yml@refs/tags/v0.2.0
+        --source-digest "$GITHUB_SHA" --source-ref refs/tags/v0.2.0
+        --deny-self-hosted-runners --format json)
+    local arg
+    for arg in "${expected[@]}"; do
+        [[ "$1" == "$arg" ]] || return 90
+        shift
+    done
+    if [[ "$#" == 2 && "$1" == --bundle && "$2" == 'local proof.json' ]]; then
+        echo local >&2
+        printf '%s' "$LOCAL"
+        [[ "${FAIL:-}" != local ]]
+    elif [[ "$#" == 0 ]]; then
+        echo public >&2
+        printf '%s' "$PUBLIC"
+        [[ "${FAIL:-}" != public ]]
+    else
+        return 91
+    fi
+}
+"""
+    with tempfile.TemporaryDirectory() as tmp:
+        target = Path(tmp) / "target/cargo-allow"
+        target.mkdir(parents=True)
+        manifest = target / "release-manifest-v2.json"
+        manifest.write_bytes(b"{}")
+        (target / "release-manifest-v2.sha256").write_text(
+            hashlib.sha256(b"{}").hexdigest() + "  " + manifest.name + "\n", encoding="ascii"
+        )
+        for step, artifact, producer in (
+            ("Verify tagged Linux executable attestation",
+             "assets/cargo-allow-v0.2.0-x86_64-unknown-linux-gnu.tar.gz", "archive_attestation"),
+            ("Verify manifest checksum after attestation", manifest.name, "manifest_attestation"),
+        ):
+            section = workflow.split(f"      - name: {step}\n", 1)[1].split("\n      - ", 1)[0]
+            assert f"ATTESTATION_BUNDLE: ${{{{ steps.{producer}.outputs.bundle-path }}}}" in section
+            script = workflow_run_step(workflow, step)
+            for name, changes in cases:
+                result = subprocess.run(
+                    [runner, "--noprofile", "--norc", "-c", stubs + script],
+                    cwd=tmp, env={**options, **changes, "ARTIFACT": artifact},
+                    capture_output=True, text=True, check=False,
+                )
+                assert (result.returncode == 0) == (name == "current"), (step, name, result)
+                if name == "current":
+                    assert result.stderr.splitlines() == ["local", "public"], result
+                assert ("installed" in result.stdout) == (
+                    name == "current" and producer == "archive_attestation"
+                ), (step, name, result)
+    print(f"release provenance: {len(cases) * 2} scenarios passed")
 
 
 def exercise_publication_handoff() -> None:
@@ -2497,6 +2594,7 @@ def main() -> None:
     exercise_authorization_source()
     exercise_workflow_receipts()
     exercise_binary_tree_lookup()
+    exercise_signed_artifacts()
     exercise_package_artifact_directory()
     exercise_main_receipt_shapes()
     exercise_shared_registry_preflight()

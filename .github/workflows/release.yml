@@ -1697,12 +1697,14 @@ jobs:
           archive="${OUTPUT_DIR}/cargo-allow-v${version}-x86_64-unknown-linux-gnu.tar.gz"
           bash scripts/verify-release-binary.sh --version "${version}" --receipt "${OUTPUT_DIR}/release-binary-install.receipt.json" "${archive}"
       - name: Attest tagged Linux executable archive
+        id: archive_attestation
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: target/cargo-allow/release-assets/cargo-allow-${{ github.ref_name }}-x86_64-unknown-linux-gnu.tar.gz
       - name: Verify tagged Linux executable attestation
         env:
           GH_TOKEN: ${{ github.token }}
+          ATTESTATION_BUNDLE: ${{ steps.archive_attestation.outputs.bundle-path }}
           RELEASE_TAG: ${{ github.ref_name }}
           RELEASE_COMMIT: ${{ github.sha }}
           OUTPUT_DIR: target/cargo-allow/release-assets
@@ -1712,7 +1714,26 @@ jobs:
           RELEASE_TREE="$(git rev-parse "${GITHUB_SHA}^{tree}")"
           export RELEASE_TREE
           archive="${OUTPUT_DIR}/cargo-allow-v${version}-x86_64-unknown-linux-gnu.tar.gz"
-          gh attestation verify "${archive}" --repo "${GITHUB_REPOSITORY}"
+          subject="$archive"
+          [[ "$GITHUB_REF" == "refs/tags/v${RELEASE_VERSION}" ]]
+          scope=(
+            --repo "$GITHUB_REPOSITORY"
+            --signer-workflow "${GITHUB_REPOSITORY}/.github/workflows/release.yml@${GITHUB_REF}"
+            --source-digest "$GITHUB_SHA" --source-ref "$GITHUB_REF"
+            --deny-self-hosted-runners --format json
+          )
+          invocation="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/attempts/${GITHUB_RUN_ATTEMPT}"
+          verify_origin() {
+            gh attestation verify "$subject" "${scope[@]}" "$@" |
+              jq -se --arg run "$invocation" '
+                length == 1 and (.[0] | type == "array" and any(.[].verificationResult;
+                  .signature.certificate.runInvocationURI == $run and
+                  .statement.predicate.runDetails.metadata.invocationId == $run
+                ))' >/dev/null
+          }
+          # Require both this step's bundle and the public provider readback.
+          verify_origin --bundle "${ATTESTATION_BUNDLE:?missing attestation bundle}"
+          verify_origin
           ATTESTATION_VERIFIED=true bash scripts/verify-release-binary.sh --version "${version}" --receipt "${OUTPUT_DIR}/release-binary-install.receipt.json" "${archive}"
       - name: Generate release manifest
         id: release_manifest
@@ -1794,6 +1815,7 @@ jobs:
             --result-out target/cargo-allow/release-manifest-v2.verified.result.json \
             --github-output "${GITHUB_OUTPUT}"
       - name: Attest release manifest
+        id: manifest_attestation
         # #2497: attestation runs only on the typed Complete result.
         if: success() && steps.release_manifest.outputs.result == 'complete' && steps.verify_manifest.outputs.result == 'complete'
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
@@ -1814,9 +1836,33 @@ jobs:
           [ -f "${RELEASE_NOTE_PATH}" ] || { echo "::error::typed release note input missing: no release notes at the projected path ${RELEASE_NOTE_PATH}"; exit 1; }
           echo "body_path=${RELEASE_NOTE_PATH}" >> "${GITHUB_OUTPUT}"
       - name: Verify manifest checksum after attestation
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ATTESTATION_BUNDLE: ${{ steps.manifest_attestation.outputs.bundle-path }}
         run: |
+          set -euo pipefail
           cd target/cargo-allow
           sha256sum -c release-manifest-v2.sha256
+          subject=release-manifest-v2.json
+          [[ "$GITHUB_REF" == "refs/tags/v${RELEASE_VERSION}" ]]
+          scope=(
+            --repo "$GITHUB_REPOSITORY"
+            --signer-workflow "${GITHUB_REPOSITORY}/.github/workflows/release.yml@${GITHUB_REF}"
+            --source-digest "$GITHUB_SHA" --source-ref "$GITHUB_REF"
+            --deny-self-hosted-runners --format json
+          )
+          invocation="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/attempts/${GITHUB_RUN_ATTEMPT}"
+          verify_origin() {
+            gh attestation verify "$subject" "${scope[@]}" "$@" |
+              jq -se --arg run "$invocation" '
+                length == 1 and (.[0] | type == "array" and any(.[].verificationResult;
+                  .signature.certificate.runInvocationURI == $run and
+                  .statement.predicate.runDetails.metadata.invocationId == $run
+                ))' >/dev/null
+          }
+          # Require both this step's bundle and the public provider readback.
+          verify_origin --bundle "${ATTESTATION_BUNDLE:?missing attestation bundle}"
+          verify_origin
       - name: Create GitHub Release (draft until manifest attached)
         # #2497: release creation runs only on the typed Complete result.
         if: success() && steps.release_manifest.outputs.result == 'complete' && steps.verify_manifest.outputs.result == 'complete'
