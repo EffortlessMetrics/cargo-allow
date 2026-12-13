@@ -76,6 +76,7 @@ pub(crate) fn configure(matches: &ArgMatches, has_root: bool) -> CargoAllowResul
     if let (Some(dir), Some(raw)) = (path_arg(args, "artifact_dir"), text_arg(args, "emit"))
         && let Ok(formats) = parse_emit_formats(raw)
     {
+        check_parent_traversals(&crate::current_dir()?, dir, "--artifact-dir")?;
         for format in formats
             .into_iter()
             .chain([RendererFormatV1::ArtifactSetManifest])
@@ -189,11 +190,9 @@ pub(crate) fn configure(matches: &ArgMatches, has_root: bool) -> CargoAllowResul
                 "--receipt" | "--support-bundle" | "--command-summary-output"
             )
             || (name == "check" && flag == "--output");
-        let absolute = if under_root {
-            root.join(file)
-        } else {
-            cwd.join(file)
-        };
+        let base = if under_root { &root } else { &cwd };
+        check_parent_traversals(base, &file, flag)?;
+        let absolute = base.join(file);
         let dest = Destination::hold(&root, flag, absolute, contained, &inputs)?;
         for prior in &outputs {
             dest.ensure_distinct(prior)?;
@@ -512,6 +511,20 @@ pub(crate) struct Destination {
     state: Mutex<Leaf>,
 }
 
+// Inspect each directory *before* the ".." that would remove it. On Windows
+// metadata("missing/..") can succeed, and joining to a verbatim base can
+// discard the component before any filesystem lookup. Keep valid traversals.
+fn check_parent_traversals(base: &Path, path: &Path, flag: &str) -> CargoAllowResult<()> {
+    for prefix in path.ancestors().filter(|p| p.ends_with("..")) {
+        if !prefix.parent().is_some_and(|dir| base.join(dir).is_dir())
+            || !base.join(prefix).is_dir()
+        {
+            return Err(usage(format!("{flag} has an unresolved parent traversal")));
+        }
+    }
+    Ok(())
+}
+
 impl Destination {
     pub(crate) fn hold(
         root: &Path,
@@ -524,14 +537,8 @@ impl Destination {
             crate::assert_path_within_root(root, &requested)?;
         }
         validate_destination_name(&requested, flag)?;
-        // A missing directory followed by ".." makes a lexical leaf
-        // inaccessible even if the normalized target already exists. Do
-        // not install one path then try to verify or clean up another.
-        for prefix in requested.ancestors().filter(|p| p.ends_with("..")) {
-            if !prefix.is_dir() {
-                return Err(usage(format!("{flag} has an unresolved parent traversal")));
-            }
-        }
+        // Direct callers, including migration, can supply an absolute path.
+        check_parent_traversals(root, &requested, flag)?;
         let target = resolve_mutation_target(&requested, root).map_err(map_repo_edit_error)?;
         let canonical = target.normalized_absolute();
         if target.ownership() != MutationTargetOwnership::SourceTreeOwned
@@ -569,6 +576,7 @@ impl Destination {
         let cwd = crate::current_dir()?;
         let mut protected = policy_inputs(root);
         protected.extend(inputs.iter().map(|input| cwd.join(input)));
+        check_parent_traversals(&cwd, path, "--receipt")?;
         let dest = Self::hold(root, "--receipt", cwd.join(path), true, &protected)?;
         reject_inventory_inputs(root, std::slice::from_ref(&dest), false)?;
         if matches!(
@@ -848,6 +856,7 @@ impl EvidenceOutputs {
         flag: &'static str,
         failure: &str,
     ) -> CargoAllowResult<()> {
+        check_parent_traversals(&self.cwd, path, flag)?;
         let held = Destination::hold(&self.cwd, flag, self.cwd.join(path), false, &self.inputs)?;
         for prior in &self.outputs {
             held.ensure_distinct(prior)?;
@@ -925,6 +934,25 @@ mod tests {
         let root = std::env::temp_dir().join(format!("held-report-{label}-{}", std::process::id()));
         fs::create_dir(&root)?;
         root.canonicalize()
+    }
+
+    #[test]
+    fn parent_traversals_require_the_directory_that_would_be_removed()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let root = fixture("traversals")?;
+        fs::create_dir(root.join("real"))?;
+        fs::write(root.join("file"), b"keep")?;
+        for path in ["real/../out", "./real/../out", "../out", "fresh/nested/out"] {
+            check_parent_traversals(&root, Path::new(path), "--output")?;
+        }
+        for path in ["missing/../out", "file/../out", "real/missing/../../out"] {
+            let result = check_parent_traversals(&root, Path::new(path), "--output");
+            assert!(result.is_err(), "{path}");
+        }
+        assert!(!root.join("missing").exists());
+        assert_eq!(fs::read(root.join("file"))?, b"keep");
+        fs::remove_dir_all(root)?;
+        Ok(())
     }
 
     #[test]

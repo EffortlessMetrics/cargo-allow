@@ -583,6 +583,13 @@ fn filesystem_and_caller_inputs_survive_reports_and_error_cleanup()
         ],
         vec![
             "check",
+            "--output",
+            "target/keep/../report.md",
+            "--receipt",
+            "receipt.json",
+        ],
+        vec![
+            "check",
             "--config",
             "missing.toml",
             "--output",
@@ -597,7 +604,10 @@ fn filesystem_and_caller_inputs_survive_reports_and_error_cleanup()
         assert_eq!(fs::read(root.join("source.rs"))?, b"fn f() {}");
         assert_eq!(fs::read(root.join("policy/allow.toml"))?, policy);
         assert_eq!(fs::read(root.join("target/keep"))?, b"unrelated");
-        assert!(!root.join("receipt.json").exists() && !root.join("target/report.md").exists());
+        assert!(
+            !root.join("receipt.json").exists() && !root.join("target/report.md").exists(),
+            "{args:?}: {output:?}"
+        );
     }
     // A prior real report must still be cleared after a failed evaluation.
     for format in ["json", "human", "markdown", "html", "sarif"] {
