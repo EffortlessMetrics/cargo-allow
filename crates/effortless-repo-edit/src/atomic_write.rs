@@ -79,18 +79,37 @@ fn verify_original(
     Ok(())
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum BackupPolicy {
+    Fresh,
+    Rotate,
+}
+
+/// Replace an existing file only if a new recovery copy can be installed.
+/// Never rotate an existing sibling, including one created during validation.
+pub fn write_file_with_fresh_backup(path: &Path, contents: &str) -> RepoEditResult<()> {
+    replace_with_backup(path, contents, None, BackupPolicy::Fresh)
+}
+
 /// Keep the primary visible until the final rename. A backup error never
 /// authorizes moving an unverified sibling back over the primary.
 pub(crate) fn replace_with_backup(
     path: &Path,
     contents: &str,
     expected: Option<&str>,
+    policy: BackupPolicy,
 ) -> RepoEditResult<()> {
     let meta = regular_file(path)?;
     let original = fs::File::open(path).map_err(|e| inspect_error(path, e))?;
     let permissions = meta.permissions();
     let bak = path.with_extension("toml.bak");
     let rotate = match fs::symlink_metadata(&bak) {
+        Ok(_) if policy == BackupPolicy::Fresh => {
+            return Err(RepoEditError::new(format!(
+                "backup {} already exists; refusing to overwrite",
+                bak.display()
+            )));
+        }
         Ok(_) => {
             regular_file(&bak)?;
             true
@@ -251,7 +270,7 @@ fn stage_file(
 
 /// Write `contents` to `path` only if it does not already exist (unless
 /// `force` is set). Force rotates the existing file's `.toml.bak` before
-/// replacing the primary. Each rename is atomic. The pair is not a transaction.
+/// replacing the primary. Each installation is atomic. The pair is not a transaction.
 pub fn write_file_no_overwrite(
     path: impl AsRef<Path>,
     contents: &str,
@@ -260,46 +279,20 @@ pub fn write_file_no_overwrite(
     let path = path.as_ref();
     if force {
         return match fs::symlink_metadata(path) {
-            Ok(_) => replace_with_backup(path, contents, None),
+            Ok(_) => replace_with_backup(path, contents, None, BackupPolicy::Rotate),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                 write_file_create_new_atomic(path, contents)
             }
             Err(e) => Err(inspect_error(path, e)),
         };
     }
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).map_err(|e| {
-            RepoEditError::new(format!("failed to create {}: {e}", parent.display()))
-        })?;
-    }
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .truncate(true)
-        .open(path)
-        .map_err(|e| {
-            let _ = e;
-            RepoEditError::new(format!(
-                "{} already exists; use --force to overwrite",
-                path.display()
-            ))
-        })?;
-    if let Err(e) = file.write_all(contents.as_bytes()) {
-        let _ = fs::remove_file(path);
+    if fs::symlink_metadata(path).is_ok() {
         return Err(RepoEditError::new(format!(
-            "failed to write {}: {e}",
+            "{} already exists; use --force to overwrite",
             path.display()
         )));
     }
-    file.flush().map_err(|error| {
-        let _ = fs::remove_file(path);
-        RepoEditError::new(format!("failed to flush {}: {error}", path.display()))
-    })?;
-    file.sync_all().map_err(|error| {
-        let _ = fs::remove_file(path);
-        RepoEditError::new(format!("failed to sync {}: {error}", path.display()))
-    })?;
-    sync_parent_directory(path)
+    write_file_create_new_atomic(path, contents)
 }
 
 /// Atomically create `contents` at `path`, failing if the destination already

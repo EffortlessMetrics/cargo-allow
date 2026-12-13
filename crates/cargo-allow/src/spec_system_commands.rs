@@ -16,8 +16,7 @@ use allow_core::{CargoAllowError, CargoAllowErrorKind, CargoAllowResult};
 use allow_inventory::resolve_source_tree_root;
 use effortless_repo_edit::{
     MutationLock, MutationTarget, MutationTargetOwnership, SingleTargetApplyMode,
-    SingleTargetApplyRequest, apply_single_target_with_target,
-    apply_single_target_with_target_and_expected_digest, assert_target_matches_held,
+    SingleTargetApplyRequest, apply_single_target_preserving_backups, assert_target_matches_held,
     resolve_mutation_target,
 };
 use std::fs;
@@ -276,12 +275,8 @@ impl BootstrapFile {
                 SingleTargetApplyMode::CreateNewOnly
             },
         };
-        let response = match &self.replace_digest {
-            Some(digest) => {
-                apply_single_target_with_target_and_expected_digest(request, held, digest)
-            }
-            None => apply_single_target_with_target(request, held),
-        };
+        let response =
+            apply_single_target_preserving_backups(request, held, self.replace_digest.as_deref());
         response.into_result().map_err(map_repo_edit_error)?;
         Ok(())
     }

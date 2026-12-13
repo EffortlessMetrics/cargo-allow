@@ -17,7 +17,12 @@ Use the same temporary directory and lock protocol for all writers. Acquire the
 resolved target lock before reading the bytes to edit. Keep it until the write
 finishes. If two destinations can share a backup, lock its directory and
 the sibling before checking availability. This covers case variants of a
-missing name. A permanent `cargo-allow-locks/lifecycle.lock` in the
+missing name. Use `apply_single_target_preserving_backups` for in-tree edits
+that require an unused recovery path. Use `write_file_with_fresh_backup` for
+an existing file whose identity the caller checks directly. Both reject a
+backup that arrives after the availability check.
+
+A permanent `cargo-allow-locks/lifecycle.lock` in the
 temporary directory serializes opening and removing per-target locks. It stays
 in place even when idle. The operating system releases the lock on exit.
 

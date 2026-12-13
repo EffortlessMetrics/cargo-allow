@@ -11,8 +11,8 @@ use crate::{
     write_file_no_overwrite,
 };
 use effortless_repo_edit::{
-    SingleTargetApplyMode, SingleTargetApplyRequest, apply_single_target_with_target,
-    apply_single_target_with_target_and_expected_digest, assert_target_matches_held,
+    SingleTargetApplyMode, SingleTargetApplyRequest, apply_single_target_preserving_backups,
+    assert_target_matches_held,
 };
 #[path = "migrate_args.rs"]
 mod migrate_args;
@@ -325,14 +325,8 @@ pub(crate) fn cmd_migrate(args: &MigrateArgs) -> CargoAllowResult<()> {
                 ),
                 mode,
             };
-            let applied = match &before {
-                Some(digest) => apply_single_target_with_target_and_expected_digest(
-                    request,
-                    mutation_target,
-                    digest,
-                ),
-                None => apply_single_target_with_target(request, mutation_target),
-            };
+            let applied =
+                apply_single_target_preserving_backups(request, mutation_target, before.as_deref());
             applied
                 .into_result()
                 .map_err(crate::extraction_repo_edit_runtime::map_repo_edit_error)?;
@@ -443,8 +437,15 @@ pub(crate) fn write_external_migrate_output_with_hook(
     assert_target_matches_held(held_target, requested, repository_root)
         .map_err(crate::extraction_repo_edit_runtime::map_repo_edit_error)?;
     assert_external_output_leaf_is_writable(requested, force)?;
-    write_file_no_overwrite(held_target.normalized_absolute(), contents, force)
-        .map_err(crate::extraction_repo_edit_runtime::map_repo_edit_error)
+    if force {
+        effortless_repo_edit::write_file_with_fresh_backup(
+            held_target.normalized_absolute(),
+            contents,
+        )
+    } else {
+        write_file_no_overwrite(held_target.normalized_absolute(), contents, false)
+    }
+    .map_err(crate::extraction_repo_edit_runtime::map_repo_edit_error)
 }
 
 fn assert_external_output_leaf_is_writable(

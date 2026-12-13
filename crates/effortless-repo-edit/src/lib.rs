@@ -33,7 +33,7 @@ pub use apply_receipt::{
 };
 pub use atomic_write::{
     write_file, write_file_create_new_atomic, write_file_create_new_atomic_with_permissions,
-    write_file_no_overwrite,
+    write_file_no_overwrite, write_file_with_fresh_backup,
 };
 pub use containment::assert_path_within_root;
 pub use containment::strip_verbatim_prefix;
@@ -50,7 +50,7 @@ pub use parity::parity_contract_paths;
 pub use single_target_apply::{
     SingleTargetApplyMode, SingleTargetApplyRequest, SingleTargetApplyResponse,
     apply_single_target, apply_single_target_with_target,
-    apply_single_target_with_target_and_expected_digest,
+    apply_single_target_with_target_and_expected_digest,apply_single_target_preserving_backups,
 };
 pub use target_identity::canonicalize_lexically;
 

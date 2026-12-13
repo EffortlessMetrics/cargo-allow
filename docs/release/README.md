@@ -9,8 +9,10 @@ run from consuming the same authorization.
 **The shared dependencies also block the candidate.** The registry has
 three selected `0.1.0` archives. A workspace build uses local sources for
 the same names and versions. Those sources have changed since publication.
-The candidate calls `apply_single_target_with_target_and_expected_digest`,
-which the published `effortless-repo-edit` lacks. See
+The published `effortless-repo-edit` lacks the candidate's digest-checked
+writer. For backup safety, the candidate also needs
+`apply_single_target_preserving_backups` and `write_file_with_fresh_backup`.
+Check the actual supplier archive for both functions. See
 [Checking the packaged locks](#checking-the-packaged-locks) before using
 local install evidence in a freeze decision.
 

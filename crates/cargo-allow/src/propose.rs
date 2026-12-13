@@ -13,7 +13,7 @@ use allow_policy::{
 };
 use allow_report::MutationReceipt;
 use effortless_repo_edit::{
-    SingleTargetApplyMode, SingleTargetApplyRequest, apply_single_target_with_target,
+    SingleTargetApplyMode, SingleTargetApplyRequest, apply_single_target_preserving_backups,
 };
 
 #[path = "propose_args.rs"]
@@ -374,7 +374,7 @@ pub(crate) fn cmd_propose(args: &ProposeArgs) -> CargoAllowResult<()> {
         } else {
             rendered
         };
-        apply_single_target_with_target(
+        apply_single_target_preserving_backups(
             SingleTargetApplyRequest {
                 repository_root: &root,
                 target: &target,
@@ -388,6 +388,7 @@ pub(crate) fn cmd_propose(args: &ProposeArgs) -> CargoAllowResult<()> {
                 mode,
             },
             held,
+            None,
         )
         .into_result()
         .map_err(crate::extraction_repo_edit_runtime::map_repo_edit_error)?;
