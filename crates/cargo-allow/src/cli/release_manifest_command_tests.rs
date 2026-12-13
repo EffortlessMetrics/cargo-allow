@@ -1369,7 +1369,15 @@ fn unwritable_result_directory_refuses() -> TestResult {
         .map_err(|error| format!("write blocker: {error}"))?;
     let mut args = generate_args(&dir, &receipt);
     args.result_out = blocker.join("release-manifest-v2.result.json");
+    let checksum = args.output.with_extension("sha256");
+    std::fs::write(&args.output, b"prior manifest")?;
+    std::fs::write(&checksum, b"prior checksum")?;
     let error = expect_refusal(cmd_release_manifest(&args), "blocked result")?;
+    if std::fs::read(&args.output)? != b"prior manifest"
+        || std::fs::read(&checksum)? != b"prior checksum"
+    {
+        return Err("blocked result path allowed earlier manifest writes".into());
+    }
     expect_message(
         &error,
         "cannot create result receipt directory",

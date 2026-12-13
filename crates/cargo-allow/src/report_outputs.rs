@@ -379,10 +379,32 @@ fn file_digest(path: &Path) -> std::io::Result<String> {
     Ok(format!("sha256:v1:{hex}"))
 }
 
+// Windows can report NotFound for a child of an ordinary file. Distinguish
+// a missing directory we can create from a blocked parent before dispatch.
+fn missing_leaf(path: &Path) -> CargoAllowResult<Leaf> {
+    for parent in path.ancestors().skip(1) {
+        match fs::symlink_metadata(parent) {
+            Ok(metadata) if metadata.is_dir() || parent.is_dir() => return Ok(Leaf::Absent),
+            Ok(_) => return Ok(Leaf::BlockedParent),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(error) if error.kind() == std::io::ErrorKind::NotADirectory => {
+                return Ok(Leaf::BlockedParent);
+            }
+            Err(error) => {
+                return Err(artifact(format!(
+                    "cannot inspect output parent {}: {error}",
+                    parent.display()
+                )));
+            }
+        }
+    }
+    Ok(Leaf::Absent)
+}
+
 fn leaf(path: &Path) -> CargoAllowResult<Leaf> {
     let metadata = match fs::symlink_metadata(path) {
         Ok(metadata) => metadata,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Leaf::Absent),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return missing_leaf(path),
         Err(error) if error.kind() == std::io::ErrorKind::NotADirectory => {
             return Ok(Leaf::BlockedParent);
         }
@@ -903,6 +925,25 @@ mod tests {
         let root = std::env::temp_dir().join(format!("held-report-{label}-{}", std::process::id()));
         fs::create_dir(&root)?;
         root.canonicalize()
+    }
+
+    #[test]
+    fn missing_output_requires_directory_ancestors() -> Result<(), Box<dyn std::error::Error>> {
+        let root = fixture("missing-parent")?;
+        let blocker = root.join("blocked");
+        fs::write(&blocker, b"keep")?;
+        for name in ["report", "nested/missing/report"] {
+            let path = blocker.join(name);
+            // Exercise the Windows NotFound route even on hosts where the
+            // original metadata lookup returns NotADirectory.
+            assert_eq!(missing_leaf(&path)?, Leaf::BlockedParent);
+            assert_eq!(leaf(&path)?, Leaf::BlockedParent);
+            assert_eq!(leaf(&root.join("fresh").join(name))?, Leaf::Absent);
+        }
+        assert_eq!(fs::read(&blocker)?, b"keep");
+        assert!(!root.join("fresh").exists());
+        fs::remove_dir_all(root)?;
+        Ok(())
     }
 
     #[test]

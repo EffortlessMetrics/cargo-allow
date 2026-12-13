@@ -211,20 +211,32 @@ mod tests {
     }
 
     #[test]
-    #[cfg(unix)]
     fn selected_workflow_paths_keep_the_native_filename() -> Result<(), Box<dyn std::error::Error>>
     {
-        use std::ffi::OsStr;
-        use std::os::unix::ffi::OsStrExt;
-
         let root = temp_root("workflow-native");
-        fs::create_dir_all(root.join(".github/workflows"))?;
-        let path = Path::new(".github/workflows").join(OsStr::from_bytes(b"test-\xff.yml"));
-        fs::write(root.join(&path), "name: native\n")?;
+        let workflows = Path::new(".github/workflows");
+        fs::create_dir_all(root.join(workflows))?;
+        let mut paths = vec![
+            workflows.join("test-雪.yml"),
+            workflows.join("test-\u{fffd}.yml"),
+        ];
+        // APFS refuses invalid UTF-8. On Linux, exercise two distinct
+        // filenames that would collide after a lossy conversion.
+        #[cfg(target_os = "linux")]
+        {
+            use std::os::unix::ffi::OsStrExt;
+            paths.push(workflows.join(std::ffi::OsStr::from_bytes(b"test-\xff.yml")));
+        }
+        paths.sort();
+        for path in &paths {
+            fs::write(root.join(path), "name: native\n")?;
+        }
         let selected = workflow_input_paths(&root)?;
-        assert_eq!(selected.as_slice(), std::slice::from_ref(&path));
+        assert_eq!(selected, paths);
         let findings = workflow_findings_from_files(&root)?;
-        assert!(findings.iter().any(|finding| finding.path == path));
+        for path in &paths {
+            assert!(findings.iter().any(|finding| &finding.path == path));
+        }
         fs::remove_dir_all(root)?;
         Ok(())
     }
