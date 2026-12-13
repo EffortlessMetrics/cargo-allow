@@ -222,7 +222,7 @@ mod tests {
         let path = Path::new(".github/workflows").join(OsStr::from_bytes(b"test-\xff.yml"));
         fs::write(root.join(&path), "name: native\n")?;
         let selected = workflow_input_paths(&root)?;
-        assert_eq!(selected, [path.clone()]);
+        assert_eq!(selected.as_slice(), std::slice::from_ref(&path));
         let findings = workflow_findings_from_files(&root)?;
         assert!(findings.iter().any(|finding| finding.path == path));
         fs::remove_dir_all(root)?;
