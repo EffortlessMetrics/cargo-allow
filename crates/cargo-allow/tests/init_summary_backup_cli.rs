@@ -409,6 +409,38 @@ fn spec_system_init_preserves_kept_files_and_only_backs_up_primary()
 }
 
 #[test]
+fn spec_system_repeated_force_preserves_the_original_backup_and_all_targets()
+-> Result<(), Box<dyn std::error::Error>> {
+    let root = Root::new()?;
+    require(spec_init(&root, &[])?.status.success(), "initial bootstrap")?;
+    let profile = root.0.join(PROFILE);
+    let backup = profile.with_extension("toml.bak");
+    let template = root.0.join(LAST_TEMPLATE);
+    let original = format!("{}\n# original\n", fs::read_to_string(&profile)?);
+    fs::write(&profile, &original)?;
+    require(
+        spec_init(&root, &["--force"])?.status.success(),
+        "first force",
+    )?;
+    let current = format!("{}\n# customized\n", fs::read_to_string(&profile)?);
+    fs::write(&profile, &current)?;
+    fs::write(&template, b"last template")?;
+    let preview = ["--force", "--dry-run"];
+    for flags in [preview.as_slice(), &["--force"]] {
+        let result = spec_init(&root, flags)?;
+        require(
+            !result.status.success()
+                && String::from_utf8_lossy(&result.stderr).contains("backup")
+                && fs::read_to_string(&profile)? == current
+                && fs::read_to_string(&backup)? == original
+                && fs::read(&template)? == b"last template",
+            format!("{flags:?} did not protect the recovery path and bootstrap files: {result:?}"),
+        )?;
+    }
+    Ok(())
+}
+
+#[test]
 fn spec_system_init_refuses_invalid_last_target_before_writing()
 -> Result<(), Box<dyn std::error::Error>> {
     for case in ["file-parent", "directory", "hard-link", "selected-policy"] {

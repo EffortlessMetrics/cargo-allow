@@ -394,7 +394,14 @@ pub(crate) fn cmd_spec_system_init(args: SpecSystemInitCommandArgs<'_>) -> Cargo
             .held
             .normalized_absolute()
             .with_extension("toml.bak");
-        Some(BootstrapTarget::resolve(&root, &path)?)
+        let backup = BootstrapTarget::resolve(&root, &path)?;
+        if backup.existed {
+            return Err(bootstrap_error(format!(
+                "backup {} already exists. Preserve it before forcing spec-system initialization",
+                backup.held.repo_relative_display()
+            )));
+        }
+        Some(backup)
     } else {
         None
     };
