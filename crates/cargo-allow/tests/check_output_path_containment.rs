@@ -1143,3 +1143,154 @@ fn error_cleanup_only_clears_owned_check_reports() -> Result<(), Box<dyn std::er
     remove_temp_root(root);
     Ok(())
 }
+
+#[cfg(unix)]
+#[test]
+fn init_must_agree_with_the_physical_parent_before_locking()
+-> Result<(), Box<dyn std::error::Error>> {
+    let root = temp_root("init-linked-traversal");
+    fs::create_dir_all(root.join("nested/sub"))?;
+    std::os::unix::fs::symlink("nested/sub", root.join("alias"))?;
+    for args in [
+        vec!["init", "--config", "alias/../fresh.toml"],
+        vec!["init", "--config", "alias/../fresh.toml", "--force"],
+    ] {
+        let result = cargo_allow_command()
+            .current_dir(&root)
+            .args(&args)
+            .output()?;
+        assert_eq!(result.status.code(), Some(2), "{args:?} {result:?}");
+        assert!(String::from_utf8_lossy(&result.stderr).contains("ambiguous path alias"));
+        for name in [
+            "fresh.toml",
+            "nested/fresh.toml",
+            "fresh.toml.bak",
+            "nested/fresh.toml.bak",
+        ] {
+            assert!(!root.join(name).exists(), "{name}");
+        }
+    }
+    let result = cargo_allow_command()
+        .current_dir(&root)
+        .args(["init", "--config", "nested/sub/../fresh.toml"])
+        .output()?;
+    assert!(result.status.success(), "{result:?}");
+    assert!(fs::read_to_string(root.join("nested/fresh.toml"))?.contains("nested/fresh.toml"));
+    assert!(!root.join("fresh.toml").exists());
+
+    // A forced replacement must not back up or change either file.
+    fs::write(root.join("fresh.toml"), "lexical")?;
+    fs::write(root.join("nested/fresh.toml"), "physical")?;
+    let result = cargo_allow_command()
+        .current_dir(&root)
+        .args(["init", "--config", "alias/../fresh.toml", "--force"])
+        .output()?;
+    assert_eq!(result.status.code(), Some(2), "{result:?}");
+    assert_eq!(fs::read_to_string(root.join("fresh.toml"))?, "lexical");
+    assert_eq!(
+        fs::read_to_string(root.join("nested/fresh.toml"))?,
+        "physical"
+    );
+    assert!(!root.join("fresh.toml.bak").exists());
+    assert!(!root.join("nested/fresh.toml.bak").exists());
+    remove_temp_root(root);
+    Ok(())
+}
+
+#[test]
+fn init_accepts_only_resolvable_parent_traversals() -> Result<(), Box<dyn std::error::Error>> {
+    let root = temp_root("init-unresolved-traversal");
+    let caller = temp_root("init-distinct-caller");
+    for (path, valid) in [
+        ("missing/../fresh.toml", false),
+        ("new/../new/fresh.toml", true),
+    ] {
+        let result = cargo_allow_command()
+            .current_dir(&caller)
+            .args(["init", "--root"])
+            .arg(&root)
+            .args(["--config", path])
+            .output()?;
+        assert_eq!(
+            result.status.code(),
+            Some(if valid { 0 } else { 2 }),
+            "{path}: {result:?}"
+        );
+        assert_eq!(root.join(path).is_file(), valid);
+        assert!(!root.join("fresh.toml").exists());
+        assert!(!caller.join("fresh.toml").exists());
+    }
+    assert!(root.join("new/fresh.toml").is_file());
+    remove_temp_root(caller);
+    remove_temp_root(root);
+    Ok(())
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+#[test]
+fn missing_output_case_aliases_stop_before_the_first_write()
+-> Result<(), Box<dyn std::error::Error>> {
+    let root = temp_root("case-variants");
+    fs::create_dir(root.join("target"))?;
+    for (policy, summary) in [
+        ("target/Out.toml", "target/out.toml"),
+        ("target/Out.toml", "target/out.toml/result"),
+        ("target/Ä.toml", "target/a\u{308}.toml"),
+        ("target/FOlder/Out.toml", "target/folder/out.toml"),
+    ] {
+        let result = cargo_allow_command()
+            .current_dir(&root)
+            .args([
+                "init",
+                "--config",
+                policy,
+                "--command-summary-output",
+                summary,
+            ])
+            .output()?;
+        assert_eq!(result.status.code(), Some(2), "{result:?}");
+        assert_eq!(
+            fs::read_dir(root.join("target"))?.count(),
+            0,
+            "{policy} {summary}"
+        );
+    }
+    write_minimal_policy(&root);
+    for receipt in [
+        "target/out.json",
+        "target/OUT.JSON/detail",
+        "target/out.JSON",
+    ] {
+        let result = cargo_allow_command()
+            .current_dir(&root)
+            .args([
+                "check",
+                "--mode",
+                "audit",
+                "--output",
+                "target/Out.json",
+                "--receipt",
+                receipt,
+            ])
+            .output()?;
+        assert_eq!(result.status.code(), Some(2), "{result:?}");
+        assert_eq!(fs::read_dir(root.join("target"))?.count(), 0, "{receipt}");
+    }
+    let result = cargo_allow_command()
+        .current_dir(&root)
+        .args([
+            "check",
+            "--mode",
+            "audit",
+            "--output",
+            "target/Out.json",
+            "--receipt",
+            "target/out.json.receipt",
+        ])
+        .output()?;
+    assert!(result.status.success(), "{result:?}");
+    assert!(root.join("target/Out.json").is_file());
+    assert!(root.join("target/out.json.receipt").is_file());
+    remove_temp_root(root);
+    Ok(())
+}

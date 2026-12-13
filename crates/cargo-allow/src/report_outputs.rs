@@ -113,7 +113,7 @@ pub(crate) fn configure(matches: &ArgMatches, has_root: bool) -> CargoAllowResul
         .ancestors()
         .find(|dir| dir.join(".git").exists())
         .unwrap_or(&cwd);
-    let distinct_caller = !same_target(&best_effort_canonical(caller), &root);
+    let distinct_caller = best_effort_canonical(caller) != root;
     if distinct_caller {
         inputs.extend(policy_inputs(caller));
     }
@@ -274,7 +274,7 @@ fn reject_inventory_inputs(
             .target
             .normalized_absolute()
             .strip_prefix(&canonical_root)
-            && files.iter().any(|path| same_target(relative, path))
+            && files.iter().any(|path| may_alias(relative, path))
         {
             return Err(usage(format!(
                 "{} may not overwrite a file in the selected Git inventory",
@@ -318,7 +318,7 @@ pub(crate) fn validate_destination_name(requested: &Path, flag: &str) -> CargoAl
     if git_metadata_path(requested) {
         return Err(usage(format!("{flag} may not overwrite Git metadata")));
     }
-    if same_target(
+    if may_alias(
         &best_effort_canonical(requested),
         &best_effort_canonical(&std::env::current_exe()?),
     ) {
@@ -334,13 +334,35 @@ pub(crate) fn git_metadata_path(path: &Path) -> bool {
         .any(|part| part.as_os_str().eq_ignore_ascii_case(".git"))
 }
 
-pub(crate) fn same_target(left: &Path, right: &Path) -> bool {
-    left == right || (cfg!(windows) && left.as_os_str().eq_ignore_ascii_case(right.as_os_str()))
+// These predicates can refuse a collision. Never use folded paths as
+// evidence that a writer still holds the requested target. In particular,
+// canonicalization cannot fix the casing of a leaf that does not exist yet.
+const FOLD_NAMES: bool = cfg!(any(windows, target_os = "macos"));
+
+fn folded_alias(left: &Path, right: &Path) -> bool {
+    if left.as_os_str().eq_ignore_ascii_case(right.as_os_str()) {
+        return true;
+    }
+    if left.as_os_str().as_encoded_bytes().is_ascii()
+        && right.as_os_str().as_encoded_bytes().is_ascii()
+    {
+        return false;
+    }
+    let (Some(a), Some(b)) = (left.to_str(), right.to_str()) else {
+        return false;
+    };
+    let a = allow_core::normalize_path(a);
+    let b = allow_core::normalize_path(b);
+    a.to_lowercase() == b.to_lowercase() || a.to_uppercase() == b.to_uppercase()
+}
+
+pub(crate) fn may_alias(left: &Path, right: &Path) -> bool {
+    left == right || (FOLD_NAMES && folded_alias(left, right))
 }
 
 pub(crate) fn overlaps(left: &Path, right: &Path) -> bool {
-    left.ancestors().any(|path| same_target(path, right))
-        || right.ancestors().any(|path| same_target(path, left))
+    left.ancestors().any(|path| may_alias(path, right))
+        || right.ancestors().any(|path| may_alias(path, left))
 }
 
 // Detect replacement by another regular file as well as symlink redirection.
@@ -549,7 +571,7 @@ impl Destination {
                 format!("{flag} resolves outside the source-tree root"),
             ));
         }
-        if !same_target(&best_effort_canonical(&requested), canonical) {
+        if best_effort_canonical(&requested) != canonical {
             return Err(usage(format!("{flag} crosses an ambiguous path alias")));
         }
         if git_metadata_path(canonical) {
@@ -620,10 +642,8 @@ impl Destination {
     fn recheck(&self, state: &Leaf) -> CargoAllowResult<()> {
         let current = assert_target_matches_held(&self.target, &self.requested, &self.root)
             .map_err(map_repo_edit_error)?;
-        if !same_target(
-            &best_effort_canonical(&self.requested),
-            current.normalized_absolute(),
-        ) || &leaf(&self.requested)? != state
+        if best_effort_canonical(&self.requested) != current.normalized_absolute()
+            || &leaf(&self.requested)? != state
         {
             return Err(artifact(format!(
                 "{} target changed after preflight",
@@ -929,6 +949,26 @@ pub(crate) fn remove_stale_report(path: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reservation_aliases_preserve_component_boundaries() {
+        for (left, right) in [
+            ("target/Out.toml", "target/out.toml"),
+            ("target/Out.toml", "TARGET/OUT.toml"),
+            ("target/Ä.toml", "target/a\u{308}.toml"),
+            ("target/Σ", "target/ς"),
+        ] {
+            let (a, b) = (Path::new(left), Path::new(right));
+            assert!(folded_alias(a, b));
+            assert_eq!(overlaps(a, &b.join("child")), FOLD_NAMES);
+            assert_eq!(overlaps(&a.join("child"), b), FOLD_NAMES);
+        }
+        assert!(!overlaps(
+            Path::new("target/out"),
+            Path::new("target/outside")
+        ));
+        assert!(!folded_alias(Path::new("target/Ä"), Path::new("target/a")));
+    }
 
     fn fixture(label: &str) -> std::io::Result<PathBuf> {
         let root = std::env::temp_dir().join(format!("held-report-{label}-{}", std::process::id()));

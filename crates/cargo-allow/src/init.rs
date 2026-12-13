@@ -47,8 +47,7 @@ pub(crate) fn cmd_init(args: &InitArgs) -> CargoAllowResult<()> {
             let primary_config = config
                 .as_deref()
                 .unwrap_or(Path::new(".allow/profiles/spec-system.toml"));
-            let lock_target = root_relative_path(&root, primary_config);
-            let resolved = crate::policy_config::policy_mutation_target(&lock_target, &root)?;
+            let resolved = crate::policy_config::policy_mutation_target(primary_config, &root)?;
             let lock = MutationLock::acquire_for_target(&resolved)
                 .map_err(crate::extraction_repo_edit_runtime::map_repo_edit_error)?;
             // Keep the lock alive for the command and pass the exact target
@@ -97,7 +96,7 @@ pub(crate) fn cmd_init(args: &InitArgs) -> CargoAllowResult<()> {
     // concurrent mutations on the same file serialize across spellings
     // (#2487/#2491). Containment precedes the lock, matching add.rs.
     crate::policy_config::assert_path_within_root(&root, &path)?;
-    let resolved = crate::policy_config::policy_mutation_target(&path, &root)?;
+    let resolved = crate::policy_config::policy_mutation_target(&args.config, &root)?;
     let _mutation_lock = MutationLock::acquire_for_target(&resolved)
         .map_err(crate::extraction_repo_edit_runtime::map_repo_edit_error)?;
     let path_existed = path.exists();

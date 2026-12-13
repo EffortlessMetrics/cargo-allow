@@ -165,7 +165,7 @@ pub(crate) fn cmd_migrate(args: &MigrateArgs) -> CargoAllowResult<()> {
         repository_root.join(crate::intent_provider::DEFAULT_INTENT_DELEGATION_CONFIG),
     ];
     let caller = resolve_source_tree_root(None, &cwd)?;
-    if !crate::report_outputs::same_target(&caller, &repository_root) {
+    if caller != repository_root {
         protected.extend(crate::policy_config::reserved_policy_paths(&caller));
     }
     if let Some(from) = &args.from {

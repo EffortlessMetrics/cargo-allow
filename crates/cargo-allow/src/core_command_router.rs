@@ -213,7 +213,10 @@ pub(crate) fn reject_configured_summary_output_collision(
     for mutation_target in mutation_targets {
         let target = effortless_repo_edit::resolve_mutation_target(mutation_target, root)
             .map_err(crate::extraction_repo_edit_runtime::map_repo_edit_error)?;
-        if validated.target.target_fingerprint() == target.target_fingerprint() {
+        if crate::report_outputs::overlaps(
+            validated.target.normalized_absolute(),
+            target.normalized_absolute(),
+        ) {
             return Err(CargoAllowError::with_kind(
                 CargoAllowErrorKind::Usage,
                 message,
@@ -972,10 +975,7 @@ fn resolve_summary_output_target(
         // prefix-lookalike siblings and supported parent aliases (#4714).
         let summary_path = summary_target.normalized_absolute();
         let candidate_path = candidate_target.normalized_absolute();
-        if summary_target.target_fingerprint() == candidate_target.target_fingerprint()
-            || summary_path.starts_with(candidate_path)
-            || candidate_path.starts_with(summary_path)
-        {
+        if crate::report_outputs::overlaps(summary_path, candidate_path) {
             return Err(CargoAllowError::with_kind(
                 CargoAllowErrorKind::Usage,
                 "--command-summary-output must differ from --output, --receipt, and --config and must not contain or be beneath their file targets",
@@ -992,7 +992,10 @@ fn resolve_summary_output_target(
     let conventional_target =
         effortless_repo_edit::resolve_mutation_target(&conventional_ledger, root)
             .map_err(crate::extraction_repo_edit_runtime::map_repo_edit_error)?;
-    if summary_target.target_fingerprint() == conventional_target.target_fingerprint() {
+    if crate::report_outputs::overlaps(
+        summary_target.normalized_absolute(),
+        conventional_target.normalized_absolute(),
+    ) {
         return Err(CargoAllowError::with_kind(
             CargoAllowErrorKind::Usage,
             "--command-summary-output may not overwrite the policy ledger at its default location",
@@ -1016,10 +1019,12 @@ fn reject_tracked_summary_output(root: &Path, output: &Path) -> CargoAllowResult
         .strip_prefix(root)
         .map(allow_core::normalize_path)
         .unwrap_or_default();
-    if tracked
-        .iter()
-        .any(|path| allow_core::normalize_path(path) == relative)
-    {
+    if tracked.iter().any(|path| {
+        crate::report_outputs::may_alias(
+            Path::new(&allow_core::normalize_path(path)),
+            Path::new(&relative),
+        )
+    }) {
         return Err(CargoAllowError::with_kind(
             CargoAllowErrorKind::Usage,
             "--command-summary-output may not overwrite a tracked or staged repository file",

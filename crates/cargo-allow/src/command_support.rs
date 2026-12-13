@@ -178,7 +178,10 @@ pub(crate) fn reject_output_collision(
         let target =
             effortless_repo_edit::resolve_mutation_target(mutation_target, repository_root)
                 .map_err(crate::extraction_repo_edit_runtime::map_repo_edit_error)?;
-        if target.target_fingerprint() == output_target.target_fingerprint() {
+        if crate::report_outputs::overlaps(
+            target.normalized_absolute(),
+            output_target.normalized_absolute(),
+        ) {
             return Err(allow_core::CargoAllowError::with_kind(
                 allow_core::CargoAllowErrorKind::Usage,
                 message,

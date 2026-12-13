@@ -255,7 +255,10 @@ pub(crate) fn ensure_artifact_dir_separate(
     };
     let resolved_dir = best_effort_canonical(artifact_dir);
     let resolved_protected = best_effort_canonical(protected);
-    if resolved_protected.starts_with(&resolved_dir) {
+    if resolved_protected
+        .ancestors()
+        .any(|parent| crate::report_outputs::may_alias(parent, &resolved_dir))
+    {
         return Err(format!(
             "the artifact directory would contain the selected policy file ({} inside {}); choose a directory outside the policy location",
             protected.display(),

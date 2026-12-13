@@ -19,9 +19,42 @@ pub(crate) fn policy_mutation_target(
     path: &Path,
     root: &Path,
 ) -> CargoAllowResult<effortless_repo_edit::MutationTarget> {
-    crate::report_outputs::validate_destination_name(path, "policy destination")?;
-    let target = effortless_repo_edit::resolve_mutation_target(path, root)
+    let absolute = root_relative_path(root, path);
+    crate::report_outputs::validate_destination_name(&absolute, "policy destination")?;
+    let target = effortless_repo_edit::resolve_mutation_target(&absolute, root)
         .map_err(crate::extraction_repo_edit_runtime::map_repo_edit_error)?;
+    // A symlink immediately before ".." can make lexical and physical
+    // resolution disagree, even when both paths are inside this checkout.
+    let resolved = crate::artifact_emit::best_effort_canonical(&absolute);
+    if resolved != target.normalized_absolute() {
+        return Err(CargoAllowError::with_kind(
+            CargoAllowErrorKind::Usage,
+            "policy destination crosses an ambiguous path alias",
+        ));
+    }
+    // Inspect the original components before a join against a verbatim
+    // Windows root can drop them. A missing directory may be traversed
+    // only if this write creates it, as in profiles/../profiles/new.toml.
+    for prefix in path.ancestors().filter(|p| p.ends_with("..")) {
+        let Some(dir) = prefix.parent() else {
+            return Err(outside_root_error(path, root));
+        };
+        let dir = root_relative_path(root, dir);
+        if dir.is_dir() && root_relative_path(root, prefix).is_dir() {
+            continue;
+        }
+        let created_parent = std::fs::symlink_metadata(&dir)
+            .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+            && resolved.parent().is_some_and(|parent| {
+                parent.starts_with(crate::artifact_emit::best_effort_canonical(&dir))
+            });
+        if !created_parent {
+            return Err(CargoAllowError::with_kind(
+                CargoAllowErrorKind::Usage,
+                "policy destination has an unresolved parent traversal",
+            ));
+        }
+    }
     crate::report_outputs::validate_destination_name(
         target.normalized_absolute(),
         "policy destination",
