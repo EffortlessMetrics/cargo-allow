@@ -469,7 +469,7 @@ fn enrich_with_regen_hint_appends_plan_regeneration_command() {
     let (plan, mut bindings) = matching_plan_and_bindings();
     bindings.finding_line = Some(3);
     assert!(verify_bindings(&plan, &bindings, "/repo").is_err());
-    let plan_path = std::path::Path::new("target/cargo-allow/add-finding-plan.json");
+    let plan_path = std::path::Path::new("-add-finding-plan.json");
     let error = stale("finding location changed since the plan was generated");
     let enriched = enrich_with_regen_hint(
         error,
@@ -499,7 +499,7 @@ fn enrich_with_regen_hint_appends_plan_regeneration_command() {
     // The recorded plan path already exists, so the advice must name a fresh
     // path instead of the doomed one (#4364).
     assert!(
-        message.contains(".retry-1.json"),
+        message.contains("--plan ./-add-finding-plan.retry-1.json"),
         "regeneration hint should propose a fresh plan path: {message}"
     );
     assert!(

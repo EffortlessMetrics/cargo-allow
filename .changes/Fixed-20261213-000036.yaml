@@ -1,0 +1,3 @@
+kind: Fixed
+body: Keep the selected checkout, ledger and untracked files in why follow-ups. Leading dashes in paths now work in suggested commands and retry plans.
+time: 2026-12-13T00:00:36-05:00

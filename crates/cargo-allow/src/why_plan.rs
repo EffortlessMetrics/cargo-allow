@@ -9,7 +9,7 @@ use allow_report::{
     AddFindingPlanProofPlan, AddFindingPlanRepository, AddFindingPlanV1, EvaluationContext,
 };
 
-use super::why_render::{WhyCandidate, why_next_steps};
+use super::why_render::{WhyCandidate, WhyNextSteps};
 use crate::SourceTreeReportContext;
 use crate::plan_bindings::compute_plan_finding_bindings;
 
@@ -26,6 +26,7 @@ pub(super) struct AddFindingPlanInput<'a> {
     pub finding: &'a Finding,
     pub outcome: &'a MatchOutcome,
     pub candidates: &'a [WhyCandidate<'a>],
+    pub next: &'a WhyNextSteps,
 }
 
 pub(super) fn render_add_finding_plan(input: AddFindingPlanInput<'_>) -> CargoAllowResult<String> {
@@ -42,8 +43,15 @@ pub(super) fn render_add_finding_plan(input: AddFindingPlanInput<'_>) -> CargoAl
         finding,
         outcome,
         candidates,
+        next,
     } = input;
     ensure_plan_outcome_is_new(outcome.status)?;
+    if next.proof_plans.is_empty() {
+        return Err(CargoAllowError::with_kind(
+            CargoAllowErrorKind::Usage,
+            "cannot represent the selected paths in an add-finding plan without data loss",
+        ));
+    }
     let inventory = source_context.inventory();
     ensure_exact_plan_evaluation(evaluation, inventory, scanner_completeness)?;
 
@@ -62,13 +70,13 @@ pub(super) fn render_add_finding_plan(input: AddFindingPlanInput<'_>) -> CargoAl
         tool_version: env!("CARGO_PKG_VERSION").to_string(),
         repository: AddFindingPlanRepository {
             identity: bindings.repository_identity,
-            root: root_text.clone(),
+            root: root_text,
         },
         inventory,
         evaluation,
         inventory_basis_identity: bindings.inventory_basis_identity,
         policy: AddFindingPlanPolicy {
-            path: bindings.policy_path.clone(),
+            path: bindings.policy_path,
             digest: bindings.policy_digest,
         },
         finding: AddFindingPlanFinding {
@@ -95,14 +103,14 @@ pub(super) fn render_add_finding_plan(input: AddFindingPlanInput<'_>) -> CargoAl
             })
             .collect(),
         required_fields: required_human_fields(cfg, finding),
-        proof_plans: scoped_proof_plans(
-            finding,
-            outcome,
-            candidates,
-            &root_text,
-            &bindings.policy_path,
-            include_untracked,
-        ),
+        proof_plans: next
+            .proof_plans
+            .iter()
+            .map(|proof| AddFindingPlanProofPlan {
+                program: proof.program.clone(),
+                args: proof.args.clone(),
+            })
+            .collect(),
     };
     Ok(
         allow_report::render_add_finding_plan_json_with_result_class(
@@ -142,35 +150,6 @@ fn ensure_exact_plan_evaluation(
             "cannot produce an add-finding plan from a non-exact evaluation; re-run why after the scanner or full-fallback inventory is complete",
         ))
     }
-}
-
-fn scoped_proof_plans(
-    finding: &Finding,
-    outcome: &MatchOutcome,
-    candidates: &[WhyCandidate<'_>],
-    root: &str,
-    policy_path: &str,
-    include_untracked: bool,
-) -> Vec<AddFindingPlanProofPlan> {
-    why_next_steps(finding, outcome, candidates)
-        .proof_plans
-        .into_iter()
-        .map(|mut proof| {
-            proof.args.extend([
-                "--root".to_string(),
-                root.to_string(),
-                "--config".to_string(),
-                policy_path.to_string(),
-            ]);
-            if include_untracked {
-                proof.args.push("--include-untracked".to_string());
-            }
-            AddFindingPlanProofPlan {
-                program: proof.program,
-                args: proof.args,
-            }
-        })
-        .collect()
 }
 
 fn required_human_fields(cfg: &AllowConfig, finding: &Finding) -> Vec<String> {

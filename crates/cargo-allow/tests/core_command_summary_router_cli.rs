@@ -1046,12 +1046,24 @@ callee = "unwrap"
             && field(&detailed, &["next", "proof_plans"])
                 .and_then(Value::as_array)
                 .is_some_and(|plans| {
-                    plans.iter().any(|plan| {
-                        field(plan, &["args"])
-                            == Some(&Value::from(vec!["explain", "allow-tied-a"]))
-                    }) && plans.iter().any(|plan| {
-                        field(plan, &["args"])
-                            == Some(&Value::from(vec!["explain", "allow-tied-b"]))
+                    ["allow-tied-a", "allow-tied-b"].iter().all(|id| {
+                        plans.iter().any(|plan| {
+                            let Some([verb, target, root_flag, repo, config_flag, config]) =
+                                field(plan, &["args"])
+                                    .and_then(Value::as_array)
+                                    .map(Vec::as_slice)
+                            else {
+                                return false;
+                            };
+                            verb == "explain"
+                                && target == *id
+                                && root_flag == "--root"
+                                && Some(repo) == field(&detailed, &["inventory", "root"])
+                                && config_flag == "--config"
+                                && config
+                                    .as_str()
+                                    .is_some_and(|s| Path::new(s) == Path::new("policy/allow.toml"))
+                        })
                     })
                 }),
         format!("ambiguous why detail lost candidates or alternatives: {detailed}"),

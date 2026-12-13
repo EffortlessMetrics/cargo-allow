@@ -256,7 +256,7 @@ fn enrich_with_regen_hint(
     let mut args = vec![
         "why".to_string(),
         "--plan".to_string(),
-        fresh_text.to_string(),
+        crate::command_support::path_argument(fresh_text),
         "--kind".to_string(),
         bindings.finding_kind.clone(),
         "--path".to_string(),
@@ -269,7 +269,7 @@ fn enrich_with_regen_hint(
         "--root".to_string(),
         root_text.to_string(),
         "--config".to_string(),
-        policy_text.to_string(),
+        crate::command_support::path_argument(policy_text),
     ]);
     if context.include_untracked {
         args.push("--include-untracked".to_string());
@@ -739,7 +739,7 @@ fn full_check_argv(root: &str, policy_path: &str, include_untracked: bool) -> Ve
         "--root".to_string(),
         root.to_string(),
         "--config".to_string(),
-        policy_path.to_string(),
+        crate::command_support::path_argument(policy_path),
     ];
     if include_untracked {
         argv.push("--include-untracked".to_string());

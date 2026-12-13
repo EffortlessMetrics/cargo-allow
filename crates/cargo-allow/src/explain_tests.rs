@@ -350,6 +350,7 @@ fn explain_summary_reuses_the_rendered_status() -> Result<(), String> {
         root,
         &source_context,
         super::ExplainEntryFacts {
+            scope: crate::command_support::QueryScope::new(root, None, false),
             entry: &entry,
             outcome_statuses: outcomes.iter().map(|outcome| outcome.status).collect(),
             matching_finding_count: 1,
@@ -449,6 +450,7 @@ fn explain_surfaces_agree_with_their_own_as_of_snapshot() -> Result<(), String> 
             root,
             &source_context,
             super::ExplainEntryFacts {
+                scope: crate::command_support::QueryScope::new(root, None, false),
                 entry: &entry,
                 outcome_statuses: outcomes.iter().map(|outcome| outcome.status).collect(),
                 matching_finding_count: 1,

@@ -3,7 +3,7 @@ use super::*;
 use crate::{CargoAllowCli, CargoAllowCommand, HumanJsonFormat, RootArgs};
 use allow_core::{
     AllowEntry, Finding, FindingKind, Lifecycle, MatchOutcome, MatchStatus, Selector, Span,
-    StructuralIdentity, normalize_path,
+    StructuralIdentity,
 };
 use allow_report::EvaluationContext;
 use clap::Parser;
@@ -671,7 +671,11 @@ fn proof_plans_preserve_argument_identity_for_hostile_paths() {
             message: format!("unreceipted at {path}"),
             score: 0,
         };
-        let expected = normalize_path(std::path::Path::new(path));
+        let expected = if path.starts_with('-') {
+            format!("./{path}")
+        } else {
+            path.to_string()
+        };
         let next = why_next_steps(&finding, &outcome, &[]);
         let add = next
             .proof_plans
@@ -1137,6 +1141,7 @@ fn why_human_text_names_the_requested_line_on_mismatch() {
         allow_report::Style::PLAIN,
         evaluation,
         WhyRenderMetadata {
+            next: &why_next_steps(&finding, &outcome, &[]),
             scanner_completeness: Some("complete"),
             line_targeting: Some(allow_report::WhyLineTargeting {
                 requested: 999,
@@ -1162,6 +1167,7 @@ fn why_human_text_names_the_requested_line_on_mismatch() {
         allow_report::Style::PLAIN,
         evaluation,
         WhyRenderMetadata {
+            next: &why_next_steps(&finding, &outcome, &[]),
             scanner_completeness: Some("complete"),
             line_targeting: None,
         },

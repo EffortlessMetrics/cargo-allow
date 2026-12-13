@@ -18,6 +18,7 @@
 //! deterministic and safe (re-running an unfiltered `worklist`, running the
 //! enforcing gate), it is emitted as a command action instead.
 
+use crate::command_support::QueryScope;
 use allow_core::MatchStatus;
 use effortless_repo_protocol::{ClaimBoundaryV1, CompletenessV1, CurrentnessV1, ResultClassV1};
 
@@ -32,9 +33,8 @@ use super::{
 pub struct ExplainSummaryFactsV1 {
     pub tool_version: String,
     pub subject: CoreSourceSubjectV1,
-    /// Source-tree root in portable display form, so suggested argv can name
-    /// `--root` and stay executable from any working directory (#4393).
-    pub root_path: String,
+    /// Root, policy selection and inventory mode for executable follow-ups.
+    pub(crate) scope: Option<QueryScope>,
     pub completeness: CompletenessV1,
     pub coverage_limitation: Option<String>,
     pub allow_id: String,
@@ -57,9 +57,8 @@ pub struct ExplainSummaryFactsV1 {
 pub struct WhySummaryFactsV1 {
     pub tool_version: String,
     pub subject: CoreSourceSubjectV1,
-    /// Source-tree root in portable display form, so suggested argv can name
-    /// `--root` and stay executable from any working directory (#4393).
-    pub root_path: String,
+    /// Root, policy selection and inventory mode for executable follow-ups.
+    pub(crate) scope: Option<QueryScope>,
     pub completeness: CompletenessV1,
     pub coverage_limitation: Option<String>,
     /// The exact queried location, `path:line`.
@@ -101,9 +100,8 @@ pub struct WorklistSummaryItemV1 {
 pub struct WorklistSummaryFactsV1 {
     pub tool_version: String,
     pub subject: CoreSourceSubjectV1,
-    /// Source-tree root in portable display form, so suggested argv can name
-    /// `--root` and stay executable from any working directory (#4393).
-    pub root_path: String,
+    /// Root, policy selection and inventory mode for executable follow-ups.
+    pub(crate) scope: Option<QueryScope>,
     pub completeness: CompletenessV1,
     pub coverage_limitation: Option<String>,
     /// The rendered queue, in the order `worklist` already ranked it.
@@ -128,7 +126,7 @@ pub fn core_command_summary_from_explain(
     let ExplainSummaryFactsV1 {
         tool_version,
         mut subject,
-        root_path,
+        scope,
         completeness,
         coverage_limitation,
         allow_id,
@@ -254,7 +252,7 @@ pub fn core_command_summary_from_explain(
             completeness,
             result_class,
             "explain",
-            &root_path,
+            scope.as_ref(),
             "explain describes one ledger entry and never evaluates the repository gate",
         ),
         artifacts: Vec::new(),
@@ -277,7 +275,7 @@ pub fn core_command_summary_from_why(
     let WhySummaryFactsV1 {
         tool_version,
         mut subject,
-        root_path,
+        scope,
         completeness,
         coverage_limitation,
         location,
@@ -390,7 +388,7 @@ pub fn core_command_summary_from_why(
             completeness,
             result_class,
             "why",
-            &root_path,
+            scope.as_ref(),
             "why explains one finding and never evaluates the repository gate",
         ),
         artifacts: Vec::new(),
@@ -489,7 +487,7 @@ pub fn core_command_summary_from_worklist(
     let WorklistSummaryFactsV1 {
         tool_version,
         mut subject,
-        root_path,
+        scope,
         completeness,
         coverage_limitation,
         items,
@@ -512,7 +510,7 @@ pub fn core_command_summary_from_worklist(
         filtered,
         &items,
         calendar_expiry_blocks_no_new,
-        &root_path,
+        scope.as_ref(),
     );
     // Every queue item beyond the promoted one stays retrievable in the
     // command's own artifact rather than being re-ranked here.
@@ -547,7 +545,7 @@ pub fn core_command_summary_from_worklist(
             completeness,
             result_class,
             "worklist",
-            &root_path,
+            scope.as_ref(),
             "the worklist is guidance and never evaluates the repository gate",
         ),
         artifacts: Vec::new(),
@@ -560,7 +558,7 @@ fn worklist_disposition(
     filtered: bool,
     items: &[WorklistSummaryItemV1],
     calendar_expiry_blocks_no_new: bool,
-    root_path: &str,
+    scope: Option<&QueryScope>,
 ) -> (
     ResultClassV1,
     CoreCommandPostureV1,
@@ -591,19 +589,12 @@ fn worklist_disposition(
                         "the filtered work queue is empty; the unfiltered repository queue was not listed"
                             .to_string(),
                 },
-                Some(
+                scope.map(|scope|
                     CoreCommandActionV1::command(
                         "worklist.list_unfiltered_queue",
                         "List the unfiltered work queue",
                         "cargo-allow",
-                        super::rooted_command_args(
-                            root_path,
-                            &[
-                                "worklist".to_string(),
-                                "--format".to_string(),
-                                "json".to_string(),
-                            ],
-                        ),
+                        scope.command_args(&["worklist","--format","json"]),
                     )
                     .with_contract(
                         "an empty filtered queue says nothing about work outside the selected filters",
@@ -730,9 +721,10 @@ fn enforcing_gate_proof(
     completeness: CompletenessV1,
     result_class: ResultClassV1,
     operation: &str,
-    root_path: &str,
+    scope: Option<&QueryScope>,
     reason: &str,
 ) -> Option<CoreCommandActionV1> {
+    let scope = scope?;
     (completeness == CompletenessV1::Complete
         && matches!(
             result_class,
@@ -743,14 +735,7 @@ fn enforcing_gate_proof(
             format!("{operation}.full_no_new_check"),
             "Run the enforcing no-new check",
             "cargo-allow",
-            super::rooted_command_args(
-                root_path,
-                &[
-                    "check".to_string(),
-                    "--mode".to_string(),
-                    "no-new".to_string(),
-                ],
-            ),
+            scope.command_args(&["check", "--mode", "no-new"]),
         )
         .with_contract(
             reason,

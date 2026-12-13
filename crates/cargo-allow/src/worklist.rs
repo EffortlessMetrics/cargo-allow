@@ -152,7 +152,11 @@ pub(crate) fn cmd_worklist(args: &WorklistArgs) -> CargoAllowResult<()> {
     let summary = worklist_summary(
         &detail_json,
         &root,
-        &source_context,
+        crate::command_support::QueryScope::new(
+            &root,
+            args.config.as_deref(),
+            args.include_untracked,
+        ),
         &items,
         // A paged queue, like a filtered queue, only ever describes the slice
         // it listed: an empty page must not read as a clean repository.
@@ -219,7 +223,7 @@ const DEFAULT_HUMAN_WORKLIST_PAGE: usize = 20;
 fn worklist_summary(
     detail_json: &str,
     root: &std::path::Path,
-    source_context: &SourceTreeReportContext,
+    scope: Option<crate::command_support::QueryScope>,
     items: &[WorkItem],
     filtered: bool,
     inventory_facts: crate::InventoryFacts,
@@ -230,7 +234,7 @@ fn worklist_summary(
     let completeness = crate::core_command_router::summary_completeness(&inventory_facts);
     let coverage_limitation = (completeness != effortless_repo_protocol::CompletenessV1::Complete)
         .then(|| crate::core_command_router::partial_coverage_reason(&inventory_facts));
-    let inventory_source = source_context.inventory_source();
+    let inventory_source = inventory_facts.source.as_str();
 
     let mut subject = crate::core_command_summary::CoreSourceSubjectV1::worktree(
         format!("local-repository:{semantic_identity}"),
@@ -245,7 +249,7 @@ fn worklist_summary(
         crate::core_command_summary::WorklistSummaryFactsV1 {
             tool_version: env!("CARGO_PKG_VERSION").to_string(),
             subject,
-            root_path: allow_report::source_tree_path_text(root),
+            scope,
             completeness,
             coverage_limitation,
             items: items.iter().map(summary_item).collect(),

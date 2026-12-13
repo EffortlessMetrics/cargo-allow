@@ -20,6 +20,7 @@ mod why_render;
 #[path = "why_shell.rs"]
 mod why_shell;
 
+use crate::command_support::QueryScope;
 pub(crate) use why_args::WhyArgs;
 #[cfg(test)]
 use why_render::render_why_text;
@@ -83,7 +84,7 @@ fn receipt_ledger_path(
     if status != MatchStatus::New {
         return None;
     }
-    scoped_world.2.clone()
+    scoped_world.2.as_ref()?.identity.clone()
 }
 
 pub(crate) fn cmd_why(args: &WhyArgs) -> CargoAllowResult<()> {
@@ -128,6 +129,21 @@ pub(crate) fn cmd_why(args: &WhyArgs) -> CargoAllowResult<()> {
         &target_path,
     )?;
     let scoped_root = &scoped_world.0.root;
+    let policy = scoped_world.2.as_ref().ok_or_else(|| {
+        CargoAllowError::with_kind(
+            CargoAllowErrorKind::InvalidPolicy,
+            "why requires a selected policy",
+        )
+    })?;
+    // Keep the requested leaf when a config is explicit. Passing the canonical
+    // identity back as --config would bypass the writer's symlink check.
+    let config = args.config.as_deref().unwrap_or_else(|| {
+        policy
+            .path
+            .strip_prefix(scoped_root)
+            .unwrap_or(&policy.path)
+    });
+    let scope = QueryScope::new(scoped_root, Some(config), args.include_untracked);
     let target_repo_path = crate::world::normalize_to_repo_relative(scoped_root, &target_path);
     if let Some(target_scan) = scoped_world.1.as_ref()
         && !matches!(target_scan, RustFileScanOutcome::Scanned)
@@ -159,6 +175,7 @@ pub(crate) fn cmd_why(args: &WhyArgs) -> CargoAllowResult<()> {
             &target_path_text,
             args.line,
             scoped_world.0.inventory_facts,
+            scope,
         )?;
         crate::core_command_router::write_summary_artifact(scoped_root, &summary)?;
         let text = match args.format {
@@ -212,7 +229,7 @@ pub(crate) fn cmd_why(args: &WhyArgs) -> CargoAllowResult<()> {
     }
     let selected_policy_digest = scoped_world.0.inventory_facts.policy_digest_text();
     let selected_policy_path = if args.plan.is_some() {
-        Some(scoped_world.2.clone().ok_or_else(|| {
+        Some(policy.identity.clone().ok_or_else(|| {
             CargoAllowError::with_kind(
                 CargoAllowErrorKind::InvalidPolicy,
                 "selected policy identity could not be observed; rerun why",
@@ -283,6 +300,12 @@ pub(crate) fn cmd_why(args: &WhyArgs) -> CargoAllowResult<()> {
         Some("complete")
     };
     let source_context = SourceTreeReportContext::new(&root, inventory_facts);
+    let next = why_render::why_next_steps(finding, &outcome, &candidates).in_scope(scope.as_ref());
+    let metadata = WhyRenderMetadata {
+        next: &next,
+        scanner_completeness,
+        line_targeting,
+    };
     let mut written_plan_path = None;
     if let Some(plan_path) = args.plan.as_deref() {
         let plan = why_plan::render_add_finding_plan(why_plan::AddFindingPlanInput {
@@ -298,6 +321,7 @@ pub(crate) fn cmd_why(args: &WhyArgs) -> CargoAllowResult<()> {
             finding,
             outcome: &outcome,
             candidates: &candidates,
+            next: &next,
         })?;
         crate::report_outputs::create(plan_path, &plan)?;
         written_plan_path = Some(plan_write_path(&root, plan_path));
@@ -316,8 +340,7 @@ pub(crate) fn cmd_why(args: &WhyArgs) -> CargoAllowResult<()> {
         finding,
         &outcome,
         &candidates,
-        scanner_completeness,
-        line_targeting,
+        metadata,
     );
     // Common operator grammar (#3149). The detailed why artifact remains
     // authoritative; this projection is additive and derived from the same
@@ -327,6 +350,8 @@ pub(crate) fn cmd_why(args: &WhyArgs) -> CargoAllowResult<()> {
         &root,
         &source_context,
         WhyFindingFacts {
+            scope,
+            suggested_actions: next.suggested_actions.clone(),
             finding,
             outcome: &outcome,
             candidates: &candidates,
@@ -352,10 +377,7 @@ pub(crate) fn cmd_why(args: &WhyArgs) -> CargoAllowResult<()> {
                     &candidates,
                     style,
                     evaluation,
-                    WhyRenderMetadata {
-                        scanner_completeness,
-                        line_targeting,
-                    },
+                    metadata,
                 ),
             );
             rendered
@@ -368,6 +390,8 @@ pub(crate) fn cmd_why(args: &WhyArgs) -> CargoAllowResult<()> {
 
 /// Finding-scoped facts `why` has already computed for the common summary.
 struct WhyFindingFacts<'a> {
+    scope: Option<QueryScope>,
+    suggested_actions: Vec<String>,
     finding: &'a Finding,
     outcome: &'a allow_core::MatchOutcome,
     candidates: &'a [WhyCandidate<'a>],
@@ -429,19 +453,18 @@ fn why_summary(
             .to_string(),
     );
 
-    let next = why_render::why_next_steps(facts.finding, facts.outcome, facts.candidates);
     crate::core_command_summary::core_command_summary_from_why(
         crate::core_command_summary::WhySummaryFactsV1 {
             tool_version: env!("CARGO_PKG_VERSION").to_string(),
             subject,
-            root_path: allow_report::source_tree_path_text(root),
+            scope: facts.scope,
             completeness,
             coverage_limitation,
             location,
             outcome_status: facts.outcome.status,
             matched_allow_id: facts.outcome.allow_id.clone(),
             near_miss_candidate_count: facts.candidates.len(),
-            suggested_actions: next.suggested_actions,
+            suggested_actions: facts.suggested_actions,
             plan_path: facts.plan_path,
             receipt_ledger_path: facts.receipt_ledger_path,
             calendar_expiry_blocks_no_new: facts.calendar_expiry_blocks_no_new,
@@ -472,6 +495,7 @@ fn why_target_summary(
     target_path: &str,
     queried_line: u32,
     inventory_facts: crate::InventoryFacts,
+    scope: Option<QueryScope>,
 ) -> CargoAllowResult<crate::core_command_summary::CoreCommandSummaryV1> {
     let semantic_identity =
         crate::core_command_router::canonical_semantic_identity(detail_json, Some(root))?;
@@ -505,7 +529,7 @@ fn why_target_summary(
         crate::core_command_summary::WhySummaryFactsV1 {
             tool_version: env!("CARGO_PKG_VERSION").to_string(),
             subject,
-            root_path: allow_report::source_tree_path_text(root),
+            scope,
             completeness,
             coverage_limitation: None,
             location,

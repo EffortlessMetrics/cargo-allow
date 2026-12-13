@@ -456,10 +456,15 @@ pub(crate) fn load_read_only_world_with_selected_policy(
     )
 }
 
+pub(crate) struct ScopedPolicy {
+    pub path: PathBuf,
+    pub identity: Option<String>,
+}
+
 pub(crate) type ScopedWorldContext = (
     CoreWorldContext,
     Option<allow_rust::RustFileScanOutcome>,
-    Option<String>,
+    Option<ScopedPolicy>,
 );
 
 #[cfg(test)]
@@ -760,7 +765,10 @@ pub(crate) fn load_world_for_path(
         }
         Err(err) => return Err(err),
     };
-    let selected_policy_identity = canonical_policy_identity(&root, &policy_path);
+    let selected_policy = ScopedPolicy {
+        identity: canonical_policy_identity(&root, &policy_path),
+        path: policy_path.clone(),
+    };
     let (cfg, policy_digest) = crate::policy_config::load_policy_at_path_with_digest(
         policy_path,
         EvidenceValidationMode::ReportOnly,
@@ -893,7 +901,7 @@ pub(crate) fn load_world_for_path(
             federation,
         },
         target_scan,
-        selected_policy_identity,
+        Some(selected_policy),
     ))
 }
 
@@ -1768,7 +1776,7 @@ mod tests {
         let scoped_finding = select(&scoped.0.findings);
 
         assert_eq!(
-            scoped.2.as_deref(),
+            scoped.2.as_ref().and_then(|p| p.identity.as_deref()),
             Some("policy/allow.toml"),
             "scoped context must retain the exact selected policy identity for later fallback"
         );

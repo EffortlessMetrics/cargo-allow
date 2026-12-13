@@ -85,6 +85,50 @@ pub(crate) fn snapshot_result<T>(
     result.map_err(snapshot_error)
 }
 
+/// A query can be replayed from another checkout. Preserve its original path
+/// spelling here. Normalized matching keys may name different files on disk.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct QueryScope {
+    args: Vec<String>,
+}
+
+impl QueryScope {
+    pub(crate) fn new(root: &Path, config: Option<&Path>, include_untracked: bool) -> Option<Self> {
+        // Never publish a lossy path as executable guidance.
+        root.to_str()?;
+        let mut args = vec![
+            "--root".to_string(),
+            allow_report::source_tree_path_text(root),
+        ];
+        if let Some(config) = config {
+            args.extend(["--config".to_string(), path_argument(config.to_str()?)]);
+        }
+        if include_untracked {
+            args.push("--include-untracked".to_string());
+        }
+        Some(Self { args })
+    }
+
+    pub(crate) fn apply(&self, args: &mut Vec<String>) {
+        args.extend(self.args.iter().cloned());
+    }
+
+    pub(crate) fn command_args(&self, fields: &[&str]) -> Vec<String> {
+        let mut args = fields.iter().map(|arg| (*arg).to_string()).collect();
+        self.apply(&mut args);
+        args
+    }
+}
+
+/// A leading dash still selects a Clap option after shell quoting.
+pub(crate) fn path_argument(path: &str) -> String {
+    if path.starts_with('-') {
+        format!("./{path}")
+    } else {
+        path.to_string()
+    }
+}
+
 /// Centralized current-dir reader (#2824). Replaces 20+ copy-pasted
 /// `env::current_dir().map_err(|e| CargoAllowError::new(...))` sites.
 pub(crate) fn current_dir() -> CargoAllowResult<std::path::PathBuf> {

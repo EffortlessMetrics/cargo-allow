@@ -45,6 +45,14 @@ or Windows `cmd.exe`. On Windows a path containing `%`, `!` or a double
 quote can change during command processing. In those cases the report lists
 the arguments instead of offering a command to paste.
 
+
+Each `why` follow-up carries the selected root, policy and inventory mode.
+The JSON report and an accompanying `--plan` use the same arguments.
+Replace the owner, reason and evidence placeholders before reviewing an
+`add --update` suggestion. That command changes the selected ledger.
+For a delayed decision, use `why --plan` followed by `add --from-plan`
+so the tool verifies the saved bindings before writing. A later `check`
+covers the whole selected tree, including unrelated findings.
 ## Keeping a recovery copy
 
 Before applying changes, save the current ledger in version control. An

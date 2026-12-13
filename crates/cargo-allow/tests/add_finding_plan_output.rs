@@ -173,3 +173,120 @@ fn why_writes_a_new_only_bound_plan_without_overwriting_it() {
 
     remove_temp_root(root);
 }
+
+#[test]
+fn why_proof_commands_replay_against_the_selected_checkout_and_policy()
+-> Result<(), Box<dyn std::error::Error>> {
+    let caller = temp_root("why-proof-caller");
+    let selected = temp_root("why-proof-selected");
+    let policy = "policy = \"cargo-allow\"\n";
+    let source = "pub fn f() { panic!(\"fixture\"); }\n";
+    for root in [&caller, &selected] {
+        fs::create_dir_all(root.join("policy"))?;
+        git(root, &["init"]);
+        fs::write(root.join("policy/allow.toml"), policy)?;
+        fs::write(root.join("-custom policy.toml"), policy)?;
+        fs::write(root.join("-leading.rs"), source)?;
+        git(
+            root,
+            &["add", "--", "policy/allow.toml", "-custom policy.toml"],
+        );
+    }
+    // The same finding exists in a different checkout. Leaving out any selector
+    // either hides the untracked file or addresses a different ledger.
+    let query = || {
+        let mut cmd = cargo_allow_command();
+        cmd.current_dir(&caller)
+            .args(["why", "--root"])
+            .arg(&selected)
+            .args([
+                "--config=-custom policy.toml",
+                "--include-untracked",
+                "--kind",
+                "panic",
+                "--path",
+                "./-leading.rs",
+                "--line",
+                "1",
+            ]);
+        cmd
+    };
+    let plan = selected.join("add-plan.json");
+    let result = query()
+        .args(["--format", "json", "--plan"])
+        .arg(&plan)
+        .output()?;
+    assert_status("scoped why", &result, true);
+    let detail: serde_json::Value = serde_json::from_slice(&result.stdout)?;
+    let saved: serde_json::Value = serde_json::from_slice(&fs::read(plan)?)?;
+    assert_eq!(
+        detail.pointer("/next/proof_plans"),
+        saved.pointer("/proof_plans")
+    );
+
+    let human = query().output()?;
+    assert_status("scoped why human", &human, true);
+    let human = String::from_utf8(human.stdout)?;
+    let gate = human
+        .lines()
+        .find(|s| s.starts_with("Then:"))
+        .ok_or("missing gate")?;
+    assert!(
+        gate.contains("-custom policy.toml") && gate.contains("--include-untracked"),
+        "{gate}"
+    );
+
+    let replay = |index: usize| -> Result<(), Box<dyn std::error::Error>> {
+        let args = detail
+            .pointer(&format!("/next/proof_plans/{index}/args"))
+            .ok_or("no argv")?;
+        let args: Vec<String> = serde_json::from_value(args.clone())?;
+        for option in ["--root", "--config", "--include-untracked"] {
+            assert_eq!(args.iter().filter(|a| *a == option).count(), 1, "{args:?}");
+        }
+        let output = cargo_allow_command()
+            .current_dir(&caller)
+            .args(args.iter().map(|arg| match arg.as_str() {
+                "<owner>" => "maintainers",
+                "..." => "exercising the recovery workflow",
+                "<ref>" => "policy/allow.toml",
+                other => other,
+            }))
+            .output()?;
+        if args.first().is_some_and(|verb| verb == "add") {
+            assert_status("scoped why add", &output, true);
+        } else {
+            // The newly created plan and both policies remain unreceipted.
+            // Only the chosen checkout has the plan and the matched source.
+            assert_eq!(args.first().map(String::as_str), Some("check"));
+            assert_eq!(output.status.code(), Some(1), "{output:?}");
+            let report = String::from_utf8(output.stdout)?;
+            assert!(
+                report.contains("add-plan.json")
+                    && report
+                        .lines()
+                        .any(|line| line.split_whitespace().eq(["matched", "1"])),
+                "{report}"
+            );
+        }
+        Ok(())
+    };
+    replay(0)?;
+    replay(1)?;
+    assert!(fs::read_to_string(selected.join("-custom policy.toml"))?.contains("maintainers"));
+    assert_eq!(
+        fs::read_to_string(selected.join("policy/allow.toml"))?,
+        policy
+    );
+    assert_eq!(
+        fs::read_to_string(caller.join("policy/allow.toml"))?,
+        policy
+    );
+    assert_eq!(
+        fs::read_to_string(caller.join("-custom policy.toml"))?,
+        policy
+    );
+    remove_temp_root(caller);
+    remove_temp_root(selected);
+    Ok(())
+}

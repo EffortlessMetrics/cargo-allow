@@ -106,6 +106,11 @@ pub(crate) fn cmd_explain(args: &ExplainArgs) -> CargoAllowResult<()> {
         &root,
         &source_context,
         ExplainEntryFacts {
+            scope: crate::command_support::QueryScope::new(
+                &root,
+                args.config.as_deref(),
+                args.include_untracked,
+            ),
             entry,
             outcome_statuses: outcomes.iter().map(|outcome| outcome.status).collect(),
             matching_finding_count: matching_findings.len(),
@@ -132,6 +137,7 @@ pub(crate) fn cmd_explain(args: &ExplainArgs) -> CargoAllowResult<()> {
 
 /// Entry-scoped facts `explain` has already computed for the common summary.
 struct ExplainEntryFacts<'a> {
+    scope: Option<crate::command_support::QueryScope>,
     entry: &'a AllowEntry,
     /// Full-ledger finding states remain independent of the entry lifecycle.
     outcome_statuses: Vec<MatchStatus>,
@@ -185,7 +191,7 @@ fn explain_summary(
         crate::core_command_summary::ExplainSummaryFactsV1 {
             tool_version: env!("CARGO_PKG_VERSION").to_string(),
             subject,
-            root_path: allow_report::source_tree_path_text(root),
+            scope: facts.scope,
             completeness,
             coverage_limitation,
             allow_id: facts.entry.id.clone(),

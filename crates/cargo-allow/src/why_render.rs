@@ -9,9 +9,10 @@ pub(super) struct WhyCandidate<'a> {
     pub reasons: Vec<String>,
 }
 
-/// Optional scan and targeting metadata for the human Why report.
-#[derive(Default)]
+/// Use the same evaluated steps for the JSON, human report and saved plan.
+#[derive(Clone, Copy)]
 pub(super) struct WhyRenderMetadata<'a> {
+    pub next: &'a WhyNextSteps,
     pub scanner_completeness: Option<&'a str>,
     pub line_targeting: Option<allow_report::WhyLineTargeting>,
 }
@@ -22,6 +23,17 @@ pub(super) struct WhyNextSteps {
 }
 
 impl WhyNextSteps {
+    pub(super) fn in_scope(mut self, scope: Option<&crate::command_support::QueryScope>) -> Self {
+        if let Some(scope) = scope {
+            for plan in &mut self.proof_plans {
+                scope.apply(&mut plan.args);
+            }
+        } else {
+            self.proof_plans.clear();
+        }
+        self
+    }
+
     pub(super) fn proof_commands(&self) -> Vec<String> {
         self.proof_plans.iter().map(render_proof_command).collect()
     }
@@ -104,7 +116,7 @@ Inspect every candidate with cargo-allow explain; do not treat any one as author
 }
 
 fn add_receipt_plan(finding: &Finding) -> ProofPlan {
-    let path = normalize_path(&finding.path);
+    let path = crate::command_support::path_argument(&normalize_path(&finding.path));
     let line = finding
         .span
         .as_ref()
@@ -169,7 +181,11 @@ pub(super) fn render_why_text_styled(
             locality: "proven",
             reasons: &[],
         },
-        WhyRenderMetadata::default(),
+        WhyRenderMetadata {
+            next: &why_next_steps(finding, outcome, candidates),
+            scanner_completeness: None,
+            line_targeting: None,
+        },
     )
 }
 
@@ -202,8 +218,8 @@ pub(super) fn render_why_text_styled_with_evaluation_and_scanner_completeness(
     let WhyRenderMetadata {
         scanner_completeness,
         line_targeting,
+        next,
     } = metadata;
-    let next = why_next_steps(finding, outcome, candidates);
     let proof_commands = next.proof_commands();
     let mut out = String::new();
     out.push_str(why_heading(outcome.status));
@@ -442,8 +458,11 @@ pub(super) fn render_why_json(
         finding,
         outcome,
         candidates,
-        None,
-        None,
+        WhyRenderMetadata {
+            next: &why_next_steps(finding, outcome, candidates),
+            scanner_completeness: None,
+            line_targeting: None,
+        },
     )
 }
 
@@ -453,10 +472,13 @@ pub(super) fn render_why_json_with_evaluation_and_scanner_completeness(
     finding: &Finding,
     outcome: &MatchOutcome,
     candidates: &[WhyCandidate<'_>],
-    scanner_completeness: Option<&str>,
-    line_targeting: Option<allow_report::WhyLineTargeting>,
+    metadata: WhyRenderMetadata<'_>,
 ) -> String {
-    let next = why_next_steps(finding, outcome, candidates);
+    let WhyRenderMetadata {
+        scanner_completeness,
+        line_targeting,
+        next,
+    } = metadata;
     let proof_commands = next.proof_commands();
     let path_texts = candidates
         .iter()
