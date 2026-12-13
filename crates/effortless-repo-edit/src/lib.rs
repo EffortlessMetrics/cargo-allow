@@ -8,7 +8,7 @@
 //!
 //! ## Product-neutrality contract (#2969)
 //!
-//! The most neutral shared crate: sha2 is the only runtime dependency. The
+//! The runtime uses sha2 and, on Windows, winapi-util for file identity. The
 //! `allow_core` references in error.rs doc-comments are deliberate
 //! byte-compatibility contracts (stable_hash_hex, json_escape) preserving
 //! lock-key and receipt identity across the shared/product split —

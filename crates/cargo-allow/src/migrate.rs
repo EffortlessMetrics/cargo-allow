@@ -205,6 +205,14 @@ pub(crate) fn cmd_migrate(args: &MigrateArgs) -> CargoAllowResult<()> {
     let _mutation_lock = MutationLock::acquire_for_target(mutation_target)
         .map_err(crate::extraction_repo_edit_runtime::map_repo_edit_error)?;
     let before = destination.checked_digest()?;
+    let _backup_directory = if args.force && before.is_some() {
+        Some(crate::policy_config::lock_backup_directory(
+            &repository_root,
+            mutation_target,
+        )?)
+    } else {
+        None
+    };
     let backup = if args.force && before.is_some() {
         let backup = crate::report_outputs::Destination::hold(
             &repository_root,

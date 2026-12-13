@@ -652,7 +652,11 @@ mod tests {
             lock_identity: None,
             mode: SingleTargetApplyMode::ReplaceWithBackup,
         });
-        assert!(response.receipt.applied());
+        assert!(
+            response.receipt.applied(),
+            "{:?}",
+            response.receipt.error_detail
+        );
         assert!(
             response
                 .receipt

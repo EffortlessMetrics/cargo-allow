@@ -15,21 +15,23 @@ installed product.
 
 Use the same temporary directory and lock protocol for all writers. Acquire the
 resolved target lock before reading the bytes to edit. Keep it until the write
-finishes. If two destinations can share a backup, lock that sibling before
-checking its availability. A permanent `cargo-allow-locks/lifecycle.lock` in the
+finishes. If two destinations can share a backup, lock its directory and
+the sibling before checking availability. This covers case variants of a
+missing name. A permanent `cargo-allow-locks/lifecycle.lock` in the
 temporary directory serializes opening and removing per-target locks. It stays
 in place even when idle. The operating system releases the lock on exit.
 
 Forced replacement stages a new file, saves a separate copy of the original
 bytes at the `.toml.bak` sibling, rechecks the original and replaces the primary
-by rename. The primary stays visible. The two renames can succeed independently.
+by rename. The primary stays visible. The two installations can succeed
+independently.
 After an error, inspect both files before retrying. A failed directory sync
 can leave the replacement visible with uncertain durability. Creating a new
-file through the atomic create-only path requires hard-link support.
+file or a fresh backup through the atomic create-only path requires hard-link support.
 
 The backup preserves bytes and Unix permission bits. It does not archive
-ownership, ACLs or extended attributes. Windows checks use file attributes,
-creation time and length where available. Stop older writers before changing
+ownership, ACLs or extended attributes. Windows checks compare the volume and
+file index of open handles. Stop older writers before changing
 versions. Other programs can still edit files between a check and a rename.
 
 ## Packet 2602-A

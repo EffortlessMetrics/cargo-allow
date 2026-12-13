@@ -72,7 +72,10 @@ commands on different findings. Both entries must survive. Then force two
 candidate writes to existing files named `out.toml` and `out.cfg` in one
 disposable directory. Both derive `out.toml.bak`. Exactly one write should
 succeed. The backup must contain the original bytes of the replaced file
-and the other destination must retain its original contents.
+and the other destination must retain its original contents. Repeat with
+`Out.toml` and `out.cfg` in a fresh directory. On a case-sensitive volume
+both writes should succeed with separate backups. A case-insensitive volume
+must still have a single winner.
 
 If replacement fails after saving a backup, preserve both files separately.
 Compare the primary with the intended change and the backup with the original

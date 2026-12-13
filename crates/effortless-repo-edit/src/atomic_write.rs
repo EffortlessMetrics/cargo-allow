@@ -56,9 +56,14 @@ fn file_digest(path: &Path) -> RepoEditResult<String> {
     crate::digest::sha256_v1_reader(file).map_err(|e| inspect_error(path, e))
 }
 
-fn verify_original(path: &Path, before: &fs::Metadata, digest: &str) -> RepoEditResult<()> {
+fn verify_original(
+    path: &Path,
+    original: &fs::File,
+    before: &fs::Metadata,
+    digest: &str,
+) -> RepoEditResult<()> {
     let now = regular_file(path)?;
-    if !same_object(before, &now) {
+    if !same_object(original, path).map_err(|e| inspect_error(path, e))? {
         return Err(RepoEditError::new(
             "target identity changed before replacement",
         ));
@@ -84,10 +89,18 @@ pub(crate) fn replace_with_backup(
     let meta = regular_file(path)?;
     let original = fs::File::open(path).map_err(|e| inspect_error(path, e))?;
     let permissions = meta.permissions();
-    let tmp = stage_file(path, contents.as_bytes(), Some(&permissions))?;
     let bak = path.with_extension("toml.bak");
+    let rotate = match fs::symlink_metadata(&bak) {
+        Ok(_) => {
+            regular_file(&bak)?;
+            true
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
+        Err(error) => return Err(inspect_error(&bak, error)),
+    };
+    let tmp = stage_file(path, contents.as_bytes(), Some(&permissions))?;
     let result = (|| -> RepoEditResult<()> {
-        let staged = stage_file(&bak, original, Some(&permissions))?;
+        let staged = stage_file(&bak, &original, Some(&permissions))?;
         staged.check()?;
         let digest = file_digest(&staged.path)?;
         if expected.is_some_and(|value| value != digest) {
@@ -95,9 +108,13 @@ pub(crate) fn replace_with_backup(
                 "target bytes changed after policy observation",
             ));
         }
-        verify_original(path, &meta, &digest)?;
-        staged.install(&bak)?;
-        verify_original(path, &meta, &digest)
+        verify_original(path, &original, &meta, &digest)?;
+        if rotate {
+            staged.install(&bak)?;
+        } else {
+            staged.install_new(&bak)?;
+        }
+        verify_original(path, &original, &meta, &digest)
     })();
     if let Err(error) = result {
         return Err(RepoEditError::new(format!(
@@ -106,6 +123,9 @@ pub(crate) fn replace_with_backup(
             bak.display()
         )));
     }
+    // Some Windows filesystems cannot replace a destination with an
+    // outstanding handle. Keep it open through the last comparison only.
+    drop(original);
     tmp.install(path).map_err(|error| {
         RepoEditError::new(format!(
             "{error}; backup retained at {}; inspect both files before retrying",
@@ -122,33 +142,41 @@ struct StagedFile {
     installed: bool,
 }
 
-fn same_object(a: &fs::Metadata, b: &fs::Metadata) -> bool {
+fn same_object(held: &fs::File, path: &Path) -> std::io::Result<bool> {
+    let named = fs::symlink_metadata(path)?;
+    if !named.is_file() {
+        return Ok(false);
+    }
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
-        (a.dev(), a.ino()) == (b.dev(), b.ino())
+        let original = held.metadata()?;
+        Ok((original.dev(), original.ino()) == (named.dev(), named.ino()))
     }
-    #[cfg(not(unix))]
+    #[cfg(windows)]
     {
-        // Portable metadata cannot prove file identity on every filesystem.
-        // On Windows reject different creation times and reparse points.
-        #[cfg(windows)]
-        {
-            use std::os::windows::fs::MetadataExt;
-            if b.file_attributes() & 0x400 != 0 {
-                return false;
-            }
+        use std::os::windows::fs::MetadataExt;
+        if named.file_attributes() & 0x400 != 0 {
+            return Ok(false);
         }
-        a.created().ok() == b.created().ok() && a.len() == b.len()
+        let current = fs::File::open(path)?;
+        let original = winapi_util::file::information(held)?;
+        let named = winapi_util::file::information(&current)?;
+        Ok(
+            original.volume_serial_number() == named.volume_serial_number()
+                && original.file_index() == named.file_index(),
+        )
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        let meta = held.metadata()?;
+        Ok(meta.created().ok() == named.created().ok() && meta.len() == named.len())
     }
 }
 
 impl StagedFile {
     fn owned(&self) -> bool {
-        match (self.file.metadata(), fs::symlink_metadata(&self.path)) {
-            (Ok(held), Ok(named)) => named.is_file() && same_object(&held, &named),
-            _ => false,
-        }
+        same_object(&self.file, &self.path).unwrap_or(false)
     }
 
     fn check(&self) -> RepoEditResult<()> {
@@ -159,6 +187,18 @@ impl StagedFile {
             )));
         }
         Ok(())
+    }
+
+    fn install_new(self, path: &Path) -> RepoEditResult<()> {
+        self.check()?;
+        fs::hard_link(&self.path, path).map_err(|error| {
+            RepoEditError::new(format!(
+                "failed to save {} without overwrite: {error}; create-only mode requires hard-link support on this filesystem",
+                path.display()
+            ))
+        })?;
+        drop(self);
+        sync_parent_directory(path)
     }
 
     fn install(mut self, path: &Path) -> RepoEditResult<()> {
@@ -294,15 +334,7 @@ pub fn write_file_create_new_atomic_with_permissions(
     }
 
     let stage = stage_file(path, contents.as_bytes(), permissions.as_ref())?;
-    stage.check()?;
-    fs::hard_link(&stage.path, path).map_err(|error| {
-        RepoEditError::new(format!(
-            "failed to save {} without overwrite: {error}; create-only mode requires hard-link support on this filesystem",
-            path.display()
-        ))
-    })?;
-    drop(stage);
-    sync_parent_directory(path)
+    stage.install_new(path)
 }
 
 fn create_unique_temp(path: &Path, _private: bool) -> RepoEditResult<(PathBuf, std::fs::File)> {
@@ -383,6 +415,24 @@ pub(crate) fn sibling_tmp_path(path: &Path) -> PathBuf {
 
 #[cfg(test)]
 #[test]
+fn fresh_backup_does_not_replace_a_late_arrival() -> Result<(), Box<dyn std::error::Error>> {
+    let dir = std::env::temp_dir().join(format!("repo-edit-late-{}", std::process::id()));
+    fs::create_dir(&dir)?;
+    let backup = dir.join("allow.toml.bak");
+    let stage = stage_file(&backup, "original".as_bytes(), None)?;
+    fs::write(&backup, "retained")?;
+    let result = stage.install_new(&backup);
+    let after = fs::read(&backup)?;
+    let entries = fs::read_dir(&dir)?.count();
+    fs::remove_dir_all(&dir)?;
+    if result.is_ok() || after != b"retained" || entries != 1 {
+        return Err("a late backup was replaced or staging residue remained".into());
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
 fn substituted_stage_is_neither_installed_nor_cleaned_up() -> Result<(), Box<dyn std::error::Error>>
 {
     let path = std::env::temp_dir().join(format!("repo-edit-swap-{}", std::process::id()));
@@ -392,12 +442,12 @@ fn substituted_stage_is_neither_installed_nor_cleaned_up() -> Result<(), Box<dyn
     let stage = stage_file(&primary, "after".as_bytes(), None)?;
     let name = stage.path.clone();
     fs::rename(&name, path.join("moved"))?;
-    fs::write(&name, "a different file")?;
+    fs::write(&name, "other")?;
     let result = stage.install(&primary);
     let before = fs::read(&primary)?;
     let substitute = fs::read(&name)?;
     fs::remove_dir_all(&path)?;
-    if result.is_ok() || before != b"before" || substitute != b"a different file" {
+    if result.is_ok() || before != b"before" || substitute != b"other" {
         return Err("installation or cleanup accepted a substituted stage".into());
     }
     Ok(())

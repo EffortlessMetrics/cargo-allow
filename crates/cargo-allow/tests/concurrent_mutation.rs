@@ -63,13 +63,19 @@ fn concurrent_forced_writes_preserve_the_original_recovery_copy()
 
 #[test]
 fn distinct_candidates_cannot_claim_the_same_backup() -> Result<(), Box<dyn std::error::Error>> {
+    check_backup_names("out.toml")?;
+    check_backup_names("Out.toml")
+}
+
+fn check_backup_names(name: &str) -> Result<(), Box<dyn std::error::Error>> {
     let root = tracked_fixture()?;
     // Leave enough input to exercise concurrent line-ending detection.
-    let a = (root.path().join("out.toml"), "# alpha\n".repeat(65_536));
+    let a = (root.path().join(name), "# alpha\n".repeat(65_536));
     let b = (root.path().join("out.cfg"), "# bravo\n".repeat(65_536));
     for (path, data) in [&a, &b] {
         fs::write(path, data)?;
     }
+    let shared = root.path().join("out.toml").try_exists()?;
     let force = |path: &Path| {
         add_command(&root, "src/a.rs")
             .arg("--write")
@@ -81,6 +87,17 @@ fn distinct_candidates_cannot_claim_the_same_backup() -> Result<(), Box<dyn std:
     let second = force(&b.0)?;
     let first = first.wait_with_output()?;
     let second = second.wait_with_output()?;
+    if !shared {
+        if !first.status.success() || !second.status.success() {
+            return Err("independent backups should both succeed".into());
+        }
+        for (path, data) in [a, b] {
+            if fs::read_to_string(path.with_extension("toml.bak"))? != data {
+                return Err("an independent recovery copy changed".into());
+            }
+        }
+        return Ok(());
+    }
     let ((winner, original), (other, untouched), rejected) =
         match (first.status.code(), second.status.code()) {
             (Some(0), Some(2)) => (a, b, second),

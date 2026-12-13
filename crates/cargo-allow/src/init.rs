@@ -110,7 +110,7 @@ pub(crate) fn cmd_init(args: &InitArgs) -> CargoAllowResult<()> {
             ),
         ));
     }
-    let _backup_lock = if path_existed && args.force {
+    let backup_lock = if path_existed && args.force {
         Some(crate::policy_config::lock_policy_backup(&root, &resolved)?)
     } else {
         None
@@ -142,7 +142,7 @@ pub(crate) fn cmd_init(args: &InitArgs) -> CargoAllowResult<()> {
             contents: &policy_contents,
             caller_reference: Some("cargo-allow:init"),
             lock_identity: Some(created_path_display(&root, &path)),
-            mode: init_policy_apply_mode(args.force),
+            mode: init_policy_apply_mode(backup_lock.is_some()),
         },
         &resolved,
     )
@@ -211,11 +211,10 @@ fn spec_system_config_arg(config: &Path) -> Option<PathBuf> {
     }
 }
 
-/// #2777: non-force uses exclusive create (`CreateNewOnly`); `--force` uses
-/// `ReplaceWithBackup`. Do not use `AtomicReplace` on the non-force path — that
-/// leaves a TOCTOU window after `exists()`.
-fn init_policy_apply_mode(force: bool) -> SingleTargetApplyMode {
-    if force {
+/// Only an observed existing policy with a locked backup can be replaced.
+/// A late arrival must fail exclusive creation even when --force was set.
+fn init_policy_apply_mode(backup_reserved: bool) -> SingleTargetApplyMode {
+    if backup_reserved {
         SingleTargetApplyMode::ReplaceWithBackup
     } else {
         SingleTargetApplyMode::CreateNewOnly

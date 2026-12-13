@@ -43,12 +43,36 @@ pub(crate) fn policy_and_backups(path: PathBuf) -> impl Iterator<Item = PathBuf>
     backup_paths(&path, &resolved).chain([path])
 }
 
+/// A missing backup has no canonical leaf spelling yet. Serialize its
+/// reservation under the actual directory so case variants converge too.
+pub(crate) fn lock_backup_directory(
+    root: &Path,
+    target: &effortless_repo_edit::MutationTarget,
+) -> CargoAllowResult<crate::mutation_lock::MutationLock> {
+    let parent = target.normalized_absolute().parent().ok_or_else(|| {
+        CargoAllowError::with_kind(
+            CargoAllowErrorKind::Usage,
+            "backup requires a parent directory",
+        )
+    })?;
+    let directory = effortless_repo_edit::resolve_mutation_target(parent, root)
+        .map_err(crate::extraction_repo_edit_runtime::map_repo_edit_error)?;
+    crate::mutation_lock::MutationLock::acquire_for_target(&directory)
+        .map_err(crate::extraction_repo_edit_runtime::map_repo_edit_error)
+}
+
+pub(crate) struct BackupLocks {
+    _backup: crate::mutation_lock::MutationLock,
+    _directory: crate::mutation_lock::MutationLock,
+}
+
 /// Two different policy names can share the same .toml.bak sibling. Hold
 /// its lock through the write, including when init explicitly rotates it.
 pub(crate) fn lock_policy_backup(
     root: &Path,
     target: &effortless_repo_edit::MutationTarget,
-) -> CargoAllowResult<crate::mutation_lock::MutationLock> {
+) -> CargoAllowResult<BackupLocks> {
+    let directory = lock_backup_directory(root, target)?;
     let path = target.normalized_absolute().with_extension("toml.bak");
     let backup = policy_mutation_target(&path, root)?;
     if path.is_symlink() || backup.target_fingerprint() == target.target_fingerprint() {
@@ -61,7 +85,10 @@ pub(crate) fn lock_policy_backup(
         .map_err(crate::extraction_repo_edit_runtime::map_repo_edit_error)?;
     effortless_repo_edit::assert_target_matches_held(&backup, &path, root)
         .map_err(crate::extraction_repo_edit_runtime::map_repo_edit_error)?;
-    Ok(lock)
+    Ok(BackupLocks {
+        _backup: lock,
+        _directory: directory,
+    })
 }
 
 /// Called under the primary writer lock for a separate --write candidate.
@@ -69,7 +96,7 @@ pub(crate) fn reserve_fresh_backup(
     root: &Path,
     path: &Path,
     target: &effortless_repo_edit::MutationTarget,
-) -> CargoAllowResult<Option<crate::mutation_lock::MutationLock>> {
+) -> CargoAllowResult<Option<BackupLocks>> {
     let resolved = target.normalized_absolute();
     if resolved.try_exists()? {
         let lock = lock_policy_backup(root, target)?;

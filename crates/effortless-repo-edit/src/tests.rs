@@ -310,9 +310,7 @@ fn write_file_no_overwrite_replaces_existing_path_with_force()
     let output = root.path().join("policy/allow.toml");
     write_file(&output, "original")?;
 
-    let result = write_file_no_overwrite(&output, "replacement", true);
-
-    assert!(result.is_ok());
+    write_file_no_overwrite(&output, "replacement", true)?;
     assert_eq!(fs::read_to_string(&output)?, "replacement");
     let backup = output.with_extension("toml.bak");
     assert_eq!(fs::read(&backup)?, b"original");

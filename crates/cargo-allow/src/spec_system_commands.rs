@@ -389,6 +389,14 @@ pub(crate) fn cmd_spec_system_init(args: SpecSystemInitCommandArgs<'_>) -> Cargo
             ));
         }
     }
+    let _backup_directory = if args.force && profile.existed && !args.dry_run {
+        Some(crate::policy_config::lock_backup_directory(
+            &root,
+            &profile.held,
+        )?)
+    } else {
+        None
+    };
     let backup = if args.force && profile.existed {
         let path = profile
             .held
