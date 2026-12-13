@@ -320,7 +320,7 @@ fn worklist_policy_advisories_specialize_high_risk_policy_missing_evidence_actio
     assert!(
         item.proof_commands
             .iter()
-            .any(|command| command == "cargo-allow check --kind process --mode no-new")
+            .any(|command| command == "cargo-allow check --kind policy-exception --mode no-new")
     );
 }
 
