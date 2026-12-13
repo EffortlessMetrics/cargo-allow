@@ -652,6 +652,8 @@ fn proof_plans_preserve_argument_identity_for_hostile_paths() {
     let fixtures = [
         "src/ordinary.rs",
         "src/has space.rs",
+        "src/test%PATH%.rs",
+        "src/bang!name!.rs",
         "src/quote'and\"double.rs",
         "src/$(touch pwned).rs",
         "src/a;echo injected.rs",

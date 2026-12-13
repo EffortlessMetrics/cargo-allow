@@ -41,7 +41,6 @@ use super::{
     select_add_finding,
 };
 use crate::command_support::select_mutation_policy;
-use crate::core_command_summary::render_argv_for_display;
 use crate::plan_bindings::{
     PlanFindingBindings, compute_plan_finding_bindings_with_policy, read_bound_file,
 };
@@ -275,13 +274,12 @@ fn enrich_with_regen_hint(
     if context.include_untracked {
         args.push("--include-untracked".to_string());
     }
-    let command = render_argv_for_display("cargo-allow", &args);
-    if !command.starts_with("cargo-allow ") {
+    let Ok(command) = allow_report::try_render_argv_for_display("cargo-allow", &args) else {
         return manual_regen_hint(
             error,
             "the selected paths are not safe to paste through the platform shell",
         );
-    }
+    };
     let recorded = allow_report::sanitize_terminal_text(&plan_path.display().to_string());
     error
         .with_next_step(

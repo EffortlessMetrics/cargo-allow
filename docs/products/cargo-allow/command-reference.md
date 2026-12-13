@@ -39,6 +39,12 @@ or `cargo-allow reference --format json` for the full nested command tree.
 The [maturity table](../../status/SUPPORT_TIERS.md#command-maturity) links a
 guide for each public command.
 
+For `why`, use `--format json` and read `next.proof_plans` to keep the
+program and its arguments separate. Human suggestions target a POSIX shell
+or Windows `cmd.exe`. On Windows a path containing `%`, `!` or a double
+quote can change during command processing. In those cases the report lists
+the arguments instead of offering a command to paste.
+
 ## Keeping a recovery copy
 
 Before applying changes, save the current ledger in version control. An
