@@ -84,7 +84,7 @@ pub fn validate_product_move_ledger_at(
     Vec<MoveLedgerDiagnostic>,
     MoveLedgerReport,
 )> {
-    let text = std::fs::read_to_string(ledger_path).map_err(|error| {
+    let text = allow_core::read_text_file_capped(ledger_path).map_err(|error| {
         CargoAllowError::new(format!(
             "product move ledger unreadable at {}: {error}",
             ledger_path.display()
@@ -93,7 +93,9 @@ pub fn validate_product_move_ledger_at(
     let ledger = parse_product_move_ledger_at(Some(ledger_path), &text)?;
     let mut diagnostics = collect_structural_diagnostics(&ledger);
     diagnostics.extend(collect_root_diagnostics(root, &ledger));
-    let report = summarize_report(&ledger);
+    let mut report = summarize_report(&ledger);
+    report.dangling_parity_case_reference_count =
+        count_dangling_parity_case_references(root, &ledger);
     let validated = ValidatedProductMoveLedger {
         ledger,
         valid: diagnostics.is_empty(),
@@ -544,7 +546,7 @@ fn collect_root_diagnostics(root: &Path, ledger: &ProductMoveLedger) -> Vec<Move
 
     if is_safe_repo_relative(&ledger.projection) {
         let projection_path = root.join(&ledger.projection);
-        match std::fs::read_to_string(&projection_path) {
+        match allow_core::read_text_file_capped(&projection_path) {
             Ok(current)
                 if normalize_projection_text(&current) == render_product_move_map(ledger) => {}
             Ok(_) => diagnostics.push(diagnostic(
@@ -711,7 +713,6 @@ fn summarize_report(ledger: &ProductMoveLedger) -> MoveLedgerReport {
             .entry(entry.status.clone())
             .or_default() += 1;
     }
-    report.dangling_parity_case_reference_count = count_dangling_parity_case_references(ledger);
     report
 }
 
@@ -719,12 +720,13 @@ fn summarize_report(ledger: &ProductMoveLedger) -> MoveLedgerReport {
 /// (#3576). Registered ids come from extraction-parity.toml; the ledger's
 /// planned PARITY-UPPERCASE ids that were never registered count as
 /// dangling.
-fn count_dangling_parity_case_references(ledger: &ProductMoveLedger) -> usize {
-    let registry_text = std::fs::read_to_string(
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../policy/extraction-parity.toml"),
-    )
-    .unwrap_or_default();
+fn count_dangling_parity_case_references(root: &Path, ledger: &ProductMoveLedger) -> usize {
+    let registry = root.join("policy/extraction-parity.toml");
+    let registry_text = if registry.is_file() {
+        allow_core::read_text_file_capped(&registry).unwrap_or_default()
+    } else {
+        String::new()
+    };
     let registered: BTreeSet<String> = toml::from_str::<toml::Table>(&registry_text)
         .ok()
         .and_then(|table| {

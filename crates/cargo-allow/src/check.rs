@@ -48,6 +48,44 @@ use crate::{
 };
 use allow_inventory::{InventorySource, resolve_source_tree_root};
 
+/// These files can be read without being in the Git inventory. Reserve
+/// their names even if a failed parse or missing file prevents discovery.
+pub(crate) fn governance_authorities(root: &Path) -> [PathBuf; 5] {
+    [
+        allow_policy::product_move::PRODUCT_MOVE_LEDGER_RELATIVE_PATH,
+        allow_policy::extraction_shims::EXTRACTION_SHIM_REGISTRY_RELATIVE_PATH,
+        governance_projection::IDENTITY_PATH,
+        governance_projection::PRODUCT_LAW_PATH,
+        "policy/extraction-parity.toml",
+    ]
+    .map(|path| root.join(path))
+}
+
+/// Resolve the additional files that the guards read directly. Parsing
+/// errors belong to the check so it can still produce a diagnostic receipt
+/// at an unrelated destination. Never open a special file to plan outputs.
+pub(crate) fn direct_governance_inputs(root: &Path) -> Vec<PathBuf> {
+    let [ledger, registry, identities, law, _] = governance_authorities(root);
+    let mut paths = Vec::new();
+    if ledger.is_file()
+        && let Ok(text) = allow_core::read_text_file_capped(&ledger)
+        && let Ok(parsed) = allow_policy::product_move::parse_product_move_ledger(&text)
+        && !parsed.projection.trim().is_empty()
+        && Path::new(&parsed.projection).components().all(|component| {
+            matches!(
+                component,
+                std::path::Component::Normal(_) | std::path::Component::CurDir
+            )
+        })
+    {
+        paths.push(root.join(parsed.projection));
+    }
+    if registry.is_file() && identities.is_file() && law.is_file() {
+        paths.extend(check_extraction_shim_source_guard::shim_input_paths(root));
+    }
+    paths
+}
+
 pub(crate) fn cmd_check(args: &CheckArgs) -> CargoAllowResult<()> {
     cmd_check_with_persistent_cache(
         args,

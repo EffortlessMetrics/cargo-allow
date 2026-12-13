@@ -64,8 +64,8 @@ fn source_coupling_mode_enforced(mode: CheckMode) -> bool {
 pub(crate) fn source_coupling_diagnostics_at(
     root: &Path,
 ) -> CargoAllowResult<Vec<SourceCouplingDiagnostic>> {
-    let manifest_path = root.join("policy/product-crates-v2.toml");
-    let forbidden_path = root.join("policy/product-crates.toml");
+    let manifest_path = root.join(super::governance_projection::IDENTITY_PATH);
+    let forbidden_path = root.join(super::governance_projection::PRODUCT_LAW_PATH);
     if !manifest_path.is_file() || !forbidden_path.is_file() {
         return Ok(Vec::new());
     }

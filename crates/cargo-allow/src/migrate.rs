@@ -164,6 +164,7 @@ pub(crate) fn cmd_migrate(args: &MigrateArgs) -> CargoAllowResult<()> {
         repository_root.join(allow_policy::federation::FEDERATION_CONFIG_REL_PATH),
         repository_root.join(crate::intent_provider::DEFAULT_INTENT_DELEGATION_CONFIG),
     ];
+    protected.extend(crate::check::governance_authorities(&repository_root));
     let caller = resolve_source_tree_root(None, &cwd)?;
     if caller != repository_root {
         protected.extend(crate::policy_config::reserved_policy_paths(&caller));

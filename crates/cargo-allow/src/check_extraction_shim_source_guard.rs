@@ -16,8 +16,8 @@
 //! Shims whose old identity names an external crate (e.g. ripr) have no
 //! local source to scan and are out of scope here.
 
-use std::collections::BTreeSet;
-use std::path::Path;
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
 
 use allow_core::{CargoAllowError, CargoAllowResult};
 
@@ -122,7 +122,7 @@ pub(crate) fn scan_shim_source(
     forbidden_targets: &BTreeSet<String>,
 ) -> CargoAllowResult<Vec<ShimSourceFinding>> {
     let mut findings = Vec::new();
-    let facade_path = crate_source_dir.join(format!("{}.rs", subject.module_path));
+    let facade_path = subject.facade_path(crate_source_dir);
 
     if !facade_path.is_file() {
         // Module-style shim (a directory) or a missing path: only a missing
@@ -253,15 +253,34 @@ fn scan_manifest(
     findings
 }
 
-/// Full pass over the live tree: registry text + projection identities +
-/// dependency law feed the scan. Returns all findings across subjects.
-pub(crate) fn scan_shim_sources_at(root: &Path) -> CargoAllowResult<Vec<ShimSourceFinding>> {
+impl ShimSourceSubject {
+    fn facade_path(&self, source_dir: &Path) -> PathBuf {
+        source_dir.join(format!("{}.rs", self.module_path))
+    }
+}
+
+struct LocalShim {
+    subject: ShimSourceSubject,
+    source_dir: PathBuf,
+    manifest: PathBuf,
+}
+
+#[derive(Default)]
+struct ShimSourcePlan {
+    sources: Vec<LocalShim>,
+    forbidden: BTreeMap<String, BTreeSet<String>>,
+}
+
+// Keep scan and output preflight on a single mapping from active subjects
+// to host manifests and source paths. These may be absent from Git.
+fn shim_source_plan(root: &Path) -> CargoAllowResult<ShimSourcePlan> {
     // Outside the source checkout (install journeys, extracted candidates)
     // there is no policy tree to scan; nothing to enforce. The registry
     // gate in allow-policy behaves the same when the registry is absent.
-    let Ok(registry_text) = std::fs::read_to_string(root.join("policy/extraction-shims.toml"))
-    else {
-        return Ok(Vec::new());
+    let registry =
+        root.join(allow_policy::extraction_shims::EXTRACTION_SHIM_REGISTRY_RELATIVE_PATH);
+    let Ok(registry_text) = allow_core::read_text_file_capped(&registry) else {
+        return Ok(ShimSourcePlan::default());
     };
     let projection = crate::check::governance_projection::load_governance_projection_at(root)?;
     let workspace_crates: BTreeSet<String> = projection
@@ -269,7 +288,7 @@ pub(crate) fn scan_shim_sources_at(root: &Path) -> CargoAllowResult<Vec<ShimSour
         .iter()
         .map(|identity| identity.logical_id.clone())
         .collect();
-    let path_for: std::collections::BTreeMap<&str, &str> = projection
+    let path_for: BTreeMap<&str, &str> = projection
         .crate_identities
         .iter()
         .map(|identity| {
@@ -285,21 +304,53 @@ pub(crate) fn scan_shim_sources_at(root: &Path) -> CargoAllowResult<Vec<ShimSour
     let forbid = crate::check::governance_projection::forbidden_product_targets(&projection);
 
     let subjects = shim_source_subjects(&registry_text, &workspace_crates)?;
-    let mut findings = Vec::new();
-    for subject in &subjects {
+    let mut sources = Vec::new();
+    for subject in subjects {
         let Some(workspace_path) = path_for.get(subject.host_crate.as_str()) else {
             continue;
         };
-        let crate_source_dir = root.join(workspace_path).join("src");
-        let manifest_path = root.join(workspace_path).join("Cargo.toml");
-        let Ok(manifest_text) = std::fs::read_to_string(&manifest_path) else {
+        let host = root.join(workspace_path);
+        sources.push(LocalShim {
+            subject,
+            source_dir: host.join("src"),
+            manifest: host.join("Cargo.toml"),
+        });
+    }
+    Ok(ShimSourcePlan {
+        sources,
+        forbidden: forbid,
+    })
+}
+
+pub(super) fn shim_input_paths(root: &Path) -> impl Iterator<Item = PathBuf> {
+    shim_source_plan(root)
+        .into_iter()
+        .flat_map(|plan| plan.sources)
+        .flat_map(|source| {
+            [
+                source.manifest,
+                source.subject.facade_path(&source.source_dir),
+            ]
+        })
+}
+
+/// Full pass over the live tree: registry text + projection identities +
+/// dependency law feed the scan. Returns all findings across subjects.
+pub(crate) fn scan_shim_sources_at(root: &Path) -> CargoAllowResult<Vec<ShimSourceFinding>> {
+    let plan = shim_source_plan(root)?;
+    let mut findings = Vec::new();
+    for source in plan.sources {
+        let Ok(manifest_text) = std::fs::read_to_string(&source.manifest) else {
             continue;
         };
         let empty = BTreeSet::new();
-        let forbidden = forbid.get(subject.host_crate.as_str()).unwrap_or(&empty);
+        let forbidden = plan
+            .forbidden
+            .get(source.subject.host_crate.as_str())
+            .unwrap_or(&empty);
         findings.extend(scan_shim_source(
-            subject,
-            &crate_source_dir,
+            &source.subject,
+            &source.source_dir,
             &manifest_text,
             forbidden,
         )?);

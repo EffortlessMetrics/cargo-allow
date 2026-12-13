@@ -1294,3 +1294,165 @@ fn missing_output_case_aliases_stop_before_the_first_write()
     remove_temp_root(root);
     Ok(())
 }
+
+fn governance_check(
+    root: &std::path::Path,
+    flag: &str,
+    path: &str,
+) -> std::io::Result<std::process::Output> {
+    isolated_command(cargo_allow_command(), root)
+        .args(["check", "--mode", "no-new", flag, path])
+        .output()
+}
+
+fn isolated_command(mut command: Command, root: &std::path::Path) -> Command {
+    for key in [
+        "GIT_DIR",
+        "GIT_INDEX_FILE",
+        "GIT_WORK_TREE",
+        "GIT_COMMON_DIR",
+        "GIT_OBJECT_DIRECTORY",
+        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    ] {
+        command.env_remove(key);
+    }
+    command.current_dir(root);
+    command
+}
+
+fn governance_checkout(label: &str) -> std::io::Result<PathBuf> {
+    let root = temp_root(label);
+    write_minimal_policy(&root);
+    fs::write(root.join("lib.rs"), "fn f() {}\n")?;
+    for args in [["init", "-q"], ["add", "lib.rs"]] {
+        let git = isolated_command(Command::new("git"), &root)
+            .args(args)
+            .output()?;
+        assert!(git.status.success(), "{git:?}");
+    }
+    Ok(root)
+}
+
+fn protected_governance_file(root: &std::path::Path, name: &str) -> std::io::Result<()> {
+    let before = fs::read(root.join(name))?;
+    for flag in ["--receipt", "--output"] {
+        let result = governance_check(root, flag, name)?;
+        assert_eq!(fs::read(root.join(name))?, before, "{flag} {name}");
+        assert_eq!(result.status.code(), Some(2), "{flag} {name}: {result:?}");
+        assert!(
+            String::from_utf8_lossy(&result.stderr).contains("command input"),
+            "{result:?}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn malformed_untracked_governance_files_survive_error_receipts()
+-> Result<(), Box<dyn std::error::Error>> {
+    for (name, diagnostic) in [
+        (
+            "policy/product-move-ledger.toml",
+            "failed to parse product move ledger",
+        ),
+        (
+            "policy/extraction-shims.toml",
+            "failed to parse extraction shim registry",
+        ),
+        ("policy/product-crates-v2.toml", "governance identity parse"),
+        ("policy/product-crates.toml", "governance law parse"),
+    ] {
+        let root = governance_checkout("untracked-governance")?;
+        let absent = governance_check(&root, "--receipt", name)?;
+        assert_eq!(absent.status.code(), Some(2), "{name}: {absent:?}");
+        assert!(!root.join(name).exists());
+        fs::write(root.join("policy/product-crates-v2.toml"), "")?;
+        fs::write(root.join("policy/product-crates.toml"), "")?;
+        fs::write(root.join(name), "malformed = !\n")?;
+        let result = governance_check(&root, "--receipt", "target/err.json")?;
+        assert_eq!(result.status.code(), Some(1), "{name}: {result:?}");
+        let receipt = fs::read_to_string(root.join("target/err.json"))?;
+        assert!(
+            receipt.contains(diagnostic) && receipt.contains(r#""status": "error""#),
+            "{name}: {receipt}"
+        );
+        protected_governance_file(&root, name)?;
+        remove_temp_root(root);
+    }
+    Ok(())
+}
+
+#[test]
+fn untracked_governance_projections_and_active_shim_inputs_are_reserved()
+-> Result<(), Box<dyn std::error::Error>> {
+    let root = governance_checkout("untracked-projection")?;
+    fs::write(
+        root.join("policy/product-move-ledger.toml"),
+        r#"
+schema_id = "cargo-allow.three-product-move-ledger.v1"
+schema_version = 1
+ledger_id = "sample"
+controlling_issue = 1
+owner_issue = 1
+topology_issue = 1
+architecture_issue = 1
+package_issue = 1
+parity_issue = 1
+shim_issue = 1
+linked_plan = "sample"
+linked_adr = "sample"
+projection = "custom/map.md"
+plan = "sample"
+claim_boundary = "sample"
+[discovery]
+"#,
+    )?;
+    fs::create_dir(root.join("custom"))?;
+    fs::write(root.join("custom/map.md"), "preserve the projection")?;
+    protected_governance_file(&root, "custom/map.md")?;
+    fs::write(
+        root.join("policy/extraction-parity.toml"),
+        "[[case]]\nid = \"compat\"\n",
+    )?;
+    protected_governance_file(&root, "policy/extraction-parity.toml")?;
+    fs::write(root.join("policy/product-crates.toml"), "")?;
+    fs::write(
+        root.join("policy/product-crates-v2.toml"),
+        r#"
+[[crate_identity]]
+logical_id = "sample"
+workspace_path = "work/host"
+cargo_package_name = "host"
+rust_library_name = "host"
+product_or_shared_owner = "sample"
+"#,
+    )?;
+    fs::write(
+        root.join("policy/extraction-shims.toml"),
+        r#"
+[[shim]]
+id = "compat"
+old_identity = "sample::facade"
+new_identity = "owner::facade"
+status = "active"
+"#,
+    )?;
+    fs::create_dir_all(root.join("work/host/src"))?;
+    fs::write(
+        root.join("work/host/Cargo.toml"),
+        "[package]\nname = \"host\"\n",
+    )?;
+    fs::write(
+        root.join("work/host/src/facade.rs"),
+        "pub use owner::facade;\n",
+    )?;
+    for name in ["work/host/Cargo.toml", "work/host/src/facade.rs"] {
+        protected_governance_file(&root, name)?;
+    }
+    // Even a failed check should retain an error receipt at a distinct path.
+    let result = governance_check(&root, "--receipt", "work/host/src/facade.rs.json")?;
+    assert_eq!(result.status.code(), Some(1), "{result:?}");
+    assert!(root.join("work/host/src/facade.rs.json").is_file());
+    remove_temp_root(root);
+    Ok(())
+}

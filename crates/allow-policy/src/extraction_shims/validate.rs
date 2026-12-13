@@ -233,7 +233,7 @@ pub fn validate_extraction_shim_registry_at(
     registry_path: &Path,
     move_ledger_path: &Path,
 ) -> CargoAllowResult<(ExtractionShimRegistry, Vec<ShimDiagnostic>, ShimReport)> {
-    let registry_text = std::fs::read_to_string(registry_path).map_err(|err| {
+    let registry_text = allow_core::read_text_file_capped(registry_path).map_err(|err| {
         allow_core::CargoAllowError::new(format!(
             "shim registry unreadable at {}: {err}",
             registry_path.display()
@@ -241,7 +241,7 @@ pub fn validate_extraction_shim_registry_at(
     })?;
     let registry = parse_extraction_shim_registry_at(Some(registry_path), &registry_text)?;
 
-    let ledger_text = std::fs::read_to_string(move_ledger_path).map_err(|err| {
+    let ledger_text = allow_core::read_text_file_capped(move_ledger_path).map_err(|err| {
         allow_core::CargoAllowError::new(format!(
             "move ledger unreadable at {}: {err}",
             move_ledger_path.display()

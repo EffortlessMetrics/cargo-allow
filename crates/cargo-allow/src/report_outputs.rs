@@ -232,6 +232,7 @@ fn reject_inventory_inputs(
     let workflow_paths = allow_files::workflow_input_paths(root)?;
     for input in std::iter::once(root.join(".gitattributes"))
         .chain(workflow_paths.iter().map(|path| root.join(path)))
+        .chain(crate::check::direct_governance_inputs(root))
     {
         for dest in outputs {
             reject_input_collision(root, dest.flag, dest.target.normalized_absolute(), &input)?;

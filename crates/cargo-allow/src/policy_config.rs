@@ -340,6 +340,7 @@ pub(crate) fn reserved_policy_paths(root: &Path) -> impl Iterator<Item = PathBuf
         .chain(config_path(root, None))
         .chain(registered_ledger_paths(root))
         .flat_map(policy_and_backups)
+        .chain(crate::check::governance_authorities(root))
         .chain([
             root.join("Cargo.toml"),
             root.join(allow_policy::federation::FEDERATION_CONFIG_REL_PATH),

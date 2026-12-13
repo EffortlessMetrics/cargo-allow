@@ -16,6 +16,9 @@ use std::path::Path;
 use allow_core::{CargoAllowError, CargoAllowResult};
 use serde::Deserialize;
 
+pub(crate) const IDENTITY_PATH: &str = "policy/product-crates-v2.toml";
+pub(crate) const PRODUCT_LAW_PATH: &str = "policy/product-crates.toml";
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct CrateIdentityProjection {
     pub logical_id: String,
@@ -64,12 +67,12 @@ pub(crate) fn load_governance_projection_at(root: &Path) -> CargoAllowResult<Gov
         forbid_product_dependencies: Vec<String>,
     }
 
-    let identity_text = std::fs::read_to_string(root.join("policy/product-crates-v2.toml"))
-        .map_err(|error| {
+    let identity_text =
+        allow_core::read_text_file_capped(&root.join(IDENTITY_PATH)).map_err(|error| {
             CargoAllowError::new(format!("governance identity authority unreadable: {error}"))
         })?;
     let products_text =
-        std::fs::read_to_string(root.join("policy/product-crates.toml")).map_err(|error| {
+        allow_core::read_text_file_capped(&root.join(PRODUCT_LAW_PATH)).map_err(|error| {
             CargoAllowError::new(format!("governance law authority unreadable: {error}"))
         })?;
 

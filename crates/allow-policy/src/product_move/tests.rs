@@ -243,13 +243,15 @@ fn snapshot_move_rows_retired_after_the_cutover() -> Result<(), String> {
 
 #[test]
 fn explicit_root_validation_detects_unledgered_selected_source() -> Result<(), String> {
+    let unique = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(|error| error.to_string())?
+        .as_nanos();
     let root = std::env::temp_dir().join(format!(
-        "cargo-allow-product-move-unledgered-{}",
+        "cargo-allow-product-move-unledgered-{}-{unique}",
         std::process::id()
     ));
-    if root.exists() {
-        std::fs::remove_dir_all(&root).map_err(|error| format!("clean temp root: {error}"))?;
-    }
+    std::fs::create_dir(&root).map_err(|error| format!("create temp root: {error}"))?;
     std::fs::create_dir_all(root.join("crates/cargo-allow/src"))
         .map_err(|error| format!("create temp source root: {error}"))?;
     std::fs::create_dir_all(root.join("policy"))
@@ -300,7 +302,7 @@ target_module = "tests"
 disposition = "RemainCargoAllowCore"
 compatibility_strategy = "NoCompatibilityMove"
 schema_producer_impact = "none"
-parity_case_ids = []
+parity_case_ids = ["fixture-only"]
 cutover_stage = "ArchitectureInventory"
 expected_cutover_receipt = "CUTOVER-ARCHITECTURE-INVENTORY"
 old_path_reachability_disposition = "TestFixtureOnly"
@@ -327,8 +329,19 @@ deletion_output = "none"
     .map_err(|error| format!("write temp projection: {error}"))?;
     let ledger_path = root.join("policy/product-move-ledger.toml");
     std::fs::write(&ledger_path, text).map_err(|error| format!("write temp ledger: {error}"))?;
-    let (_, diagnostics, _) = validate_product_move_ledger_at(&root, &ledger_path)
+    let (_, diagnostics, before) = validate_product_move_ledger_at(&root, &ledger_path)
         .map_err(|error| format!("validate temp ledger: {error}"))?;
+    assert_eq!(before.dangling_parity_case_reference_count, 1);
+    // The same binary must read the selected checkout, even when its
+    // build tree has a different registry or no longer exists.
+    std::fs::write(
+        root.join("policy/extraction-parity.toml"),
+        "[[case]]\nid = \"fixture-only\"\n",
+    )
+    .map_err(|error| format!("write temp case registry: {error}"))?;
+    let (_, _, after) = validate_product_move_ledger_at(&root, &ledger_path)
+        .map_err(|error| format!("revalidate temp ledger: {error}"))?;
+    assert_eq!(after.dangling_parity_case_reference_count, 0);
     assert!(diagnostics.iter().any(|diagnostic| {
         diagnostic.kind == MoveLedgerDiagnosticKind::UnledgeredSelectedSource
     }));
