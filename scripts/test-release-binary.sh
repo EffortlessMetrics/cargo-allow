@@ -95,6 +95,8 @@ reject_before_execution "${invalid}"
 cp "${archive}.sha256" "${invalid}.sha256"
 for input in "${invalid}" "${invalid}.sha256" "${invalid}.executable.sha256"; do
   reject_before_execution --receipt "${input}" "${invalid}"
+  reject_before_execution --receipt "${work}/invalid/missing/../${input##*/}" "${invalid}"
+  [[ ! -e "${work}/invalid/missing" ]]
   cmp "${input}" "${output}/${input##*/}"
 done
 ln -s "${archive}.sha256" "${work}/linked-receipt"

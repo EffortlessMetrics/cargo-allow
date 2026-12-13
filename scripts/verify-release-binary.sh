@@ -97,8 +97,13 @@ def checksum(path, name):
 
 
 def validate_paths():
+    # A missing parent can hide an alias until mkdir makes e.g.
+    # 'missing/../archive.tar.gz' traversable. Compare future destinations
+    # as well as the inodes of paths that already exist.
+    destination = receipt.resolve(strict=False)
     for path in inputs:
         require(path.is_file() and not path.is_symlink(), f"expected regular input file: {path}")
+        require(destination != path.resolve(strict=True), "receipt would replace a verification input")
     require(not receipt.is_symlink(), "receipt cannot be a symlink")
     if receipt.exists():
         require(receipt.is_file() and receipt.stat().st_nlink == 1 and
@@ -189,6 +194,7 @@ receipt.parent.mkdir(parents=True, exist_ok=True)
 with tempfile.TemporaryDirectory(dir=receipt.parent) as staging:
     pending = Path(staging) / "receipt.json"
     pending.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    require(validate_paths() == (archive_sha256, executable_sha256), "verification inputs changed")
     pending.replace(receipt)
 PY
 
