@@ -43,13 +43,36 @@ pub(crate) fn policy_and_backups(path: PathBuf) -> impl Iterator<Item = PathBuf>
     backup_paths(&path, &resolved).chain([path])
 }
 
+/// Two different policy names can share the same .toml.bak sibling. Hold
+/// its lock through the write, including when init explicitly rotates it.
+pub(crate) fn lock_policy_backup(
+    root: &Path,
+    target: &effortless_repo_edit::MutationTarget,
+) -> CargoAllowResult<crate::mutation_lock::MutationLock> {
+    let path = target.normalized_absolute().with_extension("toml.bak");
+    let backup = policy_mutation_target(&path, root)?;
+    if path.is_symlink() || backup.target_fingerprint() == target.target_fingerprint() {
+        return Err(CargoAllowError::with_kind(
+            CargoAllowErrorKind::Usage,
+            format!("backup {} aliases another target", path.display()),
+        ));
+    }
+    let lock = crate::mutation_lock::MutationLock::acquire_for_target(&backup)
+        .map_err(crate::extraction_repo_edit_runtime::map_repo_edit_error)?;
+    effortless_repo_edit::assert_target_matches_held(&backup, &path, root)
+        .map_err(crate::extraction_repo_edit_runtime::map_repo_edit_error)?;
+    Ok(lock)
+}
+
 /// Called under the primary writer lock for a separate --write candidate.
-pub(crate) fn require_fresh_backup(
+pub(crate) fn reserve_fresh_backup(
+    root: &Path,
     path: &Path,
     target: &effortless_repo_edit::MutationTarget,
-) -> CargoAllowResult<()> {
+) -> CargoAllowResult<Option<crate::mutation_lock::MutationLock>> {
     let resolved = target.normalized_absolute();
     if resolved.try_exists()? {
+        let lock = lock_policy_backup(root, target)?;
         for backup in backup_paths(path, resolved) {
             if backup.try_exists()? || backup.is_symlink() {
                 return Err(CargoAllowError::with_kind(
@@ -61,8 +84,9 @@ pub(crate) fn require_fresh_backup(
                 ));
             }
         }
+        return Ok(Some(lock));
     }
-    Ok(())
+    Ok(None)
 }
 
 /// Centralized "no policy config found" error constructor (#2824).

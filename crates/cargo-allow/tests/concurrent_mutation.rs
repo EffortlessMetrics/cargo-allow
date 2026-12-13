@@ -61,6 +61,55 @@ fn concurrent_forced_writes_preserve_the_original_recovery_copy()
     Ok(())
 }
 
+#[test]
+fn distinct_candidates_cannot_claim_the_same_backup() -> Result<(), Box<dyn std::error::Error>> {
+    let root = tracked_fixture()?;
+    // Leave enough input to exercise concurrent line-ending detection.
+    let a = (root.path().join("out.toml"), "# alpha\n".repeat(65_536));
+    let b = (root.path().join("out.cfg"), "# bravo\n".repeat(65_536));
+    for (path, data) in [&a, &b] {
+        fs::write(path, data)?;
+    }
+    let force = |path: &Path| {
+        add_command(&root, "src/a.rs")
+            .arg("--write")
+            .arg(path)
+            .arg("--force")
+            .spawn()
+    };
+    let first = force(&a.0)?;
+    let second = force(&b.0)?;
+    let first = first.wait_with_output()?;
+    let second = second.wait_with_output()?;
+    let ((winner, original), (other, untouched), rejected) =
+        match (first.status.code(), second.status.code()) {
+            (Some(0), Some(2)) => (a, b, second),
+            (Some(2), Some(0)) => (b, a, first),
+            statuses => return Err(format!("unexpected candidate results {statuses:?}").into()),
+        };
+    let message = String::from_utf8_lossy(&rejected.stderr);
+    if !message.contains("backup") || !message.contains("already exists") {
+        return Err(format!("unexpected refusal: {message}").into());
+    }
+    if fs::read_to_string(winner.with_extension("toml.bak"))? != original
+        || fs::read_to_string(other)? != untouched
+        || !fs::read_to_string(winner)?.contains("glob = \"src/a.rs\"")
+    {
+        return Err("candidate replacement or recovery bytes did not match the winner".into());
+    }
+    Ok(())
+}
+
+#[test]
+fn identical_labels_reserve_disjoint_roots() -> Result<(), Box<dyn std::error::Error>> {
+    let first = TempRoot::new("duplicate")?;
+    let second = TempRoot::new("duplicate")?;
+    assert_ne!(first.path(), second.path());
+    drop(second);
+    assert!(first.path().is_dir());
+    Ok(())
+}
+
 fn tracked_fixture() -> Result<TempRoot, Box<dyn std::error::Error>> {
     let root = TempRoot::new("concurrent-add")?;
     fs::create_dir_all(root.path().join("src"))?;
@@ -164,16 +213,21 @@ struct TempRoot {
 }
 
 impl TempRoot {
-    fn new(label: &str) -> Result<Self, Box<dyn std::error::Error>> {
-        let unique = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)?
-            .as_nanos();
-        let path = std::env::temp_dir().join(format!(
-            "cargo-allow-{label}-{}-{unique}",
-            std::process::id()
-        ));
-        fs::create_dir_all(&path)?;
-        Ok(Self { path })
+    fn new(label: &str) -> std::io::Result<Self> {
+        // Concurrent tests can share a clock tick. Only remove a root we created.
+        let parent = std::env::temp_dir();
+        for slot in 0..128 {
+            let path = parent.join(format!("cargo-allow-{label}-{}-{slot}", std::process::id()));
+            match fs::create_dir(&path) {
+                Ok(()) => return Ok(Self { path }),
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(error) => return Err(error),
+            }
+        }
+        Err(std::io::Error::new(
+            std::io::ErrorKind::AlreadyExists,
+            "no free concurrent mutation fixture directory",
+        ))
     }
 
     fn path(&self) -> &Path {

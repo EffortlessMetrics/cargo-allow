@@ -60,6 +60,25 @@ receipts separate. Repeat the [upgrade and rollback journey](../how-to/upgrade-a
 using the published baseline and exact candidate packages. Check the
 restored policy and its gate result as well as the binary version.
 
+### Concurrent policy edits and recovery
+
+Stop older writers before upgrading or rolling back. Concurrent candidate
+commands must share a temporary directory so they see the same locks.
+Keep the [lock directory](../../crates/effortless-repo-edit/README.md#concurrent-edits-and-recovery)
+intact while commands are running.
+
+Verify the installed dependency set with two simultaneous `add --update`
+commands on different findings. Both entries must survive. Then force two
+candidate writes to existing files named `out.toml` and `out.cfg` in one
+disposable directory. Both derive `out.toml.bak`. Exactly one write should
+succeed. The backup must contain the original bytes of the replaced file
+and the other destination must retain its original contents.
+
+If replacement fails after saving a backup, preserve both files separately.
+Compare the primary with the intended change and the backup with the original
+before restoring or retrying. Ordinary `init --force` can rotate an earlier
+backup. A successful backup alone does not establish a successful edit.
+
 ## Checking the packaged locks
 
 Run the read-only preflight on the exact candidate with no registry
@@ -86,8 +105,10 @@ packaged local copies. Keep the two results separate.
 
 Before refreezing, reconcile the supplier versions, public checksums,
 dependency requirements and packaged locks. Repeat the locked install with
-the exact public prerequisites and rerun upgrade and rollback. Changing
-an archived lock by hand invalidates the package evidence.
+the exact public prerequisites and rerun upgrade and rollback. Include the
+[concurrent policy checks](#concurrent-policy-edits-and-recovery) because an
+earlier supplier archive may compile yet lack the lock and backup repairs.
+Changing an archived lock by hand invalidates the package evidence.
 [Supplier inspection](https://github.com/EffortlessMetrics/cargo-allow/pull/4862)
 can establish the bytes of a proposed successor. Publication and product
 qualification each need their own evidence.

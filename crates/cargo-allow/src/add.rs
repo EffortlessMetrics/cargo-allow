@@ -574,9 +574,11 @@ pub(crate) fn cmd_add(args: &AddArgs) -> CargoAllowResult<()> {
                 "internal error: add mutation target was not resolved",
             )
         })?;
-        if args.force {
-            crate::policy_config::require_fresh_backup(absolute_target, held)?;
-        }
+        let _backup_lock = if args.force {
+            crate::policy_config::reserve_fresh_backup(&mutation_root, absolute_target, held)?
+        } else {
+            None
+        };
         let mode = if args.force {
             SingleTargetApplyMode::ReplaceWithBackup
         } else {

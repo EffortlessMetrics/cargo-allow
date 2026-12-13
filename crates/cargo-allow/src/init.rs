@@ -110,6 +110,11 @@ pub(crate) fn cmd_init(args: &InitArgs) -> CargoAllowResult<()> {
             ),
         ));
     }
+    let _backup_lock = if path_existed && args.force {
+        Some(crate::policy_config::lock_policy_backup(&root, &resolved)?)
+    } else {
+        None
+    };
     // #4714: Reject a known-invalid common summary destination before the
     // first policy or backup write. Retain the writer's final validation;
     // this is a preflight, not a promise of two-file atomicity.
