@@ -205,6 +205,7 @@ fn worklist_items_report_local_evidence_outside_source_tree_inventory() {
     let source_tree_files = BTreeSet::new();
 
     let items = work_items_from_evidence_diagnostics_with_source_tree_files(
+        Some(&Default::default()),
         &root,
         &cfg,
         1,

@@ -15,6 +15,7 @@ pub(super) struct ExplainReferenceAttention {
 }
 
 pub(super) fn explain_next_steps(
+    scope: Option<&crate::command_support::QueryScope>,
     entry: &AllowEntry,
     findings: &[Finding],
     outcomes: &[MatchOutcome],
@@ -47,10 +48,16 @@ pub(super) fn explain_next_steps(
         }
         return (
             suggested_actions.into_iter().take(2).collect(),
-            worklist::proof_commands(&kind, finding, Some(entry))
-                .into_iter()
-                .take(EXPLAIN_PROOF_COMMAND_LIMIT)
-                .collect(),
+            worklist::proof_commands_for_status(
+                scope,
+                &kind,
+                finding,
+                Some(entry),
+                Some(outcome.status),
+            )
+            .into_iter()
+            .take(EXPLAIN_PROOF_COMMAND_LIMIT)
+            .collect(),
         );
     }
     if references.has_evidence_outside_default_inventory {
@@ -63,7 +70,7 @@ pub(super) fn explain_next_steps(
                 "or rerun with --include-untracked when intentionally reviewing local receipt artifacts"
                     .to_string(),
             ],
-            untracked_proof_commands(entry, finding, kind),
+            worklist::untracked_proof_commands(scope, entry, finding, kind),
         );
     }
     if references.has_link_outside_default_inventory {
@@ -76,7 +83,7 @@ pub(super) fn explain_next_steps(
                 "or rerun with --include-untracked when intentionally reviewing local traceability files"
                     .to_string(),
             ],
-            untracked_proof_commands(entry, finding, kind),
+            worklist::untracked_proof_commands(scope, entry, finding, kind),
         );
     }
     if references.has_broken_evidence {
@@ -87,7 +94,7 @@ pub(super) fn explain_next_steps(
                 .into_iter()
                 .take(2)
                 .collect(),
-            worklist::proof_commands(kind, finding, Some(entry))
+            worklist::proof_commands(scope, kind, finding, Some(entry))
                 .into_iter()
                 .take(EXPLAIN_PROOF_COMMAND_LIMIT)
                 .collect(),
@@ -101,7 +108,7 @@ pub(super) fn explain_next_steps(
                 .into_iter()
                 .take(2)
                 .collect(),
-            worklist::proof_commands(kind, finding, Some(entry))
+            worklist::proof_commands(scope, kind, finding, Some(entry))
                 .into_iter()
                 .take(EXPLAIN_PROOF_COMMAND_LIMIT)
                 .collect(),
@@ -115,7 +122,7 @@ pub(super) fn explain_next_steps(
                 .into_iter()
                 .take(2)
                 .collect(),
-            worklist::proof_commands(kind, finding, Some(entry))
+            worklist::proof_commands(scope, kind, finding, Some(entry))
                 .into_iter()
                 .take(EXPLAIN_PROOF_COMMAND_LIMIT)
                 .collect(),
@@ -129,7 +136,7 @@ pub(super) fn explain_next_steps(
                 .into_iter()
                 .take(2)
                 .collect(),
-            worklist::proof_commands(kind, finding, Some(entry))
+            worklist::proof_commands(scope, kind, finding, Some(entry))
                 .into_iter()
                 .take(EXPLAIN_PROOF_COMMAND_LIMIT)
                 .collect(),
@@ -165,7 +172,7 @@ pub(super) fn explain_next_steps(
                 .into_iter()
                 .take(2)
                 .collect(),
-            worklist::proof_commands(kind, finding, Some(entry))
+            worklist::proof_commands(scope, kind, finding, Some(entry))
                 .into_iter()
                 .take(EXPLAIN_PROOF_COMMAND_LIMIT)
                 .collect(),
@@ -179,7 +186,7 @@ pub(super) fn explain_next_steps(
                 .into_iter()
                 .take(2)
                 .collect(),
-            worklist::proof_commands(kind, finding, Some(entry))
+            worklist::proof_commands(scope, kind, finding, Some(entry))
                 .into_iter()
                 .take(EXPLAIN_PROOF_COMMAND_LIMIT)
                 .collect(),
@@ -197,32 +204,13 @@ pub(super) fn explain_next_steps(
                 .into_iter()
                 .take(2)
                 .collect(),
-            worklist::proof_commands(kind, finding, Some(entry))
+            worklist::proof_commands(scope, kind, finding, Some(entry))
                 .into_iter()
                 .take(EXPLAIN_PROOF_COMMAND_LIMIT)
                 .collect(),
         );
     }
     (Vec::new(), Vec::new())
-}
-
-fn untracked_proof_commands(
-    entry: &AllowEntry,
-    finding: Option<&Finding>,
-    kind: &str,
-) -> Vec<String> {
-    let mut commands = vec![
-        format!("cargo-allow explain {}", entry.id),
-        format!("cargo-allow explain {} --include-untracked", entry.id),
-        format!("cargo-allow worklist --allow-id {} --format json", entry.id),
-        "cargo-allow check --include-untracked --mode no-new".to_string(),
-    ];
-    for command in worklist::proof_commands(kind, finding, Some(entry)) {
-        if !commands.iter().any(|existing| existing == &command) {
-            commands.push(command);
-        }
-    }
-    commands
 }
 
 #[cfg(test)]
@@ -251,6 +239,7 @@ mod tests {
         };
 
         let (actions, proofs) = explain_next_steps(
+            Some(&Default::default()),
             &entry,
             std::slice::from_ref(&finding),
             &[outcome],
@@ -318,6 +307,7 @@ mod tests {
         let mut baseline_entry = test_entry("allow-baseline", FindingKind::Panic);
         baseline_entry.classification = "baseline_debt".to_string();
         let (actions, proofs) = explain_next_steps(
+            Some(&Default::default()),
             &baseline_entry,
             &[],
             &[],
@@ -331,6 +321,7 @@ mod tests {
 
         let missing_evidence_entry = test_entry("allow-missing-evidence", FindingKind::Unsafe);
         let (actions, proofs) = explain_next_steps(
+            Some(&Default::default()),
             &missing_evidence_entry,
             &[],
             &[],
@@ -349,8 +340,13 @@ mod tests {
         entry.evidence = vec!["test:existing-proof".to_string()];
         entry.lifecycle.expires = Some("2020-01-01".to_string());
 
-        let (actions, proofs) =
-            explain_next_steps(&entry, &[], &[], ExplainReferenceAttention::default());
+        let (actions, proofs) = explain_next_steps(
+            Some(&Default::default()),
+            &entry,
+            &[],
+            &[],
+            ExplainReferenceAttention::default(),
+        );
 
         assert!(
             !actions.is_empty(),
@@ -371,8 +367,13 @@ mod tests {
         entry.evidence = vec!["test:existing-proof".to_string()];
         entry.lifecycle.review_after = Some("2020-01-01".to_string());
 
-        let (actions, proofs) =
-            explain_next_steps(&entry, &[], &[], ExplainReferenceAttention::default());
+        let (actions, proofs) = explain_next_steps(
+            Some(&Default::default()),
+            &entry,
+            &[],
+            &[],
+            ExplainReferenceAttention::default(),
+        );
 
         assert!(
             !actions.is_empty(),
@@ -394,8 +395,13 @@ mod tests {
         entry.lifecycle.expires = Some("2099-12-31".to_string());
         entry.lifecycle.review_after = Some("2099-12-31".to_string());
 
-        let (actions, _proofs) =
-            explain_next_steps(&entry, &[], &[], ExplainReferenceAttention::default());
+        let (actions, _proofs) = explain_next_steps(
+            Some(&Default::default()),
+            &entry,
+            &[],
+            &[],
+            ExplainReferenceAttention::default(),
+        );
 
         assert!(
             actions.is_empty(),
@@ -413,7 +419,12 @@ mod tests {
             "tracked_file",
         );
 
-        let commands = untracked_proof_commands(&entry, Some(&finding), "broken_evidence_link");
+        let commands = worklist::untracked_proof_commands(
+            Some(&Default::default()),
+            &entry,
+            Some(&finding),
+            "broken_evidence_link",
+        );
 
         assert_eq!(
             commands[..4],
@@ -451,7 +462,13 @@ mod tests {
             "method_call",
         );
 
-        let (actions, proofs) = explain_next_steps(&entry, &[finding], &[], references);
+        let (actions, proofs) = explain_next_steps(
+            Some(&Default::default()),
+            &entry,
+            &[finding],
+            &[],
+            references,
+        );
 
         assert_eq!(actions.first().map(String::as_str), Some(expected_action));
         assert!(proofs.contains(&expected_proof_command.to_string()));

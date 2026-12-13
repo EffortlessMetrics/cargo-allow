@@ -29,6 +29,7 @@ fn explain_entry_json_records_context_and_live_status() {
         &entry,
         &[finding],
         ExplainContext {
+            scope: Some(&Default::default()),
             inventory: allow_report::InventoryContext::source_syntax(
                 "git_tracked",
                 Some("H:/Code/Rust/cargo-allow"),
@@ -141,6 +142,7 @@ fn explain_entry_json_records_link_reference_diagnostics() {
         &entry,
         std::slice::from_ref(&finding),
         ExplainContext {
+            scope: Some(&Default::default()),
             inventory: allow_report::InventoryContext::source_syntax(
                 "filesystem_fallback",
                 Some("fixtures/source-snapshot"),
@@ -230,6 +232,7 @@ fn explain_entry_json_records_allow_id_proof_command_for_attention_items() {
         &entry,
         &[finding],
         ExplainContext {
+            scope: Some(&Default::default()),
             inventory: allow_report::InventoryContext::source_syntax(
                 "filesystem_fallback",
                 Some("fixtures/source-snapshot"),
@@ -277,6 +280,7 @@ fn explain_entry_json_routes_broken_evidence_to_repair_queue() {
         &entry,
         std::slice::from_ref(&finding),
         ExplainContext {
+            scope: Some(&Default::default()),
             inventory: allow_report::InventoryContext::source_syntax(
                 "filesystem_fallback",
                 Some("fixtures/source-snapshot"),

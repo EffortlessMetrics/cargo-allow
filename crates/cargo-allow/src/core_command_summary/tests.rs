@@ -1085,7 +1085,11 @@ fn doctor_facts() -> DoctorSummaryFactsV1 {
             "local-repository:sha256:v1:test",
             "worktree:git_tracked:current-unpinned",
         ),
-        root_path: "F:/fixture-root".to_string(),
+        scope: crate::command_support::QueryScope::new(
+            std::path::Path::new("F:/fixture-root"),
+            None,
+            false,
+        ),
         completeness: CompletenessV1::Complete,
         coverage_limitation: None,
         config_present: true,

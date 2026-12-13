@@ -64,6 +64,7 @@ impl EvidenceReportSummary {
 }
 
 pub(crate) struct ReportRenderArgs<'a> {
+    pub(crate) scope: Option<crate::command_support::QueryScope>,
     pub(crate) command: &'a str,
     pub(crate) format: OutputFormat,
     pub(crate) baseline_debt_entries: usize,
@@ -451,6 +452,7 @@ mod tests {
         for (format, file_name, marker) in cases {
             let output = root.join(file_name);
             print_report(ReportRenderArgs {
+                scope: crate::command_support::QueryScope::new(&root, None, false),
                 command: "audit",
                 format,
                 baseline_debt_entries: 0,

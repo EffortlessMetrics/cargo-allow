@@ -332,6 +332,7 @@ fn explain_summary_reuses_the_rendered_status() -> Result<(), String> {
         &outcomes,
         None,
         ExplainContext {
+            scope: Some(&Default::default()),
             inventory: source_context.inventory(),
             as_of: EXPLAIN_TEST_AS_OF,
         },
@@ -431,6 +432,7 @@ fn explain_surfaces_agree_with_their_own_as_of_snapshot() -> Result<(), String> 
                 &outcomes,
                 None,
                 ExplainContext {
+                    scope: Some(&Default::default()),
                     inventory: source_context.inventory(),
                     as_of,
                 },
@@ -864,6 +866,7 @@ fn explain_preserves_all_competitors_after_an_occurrence_limit_failure() -> Resu
         entry,
         &findings,
         ExplainContext {
+            scope: Some(&Default::default()),
             inventory: allow_report::InventoryContext::default(),
             as_of: EXPLAIN_TEST_AS_OF,
         },

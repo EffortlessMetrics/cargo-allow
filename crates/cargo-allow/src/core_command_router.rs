@@ -297,6 +297,7 @@ fn write_summary_artifact_with_config(
 /// Already-evaluated facts shared by live report projection and retained readback.
 /// This boundary does not contain findings to rescan or policy to reevaluate.
 pub(crate) struct ReportSummaryFacts<'a> {
+    pub(crate) scope: Option<&'a crate::command_support::QueryScope>,
     pub(crate) command: &'a str,
     pub(crate) root: &'a Path,
     pub(crate) inventory_facts: crate::InventoryFacts,
@@ -311,6 +312,7 @@ pub(crate) struct ReportSummaryFacts<'a> {
 
 fn build_report_summary(args: &ReportRenderArgs<'_>) -> CargoAllowResult<CoreCommandSummaryV1> {
     build_report_summary_from_facts(ReportSummaryFacts {
+        scope: args.scope.as_ref(),
         command: args.command,
         root: args.root,
         inventory_facts: args.inventory_facts,
@@ -366,63 +368,47 @@ pub(crate) fn build_report_summary_from_facts(
         )
     };
 
-    let root_path = allow_report::source_tree_path_text(facts.root);
     let primary_action = if completeness != CompletenessV1::Complete {
-        Some(
+        facts.scope.map(|scope| {
             CoreCommandActionV1::command(
                 format!("{}.diagnose_coverage", facts.command),
                 "Diagnose coverage",
                 "cargo-allow",
-                crate::core_command_summary::rooted_command_args(
-                    &root_path,
-                    &["doctor".to_string()],
-                ),
+                scope.command_args(&["doctor"]),
             )
             .with_contract(
                 "coverage limitations must be diagnosed before a clean result is possible",
                 "the selected inventory, scanner, policy, and support limitations are explained",
                 "doctor remains read-only and does not repair or authorize exceptions",
-            ),
-        )
+            )
+        })
     } else if advisory_count > 0 || facts.failed {
-        Some(
+        facts.scope.map(|scope| {
             CoreCommandActionV1::command(
                 format!("{}.inspect_worklist", facts.command),
                 "Inspect the worklist",
                 "cargo-allow",
-                crate::core_command_summary::rooted_command_args(
-                    &root_path,
-                    &[
-                        "worklist".to_string(),
-                        "--format".to_string(),
-                        "json".to_string(),
-                    ],
-                ),
+                scope.command_args(&["worklist", "--format", "json"]),
             )
             .with_contract(
                 "the report contains one or more exact maintenance or repair outcomes",
                 "the current typed work items and their detailed actions are emitted",
                 "the worklist is guidance and does not mutate source or policy",
-            ),
-        )
+            )
+        })
     } else {
         None
     };
 
-    let next_proof =
-        (facts.command == "audit" && completeness == CompletenessV1::Complete).then(|| {
+    let next_proof = facts
+        .scope
+        .filter(|_| facts.command == "audit" && completeness == CompletenessV1::Complete)
+        .map(|scope| {
             CoreCommandActionV1::command(
                 "audit.full_no_new_check",
                 "Run the enforcing no-new check",
                 "cargo-allow",
-                crate::core_command_summary::rooted_command_args(
-                    &root_path,
-                    &[
-                        "check".to_string(),
-                        "--mode".to_string(),
-                        "no-new".to_string(),
-                    ],
-                ),
+                scope.command_args(&["check", "--mode", "no-new"]),
             )
             .with_contract(
                 "audit is informational even when its source inputs are complete",
@@ -582,6 +568,7 @@ pub(crate) fn canonical_semantic_identity(
         )
     })?;
     scrub_non_semantic_fields(&mut value);
+    scrub_query_command_text(&mut value);
     if let Some(root) = redact_root {
         redact_root_text(&mut value, root);
     }
@@ -593,6 +580,27 @@ pub(crate) fn canonical_semantic_identity(
         )
     })?;
     Ok(allow_core::sha256_v1_bytes(&bytes))
+}
+
+/// Only the display commands depend on quoting or whether the selected shell
+/// can represent a path. Keep typed arguments, findings and ranked actions in
+/// the semantic identity even when a display command had to be withheld.
+fn scrub_query_command_text(value: &mut Value) {
+    match value.get("schema_id").and_then(Value::as_str) {
+        Some(allow_report::WHY_SCHEMA_ID | allow_report::EXPLAIN_SCHEMA_ID) => {
+            if let Some(next) = value.get_mut("next").and_then(Value::as_object_mut) {
+                next.remove("proof_commands");
+            }
+        }
+        Some(allow_report::WORKLIST_SCHEMA_ID) => {
+            if let Some(items) = value.get_mut("work_items").and_then(Value::as_array_mut) {
+                for item in items.iter_mut().filter_map(Value::as_object_mut) {
+                    item.remove("proof_commands");
+                }
+            }
+        }
+        _ => {}
+    }
 }
 
 fn scrub_non_semantic_fields(value: &mut Value) {

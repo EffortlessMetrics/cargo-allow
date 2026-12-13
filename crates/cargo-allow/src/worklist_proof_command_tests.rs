@@ -1,7 +1,15 @@
 use allow_core::{Finding, FindingKind};
 
+use super::WORK_ITEM_KINDS;
 use super::test_support::{test_entry, test_finding};
-use super::{WORK_ITEM_KINDS, proof_commands};
+
+fn proof_commands(
+    kind: &str,
+    finding: Option<&Finding>,
+    entry: Option<&allow_core::AllowEntry>,
+) -> Vec<String> {
+    super::proof_commands(Some(&Default::default()), kind, finding, entry)
+}
 
 const FORBIDDEN_PROOF_COMMAND_TOOL_TOKENS: &[&str] = &[
     "cargo",
@@ -129,7 +137,11 @@ fn proof_commands_use_finding_kind_when_present() {
             "cargo-allow list --allow-id allow-unsafe --format json",
             "cargo-allow worklist --allow-id allow-unsafe --format json",
             "cargo-allow why --kind lint-exception --path src/lib.rs --line 1 --format json",
-            "cargo-allow add --kind lint-exception --path src/lib.rs --line 1 --owner <owner> --reason <reason>",
+            if cfg!(windows) {
+                r#"cargo-allow add --kind lint-exception --path src/lib.rs --line 1 --owner "<owner>" --reason "<reason>""#
+            } else {
+                "cargo-allow add --kind lint-exception --path src/lib.rs --line 1 --owner '<owner>' --reason '<reason>'"
+            },
             "cargo-allow check --kind lint-exception --mode no-new",
             "cargo-allow worklist --item-kind new_unreceipted_finding --format json",
             "cargo-allow worklist --kind lint-exception --format json",
@@ -228,18 +240,23 @@ fn proof_commands_cover_policy_family_aliases_and_unknown_policy_fallback() {
         entry.family = Some(family.to_string());
 
         assert_eq!(
-            proof_commands("review_due", None, Some(&entry)),
+            super::proof_commands_for_status(
+                Some(&Default::default()),
+                "review_due",
+                None,
+                Some(&entry),
+                Some(allow_core::MatchStatus::LocationDrift)
+            ),
             vec![
                 format!("cargo-allow explain allow-{family}"),
                 format!("cargo-allow list --allow-id allow-{family} --format json"),
                 format!("cargo-allow worklist --allow-id allow-{family} --format json"),
-                // #3181: review-due items carry the entry's real allow ID so the
-                // command is copy-pasteable, rather than a `<allow-id>` placeholder.
-                format!("cargo-allow refresh allow-{family} --dry-run"),
-                format!("cargo-allow refresh allow-{family} --format json"),
+                // #3181: refreshable entries carry their actual allow ID.
+                format!("cargo-allow refresh --allow-id allow-{family} --dry-run"),
+                format!("cargo-allow refresh --allow-id allow-{family} --format json"),
                 format!("cargo-allow check --kind {kind_arg} --mode no-new"),
                 "cargo-allow worklist --item-kind review_due --format json".to_string(),
-                "cargo-allow list --review-due --format json".to_string(),
+                "cargo-allow list --location-drift --format json".to_string(),
                 format!("cargo-allow worklist --kind {kind_arg} --format json"),
             ],
             "{family} should map to --kind {kind_arg}"
@@ -263,14 +280,17 @@ fn proof_commands_cover_policy_family_aliases_and_unknown_policy_fallback() {
     );
 
     assert_eq!(
-        proof_commands("review_due", None, Some(&unknown)),
+        super::proof_commands_for_status(
+            Some(&Default::default()),
+            "review_due",
+            None,
+            Some(&unknown),
+            Some(allow_core::MatchStatus::ReviewDue)
+        ),
         vec![
             "cargo-allow explain allow-policy",
             "cargo-allow list --allow-id allow-policy --format json",
             "cargo-allow worklist --allow-id allow-policy --format json",
-            // #3181: the entry's real allow ID, not a placeholder.
-            "cargo-allow refresh allow-policy --dry-run",
-            "cargo-allow refresh allow-policy --format json",
             "cargo-allow check --mode no-new",
             "cargo-allow worklist --item-kind review_due --format json",
             "cargo-allow list --review-due --format json",
@@ -449,5 +469,92 @@ fn unsafe_missing_evidence_adds_unsafe_check_when_kind_is_unknown() {
             "cargo-allow worklist --format json",
             "cargo-allow check --kind unsafe --mode no-new",
         ]
+    );
+}
+
+#[test]
+fn scoped_follow_ups_are_accepted_by_the_cli_even_for_option_shaped_ids()
+-> Result<(), Box<dyn std::error::Error>> {
+    use clap::Parser;
+    use std::path::Path;
+    let scope = crate::command_support::QueryScope::new(
+        Path::new("root"),
+        Some(Path::new("-policy.toml")),
+        true,
+    )
+    .ok_or("scope")?;
+    for fields in [
+        &["explain", "--allow-id", "--include-untracked"] as &[&str],
+        &["list", "--allow-id", "-test", "--format", "json"],
+        &["worklist", "--allow-id", "-test", "--format", "json"],
+        &["refresh", "--allow-id", "-test", "--dry-run"],
+        &["doctor"],
+        &["prune", "--stale", "--dry-run"],
+    ] {
+        let args = scope.command_args(fields);
+        assert_eq!(
+            args.iter()
+                .filter(|s| s.as_str() == "--include-untracked")
+                .count(),
+            usize::from(!fields.contains(&"doctor")),
+            "{args:?}"
+        );
+        assert!(args.iter().any(|arg| arg == "./-policy.toml"), "{args:?}");
+        crate::CargoAllowCli::try_parse_from(
+            std::iter::once("cargo-allow").chain(args.iter().map(String::as_str)),
+        )?;
+    }
+    Ok(())
+}
+
+#[test]
+fn worklist_preserves_spaced_paths_and_omits_non_pasteable_recipes() {
+    use std::path::Path;
+    let scope = crate::command_support::QueryScope::new(
+        Path::new("checkout one"),
+        Some(Path::new("custom policy.toml")),
+        true,
+    );
+    let finding = test_finding(
+        FindingKind::Panic,
+        Some("unwrap"),
+        "-two words.rs",
+        "method_call",
+    );
+    let commands = super::proof_commands(
+        scope.as_ref(),
+        "new_unreceipted_finding",
+        Some(&finding),
+        None,
+    );
+    let quoted = if cfg!(windows) {
+        "\"./-two words.rs\""
+    } else {
+        "'./-two words.rs'"
+    };
+    for verb in ["why", "add"] {
+        assert!(
+            commands
+                .iter()
+                .any(|cmd| cmd.starts_with(&format!("cargo-allow {verb} "))
+                    && cmd.contains(quoted)
+                    && cmd.contains("checkout one")
+                    && cmd.contains("custom policy.toml")
+                    && cmd.ends_with("--include-untracked")),
+            "{commands:?}"
+        );
+    }
+    let bad = test_finding(
+        FindingKind::Panic,
+        Some("unwrap"),
+        "one\nline.rs",
+        "method_call",
+    );
+    let filtered =
+        super::proof_commands(scope.as_ref(), "new_unreceipted_finding", Some(&bad), None);
+    assert!(!filtered.is_empty());
+    assert!(filtered.iter().all(|cmd| !cmd.starts_with("cargo-allow why ") && !cmd.starts_with("cargo-allow add ")));
+    assert!(
+        super::proof_commands(None, "new_unreceipted_finding", Some(&finding), None).is_empty()
     );
 }

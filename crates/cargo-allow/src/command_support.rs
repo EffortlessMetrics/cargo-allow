@@ -88,8 +88,10 @@ pub(crate) fn snapshot_result<T>(
 /// A query can be replayed from another checkout. Preserve its original path
 /// spelling here. Normalized matching keys may name different files on disk.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(test, derive(Default))]
 pub(crate) struct QueryScope {
     args: Vec<String>,
+    include_untracked: bool,
 }
 
 impl QueryScope {
@@ -103,18 +105,48 @@ impl QueryScope {
         if let Some(config) = config {
             args.extend(["--config".to_string(), path_argument(config.to_str()?)]);
         }
-        if include_untracked {
-            args.push("--include-untracked".to_string());
-        }
-        Some(Self { args })
+        Some(Self {
+            args,
+            include_untracked,
+        })
     }
 
     pub(crate) fn apply(&self, args: &mut Vec<String>) {
+        // Place positional IDs that resemble options after all selectors.
+        let positional =
+            matches!(args.as_slice(), [verb, id, ..] if verb == "explain" && id.starts_with('-'))
+                .then(|| args.remove(1));
+        let already_untracked = args.iter().any(|arg| arg == "--include-untracked");
+        let doctor = args.first().is_some_and(|verb| verb == "doctor");
         args.extend(self.args.iter().cloned());
+        if self.include_untracked && !already_untracked && !doctor {
+            args.push("--include-untracked".to_string());
+        }
+        if let Some(id) = positional {
+            args.extend(["--".to_string(), id]);
+        }
+    }
+
+    /// Legacy worklists expose only command text. Omit commands that cannot
+    /// round-trip through the current shell instead of emitting a partial hint.
+    pub(crate) fn display(&self, fields: &[&str]) -> Option<String> {
+        allow_report::try_render_argv_for_display("cargo-allow", &self.command_args(fields)).ok()
     }
 
     pub(crate) fn command_args(&self, fields: &[&str]) -> Vec<String> {
-        let mut args = fields.iter().map(|arg| (*arg).to_string()).collect();
+        let mut args: Vec<_> = match fields {
+            [
+                verb @ ("list" | "worklist" | "refresh"),
+                "--allow-id",
+                id,
+                tail @ ..,
+            ] if id.starts_with('-') => {
+                let mut args = vec![verb.to_string(), format!("--allow-id={id}")];
+                args.extend(tail.iter().map(|arg| (*arg).to_string()));
+                args
+            }
+            _ => fields.iter().map(|arg| (*arg).to_string()).collect(),
+        };
         self.apply(&mut args);
         args
     }

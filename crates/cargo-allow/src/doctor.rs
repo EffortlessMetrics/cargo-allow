@@ -354,6 +354,7 @@ pub(crate) fn cmd_doctor_with_summary_disposition(
         &root,
         &source_context,
         DoctorSetupFacts {
+            config: args.config.as_deref(),
             config_present: config.is_some(),
             config_valid,
             config_diagnostic: config_diagnostic.as_deref(),
@@ -427,6 +428,7 @@ fn rust_scanner_completeness(scan: &allow_rust::RustScanResult) -> &'static str 
 /// Doctor's own JSON artifact supplies the relocation-stable semantic identity,
 /// so the summary never rescans source or reloads policy to describe itself.
 pub(crate) struct DoctorSetupFacts<'a> {
+    pub(crate) config: Option<&'a Path>,
     pub(crate) config_present: bool,
     pub(crate) config_valid: Option<bool>,
     pub(crate) config_diagnostic: Option<&'a str>,
@@ -461,7 +463,7 @@ pub(crate) fn doctor_summary(
         crate::core_command_summary::DoctorSummaryFactsV1 {
             tool_version: env!("CARGO_PKG_VERSION").to_string(),
             subject,
-            root_path: allow_report::source_tree_path_text(root),
+            scope: crate::command_support::QueryScope::new(root, setup.config, false),
             completeness,
             coverage_limitation,
             config_present: setup.config_present,

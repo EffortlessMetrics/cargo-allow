@@ -376,6 +376,11 @@ fn cmd_check_source_tree(args: &CheckArgs, persistent_cache: bool) -> CargoAllow
         || extraction_shim_sources_failed
         || source_coupling_failed;
     let report_args = ReportRenderArgs {
+        scope: crate::command_support::QueryScope::new(
+            &root,
+            args.config.as_deref(),
+            args.include_untracked,
+        ),
         command: "check",
         format: effective_format,
         baseline_debt_entries,
@@ -710,6 +715,11 @@ fn cmd_check_staged_source_tree(args: &CheckArgs) -> CargoAllowResult<()> {
         || (!mode.is_advisory() && check_selected_input_incomplete(&staged.inventory_facts));
     emit_check_report(
         ReportRenderArgs {
+            scope: crate::command_support::QueryScope::new(
+                &staged.root,
+                args.config.as_deref(),
+                false,
+            ),
             command: "check",
             format: args.format,
             baseline_debt_entries,

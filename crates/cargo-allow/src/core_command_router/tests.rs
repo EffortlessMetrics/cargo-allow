@@ -23,6 +23,7 @@ fn report_args<'a>(
     inventory_facts: crate::InventoryFacts,
 ) -> ReportRenderArgs<'a> {
     ReportRenderArgs {
+        scope: crate::command_support::QueryScope::new(root, None, false),
         command: "audit",
         format,
         baseline_debt_entries: 0,
@@ -52,7 +53,9 @@ fn report_summary_declares_absolute_artifact_dir_writes() {
     let artifacts = std::env::current_dir()
         .unwrap_or_else(|err| std::panic::panic_any(format!("resolve cwd: {err}")))
         .join("target/absolute-artifacts-probe");
+    let scope = crate::command_support::QueryScope::new(&root, None, false);
     let facts = crate::core_command_router::ReportSummaryFacts {
+        scope: scope.as_ref(),
         command: "check",
         root: &root,
         inventory_facts: crate::InventoryFacts::scanned(
@@ -515,6 +518,46 @@ fn temp_root(label: &str) -> std::io::Result<PathBuf> {
 
 fn identity(artifact_json: &str, root: &Path) -> Result<String, String> {
     canonical_semantic_identity(artifact_json, Some(root)).map_err(|error| error.to_string())
+}
+
+#[test]
+fn query_identity_uses_typed_facts_across_shell_quoting_changes() -> Result<(), String> {
+    let query = |schema: &str, root: &str, path: &str, rendered: &[&str]| {
+        let payload = if schema == allow_report::WORKLIST_SCHEMA_ID {
+            serde_json::json!({"schema_id": schema, "work_items": [{"path": path, "proof_commands": rendered}]})
+        } else {
+            serde_json::json!({"schema_id": schema, "next": {
+                "proof_plans": [{"program": "cargo-allow", "args": ["add","--root",root,"--path",path]}],
+                "proof_commands": rendered
+            }})
+        };
+        identity(&payload.to_string(), Path::new(root))
+    };
+    for schema in [
+        allow_report::WHY_SCHEMA_ID,
+        allow_report::EXPLAIN_SCHEMA_ID,
+        allow_report::WORKLIST_SCHEMA_ID,
+    ] {
+        let plain = query(
+            schema,
+            "/repo",
+            "lib.rs",
+            &["cargo-allow add --root /repo --path lib.rs"],
+        )?;
+        let quoted = query(
+            schema,
+            "/two words",
+            "lib.rs",
+            &["cargo-allow add --root '/two words' --path lib.rs"],
+        )?;
+        let withheld = query(schema, "/repo!", "lib.rs", &[])?;
+        let changed = query(schema, "/repo!", "other.rs", &[])?;
+        require(
+            plain == quoted && quoted == withheld && changed != plain,
+            format!("unstable or indistinct query identity for {schema}"),
+        )?;
+    }
+    Ok(())
 }
 
 #[test]

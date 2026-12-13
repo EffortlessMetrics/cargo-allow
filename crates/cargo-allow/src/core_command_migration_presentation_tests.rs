@@ -621,6 +621,12 @@ fn human_receipt_artifacts(
     let subject = crate::core_command_router::report_subject_from_identity(&identity, facts, None);
     let summary = crate::core_command_router::build_report_summary_from_facts(
         crate::core_command_router::ReportSummaryFacts {
+            scope: crate::command_support::QueryScope::new(
+                root,
+                Some(Path::new("policy/allow.toml")),
+                false,
+            )
+            .as_ref(),
             command: "check",
             root,
             inventory_facts: facts,

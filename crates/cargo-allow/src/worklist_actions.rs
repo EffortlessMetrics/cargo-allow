@@ -61,7 +61,7 @@ pub(crate) fn suggested_actions(kind: &str) -> Vec<String> {
         REVIEW_DUE => {
             vec![
                 "review the retained exception and update evidence or remove it".to_string(),
-                "if the entry drifted to a new line, run `cargo-allow refresh <allow-id>` to update last_seen".to_string(),
+                "if the entry moved, preview the new location with `cargo-allow refresh --allow-id <allow-id> --dry-run` before updating last_seen".to_string(),
             ]
         }
         BROAD_SCOPE => vec![
@@ -227,103 +227,111 @@ fn high_risk_policy_weak_link_actions(family: &str) -> Vec<String> {
 }
 
 pub(crate) fn proof_commands(
+    scope: Option<&crate::command_support::QueryScope>,
     kind: &str,
     finding: Option<&Finding>,
     entry: Option<&AllowEntry>,
 ) -> Vec<String> {
+    proof_commands_for_status(scope, kind, finding, entry, None)
+}
+
+/// The worklist groups calendar reviews and drift together. Refresh accepts
+/// only an evaluated location drift, even when both have the same item kind.
+pub(crate) fn proof_commands_for_status(
+    scope: Option<&crate::command_support::QueryScope>,
+    kind: &str,
+    finding: Option<&Finding>,
+    entry: Option<&AllowEntry>,
+    status: Option<allow_core::MatchStatus>,
+) -> Vec<String> {
+    let Some(scope) = scope else {
+        return Vec::new();
+    };
     let mut commands = Vec::new();
-    let allow_id = entry.map(|entry| entry.id.as_str());
-    if let Some(allow_id) = allow_id {
-        commands.push(format!("cargo-allow explain {allow_id}"));
-        commands.push(format!(
-            "cargo-allow list --allow-id {allow_id} --format json"
-        ));
-        commands.push(format!(
-            "cargo-allow worklist --allow-id {allow_id} --format json"
-        ));
+    let mut push = |fields: &[&str]| commands.extend(scope.display(fields));
+    if let Some(entry) = entry {
+        let id = &entry.id;
+        push(&["explain", id]);
+        for command in ["list", "worklist"] {
+            push(&[command, "--allow-id", id, "--format", "json"]);
+        }
     }
-    append_closeout_commands(kind, &mut commands, allow_id);
-    append_resolution_commands(kind, finding, entry, &mut commands);
+    if kind == STALE_ALLOW {
+        push(&["prune", "--stale", "--dry-run"]);
+        push(&["prune", "--stale", "--format", "json"]);
+    }
+    let drift = kind == REVIEW_DUE && status == Some(allow_core::MatchStatus::LocationDrift);
+    if drift && let Some(entry) = entry {
+        push(&["refresh", "--allow-id", &entry.id, "--dry-run"]);
+        push(&["refresh", "--allow-id", &entry.id, "--format", "json"]);
+    }
     let kind_arg = worklist_kind_arg(finding, entry);
-    let has_unsafe_kind_check = kind_arg == Some("unsafe");
-    let shortcut_arg = worklist_shortcut_arg(kind);
-    if let Some(kind_arg) = kind_arg {
-        if let Some(shortcut_arg) = shortcut_arg {
-            commands.push(format!(
-                "cargo-allow worklist --{shortcut_arg} --format json"
-            ));
-        }
-        commands.push(format!("cargo-allow check --kind {kind_arg} --mode no-new"));
-        commands.push(format!(
-            "cargo-allow worklist --item-kind {kind} --format json"
-        ));
-        if let Some(list_shortcut_arg) = list_shortcut_arg(kind) {
-            commands.push(format!(
-                "cargo-allow list --{list_shortcut_arg} --format json"
-            ));
-        }
-        commands.push(format!(
-            "cargo-allow worklist --kind {kind_arg} --format json"
-        ));
-    } else {
-        if let Some(shortcut_arg) = shortcut_arg {
-            commands.push(format!(
-                "cargo-allow worklist --{shortcut_arg} --format json"
-            ));
-        }
-        commands.push("cargo-allow check --mode no-new".to_string());
-        commands.push(format!(
-            "cargo-allow worklist --item-kind {kind} --format json"
-        ));
-        if let Some(list_shortcut_arg) = list_shortcut_arg(kind) {
-            commands.push(format!(
-                "cargo-allow list --{list_shortcut_arg} --format json"
-            ));
-        }
-        commands.push("cargo-allow worklist --format json".to_string());
+    if kind == NEW_UNRECEIPTED_FINDING
+        && let Some(kind) = kind_arg
+        && let Some(finding) = finding
+        && let Some(span) = &finding.span
+        && let Some(path) = finding.path.to_str()
+    {
+        let path = crate::command_support::path_argument(path);
+        let line = span.line.to_string();
+        push(&[
+            "why", "--kind", kind, "--path", &path, "--line", &line, "--format", "json",
+        ]);
+        push(&[
+            "add", "--kind", kind, "--path", &path, "--line", &line, "--owner", "<owner>",
+            "--reason", "<reason>",
+        ]);
     }
-    if kind == UNSAFE_MISSING_EVIDENCE && !has_unsafe_kind_check {
-        commands.push("cargo-allow check --kind unsafe --mode no-new".to_string());
+    if let Some(shortcut) = worklist_shortcut_arg(kind) {
+        push(&["worklist", &format!("--{shortcut}"), "--format", "json"]);
+    }
+    if let Some(kind_arg) = kind_arg {
+        push(&["check", "--kind", kind_arg, "--mode", "no-new"]);
+    } else {
+        push(&["check", "--mode", "no-new"]);
+    }
+    push(&["worklist", "--item-kind", kind, "--format", "json"]);
+    if drift {
+        push(&["list", "--location-drift", "--format", "json"]);
+    } else if let Some(shortcut) = list_shortcut_arg(kind) {
+        push(&["list", &format!("--{shortcut}"), "--format", "json"]);
+    }
+    if let Some(kind_arg) = kind_arg {
+        push(&["worklist", "--kind", kind_arg, "--format", "json"]);
+    } else {
+        push(&["worklist", "--format", "json"]);
+    }
+    if kind == UNSAFE_MISSING_EVIDENCE && kind_arg != Some("unsafe") {
+        push(&["check", "--kind", "unsafe", "--mode", "no-new"]);
     }
     commands
 }
 
-fn append_closeout_commands(kind: &str, commands: &mut Vec<String>, allow_id: Option<&str>) {
-    if kind == STALE_ALLOW {
-        commands.push("cargo-allow prune --stale --dry-run".to_string());
-        commands.push("cargo-allow prune --stale --format json".to_string());
-    }
-    if kind == REVIEW_DUE {
-        let id_arg = allow_id.unwrap_or("<allow-id>");
-        commands.push(format!("cargo-allow refresh {id_arg} --dry-run"));
-        commands.push(format!("cargo-allow refresh {id_arg} --format json"));
-    }
-}
-
-/// Add actionable resolution commands for item kinds that currently route only
-/// to re-listings. The operator gets a concrete next step toward closing the
-/// item, not just another query.
-fn append_resolution_commands(
-    kind: &str,
+pub(crate) fn untracked_proof_commands(
+    scope: Option<&crate::command_support::QueryScope>,
+    entry: &AllowEntry,
     finding: Option<&Finding>,
-    entry: Option<&AllowEntry>,
-    commands: &mut Vec<String>,
-) {
-    if kind == NEW_UNRECEIPTED_FINDING
-        && let Some(kind_arg) = worklist_kind_arg(finding, entry)
-        && let Some(finding) = finding
-        && let Some(line) = finding.span.as_ref().map(|span| span.line)
-    {
-        let path = finding.path.to_string_lossy();
-        commands.push(format!(
-            "cargo-allow why --kind {kind_arg} --path {path} --line {line} --format json"
-        ));
-        // Provide a concrete add template with the finding's kind and path
-        // pre-filled, leaving --owner and --reason as required placeholders (#3220).
-        commands.push(format!(
-            "cargo-allow add --kind {kind_arg} --path {path} --line {line} --owner <owner> --reason <reason>"
-        ));
+    kind: &str,
+) -> Vec<String> {
+    let Some(scope) = scope else {
+        return Vec::new();
+    };
+    let mut commands: Vec<_> = [
+        scope.display(&["explain", &entry.id]),
+        scope.display(&["explain", &entry.id, "--include-untracked"]),
+        scope.display(&["worklist", "--allow-id", &entry.id, "--format", "json"]),
+        scope.display(&["check", "--include-untracked", "--mode", "no-new"]),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    commands.dedup();
+    for command in proof_commands(Some(scope), kind, finding, Some(entry)) {
+        if !commands.contains(&command) {
+            commands.push(command);
+        }
     }
+    commands
 }
 
 fn list_shortcut_arg(kind: &str) -> Option<&'static str> {

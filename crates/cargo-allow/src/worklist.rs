@@ -32,8 +32,8 @@ mod worklist_scoring;
 #[path = "worklist_types.rs"]
 mod worklist_types;
 pub(crate) use worklist_actions::{
-    proof_commands, suggested_actions, suggested_actions_for_context,
-    suggested_link_actions_for_context,
+    proof_commands, proof_commands_for_status, suggested_actions, suggested_actions_for_context,
+    suggested_link_actions_for_context, untracked_proof_commands,
 };
 use worklist_advisories::work_items_from_policy_advisories;
 pub(crate) use worklist_args::WorklistArgs;
@@ -98,20 +98,29 @@ pub(crate) fn cmd_worklist(args: &WorklistArgs) -> CargoAllowResult<()> {
     let filters = worklist_filters(args);
     let evidence_source_tree_files =
         current_evidence_source_tree_files(&root, args.include_untracked);
-    let mut items = work_items_from_outcomes_at(&report_cfg, &findings, &outcomes, today);
+    let scope = crate::command_support::QueryScope::new(
+        &root,
+        args.config.as_deref(),
+        args.include_untracked,
+    );
+    let mut items =
+        work_items_from_outcomes_at(scope.as_ref(), &report_cfg, &findings, &outcomes, today);
     items.extend(work_items_from_policy_advisories(
+        scope.as_ref(),
         &report_cfg,
         &findings,
         &outcomes,
         items.len() + 1,
     ));
     items.extend(work_items_from_evidence_diagnostics_with_source_tree_files(
+        scope.as_ref(),
         &root,
         &report_cfg,
         items.len() + 1,
         evidence_source_tree_files.as_ref(),
     ));
     items.extend(work_items_from_federation_divergences(
+        scope.as_ref(),
         &federation.divergences,
         items.len() + 1,
     ));
@@ -152,11 +161,7 @@ pub(crate) fn cmd_worklist(args: &WorklistArgs) -> CargoAllowResult<()> {
     let summary = worklist_summary(
         &detail_json,
         &root,
-        crate::command_support::QueryScope::new(
-            &root,
-            args.config.as_deref(),
-            args.include_untracked,
-        ),
+        scope,
         &items,
         // A paged queue, like a filtered queue, only ever describes the slice
         // it listed: an empty page must not read as a clean repository.

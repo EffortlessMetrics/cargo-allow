@@ -31,6 +31,7 @@ pub(super) fn render_explain_entry_styled(
         outcomes,
         evidence_source_tree_files,
         ExplainContext {
+            scope: Some(&Default::default()),
             inventory: allow_report::InventoryContext::default(),
             as_of,
         },
@@ -102,7 +103,7 @@ pub(super) fn render_explain_report<R>(
             .any(|diagnostic| diagnostic.message == DEFAULT_SOURCE_TREE_INVENTORY_EVIDENCE_MESSAGE),
     };
     let (suggested_actions, proof_commands) =
-        explain_next_steps(entry, findings, outcomes, references);
+        explain_next_steps(context.scope, entry, findings, outcomes, references);
     let normalized_targets = evidence_diagnostics
         .iter()
         .map(evidence_reference_target_text)
@@ -200,6 +201,7 @@ mod tests {
             &[],
             None,
             ExplainContext {
+                scope: Some(&Default::default()),
                 inventory: allow_report::InventoryContext::source_syntax(
                     "git_tracked",
                     Some("H:/Code/Rust/cargo-allow"),
@@ -237,6 +239,7 @@ mod tests {
             &[],
             Some(&source_tree_files),
             ExplainContext {
+                scope: Some(&Default::default()),
                 inventory: allow_report::InventoryContext::default(),
                 as_of: TEST_AS_OF,
             },
@@ -316,6 +319,7 @@ mod tests {
             &outcomes,
             None,
             ExplainContext {
+                scope: Some(&Default::default()),
                 inventory: allow_report::InventoryContext::default(),
                 as_of: TEST_AS_OF,
             },

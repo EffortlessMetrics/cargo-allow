@@ -45,7 +45,6 @@ or Windows `cmd.exe`. On Windows a path containing `%`, `!` or a double
 quote can change during command processing. In those cases the report lists
 the arguments instead of offering a command to paste.
 
-
 Each `why` follow-up carries the selected root, policy and inventory mode.
 The JSON report and an accompanying `--plan` use the same arguments.
 Replace the owner, reason and evidence placeholders before reviewing an
@@ -53,6 +52,13 @@ Replace the owner, reason and evidence placeholders before reviewing an
 For a delayed decision, use `why --plan` followed by `add --from-plan`
 so the tool verifies the saved bindings before writing. A later `check`
 covers the whole selected tree, including unrelated findings.
+
+The source candidate also preserves explicit policy overrides in the
+follow-ups shown by `audit`, `check`, `doctor`, `list`, `explain` and
+`worklist`. See [how to follow a worklist suggestion](../../how-to/feed-agent-worklists.md#follow-a-suggestion)
+for the limits of text-only commands and the difference between a calendar
+review and location drift.
+
 ## Keeping a recovery copy
 
 Before applying changes, save the current ledger in version control. An

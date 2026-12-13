@@ -717,7 +717,7 @@ fn additional_actions(
 
 /// The enforcing gate is only a meaningful follow-up when the inspection
 /// actually covered its subject and reached a conclusive result.
-fn enforcing_gate_proof(
+pub(super) fn enforcing_gate_proof(
     completeness: CompletenessV1,
     result_class: ResultClassV1,
     operation: &str,

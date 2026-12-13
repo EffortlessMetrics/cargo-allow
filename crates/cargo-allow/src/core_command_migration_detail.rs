@@ -645,6 +645,7 @@ fn doctor(
         root,
         &source_context,
         crate::doctor::DoctorSetupFacts {
+            config: context.config_path.as_deref().map(Path::new),
             config_present: detail.config.found,
             config_valid: detail.config.valid,
             config_diagnostic: detail.config.diagnostic.as_deref(),
@@ -863,6 +864,12 @@ fn report(
     );
     let summary = crate::core_command_router::build_report_summary_from_facts(
         crate::core_command_router::ReportSummaryFacts {
+            scope: crate::command_support::QueryScope::new(
+                root,
+                context.config_path.as_deref().map(Path::new),
+                false,
+            )
+            .as_ref(),
             command: &spec.command,
             root,
             inventory_facts: facts,

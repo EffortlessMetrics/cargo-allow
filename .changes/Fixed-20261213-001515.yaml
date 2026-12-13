@@ -1,0 +1,3 @@
+kind: Fixed
+body: Preserve policy and inventory choices in follow-up commands. Quote filenames in worklists and offer refresh previews only for location drift.
+time: 2026-12-13T00:15:15-05:00

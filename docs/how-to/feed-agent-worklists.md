@@ -53,6 +53,26 @@ intended cheap targeted reads are `--status new` (2 items, 4,862 B measured)
 and `--allow-id` for one entry's queue. To bound any queue's payload, page it
 with `--limit`/`--offset` as shown above.
 
+## Follow a suggestion
+
+On the source candidate, `worklist` and `explain` show commands for the
+resolved checkout. They carry an explicit `--config` and the selected
+`--include-untracked` mode when those options were used. A full check
+can still report findings outside the queue filters.
+
+Read `proof_commands` as display text. A suggestion can be absent when the
+shell cannot safely represent a filename. For automation, select the
+finding from its typed fields and use `why --format json`. Inspect
+`next.proof_plans` and supply the owner, reason and evidence before you
+approve any write. For a delayed decision, save a plan with `why --plan`
+and apply it with `add --from-plan` and `--update` against the same ledger.
+
+The `review_due` work item can represent a calendar review or a moved
+location. Check the item's `status`. For `location_drift`, preview the
+location change with `cargo-allow refresh --allow-id allow-0042 --dry-run`,
+using the entry's actual ID. A calendar review requires a decision on the
+exception itself. Refreshing a location does not renew that exception.
+
 ## Route Migration Closeout
 
 On the source candidate, the `command` and `unsafe_command` fields in

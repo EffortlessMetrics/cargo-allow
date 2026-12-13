@@ -1664,9 +1664,8 @@ fn is_unsubstituted_placeholder(argument: &str) -> bool {
 pub struct DoctorSummaryFactsV1 {
     pub tool_version: String,
     pub subject: CoreSourceSubjectV1,
-    /// Source-tree root in portable display form, so suggested argv can name
-    /// `--root` and stay executable from any working directory (#4393).
-    pub root_path: String,
+    /// Keep the inspected checkout and explicit configuration on every follow-up.
+    pub(crate) scope: Option<crate::command_support::QueryScope>,
     pub completeness: CompletenessV1,
     pub coverage_limitation: Option<String>,
     pub config_present: bool,
@@ -1694,31 +1693,13 @@ pub fn core_command_summary_from_doctor(
     // actually covered the repository. A partial, malformed, unprobed, or
     // otherwise inconclusive world must not imply that running `check` would
     // prove anything.
-    let next_proof = (facts.completeness == CompletenessV1::Complete
-        && matches!(
-            result_class,
-            ResultClassV1::Completed | ResultClassV1::Findings
-        ))
-    .then(|| {
-        CoreCommandActionV1::command(
-            "doctor.full_no_new_check",
-            "Run the enforcing no-new check",
-            "cargo-allow",
-            super::rooted_command_args(
-                &facts.root_path,
-                &[
-                    "check".to_string(),
-                    "--mode".to_string(),
-                    "no-new".to_string(),
-                ],
-            ),
-        )
-        .with_contract(
-            "doctor diagnoses setup health and never enforces the source-exception gate",
-            "the current repository is evaluated under the no-new gate",
-            "the source-syntax gate does not prove compiled or runtime correctness",
-        )
-    });
+    let next_proof = super::adapters_query::enforcing_gate_proof(
+        facts.completeness,
+        result_class,
+        "doctor",
+        facts.scope.as_ref(),
+        "doctor diagnoses setup health and never enforces the source-exception gate",
+    );
 
     let mut subject = facts.subject;
     if let Some(limitation) = facts.coverage_limitation {
@@ -1805,19 +1786,19 @@ fn doctor_disposition(
                 code: "doctor.no_policy_config".to_string(),
                 message: "no source-exception policy configuration was discovered".to_string(),
             },
-            Some(
+            facts.scope.as_ref().map(|scope| {
                 CoreCommandActionV1::command(
                     "doctor.plan_adoption",
                     "Plan repository adoption",
                     "cargo-allow",
-                    super::rooted_command_args(&facts.root_path, &["adopt".to_string()]),
+                    scope.command_args(&["adopt"]),
                 )
                 .with_contract(
                     "the repository has no exception ledger to diagnose yet",
                     "the bootstrap disposition and one bounded next adoption step are reported",
                     "adopt is read-only and does not create policy or approve any exception",
-                ),
-            ),
+                )
+            }),
         );
     }
 
@@ -1849,13 +1830,15 @@ fn doctor_disposition(
                     "{broken_evidence_links} policy evidence reference(s) do not resolve"
                 ),
             },
-            Some(evidence_worklist_action(
-                "doctor.inspect_broken_evidence",
-                "Inspect unresolved evidence references",
-                "--broken-evidence",
-                "policy entries reference evidence that cannot be resolved in this source tree",
-                &facts.root_path,
-            )),
+            facts.scope.as_ref().map(|scope| {
+                evidence_worklist_action(
+                    "doctor.inspect_broken_evidence",
+                    "Inspect unresolved evidence references",
+                    "--broken-evidence",
+                    "policy entries reference evidence that cannot be resolved in this source tree",
+                    scope,
+                )
+            }),
         );
     }
 
@@ -1869,13 +1852,13 @@ fn doctor_disposition(
                     "{weak_evidence_references} policy evidence reference(s) are weak"
                 ),
             },
-            Some(evidence_worklist_action(
+            facts.scope.as_ref().map(|scope| {evidence_worklist_action(
                 "doctor.inspect_weak_evidence",
                 "Inspect weak evidence references",
                 "--weak-evidence",
                 "policy entries carry evidence references that do not durably identify their subject",
-                &facts.root_path,
-            )),
+                scope,
+            )}),
         );
     }
 
@@ -1897,21 +1880,13 @@ fn evidence_worklist_action(
     title: &str,
     filter: &str,
     reason: &str,
-    root_path: &str,
+    scope: &crate::command_support::QueryScope,
 ) -> CoreCommandActionV1 {
     CoreCommandActionV1::command(
         id,
         title,
         "cargo-allow",
-        super::rooted_command_args(
-            root_path,
-            &[
-                "worklist".to_string(),
-                filter.to_string(),
-                "--format".to_string(),
-                "json".to_string(),
-            ],
-        ),
+        scope.command_args(&["worklist", filter, "--format", "json"]),
     )
     .with_contract(
         reason,

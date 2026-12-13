@@ -2,6 +2,7 @@ use super::{WorkItem, worklist_types::WorkItemLedger};
 use allow_policy::federation::FederationDivergenceRecord;
 
 pub(super) fn work_items_from_federation_divergences(
+    scope: Option<&crate::command_support::QueryScope>,
     divergences: &[FederationDivergenceRecord],
     start_index: usize,
 ) -> Vec<WorkItem> {
@@ -36,10 +37,16 @@ pub(super) fn work_items_from_federation_divergences(
                 source_package: None,
                 message: record.message.clone(),
                 suggested_actions: vec![record.recommended_action.to_string()],
-                proof_commands: vec![
-                    "cargo-allow doctor".to_string(),
-                    "cargo-allow check --mode no-new".to_string(),
-                ],
+                proof_commands: scope
+                    .into_iter()
+                    .flat_map(|scope| {
+                        [
+                            scope.display(&["doctor"]),
+                            scope.display(&["check", "--mode", "no-new"]),
+                        ]
+                    })
+                    .flatten()
+                    .collect(),
                 ledger: WorkItemLedger {
                     ledger_id: Some(record.mirror_ledger_id.clone()),
                     ledger_path: Some(record.mirror_path.clone()),

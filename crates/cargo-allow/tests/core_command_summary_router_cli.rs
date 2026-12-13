@@ -3456,3 +3456,79 @@ fn staged_receipt_only_refreshes_summary_for_the_same_index_on_both_verdicts() -
     }
     remove_temp_root(root)
 }
+
+#[test]
+fn summary_follow_ups_retain_explicit_policy_and_inventory_from_a_foreign_cwd()
+-> Result<(), Box<dyn std::error::Error>> {
+    let root = temp_root("summary-custom-policy")?;
+    let scratch = temp_root("summary-custom-caller")?;
+    write_source(
+        &root,
+        "pub fn load(value: Option<u8>) -> u8 { value.unwrap() }\n",
+    )?;
+    fs::write(
+        root.join("-custom policy.toml"),
+        "policy = \"cargo-allow\"\n",
+    )?;
+    git_commit_fixture(&root)?;
+    for (verb, action) in [
+        ("check", "primary_action"),
+        ("audit", "primary_action"),
+        ("audit", "next_proof"),
+        ("doctor", "next_proof"),
+        ("worklist", "next_proof"),
+        ("list", "primary_action"),
+    ] {
+        let out = root.join("target").join(format!("{verb}-{action}.json"));
+        let mut command = fixture_command(env!("CARGO_BIN_EXE_cargo-allow"));
+        command.current_dir(&scratch);
+        if verb != "list" {
+            command.arg("--command-summary-output").arg(&out);
+        }
+        command
+            .arg(verb)
+            .arg("--root")
+            .arg(&root)
+            .arg("--config=-custom policy.toml");
+        if verb != "doctor" {
+            command.arg("--include-untracked");
+        }
+        if verb == "list" {
+            command.args(["--format", "json"]);
+        }
+        let result = command.output()?;
+        require(
+            result.status.code() == Some(i32::from(verb == "check")),
+            format!("{verb}: {result:?}"),
+        )?;
+        let summary: Value = if verb == "list" {
+            let detail: Value = serde_json::from_slice(&result.stdout)?;
+            detail
+                .get("core_command_summary")
+                .ok_or("missing list summary")?
+                .clone()
+        } else {
+            serde_json::from_slice(&fs::read(out)?)?
+        };
+        let fields = field(&summary, &[action, "args"])
+            .ok_or_else(|| format!("missing {verb} {action}: {summary}"))?;
+        let args: Vec<String> = serde_json::from_value(fields.clone())?;
+        let options: Vec<_> = args.iter().map(String::as_str).collect();
+        require(
+            options
+                .windows(2)
+                .any(|pair| pair == ["--config", "./-custom policy.toml"])
+                && options.contains(&"--include-untracked") == (verb != "doctor"),
+            format!("{verb} lost query scope: {args:?}"),
+        )?;
+        let replay = run_from(&scratch, &options)?;
+        let gate = options.first() == Some(&"check");
+        require(
+            replay.status.code() == Some(i32::from(gate)),
+            format!("{verb} follow-up {options:?}: {replay:?}"),
+        )?;
+    }
+    remove_temp_root(root)?;
+    remove_temp_root(scratch)?;
+    Ok(())
+}

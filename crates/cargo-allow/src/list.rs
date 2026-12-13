@@ -91,22 +91,13 @@ pub(crate) fn cmd_list(args: &ListArgs) -> CargoAllowResult<()> {
         .filter(|row| list_filter::list_row_matches(row, &filters))
         .cloned()
         .collect();
-    let suggestion_root = std::path::PathBuf::from(allow_core::strip_win32_verbatim_prefix(
-        &root.display().to_string(),
-    ));
-    let summary = build_list_summary(
-        &filtered_rows,
-        &filters,
-        context.inventory,
-        // Suggest the resolved root, not the raw flag (#4510): with no
-        // explicit --root the raw flag is None and the suggestion would
-        // omit --root entirely, breaking the documented
-        // execute-from-any-working-directory promise. Normalize the Win32
-        // verbatim prefix so the suggested argv stays paste-safe.
-        Some(&suggestion_root),
+    // Bind follow-ups to the resolved root even when --root was omitted (#4510).
+    let scope = crate::command_support::QueryScope::new(
+        &root,
         args.config.as_deref(),
         args.include_untracked,
-    )?;
+    );
+    let summary = build_list_summary(&filtered_rows, &filters, context.inventory, scope.as_ref())?;
     // Apply --offset/--limit pagination after filtering and before
     // rendering (#3173). Sort order is determined by the row builder; the
     // slice applies to the final sorted set.
@@ -187,9 +178,7 @@ fn build_list_summary(
     rows: &[ListRow],
     filters: &ListFilters<'_>,
     inventory: allow_report::InventoryContext<'_>,
-    root: Option<&std::path::Path>,
-    config: Option<&std::path::Path>,
-    include_untracked: bool,
+    scope: Option<&crate::command_support::QueryScope>,
 ) -> CargoAllowResult<CoreCommandSummaryV1> {
     let matched_rows = rows
         .iter()
@@ -266,71 +255,66 @@ fn build_list_summary(
     };
 
     let primary_action = if !complete {
-        Some(
+        scope.map(|scope| {
             CoreCommandActionV1::command(
                 "list.diagnose_coverage",
                 "Diagnose coverage",
                 "cargo-allow",
-                context_command_args("doctor", root, config, false),
+                scope.command_args(&["doctor"]),
             )
             .with_contract(
                 "the list inventory is incomplete",
                 "the inventory limitation is explained without modifying the repository",
                 "doctor remains read-only and does not authorize policy entries",
-            ),
-        )
+            )
+        })
     } else if matched_rows == 1 {
         let id = rows
             .iter()
             .find(|row| list_filter::list_row_matches(row, filters))
             .map(|row| row.id.clone())
             .unwrap_or_default();
-        Some(
+        scope.map(|scope| {
             CoreCommandActionV1::command(
                 "list.explain_entry",
                 "Explain the matching entry",
                 "cargo-allow",
-                context_command_args_with_prefix(
-                    vec!["explain".to_string(), id],
-                    root,
-                    config,
-                    include_untracked,
-                ),
+                scope.command_args(&["explain", &id]),
             )
             .with_contract(
                 "exactly one entry matched the current list query",
                 "the selected entry's lifecycle, evidence, and next steps are shown",
                 "explain is read-only and does not change source or policy",
-            ),
-        )
+            )
+        })
     } else if matched_rows == 0 && has_active_list_filter(filters) {
-        Some(
+        scope.map(|scope| {
             CoreCommandActionV1::command(
                 "list.remove_filters",
                 "Inspect the unfiltered ledger",
                 "cargo-allow",
-                context_command_args("list", root, config, include_untracked),
+                scope.command_args(&["list"]),
             )
             .with_contract(
                 "the current filter matched no entries",
                 "the complete available ledger projection is shown",
                 "list remains read-only and does not infer a replacement filter",
-            ),
-        )
+            )
+        })
     } else if matched_rows == 0 {
-        Some(
+        scope.map(|scope| {
             CoreCommandActionV1::command(
                 "list.begin_adoption",
                 "Review adoption guidance",
                 "cargo-allow",
-                context_command_args("adopt", root, config, include_untracked),
+                scope.command_args(&["adopt"]),
             )
             .with_contract(
                 "the ledger is empty",
                 "the supported adoption route is explained before any write is selected",
                 "adopt is a read-only plan and does not approve exceptions",
-            ),
-        )
+            )
+        })
     } else {
         None
     };
@@ -397,36 +381,6 @@ fn build_list_summary(
         .with_limitations(limitations),
     })
     .map_err(|error| CargoAllowError::with_kind(CargoAllowErrorKind::Internal, error))
-}
-
-fn context_command_args(
-    command: &str,
-    root: Option<&std::path::Path>,
-    config: Option<&std::path::Path>,
-    include_untracked: bool,
-) -> Vec<String> {
-    context_command_args_with_prefix(vec![command.to_string()], root, config, include_untracked)
-}
-
-fn context_command_args_with_prefix(
-    mut args: Vec<String>,
-    root: Option<&std::path::Path>,
-    config: Option<&std::path::Path>,
-    include_untracked: bool,
-) -> Vec<String> {
-    if let Some(root) = root {
-        args.extend(["--root".to_string(), root.to_string_lossy().into_owned()]);
-    }
-    if let Some(config) = config {
-        args.extend([
-            "--config".to_string(),
-            config.to_string_lossy().into_owned(),
-        ]);
-    }
-    if include_untracked {
-        args.push("--include-untracked".to_string());
-    }
-    args
 }
 
 fn has_active_list_filter(filters: &ListFilters<'_>) -> bool {
