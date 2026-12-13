@@ -1,3 +1,3 @@
 kind: Fixed
-body: Restore Bash completion of subcommands, options and values after the first command. Regenerate and reload the completion script after upgrading.
+body: Restore Bash completion of subcommands, options and values after the first command. Regenerate and reload the completion script after upgrading. Report an output error if the reader closes the pipe while generating a script.
 time: 2026-12-12T16:40:58-05:00

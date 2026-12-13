@@ -43,7 +43,12 @@ fn bash_completes_subcommands_options_aliases_and_values() -> std::io::Result<()
         .arg(
             r#"
 set -e
-source <("$1" completions bash)
+# Source the saved file as in the installation guide. A process substitution
+# can close early on macOS and hides the script generator's exit status.
+script=$(mktemp "${TMPDIR:-/tmp}/cargo-allow-completion.XXXXXXXX")
+trap 'rm -f -- "$script"' EXIT
+"$1" completions bash > "$script"
+source "$script"
 registration=$(complete -p cargo-allow)
 function_name=${registration#* -F }
 function_name=${function_name%% *}
@@ -82,10 +87,31 @@ expect_completion bash completions ba
     Ok(())
 }
 
-/// `--output` is the documented way to install a completion script, so the
-/// file it writes must match what stdout produces.
+/// Closing the reader before starting the command makes the failure
+/// deterministic even when the entire script fits in the pipe buffer.
+#[test]
+fn closed_stdout_reports_a_write_error_without_panicking() -> std::io::Result<()> {
+    let (reader, writer) = std::io::pipe()?;
+    drop(reader);
+    let result = Command::new(env!("CARGO_BIN_EXE_cargo-allow"))
+        .args(["completions", "bash"])
+        .stdout(writer)
+        .output()?;
+    let stderr = String::from_utf8_lossy(&result.stderr);
+    assert_eq!(result.status.code(), Some(1), "{stderr}");
+    assert!(stderr.contains("E0007_ARTIFACT"), "{stderr}");
+    assert!(stderr.contains("write stdout"), "{stderr}");
+    assert!(
+        stderr.contains("Next: check the receiving process"),
+        "{stderr}"
+    );
+    assert!(!stderr.contains("panicked"), "{stderr}");
+    Ok(())
+}
+
+/// A script installed with `--output` must match what stdout produces.
 ///
-/// `emit_text` writes files verbatim but prints to stdout with `println!`, so
+/// `emit_text` writes files verbatim but appends a newline on stdout, so
 /// the piped form carries one extra trailing newline. That is the shared
 /// convention for every `--output` command, not something specific to
 /// completions; the script content itself must be identical.
