@@ -283,6 +283,25 @@ fn rejects_missing_segment_parent_traversal() -> Result<(), Box<dyn std::error::
 }
 
 #[test]
+fn rejects_missing_dotdot_before_symlinked_parent() -> Result<(), Box<dyn std::error::Error>> {
+    let root = TempRoot::new("containment-missing-dotdot-link")?;
+    let outside = TempRoot::new("containment-missing-dotdot-outside")?;
+    fs::write(outside.path().join("sentinel.txt"), "sentinel")?;
+    let link = root.path().join("escape");
+    if create_dir_link(outside.path(), &link).is_err() {
+        return Ok(());
+    }
+    // On Unix, resolving missing/../escape/report.md fails stepwise at the
+    // missing segment; the folded escape component must still be judged by
+    // its link target.
+    if assert_path_within_root(root.path(), Path::new("missing/../escape/report.md")).is_ok() {
+        return Err("missing/../ before a symlinked parent should fail".into());
+    }
+    assert_path_within_root(root.path(), Path::new("missing/../inside.txt"))?;
+    Ok(())
+}
+
+#[test]
 fn rejects_dangling_symlink_leaf_pointing_outside_root() -> Result<(), Box<dyn std::error::Error>> {
     let root = TempRoot::new("containment-dangling-leaf")?;
     let outside = TempRoot::new("containment-dangling-outside")?;

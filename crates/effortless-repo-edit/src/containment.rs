@@ -57,6 +57,23 @@ fn lexical_normalize(path: &Path) -> PathBuf {
     out.iter().collect()
 }
 
+/// Append the missing suffix to a resolved base, folding each preserved
+/// `..` against the component before it instead of leaving it for a later
+/// lexical pass. A `..` with nothing to fold against stays literal, so the
+/// caller's normalization still sees the escape.
+fn apply_missing_components(result: &mut PathBuf, missing: Vec<std::ffi::OsString>) {
+    let mut pushed = 0usize;
+    for component in missing.into_iter().rev() {
+        if component.as_os_str() == ".." && pushed > 0 {
+            result.pop();
+            pushed -= 1;
+        } else {
+            result.push(component);
+            pushed += 1;
+        }
+    }
+}
+
 fn canonicalize_with_missing_leaf(path: &Path) -> Option<PathBuf> {
     canonicalize_with_missing_leaf_depth(path, 0)
 }
@@ -86,9 +103,7 @@ fn canonicalize_with_missing_leaf_depth(path: &Path, depth: u32) -> Option<PathB
             };
             let mut result = canonicalize_with_missing_leaf_depth(&target_path, depth + 1)
                 .unwrap_or_else(|| lexical_normalize(&target_path));
-            for component in missing.into_iter().rev() {
-                result.push(component);
-            }
+            apply_missing_components(&mut result, missing);
             return Some(result);
         }
         // Preserve a trailing `..` as a component instead of dropping it:
@@ -108,10 +123,14 @@ fn canonicalize_with_missing_leaf_depth(path: &Path, depth: u32) -> Option<PathB
         }
         if let Ok(canonical_parent) = parent.canonicalize() {
             let mut result = canonical_parent;
-            for component in missing.into_iter().rev() {
-                result.push(component);
-            }
-            return Some(result);
+            apply_missing_components(&mut result, missing);
+            // Folding a preserved `..` can bring a symlinked component
+            // back into the path (missing/../escape/...). Resolve the
+            // rebuilt path once more so that component is judged by its
+            // target, not by its in-tree name.
+            let resolved = canonicalize_with_missing_leaf_depth(&result, depth + 1)
+                .unwrap_or_else(|| result.clone());
+            return Some(resolved);
         }
         current = parent.to_path_buf();
     }
