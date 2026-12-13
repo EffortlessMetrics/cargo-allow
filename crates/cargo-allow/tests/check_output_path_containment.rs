@@ -1535,16 +1535,16 @@ fn linked_policy_leaves_refuse_forced_candidates_and_in_place_edits()
     let link = root.join("alias.toml");
     std::os::unix::fs::symlink("policy/allow.toml", &link)?;
     std::os::unix::fs::symlink("policy", root.join("policies"))?;
-    let run = |args: &[&str]| {
+    let run = |parts: &[&[&str]]| {
         isolated_command(cargo_allow_command(), &root)
-            .args(args)
+            .args(parts.iter().flat_map(|part| part.iter()))
             .output()
     };
     let finding = ["--kind", "panic", "--path", "lib.rs", "--line", "1"];
     let review = ["--owner", "fixture", "--reason", "reviewed fixture"];
-    let plan = run(&[&["why"][..], &finding, &["--plan", "plan.json"]].concat())?;
+    let plan = run(&[&["why"], &finding, &["--plan", "plan.json"]])?;
     assert!(plan.status.success(), "{plan:?}");
-    let reject = |args: &[&str], expected: &[u8]| -> std::io::Result<()> {
+    let reject = |args: &[&[&str]], expected: &[u8]| -> std::io::Result<()> {
         let result = run(args)?;
         assert!(!result.status.success(), "{args:?}: {result:?}");
         let err = String::from_utf8_lossy(&result.stderr);
@@ -1558,28 +1558,24 @@ fn linked_policy_leaves_refuse_forced_candidates_and_in_place_edits()
         assert!(!root.join("policy/allow.toml.bak").exists());
         Ok(())
     };
+    let candidate = ["--write", "alias.toml"];
     for extra in [vec![], vec!["--force"]] {
-        let candidate = [&["--write", "alias.toml"][..], &extra].concat();
-        reject(&[&["propose"][..], &candidate].concat(), &before)?;
-        reject(
-            &[&["add"][..], &finding, &review, &candidate].concat(),
-            &before,
-        )?;
+        reject(&[&["propose"], &candidate, &extra], &before)?;
+        reject(&[&["add"], &finding, &review, &candidate, &extra], &before)?;
     }
     let live = ["--config", "alias.toml", "--update"];
-    reject(&[&["add"][..], &finding, &review, &live].concat(), &before)?;
+    reject(&[&["add"], &finding, &review, &live], &before)?;
     reject(
-        &[&["add", "--from-plan", "plan.json"][..], &review, &live].concat(),
+        &[&["add", "--from-plan", "plan.json"], &review, &live],
         &before,
     )?;
     // Keep parent links usable and prove the edits really have work to do.
     let add = run(&[
-        &["add"][..],
+        &["add"],
         &finding,
         &review,
         &["--config", "policies/allow.toml", "--update"],
-    ]
-    .concat())?;
+    ])?;
     assert!(add.status.success(), "{add:?}");
     let added = fs::read(&original)?;
     assert_ne!(added, before);
@@ -1590,8 +1586,8 @@ fn linked_policy_leaves_refuse_forced_candidates_and_in_place_edits()
         fs::write(&source, source_text)?;
         let applied = fs::read(&original)?;
         let args = [edit, "--write", "--allow-id", "allow-0001"];
-        reject(&[&args[..], &["--config", "alias.toml"]].concat(), &applied)?;
-        let direct = run(&args)?;
+        reject(&[&args, &["--config", "alias.toml"]], &applied)?;
+        let direct = run(&[&args])?;
         assert!(direct.status.success(), "{edit}: {direct:?}");
         assert_ne!(fs::read(&original)?, applied);
     }
