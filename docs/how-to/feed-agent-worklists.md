@@ -82,6 +82,13 @@ assigning the command. For older summaries, add any missing `--config` and
 `--root` arguments when reviewing a [migration candidate](migration-evidence-cookbook.md#run-closeout-queues).
 The examples below assume the migrated ledger is already active.
 
+For migrated workflow, executable, dependency, process and network
+exceptions, run `cargo-allow check --kind policy-exception --mode no-new`
+with the same root and configuration. This checks the canonical families
+together. Use the item's `family` to narrow the results. Legacy selectors
+such as `--kind workflow` belong to `audit --compat` or `check --compat`
+against the original allowlist.
+
 ```bash
 cargo-allow worklist --item-kind baseline_debt --format json
 cargo-allow worklist --item-kind broken_evidence_link --format json

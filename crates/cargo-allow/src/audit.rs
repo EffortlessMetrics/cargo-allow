@@ -108,10 +108,12 @@ pub(crate) fn cmd_audit(args: &ReportArgs) -> CargoAllowResult<()> {
         evidence_source_tree_files.as_ref(),
     );
     print_report(ReportRenderArgs {
-        scope: crate::command_support::QueryScope::new(
+        scope: crate::command_support::QueryScope::for_report(
             &root,
             args.config.as_deref(),
             args.include_untracked,
+            args.compat,
+            args.kind.as_deref(),
         ),
         command: "audit",
         format: args.format,

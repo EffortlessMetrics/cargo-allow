@@ -381,13 +381,18 @@ fn worklist_kind_arg(
     }
 }
 
+// A canonical ledger keeps the family for matching. The legacy adapter
+// names (e.g. "workflow") are refused outside audit/check --compat.
 fn policy_exception_kind_arg(family: Option<&str>) -> Option<&'static str> {
     match family {
-        Some("executable_file") => Some("executable"),
-        Some("github_workflow" | "workflow_external_action") => Some("workflow"),
-        Some("dependency_surface") => Some("dependency-surface"),
-        Some("process_spawn") => Some("process"),
-        Some("network_destination") => Some("network"),
+        Some(
+            "executable_file"
+            | "github_workflow"
+            | "workflow_external_action"
+            | "dependency_surface"
+            | "process_spawn"
+            | "network_destination",
+        ) => Some("policy-exception"),
         _ => None,
     }
 }
@@ -597,7 +602,7 @@ mod tests {
             (
                 FindingKind::PolicyException,
                 Some("dependency_surface"),
-                Some("dependency-surface"),
+                Some("policy-exception"),
             ),
             (FindingKind::PolicyException, Some("unknown"), None),
         ];
@@ -616,12 +621,12 @@ mod tests {
     #[test]
     fn policy_exception_kind_arg_maps_known_policy_families() {
         let cases = [
-            (Some("executable_file"), Some("executable")),
-            (Some("github_workflow"), Some("workflow")),
-            (Some("workflow_external_action"), Some("workflow")),
-            (Some("dependency_surface"), Some("dependency-surface")),
-            (Some("process_spawn"), Some("process")),
-            (Some("network_destination"), Some("network")),
+            (Some("executable_file"), Some("policy-exception")),
+            (Some("github_workflow"), Some("policy-exception")),
+            (Some("workflow_external_action"), Some("policy-exception")),
+            (Some("dependency_surface"), Some("policy-exception")),
+            (Some("process_spawn"), Some("policy-exception")),
+            (Some("network_destination"), Some("policy-exception")),
             (Some("other_policy"), None),
             (None, None),
         ];

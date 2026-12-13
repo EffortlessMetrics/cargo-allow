@@ -290,3 +290,99 @@ fn why_proof_commands_replay_against_the_selected_checkout_and_policy()
     remove_temp_root(selected);
     Ok(())
 }
+
+#[cfg(unix)]
+#[test]
+fn saved_plan_distinguishes_literal_policy_paths_from_matching_keys()
+-> Result<(), Box<dyn std::error::Error>> {
+    for (label, chosen, other) in [
+        ("slash", r"review\custom.toml", "review/custom.toml"),
+        #[cfg(target_os = "linux")]
+        ("nfd", "cafe\u{301}.toml", "caf\u{e9}.toml"),
+    ] {
+        let root = temp_root(&format!("plan-policy-{label}"));
+        fs::create_dir_all(root.join("review"))?;
+        git(&root, &["init"]);
+        fs::write(root.join("lib.rs"), "pub fn f() { panic!(\"fixture\"); }\n")?;
+        git(&root, &["add", "lib.rs"]);
+        let policy = "policy = \"cargo-allow\"\n";
+        for name in [chosen, other] {
+            fs::write(root.join(name), policy)?;
+        }
+        let plan = root.join("plan.json");
+        let why = cargo_allow_command()
+            .current_dir(&root)
+            .args([
+                "why", "--config", chosen, "--kind", "panic", "--path", "lib.rs", "--line", "1",
+            ])
+            .arg("--plan")
+            .arg(&plan)
+            .output()?;
+        assert_status("plan exact policy", &why, true);
+        let saved: serde_json::Value = serde_json::from_slice(&fs::read(&plan)?)?;
+        assert_eq!(
+            saved
+                .pointer("/policy/path")
+                .and_then(serde_json::Value::as_str),
+            Some(chosen)
+        );
+        let application = root.join("applied.json");
+        let summary = root.join("summary.json");
+        let apply = |name: &str| {
+            cargo_allow_command()
+                .current_dir(&root)
+                .arg("--command-summary-output")
+                .arg(&summary)
+                .args(["add", "--config", name, "--from-plan"])
+                .arg(&plan)
+                .args([
+                    "--update",
+                    "--owner",
+                    "maintainers",
+                    "--reason",
+                    "test",
+                    "--evidence",
+                    "lib.rs",
+                    "--summary-format",
+                    "json",
+                    "--summary-output",
+                ])
+                .arg(&application)
+                .output()
+        };
+        let wrong = apply(other)?;
+        assert_status("reject identical policy at another path", &wrong, false);
+        assert!(!application.exists());
+        assert_eq!(fs::read_to_string(root.join(other))?, policy);
+        assert_eq!(fs::read_to_string(root.join(chosen))?, policy);
+        let applied = apply(chosen)?;
+        assert_status("apply exact policy", &applied, true);
+        assert!(fs::read_to_string(root.join(chosen))?.contains("maintainers"));
+        assert_eq!(fs::read_to_string(root.join(other))?, policy);
+        let receipt: serde_json::Value = serde_json::from_slice(&fs::read(application)?)?;
+        let summary: serde_json::Value = serde_json::from_slice(&fs::read(summary)?)?;
+        assert_eq!(
+            receipt.get("full_check_argv"),
+            summary.pointer("/next_proof/args")
+        );
+        let args: Vec<String> = serde_json::from_value(
+            receipt
+                .get("full_check_argv")
+                .ok_or("missing check")?
+                .clone(),
+        )?;
+        assert!(args.windows(2).any(|pair| pair == ["--config", chosen]));
+        let check = cargo_allow_command()
+            .args(args)
+            .args(["--format", "json"])
+            .output()?;
+        assert_status("check applied policy", &check, true);
+        let result: serde_json::Value = serde_json::from_slice(&check.stdout)?;
+        assert_eq!(
+            result.pointer("/summary/matched"),
+            Some(&serde_json::json!(1))
+        );
+        remove_temp_root(root);
+    }
+    Ok(())
+}

@@ -583,3 +583,141 @@ fn compat_reports_preserve_files_selected_outside_the_git_inventory() -> TestRes
     }
     Ok(())
 }
+
+#[test]
+fn compat_summary_replays_legacy_check_from_another_cwd() -> TestResult {
+    let root = NonRustFixture::new("compat-replay")?;
+    let caller = NonRustFixture::new("compat-replay-caller")?;
+    let replay = NonRustFixture::new("compat-replay-other")?;
+    let mapped = UNMAPPED_SOURCE
+        .split_once("language =")
+        .ok_or("missing test key")?
+        .0;
+    fs::write(caller.0.join("mapped policy.toml"), mapped)?;
+    fs::write(
+        root.0.join("policy/allow.toml"),
+        "policy = \"cargo-allow\"\n",
+    )?;
+    for explicit in [true, false] {
+        let summary = root.0.join(format!("audit-{explicit}.json"));
+        let mut audit = caller.cli("audit");
+        audit
+            .arg("--root")
+            .arg(&root.0)
+            .arg("--compat")
+            .arg("--command-summary-output")
+            .arg(&summary);
+        let policy = if explicit {
+            audit.args(["--kind", "non-rust", "--config", "mapped policy.toml"]);
+            mapped
+        } else {
+            UNMAPPED_SOURCE
+        };
+        let report = audit.output()?;
+        assert!(report.status.success(), "{report:?}");
+        let summary: serde_json::Value = serde_json::from_slice(&fs::read(summary)?)?;
+        assert!(summary.get("primary_action").is_none(), "{summary}");
+        let args: Vec<String> = serde_json::from_value(
+            summary
+                .pointer("/next_proof/args")
+                .ok_or("missing legacy gate")?
+                .clone(),
+        )?;
+        assert!(args.iter().any(|a| a == "--compat"));
+        assert!(args.windows(2).any(|pair| pair == ["--kind", "non-rust"]));
+        let receipt = root.0.join(format!("receipt-{explicit}.json"));
+        let check = Command::new(env!("CARGO_BIN_EXE_cargo-allow"))
+            .current_dir(&replay.0)
+            .args(&args)
+            .arg("--receipt")
+            .arg(&receipt)
+            .output()?;
+        assert!(check.status.success(), "{args:?} {check:?}");
+        assert!(
+            fs::read_to_string(receipt)?.contains(&allow_core::sha256_v1_bytes(policy.as_bytes()))
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn migrated_worklist_rechecks_canonical_policy_exception() -> TestResult {
+    let root = NonRustFixture::new("compat-migrated-query")?;
+    let legacy = root.0.join("legacy");
+    fs::create_dir_all(&legacy)?;
+    fs::write(
+        legacy.join("network-allowlist.toml"),
+        network_policy_fixture(),
+    )?;
+    let summary = root.0.join("legacy-summary.json");
+    let audit = root
+        .cli("audit")
+        .args([
+            "--compat",
+            "--kind",
+            "network",
+            "--config",
+            "legacy/network-allowlist.toml",
+        ])
+        .arg("--command-summary-output")
+        .arg(&summary)
+        .output()?;
+    assert!(audit.status.success(), "{audit:?}");
+    let summary: serde_json::Value = serde_json::from_slice(&fs::read(summary)?)?;
+    // Neither doctor nor worklist accepts this legacy adapter.
+    assert!(summary.get("primary_action").is_none(), "{summary}");
+
+    let migrate = root
+        .cli("migrate")
+        .arg("--repo-policy")
+        .arg(&legacy)
+        .arg("--out")
+        .arg(root.0.join("migrated.toml"))
+        .output()?;
+    assert!(migrate.status.success(), "{migrate:?}");
+    let report = root
+        .cli("worklist")
+        .args(["--config", "migrated.toml", "--format", "json"])
+        .output()?;
+    assert!(report.status.success(), "{report:?}");
+    let worklist: serde_json::Value = serde_json::from_slice(&report.stdout)?;
+    let items = worklist
+        .get("work_items")
+        .and_then(serde_json::Value::as_array)
+        .ok_or("missing work items")?;
+    let kind = items
+        .iter()
+        .filter(|item| {
+            item.get("family").and_then(serde_json::Value::as_str) == Some("network_destination")
+        })
+        .filter_map(|item| {
+            item.get("proof_commands")
+                .and_then(serde_json::Value::as_array)
+        })
+        .flatten()
+        .filter_map(serde_json::Value::as_str)
+        .find_map(|command| command.strip_prefix("cargo-allow check --kind "))
+        .and_then(|args| args.split_ascii_whitespace().next())
+        .ok_or("missing migrated gate")?;
+    // Exercise the kind guard and the real companion collector, not just Clap.
+    let check = root
+        .cli("check")
+        .args([
+            "--kind",
+            kind,
+            "--mode",
+            "no-new",
+            "--config",
+            "migrated.toml",
+            "--format",
+            "json",
+        ])
+        .output()?;
+    assert!(check.status.success(), "{kind}: {check:?}");
+    let detail: serde_json::Value = serde_json::from_slice(&check.stdout)?;
+    assert_eq!(
+        detail.pointer("/summary/findings"),
+        Some(&serde_json::json!(1))
+    );
+    Ok(())
+}

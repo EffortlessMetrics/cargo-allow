@@ -124,12 +124,12 @@ fn worklist_items_prioritize_process_policy_findings() {
     assert!(
         item.proof_commands
             .iter()
-            .any(|command| command == "cargo-allow check --kind process --mode no-new")
+            .any(|command| command == "cargo-allow check --kind policy-exception --mode no-new")
     );
     assert!(
         item.proof_commands
             .iter()
-            .any(|command| command == "cargo-allow worklist --kind process --format json")
+            .any(|command| command == "cargo-allow worklist --kind policy-exception --format json")
     );
 }
 

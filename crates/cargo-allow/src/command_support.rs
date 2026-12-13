@@ -92,6 +92,7 @@ pub(crate) fn snapshot_result<T>(
 pub(crate) struct QueryScope {
     args: Vec<String>,
     include_untracked: bool,
+    compat: bool,
 }
 
 impl QueryScope {
@@ -108,7 +109,43 @@ impl QueryScope {
         Some(Self {
             args,
             include_untracked,
+            compat: false,
         })
+    }
+
+    pub(crate) fn for_report(
+        root: &Path,
+        config: Option<&Path>,
+        include_untracked: bool,
+        compat: bool,
+        kind: Option<&str>,
+    ) -> Option<Self> {
+        if !compat {
+            return Self::new(root, config, include_untracked);
+        }
+        // Explicit legacy paths are relative to the invocation directory.
+        // Bind the adapter and its actual input before the caller changes cwd.
+        let selected = crate::compat::compat_selected_policy_path(config, root, kind)?;
+        let path = if selected.is_absolute() {
+            selected
+        } else {
+            current_dir().ok()?.join(selected)
+        };
+        if !path.is_absolute() {
+            return None;
+        }
+        let mut scope = Self::new(root, Some(&path), include_untracked)?;
+        scope.compat = true;
+        scope.args.extend([
+            "--compat".to_string(),
+            "--kind".to_string(),
+            kind.unwrap_or("non-rust").to_string(),
+        ]);
+        Some(scope)
+    }
+
+    pub(crate) fn supports_canonical_queries(&self) -> bool {
+        !self.compat
     }
 
     pub(crate) fn apply(&self, args: &mut Vec<String>) {

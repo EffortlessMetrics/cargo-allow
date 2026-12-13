@@ -376,10 +376,12 @@ fn cmd_check_source_tree(args: &CheckArgs, persistent_cache: bool) -> CargoAllow
         || extraction_shim_sources_failed
         || source_coupling_failed;
     let report_args = ReportRenderArgs {
-        scope: crate::command_support::QueryScope::new(
+        scope: crate::command_support::QueryScope::for_report(
             &root,
             args.config.as_deref(),
             args.include_untracked,
+            args.compat,
+            args.kind.as_deref(),
         ),
         command: "check",
         format: effective_format,

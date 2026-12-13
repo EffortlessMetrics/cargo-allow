@@ -51,7 +51,9 @@ pub(super) fn why_next_steps(
                 "Or repair the source so the finding disappears, then re-run cargo-allow check --mode no-new."
                     .to_string(),
             ];
-            let mut proof_plans = vec![add_receipt_plan(finding), check_no_new_plan()];
+            let mut proof_plans = Vec::new();
+            proof_plans.extend(add_receipt_plan(finding));
+            proof_plans.push(check_no_new_plan());
             if let Some(first) = candidates.first() {
                 suggested_actions.push(format!(
                     "Inspect near-miss allow entry `{}` with cargo-allow explain.",
@@ -115,15 +117,15 @@ Inspect every candidate with cargo-allow explain; do not treat any one as author
     }
 }
 
-fn add_receipt_plan(finding: &Finding) -> ProofPlan {
-    let path = crate::command_support::path_argument(&normalize_path(&finding.path));
+fn add_receipt_plan(finding: &Finding) -> Option<ProofPlan> {
+    let path = crate::command_support::path_argument(finding.path.to_str()?);
     let line = finding
         .span
         .as_ref()
         .map(|span| span.line)
         .unwrap_or(1)
         .to_string();
-    ProofPlan::cargo_allow([
+    Some(ProofPlan::cargo_allow([
         "add".to_string(),
         "--kind".to_string(),
         finding.kind.as_str().to_string(),
@@ -138,7 +140,7 @@ fn add_receipt_plan(finding: &Finding) -> ProofPlan {
         "--evidence".to_string(),
         "<ref>".to_string(),
         "--update".to_string(),
-    ])
+    ]))
 }
 
 fn explain_plan(id: &str) -> ProofPlan {

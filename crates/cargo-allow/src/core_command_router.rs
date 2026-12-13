@@ -368,8 +368,13 @@ pub(crate) fn build_report_summary_from_facts(
         )
     };
 
+    // Doctor and worklist have no legacy adapter. Only the check below can
+    // replay an audit of a compatibility policy without switching ledgers.
+    let canonical = facts
+        .scope
+        .filter(|scope| scope.supports_canonical_queries());
     let primary_action = if completeness != CompletenessV1::Complete {
-        facts.scope.map(|scope| {
+        canonical.map(|scope| {
             CoreCommandActionV1::command(
                 format!("{}.diagnose_coverage", facts.command),
                 "Diagnose coverage",
@@ -383,7 +388,7 @@ pub(crate) fn build_report_summary_from_facts(
             )
         })
     } else if advisory_count > 0 || facts.failed {
-        facts.scope.map(|scope| {
+        canonical.map(|scope| {
             CoreCommandActionV1::command(
                 format!("{}.inspect_worklist", facts.command),
                 "Inspect the worklist",

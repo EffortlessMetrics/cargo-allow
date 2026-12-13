@@ -41,6 +41,30 @@ pub(crate) struct PlanFindingBindings {
     pub selector: BTreeMap<String, Value>,
 }
 
+/// A plan binds a file the operator can reopen. Replace native Windows
+/// separators only. Matching keys can fold distinct Unix names or Unicode
+/// spellings together even when the selected files have identical contents.
+pub(crate) fn plan_path_text(path: &Path) -> Option<String> {
+    let text = path.to_str()?;
+    #[cfg(windows)]
+    {
+        Some(text.replace('\\', "/"))
+    }
+    #[cfg(not(windows))]
+    {
+        Some(text.to_string())
+    }
+}
+
+fn bound_path(path: &Path) -> CargoAllowResult<String> {
+    plan_path_text(path).ok_or_else(|| {
+        CargoAllowError::with_kind(
+            CargoAllowErrorKind::Usage,
+            "cannot represent a non-UTF-8 path in an add-finding plan without data loss",
+        )
+    })
+}
+
 /// Recompute the repository / inventory / policy / finding / selector bindings
 /// for `finding` against the live source tree at `root`.
 pub(crate) fn compute_plan_finding_bindings(
@@ -88,11 +112,11 @@ pub(crate) fn compute_plan_finding_bindings_with_policy(
     Ok(PlanFindingBindings {
         repository_identity,
         inventory_basis_identity,
-        policy_path: normalize_path(&relative_policy),
+        policy_path: bound_path(&relative_policy)?,
         policy_digest: policy_digest.to_string(),
         finding_kind: finding.kind.as_str().to_string(),
         finding_family: finding.family.clone(),
-        finding_path: normalize_path(&finding.path),
+        finding_path: bound_path(&finding.path)?,
         finding_line: finding.span.as_ref().map(|span| span.line as usize),
         finding_column: finding.span.as_ref().map(|span| span.column as usize),
         finding_identity: identity_values(finding),

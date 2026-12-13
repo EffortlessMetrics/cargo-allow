@@ -50,14 +50,24 @@ The JSON report and an accompanying `--plan` use the same arguments.
 Replace the owner, reason and evidence placeholders before reviewing an
 `add --update` suggestion. That command changes the selected ledger.
 For a delayed decision, use `why --plan` followed by `add --from-plan`
-so the tool verifies the saved bindings before writing. A later `check`
-covers the whole selected tree, including unrelated findings.
+so the tool verifies the saved bindings before writing. Use the same
+ledger path for both commands. On Unix, for example, `review\custom.toml`
+can be one filename while `review/custom.toml` refers to a file in a
+directory. Identical contents do not make those paths interchangeable.
+Replay the application receipt's `full_check_argv` to check the whole
+selected tree, including unrelated findings.
 
 The source candidate also preserves explicit policy overrides in the
 follow-ups shown by `audit`, `check`, `doctor`, `list`, `explain` and
 `worklist`. See [how to follow a worklist suggestion](../../how-to/feed-agent-worklists.md#follow-a-suggestion)
 for the limits of text-only commands and the difference between a calendar
 review and location drift.
+
+A legacy `audit --compat` resolves an explicit `--config` from the
+invocation directory. When the summary offers an enforcing check, it
+retains the absolute legacy path, `--compat` and the selected `--kind`.
+The source candidate omits doctor and worklist suggestions for these
+reports because those commands load canonical ledgers.
 
 ## Keeping a recovery copy
 

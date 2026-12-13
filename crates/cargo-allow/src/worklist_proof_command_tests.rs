@@ -183,10 +183,10 @@ fn proof_commands_map_entry_only_kinds_and_worklist_shortcuts() {
             "cargo-allow list --allow-id allow-workflow --format json",
             "cargo-allow worklist --allow-id allow-workflow --format json",
             "cargo-allow worklist --broad-scope --format json",
-            "cargo-allow check --kind workflow --mode no-new",
+            "cargo-allow check --kind policy-exception --mode no-new",
             "cargo-allow worklist --item-kind broad_scope --format json",
             "cargo-allow list --broad-scope --format json",
-            "cargo-allow worklist --kind workflow --format json",
+            "cargo-allow worklist --kind policy-exception --format json",
         ]
     );
 
@@ -199,10 +199,10 @@ fn proof_commands_map_entry_only_kinds_and_worklist_shortcuts() {
             "cargo-allow list --allow-id allow-dependency --format json",
             "cargo-allow worklist --allow-id allow-dependency --format json",
             "cargo-allow worklist --baseline-debt --format json",
-            "cargo-allow check --kind dependency-surface --mode no-new",
+            "cargo-allow check --kind policy-exception --mode no-new",
             "cargo-allow worklist --item-kind baseline_debt --format json",
             "cargo-allow list --baseline-debt --format json",
-            "cargo-allow worklist --kind dependency-surface --format json",
+            "cargo-allow worklist --kind policy-exception --format json",
         ]
     );
 
@@ -225,17 +225,16 @@ fn proof_commands_map_entry_only_kinds_and_worklist_shortcuts() {
 }
 
 #[test]
-fn proof_commands_cover_policy_family_aliases_and_unknown_policy_fallback() {
-    let cases = [
-        ("executable_file", "executable"),
-        ("github_workflow", "workflow"),
-        ("workflow_external_action", "workflow"),
-        ("dependency_surface", "dependency-surface"),
-        ("process_spawn", "process"),
-        ("network_destination", "network"),
-    ];
-
-    for (family, kind_arg) in cases {
+fn proof_commands_use_canonical_policy_kind_and_keep_unknown_family_fallback() {
+    let kind_arg = "policy-exception";
+    for family in [
+        "executable_file",
+        "github_workflow",
+        "workflow_external_action",
+        "dependency_surface",
+        "process_spawn",
+        "network_destination",
+    ] {
         let mut entry = test_entry(&format!("allow-{family}"), FindingKind::PolicyException);
         entry.family = Some(family.to_string());
 

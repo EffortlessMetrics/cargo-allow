@@ -1,0 +1,3 @@
+kind: Fixed
+body: Keep legacy audit checks on the selected allowlist, use canonical filters after migration, and distinguish ledger filenames when applying saved plans.
+time: 2026-12-13T00:26:27-05:00

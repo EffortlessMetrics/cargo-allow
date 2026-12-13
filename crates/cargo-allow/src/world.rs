@@ -909,7 +909,7 @@ fn canonical_policy_identity(root: &Path, policy: &Path) -> Option<String> {
     let canonical_root = root.canonicalize().ok()?;
     let canonical_policy = policy.canonicalize().ok()?;
     let relative = canonical_policy.strip_prefix(canonical_root).ok()?;
-    Some(normalize_path(relative))
+    crate::plan_bindings::plan_path_text(relative)
 }
 
 /// Explain why the target finding cannot safely use the one-file evaluator.
