@@ -16,9 +16,11 @@ Primary copy-paste how-to: [Run in CI](how-to/run-in-ci.md).
 Troubleshooting: [Troubleshoot cargo-allow](how-to/troubleshoot-cargo-allow.md).
 Rollback: [Rollback cargo-allow adoption](how-to/rollback-cargo-allow-adoption.md).
 
-The two examples pin a specific source commit because they use the candidate
-`--artifact-dir` and `--emit` flags. Their help checks verify those flags
-before the scan. Keep the flags, help checks and install source together.
+Both examples install the standalone `cargo-allow` binary before scanning.
+They pin a specific source commit because they use the candidate
+`--artifact-dir` and `--emit` flags. Their help checks verify the installed
+command supports artifact emission before the scan. Keep the flags, help
+checks and install source together.
 
 For published `0.1.11`, use Rust 1.88.0 or newer and the
 [stable commands](how-to/run-in-ci.md#choose-the-product-channel). Install

@@ -202,17 +202,24 @@ fn source_exception_operations_guide_covers_issue_1887_commands() -> Result<(), 
 
 #[test]
 fn ci_docs_preserve_source_tree_scan_boundary() {
-    let ci = normalize_lf(include_str!("../../../docs/ci.md"));
+    let ci = include_str!("../../../docs/ci.md")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
 
     for required_text in [
-        "The examples install and run the standalone `cargo-allow` binary before\nscanning. They pin the published crates.io release by default:",
-        "cargo install --git https://github.com/EffortlessMetrics/cargo-allow cargo-allow --locked",
+        "Both examples install the standalone `cargo-allow` binary before scanning.",
+        "They pin a specific source commit because they use the candidate `--artifact-dir` and `--emit` flags.",
+        "For published `0.1.11`, use Rust 1.88.0 or newer",
+        "cargo install cargo-allow --version 0.1.11 --locked",
+        "Its `diff` command has no `--receipt` option.",
+        "The source candidate requires Rust 1.95 or newer.",
         "`cargo allow ...` remains optional Cargo external subcommand compatibility.",
         "The scan itself is source-tree only.",
-        "It does not invoke Cargo metadata, Cargo\ncommands, rustc, Clippy, build scripts, proc macros, external evidence tools,\nor repository code.",
-        "the policy\nscan should remain usable even when the checked-out repository does not build.",
+        "It does not invoke Cargo metadata, Cargo commands, rustc, Clippy, build scripts, proc macros, external evidence tools, or repository code.",
+        "the policy scan should remain usable even when the checked-out repository does not build.",
         "This is reviewer guidance for source-syntax and policy-ledger posture.",
-        "It does\nnot claim macro expansion, type information, build awareness, proof adequacy, or\ncoverage.",
+        "It does not claim macro expansion, type information, build awareness, proof adequacy, or coverage.",
     ] {
         assert!(
             ci.contains(required_text),
