@@ -484,6 +484,18 @@ and `--require-result complete` as in the [release workflow](../../.github/workf
 The caller selects the files independently. Paths in the manifest are
 compared to those selections and never used to open files.
 
+### GNU baseline for the tagged archive
+
+The tagged Linux build now selects the same Ubuntu 22.04 image as
+`package-smoke`. It checks the producer's glibc version and the executable's
+required symbols before packaging. The packaged executable digest must
+match the inspected binary before the archive can enter smoke testing or
+attestation. Keep both jobs on the same baseline when replacing the image.
+
+The historical RC.1 Linux archive requires glibc 2.39. A successful test on
+a newer Linux host cannot establish the 2.35 minimum. The release job still
+needs its own verified archive and receipts at the immutable tag.
+
 ## Nonpublishing GNU candidate compatibility
 
 The existing `package-smoke` job runs its package/install/journey chain on

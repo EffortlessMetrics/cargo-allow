@@ -1,3 +1,3 @@
 kind: Fixed
-body: Check release authorization and receipt bytes before signing. Verify the archive and manifest attestations against the exact tag, commit, workflow and run attempt.
+body: Check the tagged Linux executable against the candidate glibc 2.35 baseline. Check release authorization and receipt bytes before signing. Verify archive and manifest attestations against the exact tag, commit, workflow and run attempt.
 time: 2026-12-12T15:39:53.94981565-05:00

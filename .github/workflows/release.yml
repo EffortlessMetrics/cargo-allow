@@ -1622,7 +1622,9 @@ jobs:
   github-release:
     needs: [install-smoke, publish]
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-    runs-on: ubuntu-latest
+    # Use the package-smoke GNU baseline. Replace both images together
+    # before Ubuntu 22.04 retires (#3151).
+    runs-on: ubuntu-22.04
     permissions:
       contents: write
       attestations: write
@@ -1633,6 +1635,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release-publish-receipt
@@ -1672,6 +1677,13 @@ jobs:
             --publication-receipt-sha256 "${PUBLICATION_RECEIPT_SHA256}"
       - name: Build tagged Linux release binary
         run: cargo build -p cargo-allow --bin cargo-allow --release --locked --target x86_64-unknown-linux-gnu
+      - name: Inspect tagged Linux ABI
+        run: |
+          set -euo pipefail
+          [[ "$(getconf GNU_LIBC_VERSION)" == "glibc 2.35" ]]
+          python3 scripts/linux-gnu-candidate.py inspect \
+            target/x86_64-unknown-linux-gnu/release/cargo-allow --max-glibc 2.35 \
+            > target/cargo-allow/tagged-linux-abi.json
       - name: Package tagged Linux executable archive
         env:
           RELEASE_TAG: ${{ github.ref_name }}
@@ -1684,6 +1696,18 @@ jobs:
           RELEASE_TREE="$(git rev-parse "${GITHUB_SHA}^{tree}")"
           export RELEASE_TREE
           bash scripts/package-release-binary.sh --version "${version}" --target x86_64-unknown-linux-gnu --output-dir "${OUTPUT_DIR}"
+      - name: Match archived executable to the inspected Linux binary
+        run: |
+          set -euo pipefail
+          jq -ne --slurpfile abi target/cargo-allow/tagged-linux-abi.json \
+            --slurpfile pkg target/cargo-allow/release-assets/release-binary.receipt.json '
+            ($abi | length) == 1 and ($pkg | length) == 1 and
+            $abi[0].max_glibc == "2.35" and
+            $abi[0].target_triple == "x86_64-unknown-linux-gnu" and
+            $abi[0].target_triple == $pkg[0].target_triple and
+            ($abi[0].executable_sha256 | test("^sha256:[a-f0-9]{64}$")) and
+            $abi[0].executable_sha256 == $pkg[0].executable_sha256
+          ' >/dev/null
       - name: Verify tagged Linux executable archive
         env:
           RELEASE_TAG: ${{ github.ref_name }}
@@ -1751,7 +1775,7 @@ jobs:
           BINARY_PACKAGE_RECEIPT: target/cargo-allow/release-assets/release-binary.receipt.json
           BINARY_INSTALL_RECEIPT: target/cargo-allow/release-assets/release-binary-install.receipt.json
           RUST_TOOLCHAIN: stable
-          RUNNER: ubuntu-latest
+          RUNNER: ubuntu-22.04
           TOPOLOGY_RECEIPT: target/cargo-allow/topology-publish.receipt.json
           REQUIRE_PUBLISHED_TOPOLOGY: "true"
           EXPECTED_TOPOLOGY_RECEIPT_SHA256: ${{ steps.publication_receipt.outputs.topology_sha256 }}
