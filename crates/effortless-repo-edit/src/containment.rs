@@ -91,8 +91,20 @@ fn canonicalize_with_missing_leaf_depth(path: &Path, depth: u32) -> Option<PathB
             }
             return Some(result);
         }
-        if let Some(leaf) = current.file_name() {
-            missing.push(leaf.to_os_string());
+        // Preserve a trailing `..` as a component instead of dropping it:
+        // the caller's lexical normalization folds it against the
+        // reconstructed path, so a missing segment followed by `..` cannot
+        // be rebuilt as a deeper in-root path.
+        match current.file_name() {
+            Some(leaf) => missing.push(leaf.to_os_string()),
+            None if current
+                .components()
+                .next_back()
+                .is_some_and(|component| component == Component::ParentDir) =>
+            {
+                missing.push(std::ffi::OsString::from(".."));
+            }
+            None => {}
         }
         if let Ok(canonical_parent) = parent.canonicalize() {
             let mut result = canonical_parent;

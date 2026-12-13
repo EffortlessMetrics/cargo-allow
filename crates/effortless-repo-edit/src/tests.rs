@@ -273,6 +273,16 @@ fn create_file_link(_target: &Path, _link: &Path) -> std::io::Result<()> {
 }
 
 #[test]
+fn rejects_missing_segment_parent_traversal() -> Result<(), Box<dyn std::error::Error>> {
+    let root = TempRoot::new("containment-missing-dotdot")?;
+    if assert_path_within_root(root.path(), Path::new("missing/../../outside.txt")).is_ok() {
+        return Err("missing segment followed by .. should fail".into());
+    }
+    assert_path_within_root(root.path(), Path::new("missing/../inside.txt"))?;
+    Ok(())
+}
+
+#[test]
 fn rejects_dangling_symlink_leaf_pointing_outside_root() -> Result<(), Box<dyn std::error::Error>> {
     let root = TempRoot::new("containment-dangling-leaf")?;
     let outside = TempRoot::new("containment-dangling-outside")?;
