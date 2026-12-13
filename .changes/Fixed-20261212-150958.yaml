@@ -1,3 +1,3 @@
 kind: Fixed
-body: Keep reports and receipts separate from policy inputs, workflow files and verified hook executables. Reject unusable summary paths before changing a policy. Refresh staged check summaries even when only a receipt is requested.
+body: Keep reports and receipts separate from policy inputs, workflow files and verified hook executables. Reject unusable summary paths before changing a policy. Refresh staged check summaries even when only a receipt is requested. Verify the delegated precommit report inside the three-product smoke fixture.
 time: 2026-12-12T15:09:58.895602266-05:00
