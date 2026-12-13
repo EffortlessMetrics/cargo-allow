@@ -3,15 +3,14 @@ use clap::{Command, CommandFactory, Parser, ValueEnum};
 use serde::Serialize;
 use std::path::PathBuf;
 
-use crate::cli::CargoAllowCli;
+use crate::cli::{CargoAllowCli, operator_help};
 use crate::emit_text;
 
 /// Generate a deterministic command reference from the installed binary's
 /// Clap command graph and the checked product support matrix.
 ///
-/// The reference deliberately projects only product-level support/channel
-/// facts here. The matrix remains the source of truth; this command does not
-/// duplicate per-command support annotations or release qualification claims.
+/// Includes the same source-candidate command groups, maturity and write
+/// behavior as root help. Published channels remain a separate projection.
 #[derive(Debug, Clone, Parser)]
 pub(crate) struct ReferenceArgs {
     /// Reference format.
@@ -37,6 +36,7 @@ struct CliReference {
     name: String,
     version: &'static str,
     support: SupportReference,
+    claim_boundary: &'static str,
     about: Option<String>,
     usage: String,
     arguments: Vec<ArgumentReference>,
@@ -65,6 +65,8 @@ struct CommandReference {
     name: String,
     path: String,
     aliases: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    operator: Option<operator_help::OperatorInfo>,
     about: Option<String>,
     usage: String,
     arguments: Vec<ArgumentReference>,
@@ -76,6 +78,8 @@ struct ArgumentReference {
     id: String,
     short: Option<String>,
     long: Option<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    long_aliases: Vec<String>,
     help: Option<String>,
     required: bool,
     value_names: Vec<String>,
@@ -124,6 +128,7 @@ fn build_reference() -> CargoAllowResult<CliReference> {
         name,
         version: env!("CARGO_PKG_VERSION"),
         support: parse_packaged_support_reference(PACKAGE_MANIFEST)?,
+        claim_boundary: operator_help::BOUNDARY,
         about,
         usage,
         arguments,
@@ -254,7 +259,13 @@ fn collect_command(command: &Command, parent_path: &str) -> CommandReference {
         .map(|subcommand| collect_command(subcommand, &path))
         .collect();
 
+    let operator = if parent_path == "cargo-allow" {
+        operator_help::info(&name)
+    } else {
+        None
+    };
     CommandReference {
+        operator,
         name,
         path,
         aliases,
@@ -278,6 +289,12 @@ fn collect_arguments(command: &Command) -> Vec<ArgumentReference> {
             id: argument.get_id().to_string(),
             short: argument.get_short().map(|short| short.to_string()),
             long: argument.get_long().map(str::to_owned),
+            long_aliases: argument
+                .get_visible_aliases()
+                .unwrap_or_default()
+                .into_iter()
+                .map(str::to_owned)
+                .collect(),
             help: argument.get_help().map(ToString::to_string),
             required: argument.is_required_set(),
             value_names: argument
@@ -337,6 +354,7 @@ fn render_manpage(reference: &CliReference) -> String {
         "{}\n",
         roff_text(reference.about.as_deref().unwrap_or(""))
     ));
+    out.push_str(&format!("{}\n", roff_text(reference.claim_boundary)));
     render_man_support(&mut out, &reference.support);
     render_man_arguments(&mut out, &reference.arguments);
     out.push_str(".SH COMMANDS\n");
@@ -413,6 +431,17 @@ fn render_man_command(out: &mut String, command: &CommandReference) {
     if !details.is_empty() {
         details.push(' ');
     }
+    if let Some(operator) = &command.operator {
+        details.push_str(&operator.description());
+        details.push(' ');
+    }
+    for arg in command
+        .arguments
+        .iter()
+        .filter(|arg| !arg.long_aliases.is_empty())
+    {
+        details.push_str(&format!("Equivalent options {}. ", argument_names(arg)));
+    }
     details.push_str(&command.usage);
     out.push_str(&format!("{}\n", roff_text(&details)));
     for child in &command.commands {
@@ -448,6 +477,7 @@ fn render_markdown(reference: &CliReference) -> String {
         markdown_text(&reference.support.published_version),
         markdown_text(&reference.support.candidate_version)
     ));
+    out.push_str(&format!("{}\n\n", markdown_text(reference.claim_boundary)));
     out.push_str("## Support channels\n\n");
     out.push_str("| Channel | Available | Command | Evidence |\n| --- | ---: | --- | --- |\n");
     for channel in &reference.support.channels {
@@ -478,10 +508,18 @@ fn render_markdown(reference: &CliReference) -> String {
 }
 
 fn render_command_tree_markdown(out: &mut String, command: &CommandReference) {
+    let about = match &command.operator {
+        Some(operator) => Some(format!(
+            "{} {}",
+            command.about.as_deref().unwrap_or_default(),
+            operator.description()
+        )),
+        None => command.about.clone(),
+    };
     render_command_markdown(
         out,
         &command.path,
-        command.about.as_deref(),
+        about.as_deref(),
         &command.usage,
         &command.arguments,
     );
@@ -539,12 +577,17 @@ fn render_command_markdown(
 }
 
 fn argument_names(argument: &ArgumentReference) -> String {
-    match (&argument.short, &argument.long) {
+    let mut names = match (&argument.short, &argument.long) {
         (Some(short), Some(long)) => format!("-{short}, --{long}"),
         (Some(short), None) => format!("-{short}"),
         (None, Some(long)) => format!("--{long}"),
         (None, None) => argument.id.clone(),
+    };
+    for alias in &argument.long_aliases {
+        names.push_str(", --");
+        names.push_str(alias);
     }
+    names
 }
 
 fn markdown_text(value: &str) -> String {
@@ -582,6 +625,138 @@ mod tests {
         let reference = build_reference().map_err(|error| error.to_string())?;
         assert_eq!(reference.name, command.get_name());
         assert_command_reference(&command, &reference.arguments, &reference.commands);
+        Ok(())
+    }
+
+    #[test]
+    fn command_reference_projects_operator_metadata_for_each_public_command() -> Result<(), String>
+    {
+        let reference = build_reference().map_err(|error| error.to_string())?;
+        let markdown = render_markdown(&reference);
+        let man = render_manpage(&reference);
+        let json = serde_json::to_value(&reference).map_err(|error| error.to_string())?;
+        assert_eq!(json["claim_boundary"], operator_help::BOUNDARY);
+        for text in [&markdown, &man, &json.to_string()] {
+            assert!(text.contains(operator_help::BOUNDARY));
+            assert!(!text.contains("extraction-parity"));
+            assert!(!text.contains("release-identity"));
+        }
+        let output = reference
+            .commands
+            .iter()
+            .find(|cmd| cmd.name == "migrate")
+            .and_then(|cmd| {
+                cmd.arguments
+                    .iter()
+                    .find(|arg| arg.long.as_deref() == Some("output"))
+            })
+            .ok_or("missing migration output option")?;
+        assert_eq!(output.long_aliases, ["out"]);
+        assert!(markdown.contains("--output, --out"));
+        assert!(man.contains(&roff_text("--output, --out")));
+        for (index, command) in reference.commands.iter().enumerate() {
+            if command.name == "help" {
+                assert!(command.operator.is_none());
+                continue;
+            }
+            let operator =
+                operator_help::info(&command.name).ok_or_else(|| command.path.clone())?;
+            let row = json
+                .pointer(&format!("/commands/{index}/operator"))
+                .ok_or_else(|| command.path.clone())?;
+            assert_eq!(row["group"], operator.group);
+            assert_eq!(row["maturity"], operator.maturity);
+            assert_eq!(row["write_posture"], operator.write_posture);
+            assert!(
+                markdown.contains(&markdown_text(&operator.description())),
+                "{}",
+                command.name
+            );
+            assert!(
+                man.contains(&roff_text(&operator.description())),
+                "{}",
+                command.name
+            );
+        }
+        Ok(())
+    }
+
+    /// Check the actual parser and frozen registry against the guide index
+    /// (#4333). A linked page must teach the command it claims to cover.
+    #[test]
+    fn command_maturity_and_guide_links_follow_the_cli() -> Result<(), Box<dyn std::error::Error>> {
+        use std::collections::BTreeSet;
+        let docs = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs");
+        let tiers = std::fs::read_to_string(docs.join("status/SUPPORT_TIERS.md"))?;
+        let table = tiers
+            .split_once("## Command maturity")
+            .ok_or("missing maturity table")?
+            .1
+            .split_once("## Claim boundaries")
+            .ok_or("missing table boundary")?
+            .0;
+        let registry = std::fs::read_to_string(
+            docs.join("dogfood/fixtures/getting-started/published-command-registry.toml"),
+        )?
+        .parse::<toml::Table>()?;
+        let published = registry
+            .get("subcommands")
+            .and_then(toml::Value::as_array)
+            .ok_or("published subcommands missing")?
+            .iter()
+            .filter_map(toml::Value::as_str)
+            .collect::<BTreeSet<_>>();
+        let command = CargoAllowCli::command();
+        let visible = command
+            .get_subcommands()
+            .filter(|cmd| !cmd.is_hide_set() && cmd.get_name() != "help")
+            .map(clap::Command::get_name)
+            .collect::<BTreeSet<_>>();
+        let mut rows = BTreeSet::new();
+        for line in table.lines().filter(|line| line.starts_with("| `")) {
+            let mut fields = line.trim_matches('|').split('|').map(str::trim);
+            let name = fields.next().ok_or("missing command")?.trim_matches('`');
+            assert!(rows.insert(name), "duplicate maturity row for {name}");
+            let channel = fields.next().ok_or("missing published tier")?;
+            assert_eq!(
+                channel,
+                if published.contains(name) {
+                    "Stable"
+                } else {
+                    "Not included"
+                },
+                "{name}"
+            );
+            let tier = fields.next().ok_or("missing source tier")?;
+            let operator = operator_help::info(name).ok_or("command missing from root help")?;
+            assert_eq!(operator.maturity, tier, "{name}");
+            assert!(
+                matches!(
+                    tier,
+                    "Stable" | "Stabilizing" | "Experimental" | "Compatibility" | "Advisory"
+                ),
+                "{name}: {tier}"
+            );
+            let (_, target) = fields
+                .next()
+                .and_then(|field| field.strip_suffix(')'))
+                .and_then(|field| field.rsplit_once("]("))
+                .ok_or("missing guide link")?;
+            let text = std::fs::read_to_string(docs.join("status").join(target))?;
+            let taught = ["cargo-allow", "cargo allow"].iter().any(|prefix| {
+                text.split(&format!("{prefix} ")).skip(1).any(|tail| {
+                    tail.split(|ch: char| !ch.is_ascii_lowercase() && ch != '-')
+                        .next()
+                        == Some(name)
+                })
+            });
+            assert!(taught, "{target} does not show the {name} command");
+        }
+        assert_eq!(
+            rows, visible,
+            "command maturity drifted from the public CLI"
+        );
+        assert!(published.is_subset(&rows));
         Ok(())
     }
 

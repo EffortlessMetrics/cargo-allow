@@ -8,8 +8,8 @@
  "msrv": "1.95",
  "toolchain": "1.95.0",
  "target": "host:x86_64-unknown-linux-gnu",
- "manifest_set_digest": "18db841f212518f4d9575251c764300c2962c7bbba0d96f72a68745a0698f8db",
- "lock_digest": "dc3ac229ab8277b7328ed82d72a67cebb926e3f07781cab1e799b11e15b3896a",
+ "manifest_set_digest": "7dbc9ea9374b5d1087412478eb99c63da483c4665c8269e6e85f5135be8688ed",
+ "lock_digest": "5091ef4390c42021dd6ed5133d5da6fb9094d7d563b765f9ca86101983632023",
  "rows": [
   {
    "package": "clap",
@@ -79,13 +79,13 @@
   "cargo update -p <dep>@<locked-version> --precise <floor> (bare name only while bootstrapping an absent lock row)",
   "cargo check --locked --target x86_64-unknown-linux-gnu -p cargo-intent -p effortless-repo-protocol -p effortless-repo-snapshot -p effortless-rust-source-index -p intent-compiler -p intent-model -p intent-protocol"
  ],
- "floor_lock_digest": "sha256:v1:50b837166106bfbe093f6bf104f3b3fe35c74113d0c14a7b90324f7f90799c9b",
+ "floor_lock_digest": "sha256:v1:86e69daf51a62d7e016be5174596deca1a76ff6c245c73b6d69e8ed407c3cfff",
  "execution_provenance": {
   "command": "bash scripts/proof-direct-floors.sh",
-  "working_directory": "/workspace/scratch/pr4863/src",
-  "source_commit": "012c7720e0ad60336df6bbb2cfd4f49764ab632e",
-  "source_tree": "f30d65a81baf146a75299b0e04588a61de411537",
-  "selected_source_digest": "69969274238f81cd6eff30368278d745514fe9378bc85a8d872aa154f2c94ad8",
+  "working_directory": "/home/runner/work/cargo-allow/cargo-allow",
+  "source_commit": "dc5d08dc51e5a3c9865f7589f9e5b2c2c7f663b6",
+  "source_tree": "5834b497719bac8fa4378c3143542ef939b67a03",
+  "selected_source_digest": "067b22ff7583a1ef6a31ebf1f8ecab8a73349223d0792e6fd0a98e9b27b13357",
   "selected_source_scope": [
    "crates/**/*.rs: every workspace Rust source, CR-stripped, framed path<NUL>content<NUL> in sorted path order"
   ],
@@ -107,7 +107,7 @@
   "the certified set is the closure's default-feature compile set: optional dependencies enabled by a default feature are certified; optional dependencies no default feature enables stay outside it",
   "observed rustc 1.95.0; cargo 1.95.0; rustdoc 1.95.0; host x86_64-unknown-linux-gnu; every selected class explicitly targets that host using the observed tool paths; collector-owned RUSTC/RUSTDOC override inherited and configured tool selection, and compiler wrappers are disabled",
   "product workspace projection: cargo-allow.direct-floor-product-workspace.v1; manifest sha256:v1:a49e484f401abb31a0fb66c602225c488a5969cfd5e7d16df5eb37329aa6e6db; certified members crates/effortless-repo-protocol, crates/effortless-repo-snapshot, crates/effortless-rust-source-index, crates/intent-model, crates/intent-protocol, crates/intent-engine, crates/cargo-intent; execution members crates/effortless-repo-protocol, crates/effortless-repo-snapshot, crates/effortless-rust-source-index, crates/intent-model, crates/intent-protocol, crates/intent-engine, crates/cargo-intent",
-  "local floor subject: source ba6f335bd453bc9e5be68646745d4a07f897d16e; executed commit 012c7720e0ad60336df6bbb2cfd4f49764ab632e; tree f30d65a81baf146a75299b0e04588a61de411537; only the deterministic root workspace projection and floor lock differ; this local derived candidate is not an upstream commit"
+  "local floor subject: source 99d3cdf79f7b7aac6a4fa8681311290f3e751063; executed commit dc5d08dc51e5a3c9865f7589f9e5b2c2c7f663b6; tree 5834b497719bac8fa4378c3143542ef939b67a03; only the deterministic root workspace projection and floor lock differ; this local derived candidate is not an upstream commit"
  ],
  "claim_boundary": "Advisory, report-only proof of the cargo-intent package closure's declared direct dependency floors at the claimed MSRV under the bounded classes: check. Test and package enforcement requires the owning package-family authority; these rows never gate the cargo-allow release set. Transitive minimal combinations are not certified."
 }

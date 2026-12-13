@@ -1,4 +1,4 @@
-use allow_core::{CargoAllowError, CargoAllowErrorKind, CargoAllowResult, normalize_path};
+use allow_core::{CargoAllowError, CargoAllowErrorKind, CargoAllowResult};
 use allow_inventory::resolve_source_tree_root;
 use allow_policy::starter_policy;
 #[cfg(test)]
@@ -48,8 +48,7 @@ pub(crate) fn cmd_init(args: &InitArgs) -> CargoAllowResult<()> {
                 .as_deref()
                 .unwrap_or(Path::new(".allow/profiles/spec-system.toml"));
             let lock_target = root_relative_path(&root, primary_config);
-            let resolved = effortless_repo_edit::resolve_mutation_target(&lock_target, &root)
-                .map_err(crate::extraction_repo_edit_runtime::map_repo_edit_error)?;
+            let resolved = crate::policy_config::policy_mutation_target(&lock_target, &root)?;
             let lock = MutationLock::acquire_for_target(&resolved)
                 .map_err(crate::extraction_repo_edit_runtime::map_repo_edit_error)?;
             // Keep the lock alive for the command and pass the exact target
@@ -98,8 +97,7 @@ pub(crate) fn cmd_init(args: &InitArgs) -> CargoAllowResult<()> {
     // concurrent mutations on the same file serialize across spellings
     // (#2487/#2491). Containment precedes the lock, matching add.rs.
     crate::policy_config::assert_path_within_root(&root, &path)?;
-    let resolved = effortless_repo_edit::resolve_mutation_target(&path, &root)
-        .map_err(crate::extraction_repo_edit_runtime::map_repo_edit_error)?;
+    let resolved = crate::policy_config::policy_mutation_target(&path, &root)?;
     let _mutation_lock = MutationLock::acquire_for_target(&resolved)
         .map_err(crate::extraction_repo_edit_runtime::map_repo_edit_error)?;
     let path_existed = path.exists();
@@ -112,6 +110,11 @@ pub(crate) fn cmd_init(args: &InitArgs) -> CargoAllowResult<()> {
             ),
         ));
     }
+    let backup_lock = if path_existed && args.force {
+        Some(crate::policy_config::lock_policy_backup(&root, &resolved)?)
+    } else {
+        None
+    };
     // #4714: Reject a known-invalid common summary destination before the
     // first policy or backup write. Retain the writer's final validation;
     // this is a preflight, not a promise of two-file atomicity.
@@ -139,7 +142,7 @@ pub(crate) fn cmd_init(args: &InitArgs) -> CargoAllowResult<()> {
             contents: &policy_contents,
             caller_reference: Some("cargo-allow:init"),
             lock_identity: Some(created_path_display(&root, &path)),
-            mode: init_policy_apply_mode(args.force),
+            mode: init_policy_apply_mode(backup_lock.is_some()),
         },
         &resolved,
     )
@@ -174,7 +177,7 @@ fn init_summary(
         crate::core_command_summary::InitSummaryFactsV1 {
             repository_identity: "local-repository:current".to_string(),
             portable_identity: format!("worktree:init:{config_path}"),
-            root_path: normalize_path(root),
+            root_path: allow_report::source_tree_path_text(root),
             config_path: config_path.to_string(),
             dry_run: args.dry_run,
             force: args.force,
@@ -208,11 +211,10 @@ fn spec_system_config_arg(config: &Path) -> Option<PathBuf> {
     }
 }
 
-/// #2777: non-force uses exclusive create (`CreateNewOnly`); `--force` uses
-/// `ReplaceWithBackup`. Do not use `AtomicReplace` on the non-force path — that
-/// leaves a TOCTOU window after `exists()`.
-fn init_policy_apply_mode(force: bool) -> SingleTargetApplyMode {
-    if force {
+/// Only an observed existing policy with a locked backup can be replaced.
+/// A late arrival must fail exclusive creation even when --force was set.
+fn init_policy_apply_mode(backup_reserved: bool) -> SingleTargetApplyMode {
+    if backup_reserved {
         SingleTargetApplyMode::ReplaceWithBackup
     } else {
         SingleTargetApplyMode::CreateNewOnly

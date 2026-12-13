@@ -73,7 +73,7 @@ current statements of product capability:
 - No dogfood migration of `.codex/goals/` to `.allow/`.
 
 The corresponding implementation closeouts are recorded in the
-[0.2.0 changelog](../../CHANGELOG.md#020---2026-07-19), including `.allow/`
+[0.2.0 changelog](../../CHANGELOG.md), including `.allow/`
 resolution, `.codex/goals/` migration, and the generic, Kiro, Spec Kit, and
 xtask import adapters. Future changes must update this section's status rather
 than restoring these items as current non-goals.

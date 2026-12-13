@@ -22,8 +22,9 @@ cargo-allow worklist --broken-evidence --format json
 cargo-allow worklist --allow-id allow-0042 --format json
 ```
 
-Page long queues so one agent session stays bounded: `--limit` caps the
-emitted slice and `--offset` skips ahead in the ranked queue.
+On the source candidate, `--limit` caps the emitted slice and `--offset`
+skips ahead in the ranked queue. Published `0.1.11` lacks these paging
+flags. Use the filters above on that channel.
 
 ```bash
 cargo-allow worklist --limit 10 --offset 20 --format json
@@ -54,9 +55,12 @@ with `--limit`/`--offset` as shown above.
 
 ## Route Migration Closeout
 
-When a migration summary reports `follow_up_queues` or
-`evidence_repair_queues`, assign the exact `command` or `unsafe_command` from
-that row. The common migration queues are:
+On the source candidate, the `command` and `unsafe_command` fields in
+`follow_up_queues`, `evidence_repair_queues` and `closeout.next_queues`
+select the migrated file and its repository. Verify those paths before
+assigning the command. For older summaries, add any missing `--config` and
+`--root` arguments when reviewing a [migration candidate](migration-evidence-cookbook.md#run-closeout-queues).
+The examples below assume the migrated ledger is already active.
 
 ```bash
 cargo-allow worklist --item-kind baseline_debt --format json

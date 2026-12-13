@@ -5,8 +5,10 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-pub fn workflow_findings_from_files(root: impl AsRef<Path>) -> CargoAllowResult<Vec<Finding>> {
-    let root = root.as_ref();
+/// Repository-relative paths selected by the legacy workflow adapter.
+/// This adapter reads the directory directly, including untracked files.
+/// Output preflight and the scanner must use the same selection rules.
+pub fn workflow_input_paths(root: &Path) -> CargoAllowResult<Vec<PathBuf>> {
     let workflows_dir = root.join(".github").join("workflows");
     if !workflows_dir.is_dir() {
         return Ok(Vec::new());
@@ -21,25 +23,22 @@ pub fn workflow_findings_from_files(root: impl AsRef<Path>) -> CargoAllowResult<
                 workflows_dir.display()
             ))
         })?;
-        let path = entry.path();
-        if is_workflow_path(&path) {
-            let rel = path
-                .strip_prefix(root)
-                .unwrap_or(&path)
-                .to_string_lossy()
-                .replace('\\', "/");
-            paths.push(PathBuf::from(rel));
+        if is_workflow_path(&entry.path()) {
+            // Preserve the native filename for both the read and the
+            // destination guard. Lossy display text may name another file.
+            paths.push(Path::new(".github/workflows/").join(entry.file_name()));
         }
     }
     paths.sort();
+    Ok(paths)
+}
 
+pub fn workflow_findings_from_files(root: impl AsRef<Path>) -> CargoAllowResult<Vec<Finding>> {
+    let root = root.as_ref();
     let mut findings = Vec::new();
-    for path in paths {
+    for path in workflow_input_paths(root)? {
         findings.push(workflow_file_finding(path.clone()));
-        let full_path = root.join(
-            path.to_string_lossy()
-                .replace('/', std::path::MAIN_SEPARATOR_STR),
-        );
+        let full_path = root.join(&path);
         let text = read_text_file_capped(&full_path).map_err(|e| {
             CargoAllowError::new(format!("failed to read {}: {e}", full_path.display()))
         })?;
@@ -209,6 +208,37 @@ mod tests {
         assert!(!is_workflow_path(Path::new(
             ".github/workflows/no-extension"
         )));
+    }
+
+    #[test]
+    fn selected_workflow_paths_keep_the_native_filename() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let root = temp_root("workflow-native");
+        let workflows = Path::new(".github/workflows");
+        fs::create_dir_all(root.join(workflows))?;
+        let mut paths = vec![
+            workflows.join("test-雪.yml"),
+            workflows.join("test-\u{fffd}.yml"),
+        ];
+        // APFS refuses invalid UTF-8. On Linux, exercise two distinct
+        // filenames that would collide after a lossy conversion.
+        #[cfg(target_os = "linux")]
+        {
+            use std::os::unix::ffi::OsStrExt;
+            paths.push(workflows.join(std::ffi::OsStr::from_bytes(b"test-\xff.yml")));
+        }
+        paths.sort();
+        for path in &paths {
+            fs::write(root.join(path), "name: native\n")?;
+        }
+        let selected = workflow_input_paths(&root)?;
+        assert_eq!(selected, paths);
+        let findings = workflow_findings_from_files(&root)?;
+        for path in &paths {
+            assert!(findings.iter().any(|finding| &finding.path == path));
+        }
+        fs::remove_dir_all(root)?;
+        Ok(())
     }
 
     #[test]

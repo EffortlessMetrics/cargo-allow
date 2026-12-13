@@ -151,15 +151,18 @@ fn test_rehearsal_stays_zero_token_and_recovery_stays_separate() -> Result<(), B
         release.contains("rehearsal=true") && release.contains("valid=false"),
         "rehearsal dispatches must resolve to an explicitly invalid gate",
     )?;
-    // Recovery keeps its incident-owned inputs and never sets valid=true.
-    // Count only bash assignments, not prose comments.
-    let grants = release
-        .lines()
-        .filter(|line| line.trim() == "valid=true")
-        .count();
+    // #3760. Even a consistent submitted bundle must terminate before the
+    // output block until trusted custody and durable single use are available.
+    let mut authorization = release.lines().map(str::trim).skip_while(|line| {
+        !line.starts_with("echo \"::error::Release authorization is incomplete")
+    });
     require(
-        grants == 1,
-        "exactly one clean-authorization grant may exist",
+        authorization
+            .next()
+            .is_some_and(|line| line.contains("#3760"))
+            && authorization.next() == Some("exit 1")
+            && !release.lines().any(|line| line.trim() == "valid=true"),
+        "clean publication must stop before token access while #3760 is incomplete",
     )?;
     let recovery_branch = release
         .split_once("[ \"${RECOVERY}\" = \"true\" ]")

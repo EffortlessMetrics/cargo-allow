@@ -79,8 +79,8 @@ pub use lifecycle::BASELINE_DEBT_MAX_DAYS;
 pub use prune_text::prune_policy_entries;
 pub use refresh_text::refresh_policy_entry;
 pub use render::{
-    PolicyLineEnding, append_policy_entry, detect_dominant_line_ending, render_policy,
-    transpose_policy_rendering,
+    PolicyLineEnding, append_policy_entries, append_policy_entry, detect_dominant_line_ending,
+    render_policy, transpose_policy_rendering,
 };
 pub use resolved_config::{
     ConfigCandidateDispositionV1, ConfigCandidateObservationV1, ConfigCandidateSourceV1,

@@ -34,6 +34,12 @@ From the target repository root:
 ```bash
 cargo-allow doctor
 cargo-allow audit --format json --output target/cargo-allow/audit.json
+```
+
+If there is no policy, [choose a bootstrap path](../getting-started.md#4-choose-one-bootstrap-path)
+before running the gate. A fresh `check` needs a ledger.
+
+```bash
 cargo-allow check \
   --mode no-new \
   --format markdown \
@@ -59,11 +65,10 @@ goals, and support-tier surfaces. If the generated layout is confusing or too
 cargo-allow-specific, file an adoption-friction issue instead of working around
 it silently in the target repo.
 
-The generated `policy/spec-system.toml` starts with
-`active_goal_required = false`. That is intentional for first-hour adoption:
-the bootstrap active goal is a placeholder until the target repo registers real
-proposal, spec, plan, support-tier, and closeout artifacts. Flip the setting to
-`true` after those links exist and the repo wants active-goal validation.
+A fresh `current-v2` bootstrap writes `.allow/profiles/spec-system.toml`
+and `.allow/artifacts/doc-artifacts.toml`. It creates no global active
+goal and omits `active_goal_required`. Use the
+[profile guide](adopt-spec-system-profile.md) for existing or legacy layouts.
 
 ## 4. Bootstrap Advisory Profile State
 
@@ -83,8 +88,10 @@ cargo-allow worklist \
   --output target/cargo-allow/spec-system-worklist.json
 ```
 
-Start in advisory or shadow posture. Do not add a hard CI gate in the first
-adoption PR.
+Review and stage the intended files, then rerun the source-exception gate
+from step 2. The new profile files can introduce non-Rust findings.
+Start with the advisory profile. For shadow mode, follow the
+[CI guide](run-spec-system-in-ci.md#shadow-burn-in).
 
 ## 5. Fix Objective Structure First
 
@@ -99,7 +106,7 @@ Close one low-judgment repair class before touching lifecycle policy:
 
 Keep these advisory during early adoption:
 
-- stale active goals.
+- stale goals in explicitly selected legacy profiles.
 - missing closeouts.
 - support-tier proof completeness.
 - README or release claim coverage.
@@ -143,15 +150,15 @@ Use the
 and attach the relevant snippets from
 `target/cargo-allow/spec-system.json`,
 `target/cargo-allow/spec-system-worklist.json`,
-`policy/spec-system.toml`, and `policy/doc-artifacts.toml`.
+`.allow/profiles/spec-system.toml`, and `.allow/artifacts/doc-artifacts.toml`.
 
 ## Done For One Repo
 
 A target repository has a useful first adoption when:
 
 - the default cargo-allow check runs or reports a clear setup gap.
-- `policy/spec-system.toml` and `policy/doc-artifacts.toml` exist or their
-  absence is intentionally deferred.
+- `.allow/profiles/spec-system.toml` and `.allow/artifacts/doc-artifacts.toml`
+  exist or their absence is intentionally deferred.
 - `doctor --profile spec-system` reports clear readiness.
 - `check --profile spec-system` emits a JSON artifact.
 - `worklist --profile spec-system` emits bounded repair work or an empty queue.

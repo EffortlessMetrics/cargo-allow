@@ -2,6 +2,8 @@ use std::error::Error;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use ReleaseAuthorizationConsumptionV1 as Consumption;
 use ReleaseAuthorizationResultV1 as State;
@@ -182,6 +184,147 @@ fn exact_decision_compiles_against_external_context() -> Result<(), Box<dyn Erro
             .contains("independently supplied trusted"),
         "compiled receipt lost its two-sided claim boundary",
     )
+}
+
+/// Exercise the real argv and binary without a shell, tag, provider, or token.
+/// Pin the argument template before substituting synthetic preflight facts so
+/// a workflow edit cannot redirect this test's file reads or writes.
+#[test]
+fn workflow_authorization_invocation_checks_observed_facts() -> Result<(), Box<dyn Error>> {
+    let root = repository_root()?;
+    if !root.join(".git").exists() {
+        return Ok(());
+    }
+    let workflow = fs::read_to_string(root.join(".github/workflows/release.yml"))?;
+    let (invocation, _) = workflow
+        .split_once("\n  authorize:")
+        .and_then(|(_, job)| job.split_once("\n  publish:"))
+        .and_then(|(job, _)| {
+            job.split_once("compiled=\"$(cargo run -p cargo-allow --locked --quiet -- ")
+        })
+        .and_then(|(_, command)| command.split_once(")\""))
+        .ok_or_else(|| io::Error::other("missing release authorization invocation"))?;
+    let argv = invocation
+        .split_whitespace()
+        .filter(|word| *word != "\\")
+        .collect::<Vec<_>>();
+    let expected = r#"release-authorization
+        --document target/cargo-allow/authorization/authorization.json
+        --expected-context target/cargo-allow/authorization/expected-context.json
+        --expected-commit "${COMMIT}" --expected-tree "${TREE}"
+        --expected-version "${VERSION}" --expected-tag "${TAG}"
+        --expected-authorization-digest "${advertised}" --observed-at-unix-seconds "${observed_at}"
+        --freeze-receipt target/cargo-allow/authorization/freeze.receipt.json
+        --out-receipt target/cargo-allow/authorization.compiled.receipt.json
+        --transition-to selected-for-run
+        --transition-out target/cargo-allow/authorization.selected.json"#;
+    require(
+        argv.iter().copied().eq(expected.split_whitespace()),
+        format!("review changed authorization arguments: {argv:?}"),
+    )?;
+
+    let nonce = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
+    let scratch =
+        std::env::temp_dir().join(format!("authorization-{}-{nonce}", std::process::id()));
+    fs::create_dir(&scratch)?;
+    let output = scratch.join("target/cargo-allow");
+    let bundle = output.join("authorization");
+    fs::create_dir_all(&bundle)?;
+    let compiled = output.join("authorization.compiled.receipt.json");
+    let selected = output.join("authorization.selected.json");
+    let freeze = bundle.join("freeze.receipt.json");
+    let bytes = b"{\"synthetic\":true}";
+    let mut document = decision()?;
+    document.freeze.receipt_digest =
+        allow_core::sha256_v1_bytes(bytes).replacen("sha256:v1:", "sha256:", 1);
+    let context = expected_context(&document);
+    fs::write(
+        bundle.join("authorization.json"),
+        serde_json::to_vec(&document)?,
+    )?;
+    fs::write(
+        bundle.join("expected-context.json"),
+        serde_json::to_vec(&context)?,
+    )?;
+    fs::write(&freeze, bytes)?;
+    let tree = "b".repeat(40);
+    let digest = receipt(&document, &context)?.authorization_digest;
+    let run = |commit: &str, advertised: &str, observed_at: &str| {
+        Command::new(env!("CARGO_BIN_EXE_cargo-allow"))
+            .current_dir(&scratch)
+            .env_clear()
+            .args(argv.iter().map(|word| match *word {
+                r#""${COMMIT}""# => commit,
+                r#""${TREE}""# => &tree,
+                r#""${VERSION}""# => RELEASE_AUTHORIZATION_FINAL_VERSION,
+                r#""${TAG}""# => RELEASE_AUTHORIZATION_FINAL_TAG,
+                r#""${advertised}""# => advertised,
+                r#""${observed_at}""# => observed_at,
+                literal => literal,
+            }))
+            .output()
+    };
+    let commit = "a".repeat(40);
+    let mismatch = run(&"c".repeat(40), &digest, "115")?;
+    require(
+        !mismatch.status.success()
+            && String::from_utf8_lossy(&mismatch.stderr).contains("differs from observed")
+            && !compiled.exists()
+            && !selected.exists(),
+        format!("expected refusal on preflight commit drift: {mismatch:?}"),
+    )?;
+    fs::write(&freeze, b"{}")?;
+    let drift = run(&commit, &digest, "115")?;
+    require(
+        !drift.status.success()
+            && String::from_utf8_lossy(&drift.stderr).contains("freeze receipt bytes do not match")
+            && !compiled.exists()
+            && !selected.exists(),
+        format!("expected refusal on freeze byte drift: {drift:?}"),
+    )?;
+    fs::write(&freeze, bytes)?;
+    for (advertised, observed_at, reason) in [
+        (
+            format!("sha256:{}", "a".repeat(64)),
+            "115",
+            "digest differs",
+        ),
+        (digest.clone(), "109", "dated after"),
+        (digest.clone(), "131", "registry preflight"),
+        (digest.clone(), "201", "expired"),
+    ] {
+        let result = run(&commit, &advertised, observed_at)?;
+        require(
+            !result.status.success()
+                && String::from_utf8_lossy(&result.stderr).contains(reason)
+                && !compiled.exists()
+                && !selected.exists(),
+            format!("expected refusal for {reason}: {result:?}"),
+        )?;
+    }
+    let valid = run(&commit, &digest, "115")?;
+    require(
+        valid.status.success(),
+        format!("authorization failed: {valid:?}"),
+    )?;
+    let actual: CargoAllowReleaseAuthorizationV1 = serde_json::from_slice(&fs::read(compiled)?)?;
+    let transitioned: serde_json::Value = serde_json::from_slice(&fs::read(selected)?)?;
+    require(
+        actual == receipt(&document, &context)?
+            && actual.result == State::Complete
+            && String::from_utf8(valid.stdout)?.trim()
+                == format!(
+                    "authorization {} compiled complete for {}",
+                    actual.authorization_digest, RELEASE_AUTHORIZATION_FINAL_OPERATION
+                )
+            && transitioned
+                .pointer("/use_observation/state")
+                .and_then(serde_json::Value::as_str)
+                == Some("selected_for_run"),
+        "workflow must receive the compiled digest, complete receipt and selected context",
+    )?;
+    fs::remove_dir_all(scratch)?;
+    Ok(())
 }
 
 #[test]

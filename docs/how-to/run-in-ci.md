@@ -25,6 +25,11 @@ Removal: [Rollback cargo-allow adoption](rollback-cargo-allow-adoption.md).
 | **Published** `0.1.11` | `cargo install cargo-allow --version 0.1.11 --locked` |
 | **Source candidate** (unreleased main) | `cargo install --git https://github.com/EffortlessMetrics/cargo-allow cargo-allow --locked` |
 
+Use Rust 1.88.0 or newer to install `0.1.11`. Use Rust 1.95 or newer for
+the source candidate. Check the compiler in the install step because a
+consumer checkout may select an older Rust toolchain. See the
+[locked install results](../../SUPPORT.md#rust-version).
+
 The committed examples teach `--artifact-dir`/`--emit`, the 0.2
 artifact-emission surface, which no published build carries yet (#4567); they
 therefore install a pinned source-candidate commit and guard the installed
@@ -43,8 +48,8 @@ explanation instead of a bare usage error. Keep first-run commands inside
 the offline
 registry
 ([`published-command-registry.toml`](../dogfood/fixtures/getting-started/published-command-registry.toml)).
-Do not teach candidate-only commands such as `why` as ordinary Published CI
-steps.
+Published `0.1.11` supports diagnosis with `why`. Reserve the plan flags
+(`why --plan` and `add --from-plan`) for a build that supports them.
 
 ## Pull-request posture
 

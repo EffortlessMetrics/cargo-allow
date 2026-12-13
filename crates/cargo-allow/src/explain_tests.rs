@@ -281,6 +281,9 @@ fn explain_spec_system_profile_rejects_unknown_artifact() {
         err.to_string()
             .contains("no spec-system artifact `CARGO-ALLOW-SPEC-9999`")
     );
+    assert!(err.next_step().is_some_and(|step| {
+        step.contains("cargo-allow worklist --profile spec-system --format json")
+    }));
 }
 
 #[test]

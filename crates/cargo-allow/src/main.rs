@@ -1,6 +1,10 @@
 //! `cargo-allow` — source-tree exception ledger and policy scanner for
 //! Rust repositories.
 //!
+//! Start with `cargo-allow doctor` and `cargo-allow audit` to inspect without
+//! changing policy. See `cargo-allow --help` and `cargo-allow reference` for
+//! maturity and write behavior. Both `init` and `migrate` write by default.
+//!
 //! This binary is the complete CLI product of the cargo-allow package: it
 //! scans repository files without executing project code and checks the
 //! findings against `policy/allow.toml`, the durable source-tree exception
@@ -63,6 +67,7 @@ mod prune;
 mod redaction_disclosure;
 mod reference;
 mod refresh;
+mod report_outputs;
 mod reporting;
 mod selector;
 mod spec_precommit;

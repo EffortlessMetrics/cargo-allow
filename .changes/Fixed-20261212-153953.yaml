@@ -1,0 +1,3 @@
+kind: Fixed
+body: Check the tagged Linux executable against the candidate glibc 2.35 baseline. Reject invalid archive members and verify both checksums before running the executable. Check release authorization and receipt bytes before signing. Verify archive and manifest attestations against the exact tag, commit, workflow and run attempt.
+time: 2026-12-12T15:39:53.94981565-05:00

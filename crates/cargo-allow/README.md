@@ -31,6 +31,15 @@ bounded worklists for humans or agents.
 not require Cargo metadata, compilation, rustc, Clippy, build scripts, proc
 macro expansion, type analysis, MIR, or proof-tool execution.
 
+## First run
+
+Run `cargo-allow doctor`, then `cargo-allow audit`. Both leave policy
+unchanged. On the source candidate, `cargo-allow --help` groups commands
+by task and `cargo-allow reference` lists their maturity and write behavior.
+In Change policy, `init` and `migrate` write by default. Preview setup with
+`init --dry-run` or use a fresh `migrate --out` path for review. Advanced
+commands and the optional `adopt` plan are experimental.
+
 ## Stability
 
 The CLI, policy schema, and artifact contracts are still hardening during the

@@ -429,11 +429,9 @@ mod tests {
         let help = diff.render_help().to_string();
 
         assert!(help.contains("Base Git revision; resolves to an exact commit before comparison"));
-        assert!(
-            help.contains(
-                "Optional head Git revision; defaults to committed HEAD and resolves first"
-            )
-        );
+        assert!(help.contains("Omit --head to evaluate the tracked worktree"));
+        assert!(help.contains("Use --head HEAD for the committed tree"));
+        assert!(!help.contains("defaults to committed HEAD"));
     }
 
     #[test]

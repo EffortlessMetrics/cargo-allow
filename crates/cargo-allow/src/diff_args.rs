@@ -43,7 +43,9 @@ pub(crate) struct DiffArgs {
         allow_hyphen_values = true
     )]
     pub(super) base: Option<String>,
-    /// Optional head Git revision; defaults to committed HEAD and resolves first.
+    /// Compare against this exact Git revision. Omit --head to evaluate the
+    /// tracked worktree, including uncommitted changes. Use --head HEAD for
+    /// the committed tree.
     #[arg(
         long,
         value_parser = parse_revision_arg,

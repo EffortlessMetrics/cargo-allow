@@ -320,9 +320,10 @@ id = "test-verify-crate-registry-version"
 path = "scripts/test-verify-crate-registry-version.sh"
 role = "registry version verification test"
 disposition = "historical-fixture-only"
-marker_classes = ["workspace-reader"]
-sites = ["workspace_version=\"$(awk '/^\\[workspace\\.package\\]/"]
-claim_boundary = "Reads the workspace version to build fixture expectations; fixtures only, not a release authority."
+marker_classes = ["workspace-reader", "prerelease-posture"]
+exact_counts = [{ class = "prerelease-posture", count = 1 }]
+sites = ["workspace_version=\"$(awk '/^\\[workspace\\.package\\]/", "stable with a newer prerelease"]
+claim_boundary = "Uses the workspace version in offline fixtures. The public crate response can name a newer prerelease while max_stable_version still selects the expected stable version. No publication claim follows from a fixture."
 
 [[consumers]]
 id = "perf-budget-smoke"

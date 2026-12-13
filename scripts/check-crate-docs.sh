@@ -16,28 +16,24 @@ FAILURES=0
 command -v python3 >/dev/null 2>&1 || { echo "check-crate-docs: python3 required" >&2; exit 1; }
 command -v cargo >/dev/null 2>&1 || { echo "check-crate-docs: cargo required" >&2; exit 1; }
 
-mapfile -t CRATES < <(python3 - "${ROOT}/docs/dogfood/fixtures/release/candidate-crate-set.toml" <<'PY'
-import sys
-import tomllib
-
-with open(sys.argv[1], "rb") as source:
-    crates = tomllib.load(source)["crates"]
-# Binary stdout write: Windows text mode would translate \n to \r\n and the
-# trailing \r would poison every crate name.
-sys.stdout.buffer.write(("\n".join(crates) + "\n").encode("utf-8"))
-PY
-)
+# Check the reader's status before mapfile, which masks process-substitution failures.
+crate_names="$(python3 -B scripts/exact_candidate_package_identity.py)"
+[[ -n "${crate_names}" ]] || { echo "candidate crate selection produced no names" >&2; exit 1; }
+mapfile -t CRATES <<<"${crate_names}"
 
 COMMIT="$(git rev-parse HEAD^{commit})"
 mkdir -p "$(dirname "${RECEIPT}")"
 
+# Cargo gives this variable precedence over the RUSTDOCFLAGS recorded below.
+unset CARGO_ENCODED_RUSTDOCFLAGS
 RESULTS_JSON="["
 FIRST=1
 for crate in "${CRATES[@]}"; do
   echo "check-crate-docs: cargo doc --no-deps --locked -p ${crate} (RUSTDOCFLAGS=-D warnings)"
-  if RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --locked -p "${crate}" >/dev/null 2>&1; then
+  if diagnostics="$(RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --locked -p "${crate}" 2>&1)"; then
     result="warning_clean"
   else
+    printf 'check-crate-docs: %s failed\n%s\n' "${crate}" "${diagnostics}" >&2
     result="doc_warnings"
     FAILURES=$((FAILURES + 1))
   fi

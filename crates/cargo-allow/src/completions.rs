@@ -55,7 +55,15 @@ fn render_completions(shell: Shell) -> CargoAllowResult<String> {
     // `generate` writes shell script text, so this conversion does not fail in
     // practice. Kept fallible rather than unwrapped: this is a panic-scanning
     // tool, and a "cannot happen" is not a reason to panic in its own binary.
-    String::from_utf8(buffer).map_err(completion_render_error)
+    let script = String::from_utf8(buffer).map_err(completion_render_error)?;
+    if matches!(shell, Shell::Bash) {
+        // clap_complete 4.6.11 encodes the binary's hyphen as "__" in
+        // Bash dispatch but as a subcommand boundary in the option tables.
+        // Align only the latter prefix. Preserve the registration name,
+        // actual subcommand boundaries and hyphens inside flag names.
+        return Ok(script.replace("cargo__subcmd__allow__subcmd__", "cargo__allow__subcmd__"));
+    }
+    Ok(script)
 }
 
 fn completion_render_error(error: std::string::FromUtf8Error) -> CargoAllowError {
@@ -161,13 +169,33 @@ mod tests {
     }
 
     /// The point of generating from the clap graph is that completions list
-    /// the real subcommands. Spot-check the ones an operator reaches first.
+    /// the same public command inventory as root help and the reference.
     #[test]
-    fn scripts_include_the_first_hour_subcommands() {
-        for shell in [Shell::Bash, Shell::Zsh, Shell::Fish] {
+    fn shell_completions_cover_all_public_commands() {
+        let cli = CargoAllowCli::command();
+        for shell in [
+            Shell::Bash,
+            Shell::Zsh,
+            Shell::Fish,
+            Shell::PowerShell,
+            Shell::Elvish,
+        ] {
             let script = render_completions(shell)
                 .unwrap_or_else(|err| std::panic::panic_any(format!("{shell}: {err}")));
-            for subcommand in ["init", "check", "audit", "why", "add", "doctor"] {
+            let has_alias = if shell == Shell::Fish {
+                script.contains("-l out ")
+            } else {
+                script
+                    .split(|c: char| c.is_whitespace() || "'=,)".contains(c))
+                    .any(|token| token == "--out")
+            };
+            assert!(has_alias, "{shell} missing migration --out alias");
+            for cmd in cli.get_subcommands().filter(|cmd| !cmd.is_hide_set()) {
+                let subcommand = cmd.get_name();
+                assert!(
+                    crate::cli::operator_help::info(subcommand).is_some(),
+                    "{subcommand}"
+                );
                 assert!(
                     script.contains(subcommand),
                     "{shell} completion script should mention `{subcommand}`"

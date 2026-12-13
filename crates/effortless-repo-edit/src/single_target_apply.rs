@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use crate::error::{RepoEditError, RepoEditResult};
 
 use crate::apply_receipt::{ApplyOperation, ApplyReceiptV1, AtomicityClass, TargetOutcome};
-use crate::atomic_write::{write_file, write_file_no_overwrite};
+use crate::atomic_write::{BackupPolicy, write_file, write_file_no_overwrite};
 use crate::containment::assert_path_within_root;
 use crate::digest::sha256_v1_bytes;
 use crate::mutation_target::{
@@ -66,7 +66,7 @@ impl SingleTargetApplyResponse {
 
 /// Apply `contents` to `target` under `repository_root`, emitting a generic receipt.
 pub fn apply_single_target(request: SingleTargetApplyRequest<'_>) -> SingleTargetApplyResponse {
-    apply_single_target_inner(request, None, None, None)
+    apply_single_target_inner(request, None, None, None, BackupPolicy::Rotate)
 }
 
 /// Apply a target while rechecking the canonical identity held by its lock.
@@ -77,7 +77,7 @@ pub fn apply_single_target_with_target(
     request: SingleTargetApplyRequest<'_>,
     held_target: &crate::mutation_target::MutationTarget,
 ) -> SingleTargetApplyResponse {
-    apply_single_target_inner(request, Some(held_target), None, None)
+    apply_single_target_inner(request, Some(held_target), None, None, BackupPolicy::Rotate)
 }
 
 /// Apply a held target only when its bytes still match the caller's preimage.
@@ -91,6 +91,24 @@ pub fn apply_single_target_with_target_and_expected_digest(
         Some(held_target),
         None,
         Some(expected_before_digest),
+        BackupPolicy::Rotate,
+    )
+}
+
+/// Apply with the caller's held identity and optional preimage. In backup
+/// mode, require a fresh sibling throughout the write. Other modes retain
+/// their usual behavior, including exclusive creation for absent targets.
+pub fn apply_single_target_preserving_backups(
+    request: SingleTargetApplyRequest<'_>,
+    held_target: &crate::mutation_target::MutationTarget,
+    expected_before_digest: Option<&str>,
+) -> SingleTargetApplyResponse {
+    apply_single_target_inner(
+        request,
+        Some(held_target),
+        None,
+        expected_before_digest,
+        BackupPolicy::Fresh,
     )
 }
 
@@ -99,6 +117,7 @@ fn apply_single_target_inner(
     held_target: Option<&crate::mutation_target::MutationTarget>,
     pre_write_hook: Option<&mut dyn FnMut()>,
     expected_before_digest: Option<&str>,
+    backup_policy: BackupPolicy,
 ) -> SingleTargetApplyResponse {
     let tool_version = env!("CARGO_PKG_VERSION").to_string();
     let repository_root = portable_path(request.repository_root, request.repository_root);
@@ -362,9 +381,15 @@ fn apply_single_target_inner(
         SingleTargetApplyMode::CreateNewOnly => {
             write_file_no_overwrite(write_path, request.contents, false)
         }
-        SingleTargetApplyMode::ReplaceWithBackup => {
-            write_file_no_overwrite(write_path, request.contents, true)
-        }
+        SingleTargetApplyMode::ReplaceWithBackup => match bytes_before_digest.as_deref() {
+            Some(digest) => crate::atomic_write::replace_with_backup(
+                write_path,
+                request.contents,
+                Some(digest),
+                backup_policy,
+            ),
+            None => crate::atomic_write::write_file_create_new_atomic(write_path, request.contents),
+        },
     };
 
     match write_result {
@@ -593,6 +618,80 @@ mod tests {
     }
 
     #[test]
+    fn backup_arriving_during_validation_is_never_promoted_to_rotation()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let root = TempRoot::new("force-late-backup")?;
+        let path = root.path().join("allow.toml");
+        let backup = path.with_extension("toml.bak");
+        fs::write(&path, "before")?;
+        let held = crate::resolve_mutation_target(&path, root.path())?;
+        let mut arrive = || {
+            let _ = fs::write(&backup, "competing output");
+        };
+        let result = apply_single_target_inner(
+            SingleTargetApplyRequest {
+                repository_root: root.path(),
+                target: Path::new("allow.toml"),
+                contents: "after",
+                caller_reference: Some("test:late-backup"),
+                lock_identity: Some(held.target_fingerprint().to_owned()),
+                mode: SingleTargetApplyMode::ReplaceWithBackup,
+            },
+            Some(&held),
+            Some(&mut arrive),
+            Some(&sha256_v1_bytes(b"before")),
+            BackupPolicy::Fresh,
+        );
+        if result.receipt.applied()
+            || fs::read(path)? != b"before"
+            || fs::read(backup)? != b"competing output"
+        {
+            return Err("a late backup authorized an unrequested rotation".into());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn force_refuses_a_late_creation_edit_or_removal() -> Result<(), Box<dyn std::error::Error>> {
+        let root = TempRoot::new("force-preimage")?;
+        for (name, before, after) in [
+            ("created.toml", None, Some("arrived")),
+            ("edited.toml", Some("first"), Some("later")),
+            ("removed.toml", Some("first"), None),
+        ] {
+            let path = root.path().join(name);
+            if let Some(bytes) = before {
+                fs::write(&path, bytes)?;
+            }
+            let held = crate::resolve_mutation_target(&path, root.path())?;
+            let mut change = || {
+                let _ = match after {
+                    Some(bytes) => fs::write(&path, bytes),
+                    None => fs::remove_file(&path),
+                };
+            };
+            let result = apply_single_target_inner(
+                SingleTargetApplyRequest {
+                    repository_root: root.path(),
+                    target: Path::new(name),
+                    contents: "candidate",
+                    caller_reference: Some("test:force-race"),
+                    lock_identity: Some(held.target_fingerprint().to_owned()),
+                    mode: SingleTargetApplyMode::ReplaceWithBackup,
+                },
+                Some(&held),
+                Some(&mut change),
+                None,
+                BackupPolicy::Fresh,
+            );
+            assert!(!result.receipt.applied(), "{name}");
+            assert_eq!(fs::read_to_string(&path).ok().as_deref(), after);
+            assert!(!path.with_extension("toml.bak").try_exists()?);
+        }
+        Ok(())
+    }
+
+    #[test]
     fn apply_replace_with_backup_preserves_prior_bytes() -> Result<(), Box<dyn std::error::Error>> {
         let root = TempRoot::new("apply-backup")?;
         let target = root.path().join("policy/candidate.toml");
@@ -610,7 +709,11 @@ mod tests {
             lock_identity: None,
             mode: SingleTargetApplyMode::ReplaceWithBackup,
         });
-        assert!(response.receipt.applied());
+        assert!(
+            response.receipt.applied(),
+            "{:?}",
+            response.receipt.error_detail
+        );
         assert!(
             response
                 .receipt
@@ -888,6 +991,7 @@ mod tests {
             Some(&held),
             Some(&mut mutate),
             Some(&sha256_v1_bytes(b"before\n")),
+            BackupPolicy::Fresh,
         );
         if response.receipt.applied() {
             return Err("write boundary accepted a concurrent edit".into());
@@ -941,6 +1045,7 @@ mod tests {
             Some(&held),
             Some(&mut retarget),
             None,
+            BackupPolicy::Fresh,
         );
         if let Some(error) = hook_error {
             return Err(error.into());

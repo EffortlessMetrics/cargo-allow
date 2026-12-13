@@ -33,9 +33,9 @@ pub(crate) struct AddArgs {
     #[arg(long, requires = "path")]
     pub(super) line: Option<u32>,
     /// Glob scope for a broad baseline (e.g. `src/foo.rs`, `src/**/*.rs`).
-    /// Instead of receipting one occurrence, this receipts every current
-    /// in-scope finding and pins the count as `occurrence_limit`, so the N+1th
-    /// in-scope occurrence fails `check --mode no-new` (#2056). Mutually
+    /// Pins the current in-scope count as `occurrence_limit`. More specific
+    /// entries can take precedence, leaving room under this limit for new
+    /// findings. Inspect occurrence headroom before adoption. Mutually
     /// exclusive with --path/--line.
     #[arg(long, conflicts_with = "path")]
     pub(super) glob: Option<String>,
@@ -76,7 +76,8 @@ pub(crate) struct AddArgs {
     /// Write proposed policy to this path.
     #[arg(long)]
     pub(crate) write: Option<PathBuf>,
-    /// Overwrite an existing output policy file.
+    /// Replace an existing --write candidate after saving its .toml.bak
+    /// recovery copy. Move any previous backup to a safe place first.
     #[arg(long)]
     pub(super) force: bool,
     /// Update the live policy in place instead of printing/writing a candidate

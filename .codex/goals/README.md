@@ -1,11 +1,11 @@
-# Active Goals (legacy path)
+# Archived goals (legacy path)
 
-**This path is no longer canonical.** Active goal manifests live under
-[`.allow/goals/`](../.allow/goals/README.md) as of C4 dogfood migration
+**This path is no longer canonical.** Historical goal manifests live under
+[`.allow/goals/`](../../.allow/goals/README.md) as of C4 dogfood migration
 (CARGO-ALLOW-PLAN-0004 C4 / CARGO-ALLOW-CLOSEOUT-0008).
 
-See [`.allow/goals/active.toml`](../.allow/goals/active.toml) for current
-execution state. Archived goal manifests moved to `.allow/goals/archive/`.
+See the [archive](../../.allow/goals/archive/) for completed and superseded
+work. Current work is tracked in repository issues and pull requests.
 
 ## Claim Boundary
 

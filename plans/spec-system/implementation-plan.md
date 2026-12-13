@@ -36,11 +36,11 @@ support-tier, policy-ledger, proof-command, PR-reference, and closeout links.
 - Support-tier surface:
   [CARGO-ALLOW-SUPPORT-0001](../../docs/status/SUPPORT_TIERS.md)
 - Active goal:
-  [CARGO-ALLOW-GOAL-0001](../../.codex/goals/active.toml)
+  [CARGO-ALLOW-GOAL-0001](../../.allow/goals/archive/CARGO-ALLOW-GOAL-0001-spec-system-profile.toml)
 - Closeout:
   [CARGO-ALLOW-CLOSEOUT-0001](closeout.md)
 - Policy ledgers:
-  [policy/doc-artifacts.toml](../../policy/doc-artifacts.toml) and
+  [.allow/artifacts/doc-artifacts.toml](../../.allow/artifacts/doc-artifacts.toml) and
   [policy/allow.toml](../../policy/allow.toml)
 
 ## Non-Goals

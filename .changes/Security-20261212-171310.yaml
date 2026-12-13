@@ -1,0 +1,3 @@
+kind: Security
+body: Serialize workflow refs and release context as JSON data in receipts and disable credential persistence in release checkouts.
+time: 2026-12-12T17:13:10-05:00

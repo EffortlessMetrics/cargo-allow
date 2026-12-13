@@ -33,8 +33,16 @@ for agents. The Markdown artifact is useful for reviewers.
 
 ## Shadow Burn-In
 
-When the repo has clean advisory artifacts, set `mode = "shadow"` in
-`policy/spec-system.toml`.
+After clean advisory runs, set `mode = "shadow"` in
+`.allow/profiles/spec-system.toml`. Remove `--mode audit` from **both**
+profile check steps in the examples. That flag forces an advisory run
+regardless of the configured mode. Verify the JSON report has
+`"mode": "shadow"`.
+
+```bash
+cargo-allow check --profile spec-system --format json \
+  --output target/cargo-allow/spec-system.json
+```
 
 Shadow mode reports failure posture in the spec-system artifact when findings
 exist, but the profile is still an opt-in governance profile. It does not change
@@ -57,7 +65,7 @@ Promote only objective structural checks after burn-in:
 
 Keep these advisory longer:
 
-- stale active goals.
+- stale goals in explicitly selected legacy profiles.
 - missing closeouts.
 - support-tier proof completeness.
 - README or release claim coverage.

@@ -30,8 +30,31 @@ cargo-allow migrate \
   --out target/cargo-allow/bespoke-migrated.toml
 ```
 
-Re-running migration into an existing `--out` path requires `--force`; the
-writer refuses to overwrite otherwise (`E0007_ARTIFACT`).
+On the source candidate, `--from` selects the input file's Git checkout.
+Outside Git it selects the file's directory, moving up one level for a
+`policy/` directory. Likewise, `--repo-policy incoming/policy` selects
+`incoming/`. To import into a different repository, pass `--root` for that
+tree and check its evidence before updating. A relative `--repo-policy`
+then resolves from that root. Relative `--from` and explicit `--out` paths
+resolve from the working directory. The default output is
+`policy/allow.toml` under the selected root.
+
+Use a fresh output path for each comparison. Keep the input files, output
+and summaries separate. The source candidate protects existing files in
+three ways.
+
+- Without a write override, an existing output stops migration.
+- `--update` appends a validated batch to an in-tree canonical ledger with
+  matching policy settings. Existing entries, comments and line endings
+  are preserved. Duplicate IDs, incompatible settings or broken local
+  evidence stop the update. Review a separate candidate to resolve them.
+- `--force` replaces the entire output after moving the previous file to
+  its `.toml.bak` sibling. An existing backup stops replacement. Retain it
+  until you have inspected the new file and verified the intended gate.
+
+The older published channel can replace unrelated entries during an
+update. On that channel, use a separate candidate and review the diff
+before adopting it.
 
 See [Bespoke xtask/ripr ledger migration](../migration-from-xtask.md#bespoke-xtaskripr-ledger-migration)
 for selector triples, advisory drift, and claim boundary.
@@ -53,10 +76,12 @@ output is written. Fix the legacy dates to a span of 120 days or less and
 re-run. See [Migration from xtask](../migration-from-xtask.md).
 
 Review the generated output before replacing `policy/allow.toml`.
-If `migrate-summary.json` includes `follow_up_queues` or
-`evidence_repair_queues`, run the listed worklist commands before treating
-migrated entries as reviewed. Follow-up rows route generated `baseline_debt`;
-unsafe evidence repair rows may include a focused `--kind unsafe` command.
+On the source candidate, `mutation_receipt.next_commands` selects the file
+just written for `list` and `check`. Commands in `follow_up_queues`,
+`evidence_repair_queues` and `closeout.next_queues` carry the same
+`--config` and `--root` selection. Check the paths when using an older
+summary or moving the ledger. Follow-up rows route generated `baseline_debt`.
+Unsafe evidence repair rows may include a focused `--kind unsafe` command.
 The first `check --mode no-new` after replacing the policy still reports new
 non-Rust findings for the not-yet-retired legacy policy files and other
 unreceipted infrastructure files; the

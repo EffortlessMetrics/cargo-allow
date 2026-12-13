@@ -13,6 +13,109 @@ use allow_policy::{
 };
 use std::path::{Path, PathBuf};
 
+/// Apply the same metadata and executable exclusions to policy writers as
+/// to reports. Check the requested spelling and the target used for locking.
+pub(crate) fn policy_mutation_target(
+    path: &Path,
+    root: &Path,
+) -> CargoAllowResult<effortless_repo_edit::MutationTarget> {
+    crate::report_outputs::validate_destination_name(path, "policy destination")?;
+    let target = effortless_repo_edit::resolve_mutation_target(path, root)
+        .map_err(crate::extraction_repo_edit_runtime::map_repo_edit_error)?;
+    crate::report_outputs::validate_destination_name(
+        target.normalized_absolute(),
+        "policy destination",
+    )?;
+    Ok(target)
+}
+
+/// A forced write uses the resolved policy's sibling. Protect both it and
+/// the backup suggested by the requested spelling, including for a symlink.
+fn backup_paths(requested: &Path, resolved: &Path) -> impl Iterator<Item = PathBuf> + use<> {
+    let requested = requested.with_extension("toml.bak");
+    let resolved = resolved.with_extension("toml.bak");
+    let distinct = resolved != requested;
+    std::iter::once(requested).chain(distinct.then_some(resolved))
+}
+
+pub(crate) fn policy_and_backups(path: PathBuf) -> impl Iterator<Item = PathBuf> {
+    let resolved = crate::artifact_emit::best_effort_canonical(&path);
+    backup_paths(&path, &resolved).chain([path])
+}
+
+/// A missing backup has no canonical leaf spelling yet. Serialize its
+/// reservation under the actual directory so case variants converge too.
+pub(crate) fn lock_backup_directory(
+    root: &Path,
+    target: &effortless_repo_edit::MutationTarget,
+) -> CargoAllowResult<crate::mutation_lock::MutationLock> {
+    let parent = target.normalized_absolute().parent().ok_or_else(|| {
+        CargoAllowError::with_kind(
+            CargoAllowErrorKind::Usage,
+            "backup requires a parent directory",
+        )
+    })?;
+    let directory = effortless_repo_edit::resolve_mutation_target(parent, root)
+        .map_err(crate::extraction_repo_edit_runtime::map_repo_edit_error)?;
+    crate::mutation_lock::MutationLock::acquire_for_target(&directory)
+        .map_err(crate::extraction_repo_edit_runtime::map_repo_edit_error)
+}
+
+pub(crate) struct BackupLocks {
+    _backup: crate::mutation_lock::MutationLock,
+    _directory: crate::mutation_lock::MutationLock,
+}
+
+/// Two different policy names can share the same .toml.bak sibling. Hold
+/// its lock through the write, including when init explicitly rotates it.
+pub(crate) fn lock_policy_backup(
+    root: &Path,
+    target: &effortless_repo_edit::MutationTarget,
+) -> CargoAllowResult<BackupLocks> {
+    let directory = lock_backup_directory(root, target)?;
+    let path = target.normalized_absolute().with_extension("toml.bak");
+    let backup = policy_mutation_target(&path, root)?;
+    if path.is_symlink() || backup.target_fingerprint() == target.target_fingerprint() {
+        return Err(CargoAllowError::with_kind(
+            CargoAllowErrorKind::Usage,
+            format!("backup {} aliases another target", path.display()),
+        ));
+    }
+    let lock = crate::mutation_lock::MutationLock::acquire_for_target(&backup)
+        .map_err(crate::extraction_repo_edit_runtime::map_repo_edit_error)?;
+    effortless_repo_edit::assert_target_matches_held(&backup, &path, root)
+        .map_err(crate::extraction_repo_edit_runtime::map_repo_edit_error)?;
+    Ok(BackupLocks {
+        _backup: lock,
+        _directory: directory,
+    })
+}
+
+/// Called under the primary writer lock for a separate --write candidate.
+pub(crate) fn reserve_fresh_backup(
+    root: &Path,
+    path: &Path,
+    target: &effortless_repo_edit::MutationTarget,
+) -> CargoAllowResult<Option<BackupLocks>> {
+    let resolved = target.normalized_absolute();
+    if resolved.try_exists()? {
+        let lock = lock_policy_backup(root, target)?;
+        for backup in backup_paths(path, resolved) {
+            if backup.try_exists()? || backup.is_symlink() {
+                return Err(CargoAllowError::with_kind(
+                    CargoAllowErrorKind::Usage,
+                    format!(
+                        "backup {} already exists. Preserve it and choose a new output path",
+                        backup.display()
+                    ),
+                ));
+            }
+        }
+        return Ok(Some(lock));
+    }
+    Ok(None)
+}
+
 /// Centralized "no policy config found" error constructor (#2824).
 /// Used by 18+ sites that previously copy-pasted this message.
 pub(crate) fn missing_policy_config_error() -> CargoAllowError {
@@ -184,6 +287,31 @@ pub(crate) fn load_policy_at_path_with_digest(
 
 pub(crate) fn config_path(root: &Path, config: Option<&Path>) -> Option<PathBuf> {
     discover_config_path(root, config).path
+}
+
+fn registered_ledger_paths(root: &Path) -> impl Iterator<Item = PathBuf> + '_ {
+    let ledgers = match load_federation_config(root).map(|loaded| loaded.outcome) {
+        Ok(FederationLoadOutcome::Parsed(registry)) => registry.config.ledgers,
+        _ => Vec::new(),
+    };
+    ledgers.into_iter().map(|ledger| root.join(ledger.path))
+}
+
+/// Reserve both the selected ledger and conventional locations, even before
+/// they exist. A sidecar must never become a policy on the next invocation
+/// or replace the recovery copy created by a forced mutation.
+pub(crate) fn reserved_policy_paths(root: &Path) -> impl Iterator<Item = PathBuf> + '_ {
+    allow_policy::DISCOVERY_REL_PATHS
+        .into_iter()
+        .map(|path| root.join(path))
+        .chain(config_path(root, None))
+        .chain(registered_ledger_paths(root))
+        .flat_map(policy_and_backups)
+        .chain([
+            root.join("Cargo.toml"),
+            root.join(allow_policy::federation::FEDERATION_CONFIG_REL_PATH),
+            root.join(crate::intent_provider::DEFAULT_INTENT_DELEGATION_CONFIG),
+        ])
 }
 
 /// Select one policy using the canonical precedence evaluator without the

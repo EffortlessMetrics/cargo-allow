@@ -22,9 +22,9 @@ policy_impact:
 Design closeout for CARGO-ALLOW-PLAN-0007 F0. Federation design artifacts
 define how multiple durable ledgers coexist without silent merging:
 
-- [CARGO-ALLOW-PROP-0007](../../docs/proposals/CARGO-ALLOW-PROP-0007-multi-ledger-federation.md)
-- [CARGO-ALLOW-SPEC-0007](../../docs/specs/CARGO-ALLOW-SPEC-0007-multi-ledger-federation.md)
-- [CARGO-ALLOW-ADR-0001](../../docs/adr/CARGO-ALLOW-ADR-0001-multi-ledger-federation.md)
+- [CARGO-ALLOW-PROP-0007](../../../docs/proposals/CARGO-ALLOW-PROP-0007-multi-ledger-federation.md)
+- [CARGO-ALLOW-SPEC-0007](../../../docs/specs/CARGO-ALLOW-SPEC-0007-multi-ledger-federation.md)
+- [CARGO-ALLOW-ADR-0001](../../../docs/adr/CARGO-ALLOW-ADR-0001-multi-ledger-federation.md)
 
 Topics covered: ledger IDs; canonical/mirror/imported roles; lane ownership;
 deterministic precedence; duplicate detection; dialect handling; drain windows;

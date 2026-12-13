@@ -1,9 +1,24 @@
 # Release Operations
 
-Future cargo-allow releases publish from GitHub Actions when a version tag is
-pushed. The selected publication path uses a crates.io API token exposed only
-as `CARGO_REGISTRY_TOKEN`; Trusted Publishing is optional post-release
-hardening, not a release prerequisite.
+**Keep the final tag on hold.** A version tag starts GitHub Actions. The
+[authorization job](#authorization-gated-tag-pushes-3790) stops clean
+publication before the registry token is available. The release still needs
+an independent authority check and a durable record that prevents a second
+run from consuming the same authorization.
+
+**The shared dependencies also block the candidate.** The registry has
+three selected `0.1.0` archives. A workspace build uses local sources for
+the same names and versions. Those sources have changed since publication.
+The published `effortless-repo-edit` lacks the candidate's digest-checked
+writer. For backup safety, the candidate also needs
+`apply_single_target_preserving_backups` and `write_file_with_fresh_backup`.
+Check the actual supplier archive for both functions. See
+[Checking the packaged locks](#checking-the-packaged-locks) before using
+local install evidence in a freeze decision.
+
+The selected publication path uses a crates.io API token exposed only
+as `CARGO_REGISTRY_TOKEN`. Trusted Publishing remains optional post-release
+hardening.
 
 This document is the operator source of truth for automated release
 prerequisites. `0.2.0-rc.1` is the latest published cargo-allow release (see
@@ -16,9 +31,147 @@ evidence for the published patch release, which stays the stable rollback
 baseline.
 
 The [ReleaseQualificationV1 blocker ledger](evidence/next-release-qualification.md)
-materializes the current-main go/no-go input for the prospective 0.2.0 final
-release (#2263). It classifies evidence and routes work; it is not release
-authorization.
+is a dated assessment for the commit recorded in the ledger (#2263).
+Use it to locate evidence and outstanding work. Rebuild qualification on the
+selected successor commit before the [final freeze](https://github.com/EffortlessMetrics/cargo-allow/issues/2501).
+A green PR or a rehearsal cannot authorize publication.
+
+## Walking a candidate
+
+Start with the installed executable in an isolated Git checkout. Save its
+version, `tool identity --format json`, the package checksums and the exact
+commit used to build it. Compare `reference --format json` and `--help` to
+the [command maturity table](../status/SUPPORT_TIERS.md#command-maturity).
+Repeat the following checks on a clean fixture and on a repository with
+known debt. The table covers 23 public commands and the internal extraction
+check in the 2026-12-12 source walk. The [published registry](../dogfood/fixtures/getting-started/published-command-registry.toml)
+defines the smaller rollback surface.
+
+| Commands | What to check |
+| --- | --- |
+| `tool`, `capabilities`, `vocabulary`, `reference`, `completions` | Check binary identity, advertised formats and nested help. Generate shell scripts without modifying the user's shell. |
+| `adopt`, `doctor`, `init` | Start with a missing policy, bootstrap once, then repeat. A conflicting spec-system file must stop bootstrap before any earlier file changes. |
+| `audit`, `check`, `diff` | Compare audit and no-new, staged and tracked input, an explicit base and a dirty checkout. Compare the selected policy and mode across receipts. Test colliding destinations and check that inputs survive errors. |
+| `list`, `explain`, `why`, `worklist`, `cadence` | Follow a known ID and an unreceipted location. Check recovery from an unknown ID, a bounded worklist and an explicit review date. |
+| `propose`, `add`, `refresh`, `prune`, `migrate` | Review a preview or separate candidate before applying changes. Compare policy bytes and evidence afterward. Try a duplicate ID, a retained backup and an unmapped legacy field. |
+| `hooks`, `changie`, `extraction-parity` | Plan, apply, inspect and remove a hook in a disposable repository. Check staged change notes and run parity from the source checkout with its fixtures. |
+
+Record observed exits, failures, repairs, retests and platform gaps against
+the tested revision in the PR. Keep package, isolated install and rollback
+receipts separate. Repeat the [upgrade and rollback journey](../how-to/upgrade-and-rollback-0.1.11-to-0.2.0.md)
+using the published baseline and exact candidate packages. Check the
+restored policy and its gate result as well as the binary version.
+
+### Concurrent policy edits and recovery
+
+Stop older writers before upgrading or rolling back. Concurrent candidate
+commands must share a temporary directory so they see the same locks.
+Keep the [lock directory](../../crates/effortless-repo-edit/README.md#concurrent-edits-and-recovery)
+intact while commands are running.
+
+Verify the installed dependency set with two simultaneous `add --update`
+commands on different findings. Both entries must survive. Then force two
+candidate writes to existing files named `out.toml` and `out.cfg` in one
+disposable directory. Both derive `out.toml.bak`. Exactly one write should
+succeed. The backup must contain the original bytes of the replaced file
+and the other destination must retain its original contents. Repeat with
+`Out.toml` and `out.cfg` in a fresh directory. On a case-sensitive volume
+both writes should succeed with separate backups. A case-insensitive volume
+must still have a single winner.
+
+If replacement fails after saving a backup, preserve both files separately.
+Compare the primary with the intended change and the backup with the original
+before restoring or retrying. Ordinary `init --force` can rotate an earlier
+backup. A successful backup alone does not establish a successful edit.
+
+## Checking the packaged locks
+
+Run the read-only preflight on the exact candidate with no registry
+credential in the environment. Use a fresh checkout and receipt path.
+
+```bash
+python3 scripts/release-topology-publisher.py \
+  --mode cargo-allow --registry-preflight \
+  --receipt target/cargo-allow/shared-registry-preflight.receipt.json
+```
+
+The registry observation compares three public checksums with the
+[topology](../../policy/product-package-topology-v2.toml). The next check
+opens the product archives and compares the shared dependencies in their
+`Cargo.lock` files to those pins. Require a successful process exit and
+top-level `complete`. Three `already_published_exact` rows alone only
+establish registry state.
+
+The December 12 source walk reproduced a checksum mismatch for the snapshot
+dependency of `allow-diff` and all three dependencies of `cargo-allow`.
+Resolving against the actual public archives also failed to compile with
+`E0432`. The local 13-archive install can pass because it supplies freshly
+packaged local copies. Keep the two results separate.
+
+Before refreezing, reconcile the supplier versions, public checksums,
+dependency requirements and packaged locks. Repeat the locked install with
+the exact public prerequisites and rerun upgrade and rollback. Include the
+[concurrent policy checks](#concurrent-policy-edits-and-recovery) because an
+earlier supplier archive may compile yet lack the lock and backup repairs.
+Changing an archived lock by hand invalidates the package evidence.
+[Supplier inspection](https://github.com/EffortlessMetrics/cargo-allow/pull/4862)
+can establish the bytes of a proposed successor. Publication and product
+qualification each need their own evidence.
+
+For Linux and Windows smoke coverage, retain the row and harness receipts
+from each platform. The publication job verifies the aggregate shape and
+run binding. Its `verified_platforms` field copies the summarized platforms
+and cannot establish that the job read the underlying rows
+([#4827](https://github.com/EffortlessMetrics/cargo-allow/issues/4827)).
+
+### Why the two RC.1 checksums differed
+
+On 2026-12-12 we repeated the historical packaging steps offline on Linux.
+Both Cargo 1.98.0 and 1.100.0 reproduced the six retained `allow-diff`
+checksums and the five retained `cargo-allow` checksums in the
+[incident record](evidence/rc1-publication-incident.v1.json). The final
+checkout also reproduced all ten product checksums in the attested
+[GitHub manifest](https://github.com/EffortlessMetrics/cargo-allow/releases/tag/v0.2.0-rc.1).
+None of those final ten checksums matched the published RC.1 crate bytes.
+
+Two earlier commits reproduced the disputed public archives exactly.
+The table shows SHA-256 prefixes. Each comparison uses the same clean
+checkout for both packaging methods.
+
+| Product | Commit | 13-package workspace | Individual package and crates.io | Changed lock entries |
+| --- | --- | --- | --- | --- |
+| `allow-diff` | `f8bbd3a83b6286cf00693cfdb951c4c21ae24ace` | `86fe2512fda53f78` | `ae3f4ed17b887764` | The snapshot dependency |
+| `cargo-allow` | `73d0c7813e078c6d439c4f31cdeea760df56d788` | `42b652369e26dbc4` | `212dfcc89d7ce217` | All three shared packages and nine product libraries |
+
+In both comparisons the only changed archive member was `Cargo.lock`.
+The workspace lock entries matched locally rebuilt prerequisites. The
+individual builds picked up the published prerequisites. For the CLI this
+also changed the library checksums, because the library uploads came from
+an earlier checkout.
+
+To repeat the comparison, use a fresh worktree for each commit, a populated
+offline registry cache and no credentials. Set `product` to the package in
+the table and `evidence` to an empty directory outside the checkout. Save
+the first archive before Cargo reuses its path.
+
+```bash
+set -eu
+unset CARGO_TARGET_DIR
+export CARGO_NET_OFFLINE=true
+python3 scripts/release-topology-publisher.py --mode cargo-allow \
+  --package-only --receipt target/rc-package-only.json
+archive="target/package/${product}-0.2.0-rc.1.crate"
+cp "$archive" "$evidence/workspace.crate"
+cargo package --locked --offline --no-verify -p "$product"
+cp "$archive" "$evidence/individual.crate"
+sha256sum "$evidence/workspace.crate" "$evidence/individual.crate"
+```
+
+The replay explains the bytes. It cannot recover a missing upload response
+or turn a rebuilt archive into a retained producing artifact. Keep both
+[`PublishedAcrossCandidateHistory` classifications](incidents/2026-08-24-rc1-tag-movement.md)
+and the original attempt history. A fresh final freeze needs one immutable
+source and exact agreement across the packaged dependency graph.
 
 ## Rehearsal receipt output
 
@@ -44,8 +197,9 @@ hostile directory replacement. The receipt remains characterization evidence,
 not complete zero-mutation proof or release authorization.
 
 `release-freeze compose` validates the `1.0` rehearsal schema before admitting
-its result. It requires exactly the eight named phases, `Complete` results for
-the seven reversible phases, and an explicit `Incomplete` authorization hold
+its result. It requires exactly nine named phases. The eight reversible phases,
+including `escaped_defect_corpus`, must report `Complete`. The
+`authorization_boundary` phase must report an explicit `Incomplete` hold
 with `token_present: false`. The aggregate must agree with that hold, and each
 of the seven zero-mutation proof flags must be a boolean `true`. Duplicate JSON
 keys, missing or unknown phases, unsuccessful outcomes, and absent or
@@ -106,7 +260,10 @@ The namespace publication and the cargo-allow tag release are distinct,
 irreversible operations. A document, issue, pull request, rehearsal, or merged
 authorization-file template does not authorize either operation.
 
-Run them in this order:
+Work through these stages in order. Check the retained publication evidence
+before entering either workflow. If a version already exists, reconcile its
+checksum with the original publication receipt before proceeding. Follow
+[incident recovery](incident-recovery.md) for partial or conflicting results.
 
 1. **Rehearse without publishing.** A normal `workflow_dispatch` of
    [`.github/workflows/release.yml`](../../.github/workflows/release.yml) and
@@ -149,6 +306,25 @@ preserves the original identity and evidence and separates containment from a
 new verified recovery version.
 
 ## Pre-publication package candidate smoke
+
+Run the documentation check from the workspace root with Python 3.11+ and
+the Rust toolchain available.
+
+```bash
+bash scripts/check-crate-docs.sh
+```
+
+It runs `cargo doc --no-deps --locked` with warnings denied for each selected
+crate and records the results in `target/cargo-allow/crate-docs.receipt.json`.
+This checks default-feature workspace documentation. Packaged assets and
+docs.rs rendering require separate evidence.
+
+The documentation check, Stage A, and the exact package-set harness read
+[`candidate-crate-set.toml`](../dogfood/fixtures/release/candidate-crate-set.toml)
+and check its ten product crates and three shared prerequisites against the
+[V2 topology](../../policy/product-package-topology-v2.toml). They preserve
+fixture order for receipts. Publication follows the topology’s release order.
+If selection fails, correct the fixture or topology before rerunning the check.
 
 Before freezing a version/changelog candidate, prove the exact source tree
 packages cleanly and the installed binary still answers the first-hour surface
@@ -272,8 +448,10 @@ omit / candidate-mismatch (`CandidateStale`) / missing-metadata
 
 Post-publication registry install remains
 [scripts/release-install-smoke.sh](../../scripts/release-install-smoke.sh)
-(Stage B). Published `0.1.11` stays on Rust 1.85; the unpublished `0.2.0`
-candidate uses Rust 1.95.
+(Stage B). Use Rust 1.88.0 or newer to reinstall the published `0.1.11`
+baseline. The historical manifest declares 1.85, but the locked build
+[failed on older compilers](../../SUPPORT.md#rust-version).
+The unpublished `0.2.0` candidate uses Rust 1.95.
 
 ## Linux binary archive contract
 
@@ -282,21 +460,31 @@ the exact archive envelope with:
 
 ```bash
 bash scripts/package-release-binary.sh --version 0.2.0
-bash scripts/verify-release-binary.sh \
+bash scripts/verify-release-binary.sh --version 0.2.0 \
   target/cargo-allow/release-assets/cargo-allow-v0.2.0-x86_64-unknown-linux-gnu.tar.gz
 ```
 
-The packager emits the executable and archive checksum sidecars plus bounded
-package/install receipts. The verifier extracts outside the source checkout,
-rejects unexpected or unsafe archive entries, checks the executable version,
-and runs the first-hour command surface from a clean temporary repository.
+The packager checks the version of the same staged executable it hashes and
+archives. The verifier requires one record per checksum sidecar and a private
+copy of the archive matching its digest. It accepts one directory and five
+regular files. It copies only the executable, verifies its digest before
+running even `--version`, then exercises six commands in a clean Git repository.
+The install receipt binds both digests. A changed input, a link in the archive
+or an output that aliases an input fails verification. A checksum cannot
+authenticate its own source. Use only trusted inputs for this local run.
 These scripts prove packaging and clean-install behavior only. On an exact
 version tag, the release workflow builds the tagged Linux binary, passes the
 tag/commit/tree identity into both receipts, attests the exact archive, verifies
 that attestation with `gh attestation verify`, and only then regenerates the
 manifest and attaches the archive, sidecars, receipts, and manifest together.
 The `ATTESTATION_VERIFIED=true` receipt flag is reserved for that verified
-workflow handoff; the verifier does not claim an attestation on its own.
+workflow handoff. The local archive smoke test cannot set it on its own.
+For both archive and manifest, verify the producer's bundle and the GitHub
+readback against the tag, commit, release workflow and GitHub-hosted runner.
+The signed certificate and provenance statement must identify the same
+current run and attempt. An earlier attempt can sign identical bytes, as
+three builds did for the RC.1 archive. If either check fails, stop before
+creating the GitHub release and retain the run and attempt IDs.
 Windows/macOS archives,
 universal Linux compatibility, and source-build fallback replacement remain
 separate lanes (#2464, #2474, #2476).
@@ -309,6 +497,36 @@ producing `package-candidate-smoke-receipt`,
 receipts are the durable evidence for the #2256 Stage A / #2278 Stage A+ /
 #2372 / #3357 candidate claims; Windows and macOS candidate smoke remain a
 documented follow-up.
+
+### Manifest verification before attestation
+
+Immediately before manifest attestation, the release workflow checks the
+manifest SHA-256 from generation and the topology digest from the publication
+receipt step. It rehashes the selected topology, binary package and binary
+install receipts. Missing or changed bytes block attestation and release.
+Both generation and verification must report `complete`.
+
+`cargo-allow release-manifest --manifest <file>` alone checks the typed
+document offline. That structural result cannot qualify attestation. In
+validation mode, `--require-result complete` also requires the retained
+evidence inputs. Supply
+`--expected-manifest-sha256`, `--expected-topology-receipt-sha256`,
+`--topology-receipt`, `--binary-package-receipt`, `--binary-install-receipt`
+and `--require-result complete` as in the [release workflow](../../.github/workflows/release.yml).
+The caller selects the files independently. Paths in the manifest are
+compared to those selections and never used to open files.
+
+### GNU baseline for the tagged archive
+
+The tagged Linux build now selects the same Ubuntu 22.04 image as
+`package-smoke`. It checks the producer's glibc version and the executable's
+required symbols before packaging. The packaged executable digest must
+match the inspected binary before the archive can enter smoke testing or
+attestation. Keep both jobs on the same baseline when replacing the image.
+
+The historical RC.1 Linux archive requires glibc 2.39. A successful test on
+a newer Linux host cannot establish the 2.35 minimum. The release job still
+needs its own verified archive and receipts at the immutable tag.
 
 ## Nonpublishing GNU candidate compatibility
 
@@ -414,6 +632,7 @@ Complete these checks before the `0.2.0` tag-triggered cargo-allow release:
 | --- | --- |
 | GitHub Actions crates.io token | Repository secret `CARGO_REGISTRY_TOKEN` is available to the guarded release workflow; its value is never printed or retained |
 | Namespace rail reconciled | The twelve-row namespace workflow receipt, exact crates.io checksums, and V2 topology publication state agree before tag authorization |
+| Final authorization bundle and custody verified | After a Complete #2501 freeze and separate #3760 authorization, verify the independent producer, exact bundle bytes and one-use state before any tag operation. See the [current hold](#authorization-gated-tag-pushes-3790). |
 | Workflow dry-run green on `main` | **Actions → Release → Run workflow**; preflight passes and publish runs `cargo publish --dry-run` only ([Manual dry-run](#manual-dry-run)) |
 | Release prep merged | Version bump, `docs/release/X.Y.Z.md`, and `docs/release/github/vX.Y.Z.md` on `main` before tagging |
 | No-new guard green on release head | `cargo-allow check --mode no-new` receipt on the commit to tag |
@@ -425,26 +644,56 @@ non-publishing `workflow_dispatch` rehearsal.
 
 ## Authorization-gated tag pushes (#3790)
 
-A pushed tag is evidence of an attempted operation, never authority. The
-release workflow refuses every tag-triggered run before token access unless
-the tag carries the authorization binding and the out-of-tree authorization
-document compiles `Complete` against independently observed facts:
+**Release hold.** No checked-in workflow currently produces the
+`release-authorization` input bundle. The authorizing run must retain
+`authorization.json`, `expected-context.json` and `freeze.receipt.json` at the
+artifact root. The `release-authorization-gate` artifact contains outputs of
+the validation step and cannot supply these inputs. The namespace rail uses
+separate authorization.
+
+Keep the tag operation blocked until the [authorization contract](release-authorization-v1.md)
+and [final tag transaction](final-tag-transaction-v1.md) are integrated for
+the selected release. A successful run for the same commit does not establish
+that the producer had authority or that its one-use state is still current.
+The tag syntax below describes the consumer interface only.
+
+The tag must carry one run ID and one digest. The workflow checks both
+against GitHub and the retained decision before a registry credential can
+be selected.
 
 ```bash
 git tag -a v0.2.0 -m "cargo-allow 0.2.0
 
 authorization-run-id: <authorizing workflow run id>
-authorization-digest: sha256:<64 hex characters, lower or upper case, optional>"
+authorization-digest: sha256:<64 hex characters, lower or upper case>"
 git push origin v0.2.0
 ```
 
-The `authorize` job verifies the tag peels to the preflight commit/tree,
-downloads the `release-authorization` artifact (immutable decision plus
-trusted expected context plus freeze receipt) from the named run, compiles it with
-`cargo-allow release-authorization validate`, transitions the use observation to
-`selected-for-run`, and propagates the digest to the publish receipt and the
-release manifest. Rehearsal dispatches and incident-owned recovery follow
-their own paths and never present clean authorization.
+The `authorize` job has read-only access to repository contents and Actions.
+It verifies the annotated tag peels to the preflight commit and tree. Before
+downloading the bundle, it checks the run ID, repository IDs, commit and
+successful completion. It accepts `workflow_dispatch` or `issue_comment`
+runs. A pull request artifact with the same name is ineligible.
+
+The job invokes `cargo-allow release-authorization --document … --expected-context …`
+with the observed commit, tree, version, tag, retained freeze receipt,
+`--expected-authorization-digest` and `--observed-at-unix-seconds`. The
+compiler checks the original bytes and repeats the expiry and registry
+freshness checks against the runner clock. It writes a compiled receipt and
+a local `selected_for_run` context copy only after both checks pass.
+The job then **fails before token access**, even for a consistent bundle.
+The producer would otherwise vouch for its own expected context. A local
+copy cannot exclude a competing run. [#3760](https://github.com/EffortlessMetrics/cargo-allow/issues/3760)
+must connect an independent authority readback and a durable one-use
+transition before the clean publication path can advance. Rehearsal
+dispatches and incident-owned recovery follow separate paths.
+
+Keep the compiled receipt, transition, manifest, checksum, result receipt
+and Actions output on separate paths. The release commands check the
+destinations against each other and their retained inputs before writing.
+A rejected transition produces no new compiled receipt. As with other
+multi-file exports, preserve any partial outputs after an I/O error for
+diagnosis and use a fresh directory for a retry.
 
 ## Canonical Path
 
@@ -453,7 +702,8 @@ their own paths and never present clean authorization.
    GitHub release notes draft under `docs/release/github/vX.Y.Z.md`, and promote
    [`docs/dogfood/fixtures/getting-started/published-command-registry.toml`](../dogfood/fixtures/getting-started/published-command-registry.toml)
    so the Published first-run command contract matches the crates.io binary).
-2. Push an annotated tag matching the workspace version, carrying the
+2. Only after the [authorization hold](#authorization-gated-tag-pushes-3790)
+   has cleared, push an annotated tag matching the workspace version, carrying the
    authorization binding described in the section above. A tag without it is
    refused before token access:
 
@@ -465,17 +715,16 @@ their own paths and never present clean authorization.
    git push origin v0.2.0
    ```
 
-   The digest line is optional. When present it must be the
-   `sha256:`-prefixed 64-hex form above: the release workflow parses only that
-   shape, so an unprefixed digest is read as absent and the comparison against
-   the compiled authorization document is skipped.
+   Missing, duplicate or malformed bindings stop the operation before the
+   authorization download. A compiled digest mismatch stops it before the
+   publication job.
 
 3. The [Release workflow](../../.github/workflows/release.yml) runs:
    - **preflight** — `fmt`, `clippy`, `cargo test --workspace`, the
      topology-derived candidate preflight, and the default no-new guard.
    - **authorize** (#3790) — validates the out-of-tree authorization
-     document before any token access; rehearsal and recovery branch
-     without clean authority.
+     document before registry token access. Rehearsal and recovery take
+     separate branches.
    - **publish** — runs [release version preflight](../../scripts/release-version-preflight.sh)
      (tag/workspace alignment, internal dependency versions, CHANGELOG section,
      and release-record files; release-record checks skip on workflow_dispatch),
@@ -511,11 +760,19 @@ the same candidate and skips only rows already recorded as exact. It never
 rebuilds recovery from current `main`. Rehearsal runs do not read the registry
 token and do not invoke the upload path.
 
-Each crate is dry-run verified immediately before upload. The workflow waits for
-crates.io index visibility of the **exact published version** (up to 30 attempts,
-10 seconds apart) before publishing dependents. Visibility checks use
-[`scripts/verify-crate-registry-version.sh`](../../scripts/verify-crate-registry-version.sh)
-rather than a crate-name-only `cargo search` grep.
+The [publisher](../../scripts/release-topology-publisher.py) checks each
+package before upload. It waits for the **exact published version** on
+crates.io (up to 30 attempts, 10 seconds apart) before publishing dependents.
+It checks the crate name, version, yank status and checksum. An HTTP 200
+response alone cannot establish that a version is usable.
+
+For a separate public check, run
+`bash scripts/verify-crate-registry-version.sh CRATE VERSION` with curl and
+jq available. Add `--latest-stable` when checking the ordinary stable
+channel. That option also checks the named crate's `max_stable_version`.
+A newer prerelease can coexist with an older stable version. The script
+checks the registry checksum's format. Compare its value with the retained
+archive digest using the publisher before relying on byte equality.
 
 ### Verifying publish order locally
 

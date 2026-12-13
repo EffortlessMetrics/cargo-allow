@@ -4,7 +4,7 @@ kind: support_tier
 status: active
 owner: repo-infra
 created: 2026-06-12
-updated: 2026-08-12
+updated: 2026-12-12
 linked_proposal: CARGO-ALLOW-PROP-0010
 linked_spec: CARGO-ALLOW-SPEC-0011
 ---
@@ -88,8 +88,13 @@ User-facing command guides use this table as their maturity source. `Published
 | `reference` | Not included | Experimental | [Install shell completions](../how-to/install-shell-completions.md) |
 | `hooks` | Not included | Experimental | [Adopt cargo-allow](../how-to/adopt-cargo-allow.md) |
 | `cadence` | Not included | Experimental | [Getting started](../getting-started.md) |
-| `extraction-parity` | Not included | Experimental | [Extraction parity](../architecture/extraction-parity.md) |
 | `changie` | Not included | Experimental | [Run the Changie static sensor](../how-to/run-changie-sensor.md) |
+
+The installed root help groups these commands by task. The Advanced group
+is experimental, as is `adopt` in Start. For internal use, see
+[extraction parity](../architecture/extraction-parity.md). Its explicit
+`cargo-allow extraction-parity --help` remains available to maintainers.
+It is omitted from ordinary help, references and completions.
 
 The table intentionally separates published stability from current-main
 maturity. A guide marker must not be read as a claim that the source candidate
@@ -101,6 +106,16 @@ coverage outside cargo-allow's source-tree scan boundary.
 Cargo-allow source scans do not compile code, run rustc/Clippy, execute build
 scripts or proc macros, call GitHub, run RIPR/Hawk, execute tests, or prove unsafe
 correctness.
+
+Two examples matter when interpreting an empty result on the source candidate.
+The lint scanner recognizes `#[allow(clippy::unwrap_used)]`. It skips a
+tool-qualified attribute name such as `#[clippy::allow(dead_code)]`
+([#4672](https://github.com/EffortlessMetrics/cargo-allow/issues/4672)).
+The panic scanner recognizes `panic!(…)`. Calls to `std::panic::panic_any(…)`
+and imported `panic_any(…)` fall outside its current patterns
+([#4673](https://github.com/EffortlessMetrics/cargo-allow/issues/4673)).
+If those spellings matter to a review, search for them separately. A clean
+panic check cannot establish that a function never panics.
 
 Cargo-intent structural compilation does not execute proof providers or silently
 materialize authored decisions.

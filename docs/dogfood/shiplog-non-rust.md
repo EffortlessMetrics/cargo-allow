@@ -1,7 +1,14 @@
 # Shiplog File-Policy Dogfood
 
-This records the first side-by-side file-policy compatibility proofs against
-existing bespoke xtasks.
+The early comparisons below are historical. The [June refresh](https://github.com/EffortlessMetrics/cargo-allow/commit/4db71b3b)
+was recorded on 2026-06-05. On 2026-08-13, [#3508](https://github.com/EffortlessMetrics/cargo-allow/pull/3508)
+made the legacy reader reject `language` on all 43 non-Rust entries. The
+original 496 matched and zero new findings ceased to reproduce.
+[#4817](https://github.com/EffortlessMetrics/cargo-allow/issues/4817) separated
+read compatibility from strict migration in [#4823](https://github.com/EffortlessMetrics/cargo-allow/pull/4823).
+Use the [pinned readback](#2026-12-12-pinned-readback) for current behavior.
+Treat the remaining xtask and migration tables as observations at the time
+of each comparison.
 
 ## Target
 
@@ -563,10 +570,29 @@ The run did not modify shiplog. `review_due` and `weak_evidence_references` are
 advisory outcomes carried by the retained legacy entries; they are not new
 findings and do not fail `--mode no-new`.
 
-This proves the compat read path accepts the real file with its unmapped
-`language` field. It does not prove that the unmapped fields are reported in
-the check output: this change exposes them through `non_rust_unmapped_fields`
-only, and surfacing them in the report is a follow-up.
+That run confirmed read compatibility. Its report predated the disclosure
+of unmapped fields.
+
+## 2026-12-12 pinned readback
+
+In a disposable checkout of [Shiplog `0e89da59`](https://github.com/EffortlessMetrics/shiplog/tree/0e89da59f61564f85ecf461a1746f9980582fc4f),
+run the source candidate from the checkout root without building Shiplog.
+
+```bash
+cargo-allow check --compat --kind non-rust --mode no-new --format json
+cargo-allow audit --compat --kind non-rust --format json
+```
+
+Both commands returned 0. Each scanned 818 tracked files and reported 518
+findings, zero new, 518 due for review and 518 weak evidence references.
+Review dates explain why the matched and review-due split changes over time.
+The checkout remained clean. The SHA-256 of `policy/non-rust-allowlist.toml`
+was `b807d3f4ebb332c0b237bf168ce6e091c7fde073fac3f9527b8b9304f743c48e`.
+
+Both reports named `language` once for each of the 43 affected entry IDs
+under `legacy_compatibility.unmapped_fields`. They excluded field values.
+This readback covers the compatibility reader. Migration still refuses to
+discard unmapped fields. No Shiplog gate was replaced.
 
 ## No-Panic Baseline Migration Result
 
@@ -622,8 +648,8 @@ baseline.
   `policy/non-rust-allowlist.toml`.
 - The compatibility path can expand overlapping legacy globs to exact current
   file entries for a side-by-side no-new check.
-- The current shiplog scanned non-Rust surface has no cargo-allow-new findings
-  when checked through the existing legacy file policy.
+- The pinned December check found zero new non-Rust findings with the
+  legacy policy. Recheck after changes to either repository.
 - cargo-allow can consume a shiplog-style `policy/generated-allowlist.toml`.
 - Generated compat preserves the drift shape used by the xtask:
   `.gitattributes` provides current generated findings, while the policy file

@@ -9,11 +9,23 @@ no-new-debt enforcement path — the same path cargo-allow dogfoods on itself.
 
 ## Prerequisites
 
-- Rust toolchain (MSRV 1.95+)
+- Rust 1.88.0+ for a fresh [published `0.1.11` install](../../SUPPORT.md#rust-version)
+- Rust 1.95+ for `0.2.0-rc.1` and current main
 - C toolchain (GCC/Clang on Unix-like systems or MSVC on Windows) to compile
   cargo-allow's tree-sitter parser dependency
 - `cargo-allow` installed: `cargo install cargo-allow --version 0.1.11 --locked`
 - A git repository (cargo-allow scans git-tracked files)
+
+For a first adoption, start at [Step 1](#step-1-bootstrap-a-policy-first-hour).
+Return to the optional hooks once your repository passes its gate.
+
+## Preview the next step on the source candidate
+
+Run `cargo-allow adopt --format json` in the prospective repository to see
+the recommended next step without changing the policy. Use
+`cargo-allow tool identity --format json` to identify the executable that
+produced it. Both commands are experimental on the source candidate.
+Published `0.1.11` users can start directly with Step 1.
 
 ## Optional pre-commit integration
 
@@ -113,9 +125,11 @@ adapters exist. The staged source-exception path does not invoke the separate
 `spec-system`/cargo-intent compatibility profile or self-hosted tool-selection
 flags.
 
-The pre-commit framework hooks above are distinct from cargo-allow's direct
-managed Git-hook planner. Before adopting a direct managed hook, preview its
-machine-readable contract from the installed binary:
+### Direct managed hooks (source candidate)
+
+The `hooks` and `tool` commands below require a matching candidate binary.
+Published `0.1.11` lacks these commands. To manage a hook directly, preview
+its plan from the target repository.
 
 ```bash
 cargo-allow hooks plan --stage pre-commit
@@ -131,19 +145,22 @@ backstop. Safe installation and rollback apply to this tracked-worktree plan;
 exact-index support for the direct managed-hook planner is a separate
 capability and is not implied by the pre-commit framework hook.
 
-When evaluating a direct hook's binary choice, verify an explicitly selected
-executable rather than relying on ambient PATH. The verifier invokes only the
-selected binary's offline `tool identity` command, checks the expected digest,
-and checks the current capability generations. Published installs use the
-default `installed-pinned` mode; source-built candidates must be explicitly
-marked as preview evidence:
+Choose **one** plan for a given stage. For an explicitly selected build,
+use its absolute path and a digest pinned from a trusted build. Compare the
+full `executable_digest` from `tool identity` with that pin, including the
+`sha256:v1:` prefix exactly once.
+
+These examples deliberately test a `SourcePreview` build. The default
+`installed-pinned` mode requires a published-release identity and rejects
+previews. Keep that mode wherever a published identity is required.
 
 ```bash
-cargo-allow tool identity --format json
-cargo-allow hooks verify \
-  --binary /absolute/path/to/cargo-allow \
-  --digest sha256:v1:<digest-from-tool-identity> \
-  --mode installed-pinned \
+binary=/absolute/path/to/cargo-allow
+digest='sha256:v1:<trusted-hex-digest>'
+"$binary" tool identity --format json
+"$binary" hooks verify \
+  --binary "$binary" --digest "$digest" \
+  --mode explicit-tool-under-test \
   --format human
 ```
 
@@ -151,10 +168,9 @@ cargo-allow hooks verify \
 rewrite an existing plan. The closed runtime seam can be exercised explicitly:
 
 ```bash
-cargo-allow hooks run \
-  --binary /absolute/path/to/cargo-allow \
-  --digest sha256:v1:<digest-from-tool-identity> \
-  --mode installed-pinned \
+"$binary" hooks run \
+  --binary "$binary" --digest "$digest" \
+  --mode explicit-tool-under-test \
   -- check --mode no-new
 ```
 
@@ -169,17 +185,20 @@ binary's identity and capability generations, then records the exact runtime
 argv in the plan identity:
 
 ```bash
-cargo-allow hooks plan --stage pre-commit --format json \
-  --binary /absolute/path/to/cargo-allow \
-  --digest sha256:v1:<digest-from-tool-identity> \
-  --mode installed-pinned \
+"$binary" hooks plan --stage pre-commit --format json \
+  --binary "$binary" --digest "$digest" \
+  --mode explicit-tool-under-test \
   --output target/cargo-allow/pre-commit-verified-hook-plan.json
-cargo-allow hooks apply \
+"$binary" hooks apply \
   --plan target/cargo-allow/pre-commit-verified-hook-plan.json \
   --accept
-cargo-allow hooks status --stage pre-commit \
+"$binary" hooks status --stage pre-commit \
   --plan target/cargo-allow/pre-commit-verified-hook-plan.json
 ```
+
+Keep the plan, executable, status output, apply receipt and removal receipt
+at distinct paths. With a verified plan, `status`, `apply` and `remove`
+protect the selected executable even when you invoke a separate CLI copy.
 
 The resulting managed block invokes `hooks run` with the selected absolute
 binary, digest, and closed `check --mode no-new` command. The wrapper verifies
@@ -187,8 +206,8 @@ the binary before launch and after exit. This still observes tracked worktree
 bytes rather than the exact staged index; CI remains the authoritative merge
 backstop.
 
-For a repository that deliberately uses a direct Git hook, the checked JSON
-plan can be inspected and applied with an explicit acceptance step:
+Alternatively, to use the ambient-PATH plan for this stage, review and
+apply the following plan with the candidate binary on PATH.
 
 ```bash
 cargo-allow hooks plan --stage pre-commit --format json \
@@ -213,11 +232,19 @@ ambient exact offline `cargo-allow check --mode no-new` command or, for a
 verified plan, the selected `hooks run` runtime over the tracked worktree; it
 does not claim exact staged-index evidence or install a binary.
 For a verified hook, retain the exact JSON plan alongside its apply receipt.
-Ambient hooks preserve the receipt-only removal route; verified hooks pass the
-matching plan explicitly. To remove a recognized managed hook or block, run:
+Use the removal command that matches the plan you applied. For the ambient
+hook, use the receipt alone.
 
 ```bash
 cargo-allow hooks remove \
+  --receipt target/cargo-allow/hooks/pre-commit.apply.receipt.json \
+  --accept
+```
+
+For the verified hook, pass the original plan as well.
+
+```bash
+"$binary" hooks remove \
   --receipt target/cargo-allow/hooks/pre-commit.apply.receipt.json \
   --plan target/cargo-allow/pre-commit-verified-hook-plan.json \
   --accept
@@ -292,36 +319,53 @@ Action does not fetch or infer a revision on the consumer's behalf.
 
 ## Step 1: Bootstrap a policy (first hour)
 
-From your repository root:
+Start in the target repository root. Audit the full inventory that CI will
+check. Filtering by `--kind panic` can leave other findings uncovered,
+including a tracked `Cargo.toml`.
 
 ```bash
-# See what cargo-allow finds (advisory, no policy yet):
-cargo-allow audit --kind panic
-
-# Generate a baseline policy from current findings:
-cargo-allow propose --kind panic --write policy/allow.toml
-
-# Verify the generated policy passes its own check:
-cargo-allow check --mode no-new --config policy/allow.toml --kind panic
+cargo-allow doctor
+cargo-allow audit
 ```
 
-If `check` passes, commit `policy/allow.toml`. The baseline is now a ratchet
-floor — adding a new `.unwrap()` inside the baselined scope will fail the gate.
+For a clean tree, use `cargo-allow init --root .` and skip the proposal.
+For retained findings, preview `cargo-allow propose` and review the
+temporary debt. Check [proposal limits](adopt-no-new-debt.md#steps)
+before writing the reviewed baseline.
+
+```bash
+cargo-allow propose --write policy/allow.toml
+```
+
+After either path, review and stage the ledger, then check the same scope
+as CI. The [first-hour guide](../getting-started.md#5-run-the-no-new-check)
+covers the ledger's own receipt on each channel.
+
+```bash
+git add -- policy/allow.toml
+cargo-allow check --mode no-new --config policy/allow.toml
+```
+
+Address any remaining findings before committing the policy.
 
 ## Step 2: Broad-scope baseline (optional)
 
-For a broad scope (e.g. all panics in `src/`), use `add --glob` to pin the
-current occurrence count:
+Use this alternative only for a reviewed group of findings that have **no
+overlapping receipts**. For example, start from an `init` ledger and
+preview a count limit for `unwrap` calls under `src/`. Substitute the
+responsible owner and actual reason.
 
 ```bash
 cargo-allow add --kind panic --family unwrap --callee unwrap \
-  --glob "src/**/*.rs" --owner core --reason "baseline" \
-  --classification reviewed_exception --review-after 2027-01-01 \
-  --config policy/allow.toml --write policy/allow.toml --force
+  --glob "src/**/*.rs" --owner core --reason "<reviewed reason>" \
+  --classification reviewed_exception --config policy/allow.toml
 ```
 
-The N+1th in-scope occurrence will fail `check --mode no-new` with
-"occurrence_limit exceeded".
+Inspect the proposed `occurrence_limit`. A more specific receipt can win
+a match and leave capacity in a broad rule for a new call. Avoid stacking
+this rule on top of the same findings from `propose`. If the scope and
+count are correct, rerun the preview command with `--update`, inspect the
+ledger diff and run the full check from step 1.
 
 ## Step 3: CI integration
 
@@ -347,14 +391,16 @@ jobs:
           path: target/cargo-allow/
 ```
 
-This fails the PR if new exception debt is added beyond the baseline.
+Stage the workflow and rerun the step 1 gate. The new YAML file can itself
+need a receipt. CI blocks new unreceipted findings in the scanned inventory.
 
 ## Step 4: Diff posture (optional, for policy-review enforcement)
 
-To require a revision note for weakening policy edits:
+With the intended base available locally and the reviewed commit checked
+out, require a revision note for weakening policy edits.
 
 ```bash
-cargo-allow diff --base origin/main --require-change-note
+cargo-allow diff --base origin/main --head HEAD --require-change-note
 ```
 
 This fails if a policy change (e.g. scope broadening) lacks a matching
@@ -379,12 +425,12 @@ cargo-allow check --mode no-new --format markdown \
   --output target/cargo-allow/check.md
 ```
 
-This guard passes with 0 new findings on every merge to `main`. The
-`policy/allow.toml` ledger receipts every scanned file.
+Use the receipt for the specific run to verify its result and inventory
+scope. A passing gate reports no new unreceipted findings in that scope.
 
 ## Known limitations
 
 - Submodule contents are not scanned; run cargo-allow inside each submodule.
-- Non-UTF-8 filenames are not yet handled (planned).
+- Unix Git inventory preserves non-UTF-8 paths. `add` requires UTF-8 entry paths.
 - The spec-system governance profile is advisory until portability is proven.
 - `--recurse-submodules` for inventory is not supported.

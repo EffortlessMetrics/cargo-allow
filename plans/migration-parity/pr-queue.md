@@ -20,7 +20,7 @@ Actionable inventory for the `0.2.0` migration parity lane
 | Release hardening E1c (install-smoke) | done, dormant | #1705; not an active release lane |
 | #1478 — spec-system profile hygiene | closed | #1706; [plans/spec-system/closeout.md](../spec-system/closeout.md) |
 
-**Active lane:** adoption-substrate PRs 2–6 in [`.codex/goals/active.toml`](../../.codex/goals/active.toml).
+Adoption-substrate PRs 2–6 are recorded in [the archived goal](../../.allow/goals/archive/CARGO-ALLOW-GOAL-0002-migration-evidence-parity.toml).
 **Dormant:** `0.1.10` release cut per [0.1.10-readiness.md](../../docs/release/0.1.10-readiness.md).
 
 ## Surfaces

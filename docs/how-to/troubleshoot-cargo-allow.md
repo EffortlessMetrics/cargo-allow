@@ -10,13 +10,14 @@ Channel note: `why` shipped in Published `0.1.11`. Use it freely alongside
 
 | Symptom | Meaning | Next command |
 | --- | --- | --- |
+| `E0658` in `allow-policy` during a locked `0.1.11` install | Rust 1.85.0 through 1.87.0 reject a let chain | Check `rustc --version` in the install directory. Use [Rust 1.88.0 or newer](../../SUPPORT.md#rust-version) and keep `--locked`. |
 | `no policy config found` / doctor suggests init | Policy file missing | `cargo-allow doctor`, then `cargo-allow init` or `cargo-allow propose` (preview, then `--write`) |
 | Empty inventory / no tracked files | Fresh or empty tree, or inventory cannot see sources | `cargo-allow doctor --format json`; confirm checkout and `--root` |
 | Inventory `completeness: fallback` or partial | Git inventory failed or scan was capped | `cargo-allow doctor`; read inventory warning; fix git checkout or narrow scope |
 | Invalid revision / missing base ref | `diff --base` cannot resolve the base (often shallow checkout) | Re-run with `fetch-depth: 0` (see [Run in CI](run-in-ci.md)); confirm `origin/<base>` exists |
 | `new` unreceipted finding / Result: failed | New in-scope exception without a receipt | `cargo-allow audit --format json`; then source repair **or** deliberate `add` / `propose` after review |
-| Ambiguous match / multiple candidate IDs | Finding matches more than one allow row | `cargo-allow list`; `cargo-allow explain <id>`; Unreleased: `cargo-allow why --kind <kind> --path <path> --line <line>` |
-| Stale allow entry | Receipt no longer matches a finding | `cargo-allow list --stale`; `cargo-allow prune --dry-run` |
+| Ambiguous match / multiple candidate IDs | Multiple entries tie for the same finding | `cargo-allow list`, `cargo-allow explain <id>`, `cargo-allow why --kind <kind> --path <path> --line <line>` |
+| Stale allow entry | Receipt no longer matches a finding | `cargo-allow list --stale`, then `cargo-allow prune --stale --dry-run` after checking for untracked files |
 | Location drift | Finding moved relative to `last_seen` | `cargo-allow list --location-drift`; `cargo-allow refresh --allow-id <id> --dry-run` |
 | Expired or review-due | Lifecycle threshold crossed | `cargo-allow list --expired` / `--review-due`; `cargo-allow worklist --format json` |
 | Missing / broken / weak evidence | Evidence reference fails presence or policy rules | `cargo-allow list`; [Fix broken evidence](fix-broken-evidence.md); `cargo-allow explain <id>` |
@@ -31,8 +32,9 @@ Related operator guides: [Manage an exception](manage-an-exception.md),
 
 ## Share a redacted support bundle
 
-When a maintainer needs setup and inventory context, write a bounded bundle
-inside the repository:
+On the source candidate, a maintainer can request a bounded setup and
+inventory bundle. Published `0.1.11` lacks `--support-bundle`. Run the
+following from the target repository.
 
 ```bash
 cargo-allow doctor --support-bundle target/cargo-allow/support-bundle.json

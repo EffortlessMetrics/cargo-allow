@@ -16,19 +16,23 @@ Primary copy-paste how-to: [Run in CI](how-to/run-in-ci.md).
 Troubleshooting: [Troubleshoot cargo-allow](how-to/troubleshoot-cargo-allow.md).
 Rollback: [Rollback cargo-allow adoption](how-to/rollback-cargo-allow-adoption.md).
 
-The examples install and run the standalone `cargo-allow` binary before
-scanning. They pin the published crates.io release by default:
+Both examples install the standalone `cargo-allow` binary before scanning.
+They pin a specific source commit because they use the candidate
+`--artifact-dir` and `--emit` flags. Their help checks verify the installed
+command supports artifact emission before the scan. Keep the flags, help
+checks and install source together.
+
+For published `0.1.11`, use Rust 1.88.0 or newer and the
+[stable commands](how-to/run-in-ci.md#choose-the-product-channel). Install
+the standalone binary with the version pin below.
 
 ```bash
 cargo install cargo-allow --version 0.1.11 --locked
 ```
 
-If you are testing an unreleased branch, replace only the install step with a
-Git source such as:
-
-```bash
-cargo install --git https://github.com/EffortlessMetrics/cargo-allow cargo-allow --locked
-```
+Use separate invocations for each supported format on `0.1.11`. Its
+`diff` command has no `--receipt` option. The source candidate requires
+Rust 1.95 or newer.
 
 `cargo allow ...` remains optional Cargo external subcommand compatibility.
 
@@ -39,12 +43,12 @@ scan should remain usable even when the checked-out repository does not build.
 
 ## Repository CI
 
-Ordinary repository qualification runs only for the native merge queue's actual
-G. Development checks and H review/authorization run in the owning session;
-Draft, Ready and other PR activity launch no Actions. See the
-[queue source/settings cutover](ci/merge-queue-cutover.md) for required-context
-mapping, activation holds, proof identity and protected landing readback. The
-copyable product-adoption examples below retain their separate consumer purpose.
+The current `ci.yml` runs on pull request open, synchronize and reopen,
+including Drafts. It also runs on merge groups, pushes to `main` and
+manual dispatch. The review-readiness publisher separately handles
+Ready, Draft and edited events. Check the [queue cutover plan](ci/merge-queue-cutover.md)
+and live branch rules before relying on queue-only qualification.
+The adoption examples below apply to consumer repositories.
 
 
 cargo-allow's own GitHub Actions workflow is split into product-scoped lanes

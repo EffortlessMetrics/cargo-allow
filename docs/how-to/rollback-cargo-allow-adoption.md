@@ -11,7 +11,8 @@ uninstall.
 | Installed `cargo-allow` binary | Tool install only | `cargo uninstall cargo-allow` (does not modify the repository) |
 | `policy/allow.toml` from `init` / `propose --write` | Yes | Git restore/delete that path; removing it also removes the no-new authorization basis |
 | `.allow/` optional-profile files | Only if you explicitly installed a profile | Remove only those profile files; leave unrelated `.allow/` content alone |
-| `target/cargo-allow/` reports and receipts | Generated artifacts | Delete the directory locally/CI; preserve historical CI artifacts when repository policy requires retention |
+| Direct managed Git hooks (source candidate) | Only the managed hook or block | Use [the original plan and apply receipt](adopt-cargo-allow.md#direct-managed-hooks-source-candidate) for a verified hook or the apply receipt alone for an ambient hook |
+| `target/cargo-allow/` reports and receipts | Generated artifacts | Remove only after hook rollback and any required evidence retention |
 | CI workflow changes under `.github/workflows/` or copied examples | Repository-authored | Git revert the workflow commit; do not delete unrelated workflows |
 | Mutation receipts / revision notes retained on purpose | Repository policy | Keep unless operators explicitly retire them |
 
@@ -30,11 +31,14 @@ uninstall.
 ## Suggested order
 
 1. Disable or revert the CI gate workflow if jobs must go green immediately.
-2. Restore or remove `policy/allow.toml` with Git (keep a branch/tag if you may
+2. Remove any direct managed hook while the binary, plan and receipt are
+   available. For pre-commit framework hooks, revert the cargo-allow entries
+   in the consumer configuration and preserve unrelated hooks.
+3. Restore or remove `policy/allow.toml` with Git (keep a branch/tag if you may
    re-adopt).
-3. Delete local `target/cargo-allow/` if you need a clean workspace.
-4. `cargo uninstall cargo-allow` if the binary should leave the machine.
-5. Remove optional `.allow/` profile files only when they were installed for
+4. Delete local `target/cargo-allow/` if you need a clean workspace.
+5. `cargo uninstall cargo-allow` if the binary should leave the machine.
+6. Remove optional `.allow/` profile files only when they were installed for
    cargo-allow and are unused elsewhere.
 
 ## Claim boundary

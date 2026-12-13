@@ -1,7 +1,7 @@
 # Close Unsafe Migration Evidence
 
-Use this flow after migrating a legacy unsafe allowlist into canonical
-`policy/allow.toml`.
+Use this flow to review a migrated unsafe allowlist before replacing the
+active ledger.
 
 Unsafe migration closeout is stricter than ordinary evidence cleanup. A retained
 unsafe exception should end with a specific owner, reason, classification,
@@ -10,7 +10,8 @@ boundary.
 
 ## Read Unsafe Signals
 
-Start from the saved migration summary:
+Read the saved migration summary or generate a fresh one if the output
+paths are unused.
 
 ```bash
 cargo-allow migrate \
@@ -20,7 +21,8 @@ cargo-allow migrate \
   --summary-output target/cargo-allow/migrate-summary.json
 ```
 
-Inspect these fields first:
+Inspect the following fields. Zero-count broken and weak evidence fields
+can be absent.
 
 - `summary.unsafe_entries`: migrated unsafe receipts.
 - `summary.unsafe_broken_evidence_links`: unsafe entries with local evidence or
@@ -65,31 +67,35 @@ Generated unsafe baseline debt:
 
 ## Run Focused Queues
 
-Use the unsafe-specific queues before removing a legacy unsafe gate:
+Run the focused queues before removing a legacy unsafe gate. The commands
+below use the draft from the migration step. After installing a reviewed
+ledger, substitute its actual path. Default discovery can select a different
+policy or fail if none exists.
 
 ```bash
-cargo-allow worklist --kind unsafe --item-kind broken_evidence_link --format json
-cargo-allow worklist --kind unsafe --item-kind weak_evidence_reference --format json
-cargo-allow worklist --kind unsafe --item-kind baseline_debt --format json
+policy=target/cargo-allow/migrated-allow.toml
+cargo-allow worklist --config "$policy" --kind unsafe --item-kind broken_evidence_link --format json
+cargo-allow worklist --config "$policy" --kind unsafe --item-kind weak_evidence_reference --format json
+cargo-allow worklist --config "$policy" --kind unsafe --item-kind baseline_debt --format json
 ```
 
 Use the generic queues only when closing the whole migrated policy:
 
 ```bash
-cargo-allow worklist --item-kind broken_evidence_link --format json
-cargo-allow worklist --item-kind weak_evidence_reference --format json
-cargo-allow worklist --item-kind baseline_debt --format json
+cargo-allow worklist --config "$policy" --item-kind broken_evidence_link --format json
+cargo-allow worklist --config "$policy" --item-kind weak_evidence_reference --format json
+cargo-allow worklist --config "$policy" --item-kind baseline_debt --format json
 ```
 
 ## Close One Unsafe Item
 
 For each work item:
 
-1. Inspect the retained entry.
+1. Replace `allow-0042` with an ID from the migrated ledger and inspect it.
 
 ```bash
-cargo-allow explain allow-0042
-cargo-allow list --allow-id allow-0042 --format json
+cargo-allow explain allow-0042 --config "$policy"
+cargo-allow list --config "$policy" --allow-id allow-0042 --format json
 ```
 
 2. Choose the smallest honest repair:
@@ -105,8 +111,8 @@ cargo-allow list --allow-id allow-0042 --format json
 3. Re-run the item queue and the gate.
 
 ```bash
-cargo-allow worklist --allow-id allow-0042 --format json
-cargo-allow check --mode no-new
+cargo-allow worklist --config "$policy" --allow-id allow-0042 --format json
+cargo-allow check --config "$policy" --mode no-new
 ```
 
 ## Claim Boundary

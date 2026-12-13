@@ -46,7 +46,10 @@ It helps teams answer:
 
 ## The First Useful Run
 
-The first useful run should feel small:
+Run `cargo-allow doctor`, then `cargo-allow audit`. Both leave policy
+unchanged. On the source candidate, `cargo-allow --help` groups commands
+by task and `cargo-allow reference` lists their maturity and write behavior.
+Review the target first because `init` and `migrate` write by default.
 
 ```text
 one repo
@@ -72,11 +75,12 @@ If a local or CI run fails closed, use the
 [troubleshooting guide](docs/how-to/troubleshoot-cargo-allow.md) for the
 symptom, meaning, and safest next command before changing policy.
 
-For the current source candidate, start an unfamiliar repository with the
-read-only guided plan before choosing `init` or `propose`:
+For the current source candidate, run the following from the cargo-allow
+checkout. Replace the path with the repository you want to assess. The
+read-only plan helps you choose between `init` and `propose`.
 
 ```bash
-cargo run -p cargo-allow -- adopt
+cargo run -p cargo-allow -- adopt --root /path/to/target-repository
 ```
 
 ## The Problem
@@ -116,7 +120,6 @@ cargo-allow explain <allow-id>        # explain one allow entry
 cargo-allow why --kind panic --path src/lib.rs --line 42  # diagnose an unreceipted finding
 cargo-allow add --kind panic --path src/lib.rs --line 42 --owner core --reason "reviewed invariant" --update
 cargo-allow worklist --format json    # actionable work items
-cargo-allow worklist --limit 10 --offset 20 --format json  # page a long queue
 ```
 
 The source-candidate-only `adopt` command projects one current next step; it
@@ -219,14 +222,18 @@ Most users start from the surface they already own.
 | Auditor | Run `cargo-allow list`, `cargo-allow explain <id>`, and `cargo-allow why --kind <kind> --path <path> --line <line>` on Published `0.1.11`. | [Explain an allow](docs/how-to/explain-an-allow.md), [Explain why a finding](docs/how-to/explain-why-a-finding.md) |
 | Migrator | Run `cargo-allow migrate --repo-policy <dir>`. | [Migration](docs/how-to/migrate-from-xtask.md) |
 | Agent operator | Run `cargo-allow worklist --format json`. | [Agent worklists](docs/how-to/feed-agent-worklists.md) |
-| Shell user | Generate completions from the installed binary. | [Install shell completions](docs/how-to/install-shell-completions.md) |
+| Shell user | Generate completions from the source candidate. | [Install shell completions](docs/how-to/install-shell-completions.md) |
 
 ## First Run
 
-Building or installing cargo-allow itself requires Rust 1.95 or newer and a
-C toolchain (GCC/Clang on Unix-like systems or MSVC on Windows). The
-tree-sitter parser dependency compiles native code. This is a prerequisite for
-the cargo-allow binary, not for the repository that cargo-allow scans.
+Use Rust **1.88.0 or newer** to install published `0.1.11`. Its manifest
+declares 1.85, but the locked build needs newer Rust syntax.
+See [tested compiler versions](SUPPORT.md#rust-version).
+
+The `0.2.0-rc.1` prerelease and current source candidate require Rust 1.95
+or newer. Building cargo-allow also requires a C toolchain for tree-sitter
+(GCC/Clang on Unix-like systems or MSVC on Windows). Scanning a repository
+does not require compiling it.
 
 Install:
 
@@ -243,7 +250,7 @@ cargo install cargo-allow --version 0.1.11 --locked
 Use the latest published version shown on crates.io. Do not copy
 release-candidate versions until they are published.
 
-Check setup:
+Check setup from the root of the repository you want to scan.
 
 ```bash
 cargo-allow doctor
@@ -257,35 +264,44 @@ cargo-allow audit
 
 Choose **one** bootstrap path:
 
-Start strict, for a small repo:
+For a clean tree or individual review, create a starter ledger.
 
 ```bash
 cargo-allow init --root .
 ```
 
-For an existing repo with retained findings, adopt no-new-debt instead:
+For a repository with retained debt, preview the baseline. Review the
+proposed entries and check for omissions before writing. The default
+limit is 50 new findings.
 
 ```bash
+cargo-allow propose
 cargo-allow propose --write policy/allow.toml
-cargo-allow check --mode no-new
 ```
 
-These are alternative starting points. `init` creates a strict starter
-ledger; `propose --write` generates a reviewed baseline candidate for an
-existing tree and writes to the same default policy path.
+After **either** path, review and stage the ledger so the gate sees the
+tracked policy file too. Address any remaining findings before enabling CI.
+
+```bash
+git add -- policy/allow.toml
+cargo-allow check --mode no-new
+```
 
 Generated baseline entries are intentionally uncomfortable. Review them, narrow
 them, add evidence, or remove them.
 
-To receipt one new finding after that, the supported route is plan-then-apply.
-Source candidate only (current `main`), not the Published `0.1.11` surface:
+To receipt one new finding, use the **source candidate** in the target
+repository as shown in [Getting started](docs/getting-started.md).
+Published `0.1.11` lacks the plan flags. Substitute the actual finding
+coordinates, owner, reason and evidence. Track the evidence file in Git
+before creating the plan.
 
 ```bash
-cargo run -p cargo-allow -- why \
+cargo-allow why \
   --kind panic --path src/lib.rs --line 42 \
   --plan target/cargo-allow/add-plan.json
 
-cargo run -p cargo-allow -- add \
+cargo-allow add \
   --from-plan target/cargo-allow/add-plan.json \
   --update \
   --owner core --reason "<why this is acceptable>" \
@@ -298,12 +314,9 @@ recheck that finding with `why`, and prove the repository with
 `check --mode no-new`. See
 [Manage an exception](docs/how-to/manage-an-exception.md).
 
-Two prerequisites the `--evidence doc:docs/design.md` reference carries: the
-evidence file must exist **and** be git-tracked before `add --from-plan`
-runs (otherwise it refuses with `error[E0007_ARTIFACT]`; regenerate the plan
-with the printed `why --plan` command if tracking it stales the plan), and
-the evidence doc is itself a new finding that the follow-up
-`check --mode no-new` flags until it is receipted in the same change.
+Missing or untracked evidence causes `error[E0007_ARTIFACT]`. If tracking
+it makes the plan stale, recheck the target and regenerate the plan.
+A newly tracked document may need a separate receipt in the same change.
 
 ## CI
 

@@ -62,6 +62,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           ref: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_recovery && inputs.recovery_version != '' && format('refs/tags/v{0}', inputs.recovery_version) || github.sha }}
       - uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772 # stable
         with:
@@ -70,6 +71,7 @@ jobs:
         id: release_context
         shell: bash
         env:
+          PUBLISH_RECOVERY: ${{ inputs.publish_recovery }}
           RECOVERY_VERSION: ${{ inputs.recovery_version }}
           RECOVERY_COMMIT: ${{ inputs.recovery_commit }}
           RECOVERY_TREE: ${{ inputs.recovery_tree }}
@@ -79,7 +81,7 @@ jobs:
           set -euo pipefail
           recovery=false
           authorization=""
-          if [ "${{ github.event_name }}" = "push" ] && [[ "${GITHUB_REF_NAME}" == v* ]]; then
+          if [ "${GITHUB_EVENT_NAME}" = "push" ] && [[ "${GITHUB_REF_NAME}" == v* ]]; then
             # #3786: the version is not stripped from the tag text here. The
             # observed tag feeds the typed release-identity check through the
             # preflight, and the validated projection below is this
@@ -91,15 +93,15 @@ jobs:
             # authorization document and exports its digest; the publish job
             # selects that digest and refuses an empty authorization.
             authorization=""
-          elif [ "${{ inputs.publish_recovery }}" = "true" ]; then
+          elif [ "${PUBLISH_RECOVERY}" = "true" ]; then
             recovery=true
             version="${RECOVERY_VERSION}"
             tag="v${version}"
             authorization="${RECOVERY_AUTHORIZATION}"
-           if [ -z "${version}" ] || [ -z "${RECOVERY_COMMIT}" ] || [ -z "${RECOVERY_TREE}" ] || [ -z "${authorization}" ] || [ -z "${RECOVERY_RECEIPT_RUN_ID}" ]; then
-             echo "::error::publish_recovery requires recovery_version, recovery_commit, recovery_tree, recovery_authorization, and recovery_receipt_run_id"
-             exit 1
-           fi
+            if [ -z "${version}" ] || [ -z "${RECOVERY_COMMIT}" ] || [ -z "${RECOVERY_TREE}" ] || [ -z "${authorization}" ] || [ -z "${RECOVERY_RECEIPT_RUN_ID}" ]; then
+              echo "::error::publish_recovery requires recovery_version, recovery_commit, recovery_tree, recovery_authorization, and recovery_receipt_run_id"
+              exit 1
+            fi
             if [[ ! "${RECOVERY_RECEIPT_RUN_ID}" =~ ^[0-9]+$ ]]; then
               echo "::error::recovery_receipt_run_id must be a numeric GitHub Actions run id"
               exit 1
@@ -112,7 +114,7 @@ jobs:
               echo "::error::recovery_authorization must be a bounded reference token"
               exit 1
             fi
-           if ! git rev-parse "${tag}^{commit}" >/dev/null 2>&1; then
+            if ! git rev-parse --verify "refs/tags/${tag}^{commit}" >/dev/null 2>&1; then
               echo "::error::recovery_version ${tag} does not match an existing tag"
               exit 1
             fi
@@ -122,11 +124,11 @@ jobs:
             version=""
             tag=""
           fi
-          commit="$(git rev-parse HEAD^{commit})"
-          tree="$(git rev-parse HEAD^{tree})"
+          commit="$(git rev-parse "HEAD^{commit}")"
+          tree="$(git rev-parse "HEAD^{tree}")"
           if [ "${recovery}" = "true" ]; then
-            tagged_commit="$(git rev-parse "${tag}^{commit}")"
-            tagged_tree="$(git rev-parse "${tag}^{tree}")"
+            tagged_commit="$(git rev-parse --verify "refs/tags/${tag}^{commit}")"
+            tagged_tree="$(git rev-parse --verify "refs/tags/${tag}^{tree}")"
             if [ "${tagged_commit}" != "${RECOVERY_COMMIT}" ] || [ "${tagged_tree}" != "${RECOVERY_TREE}" ]; then
               echo "::error::recovery tag does not match the supplied commit/tree"
               exit 1
@@ -180,10 +182,12 @@ jobs:
   authorize:
     # #3790: exact one-use authorization gate. This job runs before any
     # CARGO_REGISTRY_TOKEN access or upload step. Tag pushes and dispatches
-    # are evidence of an attempted operation, never authority: only a
-    # Complete compilation of the out-of-tree authorization document against
-    # independently observed facts yields valid=true. Rehearsal dispatches
-    # stay zero-token by construction.
+    # record an attempted operation. A compiled document alone cannot prove
+    # authority. Clean publication stays blocked on #3760 until independent
+    # context and durable one-use selection are both available.
+    permissions:
+      actions: read
+      contents: read
     needs: preflight
     runs-on: ubuntu-latest
     outputs:
@@ -196,6 +200,7 @@ jobs:
         with:
           ref: ${{ github.sha }}
           fetch-tags: true
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772 # stable
         with:
           toolchain: stable
@@ -213,55 +218,77 @@ jobs:
           set -euo pipefail
           valid=false
           rehearsal=false
-          recovery=false
+          recovery_path=false
           authorization_digest=""
           if [ "${RECOVERY}" = "true" ]; then
             echo "Recovery path uses incident authorization owned outside this gate; clean authorization not applicable."
-            recovery=true
+            recovery_path=true
           elif [ "${EVENT}" = "workflow_dispatch" ]; then
             echo "Rehearsal dispatch performs no publication and reads no token; authorization gate not applicable."
             rehearsal=true
           else
             [ -n "${TAG}" ] || { echo "::error::tag-push run without a release tag cannot authorize"; exit 1; }
             git fetch origin "refs/tags/${TAG}:refs/tags/${TAG}" || { echo "::error::release tag ${TAG} is not observable"; exit 1; }
-            [ "$(git rev-parse "${TAG}^{commit}")" = "${COMMIT}" ] || { echo "::error::release tag does not peel to the preflight commit"; exit 1; }
-            [ "$(git rev-parse "${TAG}^{tree}")" = "${TREE}" ] || { echo "::error::release tag does not peel to the preflight tree"; exit 1; }
+            [ "$(git rev-parse "refs/tags/${TAG}^{commit}")" = "${COMMIT}" ] || { echo "::error::release tag does not peel to the preflight commit"; exit 1; }
+            [ "$(git rev-parse "refs/tags/${TAG}^{tree}")" = "${TREE}" ] || { echo "::error::release tag does not peel to the preflight tree"; exit 1; }
             # #3790: read the annotated tag object itself, never the peeled
             # commit message. A lightweight tag has no tag object and can
             # never carry authorization references.
             tag_obj="$(git rev-parse "refs/tags/${TAG}^{tag}")" || { echo "::error::release tag ${TAG} is not an annotated tag object; lightweight tags never authorize"; exit 1; }
             tag_message="$(git cat-file -p "${tag_obj}")"
-            run_id="$(printf '%s' "${tag_message}" | sed -n 's/^authorization-run-id: \([0-9][0-9]*\)$/\1/p' | head -n 1)"
-            [ -n "${run_id}" ] || { echo "::error::release tag carries no authorization-run-id; tag push is evidence of an attempt, never authority"; exit 1; }
-            advertised="$(printf '%s' "${tag_message}" | sed -n 's/^authorization-digest: \(sha256:[0-9a-fA-F]\{64\}\)$/\1/p' | head -n 1)"
+            run_ref="$(sed -n '/^authorization-run-id:/p' <<< "${tag_message}")"
+            digest_ref="$(sed -n '/^authorization-digest:/p' <<< "${tag_message}")"
+            if [[ ! ${run_ref} =~ ^authorization-run-id:\ ([1-9][0-9]*)$ ]]; then
+              echo "::error::the annotated tag must select one authorization run"; exit 1
+            fi
+            run_id="${BASH_REMATCH[1]}"
+            if [[ ! ${digest_ref} =~ ^authorization-digest:\ (sha256:[0-9a-fA-F]{64})$ ]]; then
+              echo "::error::the annotated tag must select one authorization digest"; exit 1
+            fi
+            advertised="$(printf '%s' "${BASH_REMATCH[1]}" | tr 'A-F' 'a-f')"
+            # A pull request or unrelated run can upload an artifact of the
+            # same name. Require a successful producer on this frozen commit
+            # before downloading anything. Custody still belongs to #3760.
+            gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${run_id}" |
+              jq -e --arg id "${run_id}" --arg repo "${GITHUB_REPOSITORY_ID}" --arg commit "${COMMIT}" '
+                (.id | tostring) == $id and (.repository.id | tostring) == $repo
+                and (.head_repository.id | tostring) == $repo and .head_sha == $commit
+                and (.event == "workflow_dispatch" or .event == "issue_comment")
+                and .status == "completed" and .conclusion == "success"
+              ' >/dev/null || { echo "::error::authorization run does not match the frozen candidate"; exit 1; }
             mkdir -p target/cargo-allow/authorization
             gh run download "${run_id}" --name release-authorization --dir target/cargo-allow/authorization --repo "${GITHUB_REPOSITORY}"
             [ -f target/cargo-allow/authorization/authorization.json ] || { echo "::error::authorization run ${run_id} holds no authorization decision"; exit 1; }
             [ -f target/cargo-allow/authorization/expected-context.json ] || { echo "::error::authorization run ${run_id} holds no trusted expected context"; exit 1; }
             [ -f target/cargo-allow/authorization/freeze.receipt.json ] || { echo "::error::authorization run ${run_id} holds no freeze receipt"; exit 1; }
-            compiled="$(cargo run -p cargo-allow --locked --quiet -- release-authorization validate \
+            observed_at="$(date -u +%s)"
+            compiled="$(cargo run -p cargo-allow --locked --quiet -- release-authorization \
               --document target/cargo-allow/authorization/authorization.json \
               --expected-context target/cargo-allow/authorization/expected-context.json \
               --expected-commit "${COMMIT}" \
               --expected-tree "${TREE}" \
               --expected-version "${VERSION}" \
               --expected-tag "${TAG}" \
+              --expected-authorization-digest "${advertised}" \
+              --observed-at-unix-seconds "${observed_at}" \
               --freeze-receipt target/cargo-allow/authorization/freeze.receipt.json \
               --out-receipt target/cargo-allow/authorization.compiled.receipt.json \
               --transition-to selected-for-run \
               --transition-out target/cargo-allow/authorization.selected.json)"
             echo "${compiled}"
-            authorization_digest="$(printf '%s' "${compiled}" | sed -n 's/^authorization \(sha256:[0-9a-f]*\) compiled complete.*/\1/p' | head -n 1)"
-            [ -n "${authorization_digest}" ] || { echo "::error::authorization digest missing from validator output"; exit 1; }
-            if [ -n "${advertised}" ] && [ "${advertised}" != "${authorization_digest}" ]; then
-              echo "::error::tag-advertised authorization digest differs from the compiled document"; exit 1;
-            fi
-            valid=true
+            authorization_digest="$(jq -er 'select(.result == "complete") | .authorization_digest | select(test("^sha256:[0-9a-f]{64}$"))' target/cargo-allow/authorization.compiled.receipt.json)"
+            [ "${advertised}" = "${authorization_digest}" ] || { echo "::error::compiled authorization digest mismatch"; exit 1; }
+            # #3760: the run supplies both the decision and its purported
+            # context. The transition above is a local copy, not a durable
+            # claim on the operation. Until the trusted producer and one-use
+            # readback are integrated, retain diagnostics and stop here.
+            echo "::error::Release authorization is incomplete: independent authority and durable one-use selection are unavailable (#3760)."
+            exit 1
           fi
           {
             echo "valid=${valid}"
             echo "rehearsal=${rehearsal}"
-            echo "recovery=${recovery}"
+            echo "recovery=${recovery_path}"
             echo "authorization_digest=${authorization_digest}"
           } >> "${GITHUB_OUTPUT}"
           # PR C: the authorize gate emits the single canonical operation
@@ -269,17 +296,13 @@ jobs:
           # verify agreement instead of reconstructing operation identity
           # from their own checkout, ref, or inputs.
           mkdir -p target/cargo-allow
-          cat > target/cargo-allow/release-operation-identity.json <<EOF
-          {
-            "version": "${{ needs.preflight.outputs.version }}",
-            "tag": "${{ needs.preflight.outputs.tag }}",
-            "commit": "${{ needs.preflight.outputs.commit }}",
-            "tree": "${{ needs.preflight.outputs.tree }}",
-            "authorization_digest": "${authorization_digest}",
-            "recovery": ${{ needs.preflight.outputs.recovery }},
-            "workflow_run_id": ${{ github.run_id }}
-          }
-          EOF
+          jq -en --arg digest "${authorization_digest}" '
+            {
+              version: env.VERSION, tag: env.TAG, commit: env.COMMIT, tree: env.TREE,
+              authorization_digest: $digest, recovery: (env.RECOVERY | fromjson),
+              workflow_run_id: (env.GITHUB_RUN_ID | tonumber)
+            } | select(.recovery | type == "boolean")
+          ' > target/cargo-allow/release-operation-identity.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
@@ -302,7 +325,7 @@ jobs:
   # different source candidate). Rows are read-only candidate proof: no
   # secret is read, nothing is published, no tag is touched. The selected
   # matrix follows #3737 — Linux and Windows x86_64 on Rust 1.95 are
-  # required rows; macOS and the Rust 1.85 rollback-guidance lane are
+  # required rows; macOS and the historical Rust 1.85 lane are
   # explicitly NotIncluded (that classification is declared in the gate
   # script, never inferred from absent YAML). One auditable publication path
   # keeps its single workflow; this stage only adds proof before publish.
@@ -532,6 +555,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           ref: ${{ needs.preflight.outputs.recovery == 'true' && format('refs/tags/{0}', needs.preflight.outputs.tag) || github.sha }}
       - uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772 # stable
         with:
@@ -612,8 +636,8 @@ jobs:
           version="${RELEASE_VERSION}"
           [ -n "${version}" ] || { echo "::error::preflight did not resolve a release version"; exit 1; }
           if [ "${RECOVERY}" = "true" ]; then
-            [ "$(git rev-parse HEAD^{commit})" = "${RELEASE_COMMIT}" ] || { echo "::error::publish checkout commit differs from preflight"; exit 1; }
-            [ "$(git rev-parse HEAD^{tree})" = "${RELEASE_TREE}" ] || { echo "::error::publish checkout tree differs from preflight"; exit 1; }
+            [ "$(git rev-parse "HEAD^{commit}")" = "${RELEASE_COMMIT}" ] || { echo "::error::publish checkout commit differs from preflight"; exit 1; }
+            [ "$(git rev-parse "HEAD^{tree}")" = "${RELEASE_TREE}" ] || { echo "::error::publish checkout tree differs from preflight"; exit 1; }
           fi
           bash scripts/release-version-preflight.sh "${version}"
       - name: Resolve crates.io API token
@@ -636,8 +660,8 @@ jobs:
           RELEASE_TREE: ${{ needs.preflight.outputs.tree }}
         run: |
           set -euo pipefail
-          [ "$(git rev-parse HEAD^{commit})" = "${RELEASE_COMMIT}" ] || { echo "::error::publish checkout commit differs from preflight"; exit 1; }
-          [ "$(git rev-parse HEAD^{tree})" = "${RELEASE_TREE}" ] || { echo "::error::publish checkout tree differs from preflight"; exit 1; }
+          [ "$(git rev-parse "HEAD^{commit}")" = "${RELEASE_COMMIT}" ] || { echo "::error::publish checkout commit differs from preflight"; exit 1; }
+          [ "$(git rev-parse "HEAD^{tree}")" = "${RELEASE_TREE}" ] || { echo "::error::publish checkout tree differs from preflight"; exit 1; }
           python3 scripts/release-topology-publisher.py \
             --mode cargo-allow \
             --registry-preflight \
@@ -1096,8 +1120,8 @@ jobs:
           fi
           [ -n "${AUTHORIZATION}" ] || { echo "::error::no compiled authorization for publication; tag pushes alone never authorize"; exit 1; }
           if [ "${RECOVERY}" = "true" ]; then
-            [ "$(git rev-parse HEAD^{commit})" = "${RELEASE_COMMIT}" ] || { echo "::error::publish checkout commit differs from preflight"; exit 1; }
-            [ "$(git rev-parse HEAD^{tree})" = "${RELEASE_TREE}" ] || { echo "::error::publish checkout tree differs from preflight"; exit 1; }
+            [ "$(git rev-parse "HEAD^{commit}")" = "${RELEASE_COMMIT}" ] || { echo "::error::publish checkout commit differs from preflight"; exit 1; }
+            [ "$(git rev-parse "HEAD^{tree}")" = "${RELEASE_TREE}" ] || { echo "::error::publish checkout tree differs from preflight"; exit 1; }
           fi
           publisher_args=(
             --mode cargo-allow
@@ -1510,26 +1534,32 @@ jobs:
           PY
       - name: Record publish receipt
         if: always()
+        env:
+          RELEASE_VERSION: ${{ needs.preflight.outputs.version }}
+          RELEASE_TAG: ${{ needs.preflight.outputs.tag }}
+          RELEASE_COMMIT: ${{ needs.preflight.outputs.commit }}
+          RELEASE_TREE: ${{ needs.preflight.outputs.tree }}
+          RECOVERY: ${{ needs.preflight.outputs.recovery }}
+          RECOVERY_AUTHORIZATION: ${{ needs.preflight.outputs.authorization }}
+          AUTHORIZATION_DIGEST: ${{ needs.authorize.outputs.authorization_digest }}
+          RECOVERY_RECEIPT_RUN_ID: ${{ needs.preflight.outputs.recovery_receipt_run_id }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && !inputs.publish_recovery }}
+          AUTH_SOURCE: ${{ steps.registry_token.outputs.source }}
         run: |
+          set -euo pipefail
           mkdir -p target/cargo-allow
-          cat > target/cargo-allow/release-publish.receipt.json <<EOF
-          {
-            "event": "${{ github.event_name }}",
-            "ref": "${{ github.ref_name }}",
-            "sha": "${{ github.sha }}",
-            "version": "${{ needs.preflight.outputs.version }}",
-            "tag": "${{ needs.preflight.outputs.tag }}",
-            "candidate_commit": "${{ needs.preflight.outputs.commit }}",
-            "candidate_tree": "${{ needs.preflight.outputs.tree }}",
-            "recovery": ${{ needs.preflight.outputs.recovery }},
-            "authorization": "${{ needs.preflight.outputs.authorization }}",
-            "authorization_digest": "${{ needs.authorize.outputs.authorization_digest }}",
-            "recovery_receipt_run_id": "${{ needs.preflight.outputs.recovery_receipt_run_id }}",
-            "dry_run": ${{ github.event_name == 'workflow_dispatch' && !inputs.publish_recovery }},
-            "workflow_run_id": ${{ github.run_id }},
-            "auth": "${{ steps.registry_token.outputs.source }}"
-          }
-          EOF
+          jq -en '
+            {
+              event: env.GITHUB_EVENT_NAME, ref: env.GITHUB_REF_NAME, sha: env.GITHUB_SHA,
+              version: env.RELEASE_VERSION, tag: env.RELEASE_TAG,
+              candidate_commit: env.RELEASE_COMMIT, candidate_tree: env.RELEASE_TREE,
+              recovery: (env.RECOVERY | fromjson), authorization: env.RECOVERY_AUTHORIZATION,
+              authorization_digest: env.AUTHORIZATION_DIGEST,
+              recovery_receipt_run_id: env.RECOVERY_RECEIPT_RUN_ID,
+              dry_run: (env.DRY_RUN | fromjson), workflow_run_id: (env.GITHUB_RUN_ID | tonumber),
+              auth: env.AUTH_SOURCE
+            } | select((.recovery | type == "boolean") and (.dry_run | type == "boolean"))
+          ' > target/cargo-allow/release-publish.receipt.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
@@ -1559,6 +1589,8 @@ jobs:
       RELEASE_VERSION: ${{ needs.publish.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772 # stable
         with:
           toolchain: stable
@@ -1571,18 +1603,16 @@ jobs:
       - name: Record install-smoke receipt
         if: always()
         shell: bash
+        env:
+          SMOKE_OS: ${{ matrix.os }}
         run: |
+          set -euo pipefail
           mkdir -p target/cargo-allow
-          cat > target/cargo-allow/release-install-smoke.receipt.json <<EOF
-          {
-            "event": "${{ github.event_name }}",
-            "ref": "${{ github.ref_name }}",
-            "sha": "${{ github.sha }}",
-            "version": "${RELEASE_VERSION}",
-            "os": "${{ matrix.os }}",
-            "workflow_run_id": ${{ github.run_id }}
-          }
-          EOF
+          jq -en '{
+            event: env.GITHUB_EVENT_NAME, ref: env.GITHUB_REF_NAME, sha: env.GITHUB_SHA,
+            version: env.RELEASE_VERSION, os: env.SMOKE_OS,
+            workflow_run_id: (env.GITHUB_RUN_ID | tonumber)
+          }' > target/cargo-allow/release-install-smoke.receipt.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
@@ -1592,7 +1622,9 @@ jobs:
   github-release:
     needs: [install-smoke, publish]
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-    runs-on: ubuntu-latest
+    # Use the package-smoke GNU baseline. Replace both images together
+    # before Ubuntu 22.04 retires (#3151).
+    runs-on: ubuntu-22.04
     permissions:
       contents: write
       attestations: write
@@ -1601,6 +1633,11 @@ jobs:
       RELEASE_VERSION: ${{ needs.publish.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release-publish-receipt
@@ -1640,6 +1677,13 @@ jobs:
             --publication-receipt-sha256 "${PUBLICATION_RECEIPT_SHA256}"
       - name: Build tagged Linux release binary
         run: cargo build -p cargo-allow --bin cargo-allow --release --locked --target x86_64-unknown-linux-gnu
+      - name: Inspect tagged Linux ABI
+        run: |
+          set -euo pipefail
+          [[ "$(getconf GNU_LIBC_VERSION)" == "glibc 2.35" ]]
+          python3 scripts/linux-gnu-candidate.py inspect \
+            target/x86_64-unknown-linux-gnu/release/cargo-allow --max-glibc 2.35 \
+            > target/cargo-allow/tagged-linux-abi.json
       - name: Package tagged Linux executable archive
         env:
           RELEASE_TAG: ${{ github.ref_name }}
@@ -1649,8 +1693,21 @@ jobs:
         run: |
           set -euo pipefail
           version="${RELEASE_VERSION}"
-          export RELEASE_TREE="$(git rev-parse "${GITHUB_SHA}^{tree}")"
+          RELEASE_TREE="$(git rev-parse "${GITHUB_SHA}^{tree}")"
+          export RELEASE_TREE
           bash scripts/package-release-binary.sh --version "${version}" --target x86_64-unknown-linux-gnu --output-dir "${OUTPUT_DIR}"
+      - name: Match archived executable to the inspected Linux binary
+        run: |
+          set -euo pipefail
+          jq -ne --slurpfile abi target/cargo-allow/tagged-linux-abi.json \
+            --slurpfile pkg target/cargo-allow/release-assets/release-binary.receipt.json '
+            ($abi | length) == 1 and ($pkg | length) == 1 and
+            $abi[0].max_glibc == "2.35" and
+            $abi[0].target_triple == "x86_64-unknown-linux-gnu" and
+            $abi[0].target_triple == $pkg[0].target_triple and
+            ($abi[0].executable_sha256 | test("^sha256:[a-f0-9]{64}$")) and
+            $abi[0].executable_sha256 == $pkg[0].executable_sha256
+          ' >/dev/null
       - name: Verify tagged Linux executable archive
         env:
           RELEASE_TAG: ${{ github.ref_name }}
@@ -1659,25 +1716,48 @@ jobs:
         run: |
           set -euo pipefail
           version="${RELEASE_VERSION}"
-          export RELEASE_TREE="$(git rev-parse "${GITHUB_SHA}^{tree}")"
+          RELEASE_TREE="$(git rev-parse "${GITHUB_SHA}^{tree}")"
+          export RELEASE_TREE
           archive="${OUTPUT_DIR}/cargo-allow-v${version}-x86_64-unknown-linux-gnu.tar.gz"
           bash scripts/verify-release-binary.sh --version "${version}" --receipt "${OUTPUT_DIR}/release-binary-install.receipt.json" "${archive}"
       - name: Attest tagged Linux executable archive
+        id: archive_attestation
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: target/cargo-allow/release-assets/cargo-allow-${{ github.ref_name }}-x86_64-unknown-linux-gnu.tar.gz
       - name: Verify tagged Linux executable attestation
         env:
           GH_TOKEN: ${{ github.token }}
+          ATTESTATION_BUNDLE: ${{ steps.archive_attestation.outputs.bundle-path }}
           RELEASE_TAG: ${{ github.ref_name }}
           RELEASE_COMMIT: ${{ github.sha }}
           OUTPUT_DIR: target/cargo-allow/release-assets
         run: |
           set -euo pipefail
           version="${RELEASE_VERSION}"
-          export RELEASE_TREE="$(git rev-parse "${GITHUB_SHA}^{tree}")"
+          RELEASE_TREE="$(git rev-parse "${GITHUB_SHA}^{tree}")"
+          export RELEASE_TREE
           archive="${OUTPUT_DIR}/cargo-allow-v${version}-x86_64-unknown-linux-gnu.tar.gz"
-          gh attestation verify "${archive}" --repo "${GITHUB_REPOSITORY}"
+          subject="$archive"
+          [[ "$GITHUB_REF" == "refs/tags/v${RELEASE_VERSION}" ]]
+          scope=(
+            --repo "$GITHUB_REPOSITORY"
+            --signer-workflow "${GITHUB_REPOSITORY}/.github/workflows/release.yml@${GITHUB_REF}"
+            --source-digest "$GITHUB_SHA" --source-ref "$GITHUB_REF"
+            --deny-self-hosted-runners --format json
+          )
+          invocation="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/attempts/${GITHUB_RUN_ATTEMPT}"
+          verify_origin() {
+            gh attestation verify "$subject" "${scope[@]}" "$@" |
+              jq -se --arg run "$invocation" '
+                length == 1 and (.[0] | type == "array" and any(.[].verificationResult;
+                  .signature.certificate.runInvocationURI == $run and
+                  .statement.predicate.runDetails.metadata.invocationId == $run
+                ))' >/dev/null
+          }
+          # Require both this step's bundle and the public provider readback.
+          verify_origin --bundle "${ATTESTATION_BUNDLE:?missing attestation bundle}"
+          verify_origin
           ATTESTATION_VERIFIED=true bash scripts/verify-release-binary.sh --version "${version}" --receipt "${OUTPUT_DIR}/release-binary-install.receipt.json" "${archive}"
       - name: Generate release manifest
         id: release_manifest
@@ -1695,7 +1775,7 @@ jobs:
           BINARY_PACKAGE_RECEIPT: target/cargo-allow/release-assets/release-binary.receipt.json
           BINARY_INSTALL_RECEIPT: target/cargo-allow/release-assets/release-binary-install.receipt.json
           RUST_TOOLCHAIN: stable
-          RUNNER: ubuntu-latest
+          RUNNER: ubuntu-22.04
           TOPOLOGY_RECEIPT: target/cargo-allow/topology-publish.receipt.json
           REQUIRE_PUBLISHED_TOPOLOGY: "true"
           EXPECTED_TOPOLOGY_RECEIPT_SHA256: ${{ steps.publication_receipt.outputs.topology_sha256 }}
@@ -1741,19 +1821,27 @@ jobs:
             target/cargo-allow/release-manifest-v2.json
           if-no-files-found: warn
       - name: Require the typed Complete manifest before attestation
-        # #2497: the exact manifest bytes are re-validated by the typed
-        # authority immediately before attestation. An incomplete payload, a
-        # stale result, or bytes that changed after generation fails this job
-        # so no attestation or release step can run.
+        id: verify_manifest
+        # #3761: select the retained inputs independently of the manifest.
+        env:
+          EXPECTED_MANIFEST_SHA256: ${{ steps.release_manifest.outputs.manifest_sha256 }}
+          EXPECTED_TOPOLOGY_RECEIPT_SHA256: ${{ steps.publication_receipt.outputs.topology_sha256 }}
         run: |
+          set -euo pipefail
           cargo run -p cargo-allow --locked --quiet -- release-manifest \
             --manifest target/cargo-allow/release-manifest-v2.json \
+            --expected-manifest-sha256 "${EXPECTED_MANIFEST_SHA256}" \
+            --expected-topology-receipt-sha256 "${EXPECTED_TOPOLOGY_RECEIPT_SHA256}" \
+            --topology-receipt target/cargo-allow/topology-publish.receipt.json \
+            --binary-package-receipt target/cargo-allow/release-assets/release-binary.receipt.json \
+            --binary-install-receipt target/cargo-allow/release-assets/release-binary-install.receipt.json \
             --require-result complete \
-            --result-out target/cargo-allow/release-manifest-v2.result.json \
+            --result-out target/cargo-allow/release-manifest-v2.verified.result.json \
             --github-output "${GITHUB_OUTPUT}"
       - name: Attest release manifest
+        id: manifest_attestation
         # #2497: attestation runs only on the typed Complete result.
-        if: success() && steps.release_manifest.outputs.result == 'complete'
+        if: success() && steps.release_manifest.outputs.result == 'complete' && steps.verify_manifest.outputs.result == 'complete'
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: target/cargo-allow/release-manifest-v2.json
@@ -1772,12 +1860,36 @@ jobs:
           [ -f "${RELEASE_NOTE_PATH}" ] || { echo "::error::typed release note input missing: no release notes at the projected path ${RELEASE_NOTE_PATH}"; exit 1; }
           echo "body_path=${RELEASE_NOTE_PATH}" >> "${GITHUB_OUTPUT}"
       - name: Verify manifest checksum after attestation
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ATTESTATION_BUNDLE: ${{ steps.manifest_attestation.outputs.bundle-path }}
         run: |
+          set -euo pipefail
           cd target/cargo-allow
           sha256sum -c release-manifest-v2.sha256
+          subject=release-manifest-v2.json
+          [[ "$GITHUB_REF" == "refs/tags/v${RELEASE_VERSION}" ]]
+          scope=(
+            --repo "$GITHUB_REPOSITORY"
+            --signer-workflow "${GITHUB_REPOSITORY}/.github/workflows/release.yml@${GITHUB_REF}"
+            --source-digest "$GITHUB_SHA" --source-ref "$GITHUB_REF"
+            --deny-self-hosted-runners --format json
+          )
+          invocation="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/attempts/${GITHUB_RUN_ATTEMPT}"
+          verify_origin() {
+            gh attestation verify "$subject" "${scope[@]}" "$@" |
+              jq -se --arg run "$invocation" '
+                length == 1 and (.[0] | type == "array" and any(.[].verificationResult;
+                  .signature.certificate.runInvocationURI == $run and
+                  .statement.predicate.runDetails.metadata.invocationId == $run
+                ))' >/dev/null
+          }
+          # Require both this step's bundle and the public provider readback.
+          verify_origin --bundle "${ATTESTATION_BUNDLE:?missing attestation bundle}"
+          verify_origin
       - name: Create GitHub Release (draft until manifest attached)
         # #2497: release creation runs only on the typed Complete result.
-        if: success() && steps.release_manifest.outputs.result == 'complete'
+        if: success() && steps.release_manifest.outputs.result == 'complete' && steps.verify_manifest.outputs.result == 'complete'
         uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3.0.3
         with:
           tag_name: ${{ github.ref_name }}
@@ -1787,7 +1899,7 @@ jobs:
           prerelease: ${{ needs.publish.outputs.github_prerelease == 'true' }}
       - name: Attach release manifest to GitHub Release
         # #2497: attachment runs only on the typed Complete result.
-        if: success() && steps.release_manifest.outputs.result == 'complete'
+        if: success() && steps.release_manifest.outputs.result == 'complete' && steps.verify_manifest.outputs.result == 'complete'
         uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3.0.3
         with:
           tag_name: ${{ github.ref_name }}
@@ -1801,7 +1913,7 @@ jobs:
             target/cargo-allow/release-assets/release-binary-install.receipt.json
       - name: Publish release after manifest attached
         # #2497: public visibility runs only on the typed Complete result.
-        if: success() && steps.release_manifest.outputs.result == 'complete'
+        if: success() && steps.release_manifest.outputs.result == 'complete' && steps.verify_manifest.outputs.result == 'complete'
         uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3.0.3
         with:
           tag_name: ${{ github.ref_name }}

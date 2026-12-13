@@ -69,7 +69,8 @@ fn test_release_workflow_authorize_gate_precedes_token_access() -> Result<(), Bo
     // The gate compiles the document with the production validator and
     // transitions one-use state; tag pushes and dispatches alone prove nothing.
     for required in [
-        "release-authorization validate",
+        "-- release-authorization \\",
+        "--document target/cargo-allow/authorization/authorization.json",
         "--expected-context",
         "--transition-to selected-for-run",
         "authorization-run-id",
@@ -79,6 +80,11 @@ fn test_release_workflow_authorize_gate_precedes_token_access() -> Result<(), Bo
             &format!("authorize gate must enforce {required}"),
         )?;
     }
+    require(
+        !authorize.lines().any(|line| line.trim() == "valid=true")
+            && authorize.contains("independent authority and durable one-use selection"),
+        "a run-supplied context and local transition must not unlock a publication credential",
+    )?;
     // Tag peel binding: the tag must resolve to the preflight commit/tree.
     require(
         authorize.contains("does not peel to the preflight"),
@@ -478,16 +484,30 @@ fn test_release_workflow_manifest_is_typed_and_complete_gated() -> Result<(), Bo
         "release.yml must not route manifest authority through a shell script",
     )?;
 
-    require(
-        release.contains("Require the typed Complete manifest before attestation"),
-        "a pre-attestation typed Complete gate must exist",
-    )?;
-    require(
-        release.contains("--manifest target/cargo-allow/release-manifest-v2.json"),
-        "the pre-attestation gate must re-validate the exact manifest bytes",
-    )?;
+    let verify = step_block(
+        &release,
+        "Require the typed Complete manifest before attestation",
+    )
+    .ok_or_else(|| io::Error::other("a pre-attestation typed Complete gate must exist"))?;
+    for required in [
+        "id: verify_manifest",
+        "steps.release_manifest.outputs.manifest_sha256",
+        "steps.publication_receipt.outputs.topology_sha256",
+        "--manifest target/cargo-allow/release-manifest-v2.json",
+        "--expected-manifest-sha256",
+        "--expected-topology-receipt-sha256",
+        "--topology-receipt",
+        "--binary-package-receipt",
+        "--binary-install-receipt",
+        "--require-result complete",
+    ] {
+        require(
+            verify.contains(required),
+            &format!("the pre-attestation check must bind {required}"),
+        )?;
+    }
 
-    let gate = "steps.release_manifest.outputs.result == 'complete'";
+    let gate = "steps.release_manifest.outputs.result == 'complete' && steps.verify_manifest.outputs.result == 'complete'";
     for step in [
         "Attest release manifest",
         "Create GitHub Release (draft until manifest attached)",

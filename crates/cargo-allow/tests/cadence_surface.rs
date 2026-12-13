@@ -48,7 +48,7 @@ impl Fixture {
         // Run outputs land in a directory the fixture policy ignores, so a
         // rerun sees the same inventoried file set and byte-stability
         // fixtures compare classification, not their own output files.
-        fs::create_dir_all(root.join("out"))
+        fs::create_dir_all(root.join("target/out"))
             .unwrap_or_else(|err| std::panic::panic_any(format!("out dir: {err}")));
         fs::write(root.join("src/lib.rs"), "pub fn cadence_fixture() {}\n")
             .unwrap_or_else(|err| std::panic::panic_any(format!("source: {err}")));
@@ -65,7 +65,7 @@ impl Fixture {
     }
 
     fn output_path(&self, name: &str) -> PathBuf {
-        self.root.join("out").join(name)
+        self.root.join("target/out").join(name)
     }
 
     fn run(&self, args: &[String]) -> Output {

@@ -216,6 +216,19 @@ def _publish_loop_scenario(*, publish, shared_answer, cargo_answers):
         row = next(row for row in rows if row["cargo_package_name"] == name)
         return fake_crate(row), DIGEST_A
 
+    def lock(_archive, name, version):
+        # The corpus supplies logical archives. The publisher contract suite
+        # independently exercises the actual tar reader and corrupt locks.
+        return [{"name": name, "version": version}] + [
+            {
+                "name": row["cargo_package_name"],
+                "version": row["package_version"],
+                "source": "registry+https://github.com/rust-lang/crates.io-index",
+                "checksum": row["expected_registry_checksum"].removeprefix("sha256:"),
+            }
+            for row in rows if row["product_family"] == "shared"
+        ]
+
     by_name = {row["cargo_package_name"]: row for row in rows}
 
     def registry(name, version):
@@ -246,6 +259,7 @@ def _publish_loop_scenario(*, publish, shared_answer, cargo_answers):
         cargo_packages=lambda: packages,
         package_workspace=package,
         package_crate=crate,
+        packaged_lock=lock,
         registry_checksum=registry,
         git_identity=lambda kind: {"commit": COMMIT, "tree": TREE}[kind],
         run=run,

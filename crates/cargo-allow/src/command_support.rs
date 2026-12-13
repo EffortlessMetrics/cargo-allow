@@ -117,10 +117,25 @@ fn should_emit_scan_status(
 
 pub(crate) fn emit_text(output: Option<&Path>, contents: &str) -> CargoAllowResult<()> {
     if let Some(path) = output {
-        write_file(path, contents)
-            .map_err(crate::extraction_repo_edit_runtime::map_repo_edit_error)?;
+        crate::report_outputs::write(path, contents)?;
     } else {
-        println!("{contents}");
+        use std::io::Write;
+
+        // A downstream reader can exit before a large report finishes. Keep
+        // the trailing newline and report the failed write through the CLI.
+        let mut stdout = std::io::stdout().lock();
+        writeln!(stdout, "{contents}")
+            .and_then(|()| stdout.flush())
+            .map_err(|error| {
+                allow_core::CargoAllowError::with_kind(
+                    allow_core::CargoAllowErrorKind::Artifact,
+                    "failed to write stdout",
+                )
+                .with_cause(&error)
+                .with_next_step(
+                    "check the receiving process or redirected file and confirm any changes before retrying.",
+                )
+            })?;
     }
     Ok(())
 }
@@ -175,8 +190,7 @@ pub(crate) fn reject_output_collision(
 
 pub(crate) fn emit_stderr_text(output: Option<&Path>, contents: &str) -> CargoAllowResult<()> {
     if let Some(path) = output {
-        write_file(path, contents)
-            .map_err(crate::extraction_repo_edit_runtime::map_repo_edit_error)?;
+        crate::report_outputs::write(path, contents)?;
     } else {
         eprintln!("{contents}");
     }

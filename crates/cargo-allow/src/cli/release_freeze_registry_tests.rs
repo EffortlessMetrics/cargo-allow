@@ -808,7 +808,8 @@ def transport(request, *, timeout):
     elif len(parts) == 2 and parts[1] == '0.1.0' and name in shared:
         if scenario == 'shared_prerequisite_absent' and name == first_shared:
             raise HTTPError(url, 404, 'fixture prerequisite absent', {}, None)
-        payload = {'version': {'num': '0.1.0', 'checksum': shared[name].removeprefix('sha256:'), 'yanked': False}}
+        payload = {'version': {'crate': name, 'num': '0.1.0',
+                               'checksum': shared[name].removeprefix('sha256:'), 'yanked': False}}
     else:
         raise RuntimeError('fixture received an unselected identity')
     return io.BytesIO(json.dumps(payload).encode('utf-8'))

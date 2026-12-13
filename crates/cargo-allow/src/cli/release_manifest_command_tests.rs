@@ -176,9 +176,10 @@ fn generate_args(dir: &Path, receipt: &Path) -> ReleaseManifestArgs {
         runner: "ubuntu-latest".to_string(),
         binary_package_receipt: None,
         binary_install_receipt: None,
-        topology_receipt: receipt.to_path_buf(),
+        topology_receipt: Some(receipt.to_path_buf()),
         require_published_topology: false,
         expected_topology_receipt_sha256: None,
+        expected_manifest_sha256: None,
         manifest: None,
         output: dir.join("release-manifest-v2.json"),
         require_result: None,
@@ -270,7 +271,7 @@ fn published_manifest_generates_and_revalidates_complete() -> TestResult {
     }
     let emitted = std::fs::read_to_string(&github_output)
         .map_err(|error| format!("github output: {error}"))?;
-    if emitted != "result=complete\n" {
+    if emitted != format!("result=complete\nmanifest_sha256={recorded_digest}\n") {
         return Err(format!("github output drifted: {emitted:?}").into());
     }
     let sidecar = std::fs::read_to_string(args.output.with_extension("sha256"))
@@ -288,11 +289,17 @@ fn published_manifest_generates_and_revalidates_complete() -> TestResult {
         return Err("the checksum sidecar drifted from the manifest bytes".into());
     }
 
-    // Validate mode re-reads the exact bytes and reaches the same result.
+    // A structural readback remains available offline. A caller requiring
+    // Complete for progression cannot omit all evidence inputs.
     let mut validate_args = generate_args(&dir, &receipt);
     validate_args.manifest = Some(args.output.clone());
-    validate_args.require_result = Some("complete".to_string());
+    validate_args.topology_receipt = None;
     cmd_release_manifest(&validate_args)?;
+    validate_args.require_result = Some("complete".to_string());
+    expect_refusal(
+        cmd_release_manifest(&validate_args),
+        "missing retained evidence",
+    )?;
     Ok(())
 }
 
@@ -517,6 +524,7 @@ fn validate_mode_records_typed_diagnostics_for_incomplete_payloads() -> TestResu
     write_receipt(&tampered_path, &tampered)?;
     let mut validate_args = generate_args(&dir, &receipt);
     validate_args.manifest = Some(tampered_path);
+    validate_args.topology_receipt = None;
     validate_args.require_result = Some("complete".to_string());
     validate_args.result_out = dir.join("tampered-result.json");
     let error = expect_refusal(cmd_release_manifest(&validate_args), "incomplete payload")?;
@@ -1195,6 +1203,20 @@ fn verified_attestation_binary_completes_without_diagnostics() -> TestResult {
     if !install_verified {
         return Err("the verified install receipt must be retained as verified evidence".into());
     }
+    args.manifest = Some(args.output.clone());
+    args.expected_manifest_sha256 = Some(canonical_sha256(&receipt_bytes(&args.output)?));
+    args.expected_topology_receipt_sha256 = Some(canonical_sha256(&receipt_bytes(&receipt)?));
+    cmd_release_manifest(&args)?;
+    let install = args
+        .binary_install_receipt
+        .as_ref()
+        .ok_or("missing install receipt")?;
+    std::fs::write(install, b"{}")?;
+    expect_refusal(cmd_release_manifest(&args), "replaced retained install")?;
+    let result: Value = serde_json::from_slice(&receipt_bytes(&args.result_out)?)?;
+    if str_field_of(&result, &["result"])? != "checksum_conflict" {
+        return Err("evidence mismatch was not recorded as a checksum conflict".into());
+    }
     Ok(())
 }
 
@@ -1347,7 +1369,15 @@ fn unwritable_result_directory_refuses() -> TestResult {
         .map_err(|error| format!("write blocker: {error}"))?;
     let mut args = generate_args(&dir, &receipt);
     args.result_out = blocker.join("release-manifest-v2.result.json");
+    let checksum = args.output.with_extension("sha256");
+    std::fs::write(&args.output, b"prior manifest")?;
+    std::fs::write(&checksum, b"prior checksum")?;
     let error = expect_refusal(cmd_release_manifest(&args), "blocked result")?;
+    if std::fs::read(&args.output)? != b"prior manifest"
+        || std::fs::read(&checksum)? != b"prior checksum"
+    {
+        return Err("blocked result path allowed earlier manifest writes".into());
+    }
     expect_message(
         &error,
         "cannot create result receipt directory",
@@ -1470,6 +1500,56 @@ fn null_marker_with_verified_existing_rows_completes() -> TestResult {
             result.get("result")
         )
         .into());
+    }
+    Ok(())
+}
+
+#[test]
+fn manifest_generation_and_validation_reserve_all_evidence_before_writing() -> TestResult {
+    let dir = fixture_dir("evidence-overlap");
+    prepare_fixture_dir(&dir)?;
+    let topology = dir.join("topology-publish.receipt.json");
+    write_receipt(&topology, &published_receipt_document())?;
+    let raw = receipt_bytes(&topology)?;
+    let args = generate_args(&dir, &topology);
+    let sidecar = args.output.with_extension("sha256");
+    for path in [&topology, &args.output, &sidecar] {
+        let mut collision = args.clone();
+        collision.result_out = path.clone();
+        expect_refusal(
+            cmd_release_manifest(&collision),
+            "generation result collision",
+        )?;
+        let mut collision = args.clone();
+        collision.github_output = Some(path.clone());
+        expect_refusal(
+            cmd_release_manifest(&collision),
+            "generation action collision",
+        )?;
+    }
+    if receipt_bytes(&topology)? != raw
+        || args.output.exists()
+        || sidecar.exists()
+        || args.result_out.exists()
+    {
+        return Err("generation collision left changes to release evidence".into());
+    }
+    cmd_release_manifest(&args)?;
+    let before = receipt_bytes(&args.output)?;
+    let checksum = receipt_bytes(&sidecar)?;
+    let mut validation = args.clone();
+    validation.manifest = Some(args.output.clone());
+    for path in [&topology, &args.output, &sidecar] {
+        validation.result_out = dir
+            .join(".")
+            .join(path.file_name().ok_or("missing filename")?);
+        expect_refusal(cmd_release_manifest(&validation), "validation collision")?;
+    }
+    if receipt_bytes(&topology)? != raw
+        || receipt_bytes(&args.output)? != before
+        || receipt_bytes(&sidecar)? != checksum
+    {
+        return Err("validation overwrote retained evidence".into());
     }
     Ok(())
 }
