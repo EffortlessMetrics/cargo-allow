@@ -16,9 +16,15 @@ cleanup() {
 }
 trap cleanup EXIT
 
+unset EXECUTION_WITNESS CHANGE_INPUT
 fixture_bin="${work}/fixture-cargo-allow"
 cat >"${fixture_bin}" <<'EOF'
 #!/usr/bin/env bash
+if [[ -n "${EXECUTION_WITNESS:-}" ]]; then
+  [[ -z "${GIT_DIR:-}${GIT_WORK_TREE:-}" ]] || exit 91
+  printf '%s\n' "$1" >>"${EXECUTION_WITNESS}"
+fi
+if [[ -n "${CHANGE_INPUT:-}" && "$1" == doctor ]]; then printf 'changed\n' >>"${CHANGE_INPUT}"; fi
 case "${1:-}" in
   --version) printf 'cargo-allow 9.9.9\n' ;;
   doctor|audit|--help) ;;
@@ -61,6 +67,89 @@ expect_failure() {
   fi
 }
 
+# A wrong executable digest used to be detected only *after* --version.
+# Check a positive witness first to rule out a broken test fixture.
+witness="${work}/executed"
+GIT_DIR="${work}/foreign.git" GIT_WORK_TREE="${work}/foreign" EXECUTION_WITNESS="${witness}" \
+  bash scripts/verify-release-binary.sh --version 9.9.9 "${archive}" >/dev/null
+[[ ! -e "${work}/foreign.git" && ! -e "${work}/foreign" ]]
+[[ "$(cat "${witness}")" == $'--version\ndoctor\naudit\ninit\ncheck\n--help' ]]
+rm "${witness}"
+reject_before_execution() {
+  expect_failure env EXECUTION_WITNESS="${witness}" bash scripts/verify-release-binary.sh --version 9.9.9 "$@"
+  [[ ! -e "${witness}" ]] || { printf 'unverified binary was run\n' >&2; exit 1; }
+}
+
+mkdir "${work}/invalid"
+invalid="${work}/invalid/${archive##*/}"
+cp "${archive}" "${archive}.sha256" "${archive}.executable.sha256" "${work}/invalid/"
+printf '%064d  cargo-allow\n' 0 >"${invalid}.executable.sha256"
+reject_before_execution "${invalid}"
+cat "${archive}.executable.sha256" "${archive}.executable.sha256" >"${invalid}.executable.sha256"
+reject_before_execution "${invalid}"
+sed 's/cargo-allow$/cargo-other/' "${archive}.executable.sha256" >"${invalid}.executable.sha256"
+reject_before_execution "${invalid}"
+cp "${archive}.executable.sha256" "${invalid}.executable.sha256"
+printf 'trailing\n' >>"${invalid}.sha256"
+reject_before_execution "${invalid}"
+cp "${archive}.sha256" "${invalid}.sha256"
+for input in "${invalid}" "${invalid}.sha256" "${invalid}.executable.sha256"; do
+  reject_before_execution --receipt "${input}" "${invalid}"
+  cmp "${input}" "${output}/${input##*/}"
+done
+ln -s "${archive}.sha256" "${work}/linked-receipt"
+reject_before_execution --receipt "${work}/linked-receipt" "${invalid}"
+ln "${invalid}.sha256" "${work}/hardlinked-receipt"
+reject_before_execution --receipt "${work}/hardlinked-receipt" "${invalid}"
+rm "${work}/hardlinked-receipt"
+mv "${invalid}.sha256" "${invalid}.original"
+ln -s "${invalid}.original" "${invalid}.sha256"
+reject_before_execution "${invalid}"
+rm "${invalid}.sha256"
+mv "${invalid}.original" "${invalid}.sha256"
+
+for defect in symlink hardlink fifo nonexecutable; do
+  python3 -I - "${archive}" "${invalid}" "${defect}" <<'PY'
+import sys
+import tarfile
+
+source, destination, defect = sys.argv[1:]
+with tarfile.open(source, "r:gz") as src, tarfile.open(destination, "w:gz") as dst:
+    for member in src:
+        data = src.extractfile(member) if member.isfile() else None
+        if member.name.endswith("/README.md") and defect != "nonexecutable":
+            member.type = {"symlink": tarfile.SYMTYPE, "hardlink": tarfile.LNKTYPE,
+                           "fifo": tarfile.FIFOTYPE}[defect]
+            if defect == "symlink":
+                member.linkname = "LICENSE-MIT"
+            elif defect == "hardlink":
+                member.linkname = member.name.replace("README.md", "LICENSE-MIT")
+            member.size, data = 0, None
+        if member.name.endswith("/cargo-allow") and defect == "nonexecutable":
+            member.mode = 0o644
+        dst.addfile(member, data)
+PY
+  printf '%s  %s\n' "$(sha256sum <"${invalid}" | awk '{print $1}')" "${invalid##*/}" >"${invalid}.sha256"
+  reject_before_execution "${invalid}"
+done
+
+# Even an otherwise valid archive must not produce a passing receipt if its
+# inputs change during the clean-install commands.
+cp "${archive}" "${archive}.sha256" "${work}/invalid/"
+expect_failure env CHANGE_INPUT="${invalid}" bash scripts/verify-release-binary.sh \
+  --version 9.9.9 --receipt "${work}/changed.json" "${invalid}"
+[[ ! -e "${work}/changed.json" ]]
+mkdir "${work}/linked-output"
+ln -s "${fixture_bin}" "${work}/linked-output/${archive##*/}"
+expect_failure env CARGO_ALLOW_BIN="${fixture_bin}" bash scripts/package-release-binary.sh \
+  --version 9.9.9 --output-dir "${work}/linked-output"
+cp "${fixture_bin}" "${work}/linked-output/release-binary.receipt.json"
+rm "${work}/linked-output/${archive##*/}"
+expect_failure env CARGO_ALLOW_BIN="${work}/linked-output/release-binary.receipt.json" \
+  bash scripts/package-release-binary.sh --version 9.9.9 --output-dir "${work}/linked-output"
+cmp "${fixture_bin}" "${work}/linked-output/release-binary.receipt.json"
+printf 'ok archive and executable checks precede execution and protect inputs\n'
+
 # Candidate archives keep the envelope, require installed bytes and carry
 # instructions that do not request a nonexistent release attestation.
 mkdir -p "${work}/no-cargo"
@@ -71,7 +160,7 @@ exit 97
 EOF
 chmod 0755 "${work}/no-cargo/cargo"
 for attempt in 1 2; do
-  PATH="${work}/no-cargo:${PATH}" CARGO_ALLOW_BIN="${fixture_bin}" VERSION=9.9.9 RELEASE_TAG= \
+  PATH="${work}/no-cargo:${PATH}" CARGO_ALLOW_BIN="${fixture_bin}" VERSION=9.9.9 RELEASE_TAG='' \
     bash scripts/package-release-binary.sh --candidate --output-dir "${work}/candidate-${attempt}" >/dev/null
 done
 candidate_archive="${work}/candidate-1/$(basename "${archive}")"
@@ -568,6 +657,13 @@ receipt["negative_controls"] = [
     "candidate_requires_installed_binary_without_cargo_fallback",
     "missing_archive_checksum",
     "missing_executable_checksum",
+    "executable_digest_before_first_command",
+    "ambiguous_or_wrong_checksum_records",
+    "receipt_or_package_path_alias",
+    "linked_checksum",
+    "linked_or_special_member",
+    "nonexecutable_member",
+    "verification_inputs_changed",
     "missing_version_input",
     "wrong_version",
     "misnamed_archive",

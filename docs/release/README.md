@@ -432,14 +432,18 @@ the exact archive envelope with:
 
 ```bash
 bash scripts/package-release-binary.sh --version 0.2.0
-bash scripts/verify-release-binary.sh \
+bash scripts/verify-release-binary.sh --version 0.2.0 \
   target/cargo-allow/release-assets/cargo-allow-v0.2.0-x86_64-unknown-linux-gnu.tar.gz
 ```
 
-The packager emits the executable and archive checksum sidecars plus bounded
-package/install receipts. The verifier extracts outside the source checkout,
-rejects unexpected or unsafe archive entries, checks the executable version,
-and runs the first-hour command surface from a clean temporary repository.
+The packager checks the version of the same staged executable it hashes and
+archives. The verifier requires one record per checksum sidecar and a private
+copy of the archive matching its digest. It accepts one directory and five
+regular files. It copies only the executable, verifies its digest before
+running even `--version`, then exercises six commands in a clean Git repository.
+The install receipt binds both digests. A changed input, a link in the archive
+or an output that aliases an input fails verification. A checksum cannot
+authenticate its own source. Use only trusted inputs for this local run.
 These scripts prove packaging and clean-install behavior only. On an exact
 version tag, the release workflow builds the tagged Linux binary, passes the
 tag/commit/tree identity into both receipts, attests the exact archive, verifies
