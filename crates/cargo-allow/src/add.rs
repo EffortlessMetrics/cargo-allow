@@ -594,7 +594,9 @@ pub(crate) fn cmd_add(args: &AddArgs) -> CargoAllowResult<()> {
         apply_single_target_preserving_backups(
             SingleTargetApplyRequest {
                 repository_root: &mutation_root,
-                target: &target,
+                // Keep the requested leaf for the shared writer's symlink
+                // and held-target checks. The portable path is for identity.
+                target: absolute_target,
                 contents: &contents,
                 caller_reference: Some("cargo-allow:add"),
                 lock_identity: Some(

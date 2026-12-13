@@ -482,7 +482,7 @@ pub(super) fn cmd_add_from_plan(args: &AddArgs, plan_path: &Path) -> CargoAllowR
     apply_single_target_with_target_and_expected_digest(
         SingleTargetApplyRequest {
             repository_root: &root,
-            target: &policy_target,
+            target: &policy_path,
             contents: &rendered,
             caller_reference: Some("cargo-allow:add-from-plan"),
             lock_identity: Some(

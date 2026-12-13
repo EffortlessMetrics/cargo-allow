@@ -80,18 +80,21 @@ cargo-allow check --mode no-new --format markdown \
   directory such as `target/cargo-allow/`. With `--include-untracked`,
   non-ignored files from earlier runs can become protected inputs.
 - Repository-aware commands protect tracked inputs in the selected tree
-  and the calling checkout. They also reserve `.gitattributes` and workflow
+  and the calling checkout, including a separate Git checkout nested under
+  the selected root. They also reserve `.gitattributes` and workflow
   files read directly by the scanners, even before Git tracks them.
   This protection extends to the product move ledger, its map, product
   identities and dependency rules, extraction registries and active shim
   manifests and sources. A malformed input can still produce an error
   receipt at a separate destination.
   Outside Git, use a fresh file or save repeated reports under `target/`.
-- For policy writes, use the path inside the selected tree directly. If
-  `alias` is a link to `nested/sub`, `alias/../fresh.toml` can name a
-  different file from `fresh.toml`. Use `nested/fresh.toml` explicitly.
   Standalone generators such as `reference` and `completions` can regenerate
   tracked files. Check their destinations before running them.
+- For policy writes, name the regular file directly. Even with `--force`,
+  a candidate cannot replace a file through a symlink. Parent directories
+  may be links within the selected tree. If `alias` points to `nested/sub`,
+  use `nested/fresh.toml` explicitly. The ambiguous path
+  `alias/../fresh.toml` could select a different file.
 - An ordinary worktree `check` infers the report format from a recognized
   extension only when `--format` is absent. An explicit `--format human`
   wins even for a JSON filename. Choose the format explicitly for staged

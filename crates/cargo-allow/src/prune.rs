@@ -208,7 +208,7 @@ pub(crate) fn cmd_prune(args: &PruneArgs) -> CargoAllowResult<()> {
         apply_single_target_with_target_and_expected_digest(
             SingleTargetApplyRequest {
                 repository_root: &root,
-                target: &policy_target,
+                target: &policy_path,
                 contents: &rendered,
                 caller_reference: Some("cargo-allow:prune"),
                 lock_identity: Some(

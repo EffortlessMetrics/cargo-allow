@@ -312,7 +312,7 @@ pub(crate) fn cmd_migrate(args: &MigrateArgs) -> CargoAllowResult<()> {
             };
             let request = SingleTargetApplyRequest {
                 repository_root: &repository_root,
-                target: &target,
+                target: &output_absolute,
                 contents: &rendered,
                 caller_reference: Some(if args.update {
                     "cargo-allow:migrate"

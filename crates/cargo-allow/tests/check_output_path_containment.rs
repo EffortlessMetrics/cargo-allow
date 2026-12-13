@@ -1456,3 +1456,145 @@ status = "active"
     remove_temp_root(root);
     Ok(())
 }
+
+#[test]
+fn separate_git_caller_inside_selected_root_keeps_its_own_inputs()
+-> Result<(), Box<dyn std::error::Error>> {
+    let root = governance_checkout("nested-caller")?;
+    let child = root.join("nested");
+    fs::create_dir(&child)?;
+    fs::write(child.join("keep.json"), "child index input")?;
+    for args in [["init", "-q"], ["add", "keep.json"]] {
+        let git = isolated_command(Command::new("git"), &child)
+            .args(args)
+            .output()?;
+        assert!(git.status.success(), "{git:?}");
+    }
+    let check = |args: &[&str]| {
+        isolated_command(cargo_allow_command(), &child)
+            .args(["check", "--root", "..", "--mode", "audit"])
+            .args(args)
+            .output()
+    };
+    for args in [
+        vec!["--receipt", "keep.json"],
+        vec!["--output", "keep.json", "--receipt", "sidecar.json"],
+        vec!["--config", "missing.toml", "--receipt", "keep.json"],
+    ] {
+        let result = check(&args)?;
+        assert_eq!(fs::read(child.join("keep.json"))?, b"child index input");
+        assert_eq!(result.status.code(), Some(2), "{args:?}: {result:?}");
+        assert!(String::from_utf8_lossy(&result.stderr).contains("Git inventory"));
+        assert!(!child.join("sidecar.json").exists());
+    }
+    let separate = check(&["--receipt", "allowed.json"])?;
+    assert!(separate.status.success(), "{separate:?}");
+    assert!(child.join("allowed.json").is_file());
+    remove_temp_root(root);
+    Ok(())
+}
+
+#[test]
+fn explicit_update_checks_parent_traversals_before_joining_the_root()
+-> Result<(), Box<dyn std::error::Error>> {
+    let root = governance_checkout("update-traversal")?;
+    let file = root.join("policy/allow.toml");
+    let before = fs::read(&file)?;
+    fs::write(
+        root.join("lib.rs"),
+        ["pub fn f() { panic", "!(\"test\"); }\n"].concat(),
+    )?;
+    let update = |config: &str| {
+        isolated_command(cargo_allow_command(), &root)
+            .args([
+                "add", "--config", config, "--kind", "panic", "--path", "lib.rs", "--line", "1",
+                "--owner", "fixture", "--reason", "reviewed", "--update",
+            ])
+            .output()
+    };
+    let bad = update("missing/../policy/allow.toml")?;
+    assert!(!bad.status.success(), "{bad:?}");
+    assert_eq!(fs::read(&file)?, before);
+    let good = update("policy/../policy/allow.toml")?;
+    assert!(good.status.success(), "{good:?}");
+    assert_ne!(fs::read(&file)?, before);
+    remove_temp_root(root);
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn linked_policy_leaves_refuse_forced_candidates_and_in_place_edits()
+-> Result<(), Box<dyn std::error::Error>> {
+    let root = governance_checkout("linked-write")?;
+    let source = root.join("lib.rs");
+    let text = ["pub fn f() { panic", "!(\"test\"); }\n"].concat();
+    fs::write(&source, &text)?;
+    let original = root.join("policy/allow.toml");
+    let before = fs::read(&original)?;
+    let link = root.join("alias.toml");
+    std::os::unix::fs::symlink("policy/allow.toml", &link)?;
+    std::os::unix::fs::symlink("policy", root.join("policies"))?;
+    let run = |args: &[&str]| {
+        isolated_command(cargo_allow_command(), &root)
+            .args(args)
+            .output()
+    };
+    let finding = ["--kind", "panic", "--path", "lib.rs", "--line", "1"];
+    let review = ["--owner", "fixture", "--reason", "reviewed fixture"];
+    let plan = run(&[&["why"][..], &finding, &["--plan", "plan.json"]].concat())?;
+    assert!(plan.status.success(), "{plan:?}");
+    let reject = |args: &[&str], expected: &[u8]| -> std::io::Result<()> {
+        let result = run(args)?;
+        assert!(!result.status.success(), "{args:?}: {result:?}");
+        let err = String::from_utf8_lossy(&result.stderr);
+        assert!(
+            err.contains("symlink") && !err.contains("use --force"),
+            "{args:?}: {err}"
+        );
+        assert!(link.is_symlink());
+        assert_eq!(fs::read(&original)?, expected);
+        assert!(!root.join("alias.toml.bak").exists());
+        assert!(!root.join("policy/allow.toml.bak").exists());
+        Ok(())
+    };
+    for extra in [vec![], vec!["--force"]] {
+        let candidate = [&["--write", "alias.toml"][..], &extra].concat();
+        reject(&[&["propose"][..], &candidate].concat(), &before)?;
+        reject(
+            &[&["add"][..], &finding, &review, &candidate].concat(),
+            &before,
+        )?;
+    }
+    let live = ["--config", "alias.toml", "--update"];
+    reject(&[&["add"][..], &finding, &review, &live].concat(), &before)?;
+    reject(
+        &[&["add", "--from-plan", "plan.json"][..], &review, &live].concat(),
+        &before,
+    )?;
+    // Keep parent links usable and prove the edits really have work to do.
+    let add = run(&[
+        &["add"][..],
+        &finding,
+        &review,
+        &["--config", "policies/allow.toml", "--update"],
+    ]
+    .concat())?;
+    assert!(add.status.success(), "{add:?}");
+    let added = fs::read(&original)?;
+    assert_ne!(added, before);
+    for (edit, source_text) in [
+        ("refresh", format!("\n\n\n\n\n{text}")),
+        ("prune", "fn clean() {}\n".to_string()),
+    ] {
+        fs::write(&source, source_text)?;
+        let applied = fs::read(&original)?;
+        let args = [edit, "--write", "--allow-id", "allow-0001"];
+        reject(&[&args[..], &["--config", "alias.toml"]].concat(), &applied)?;
+        let direct = run(&args)?;
+        assert!(direct.status.success(), "{edit}: {direct:?}");
+        assert_ne!(fs::read(&original)?, applied);
+    }
+    remove_temp_root(root);
+    Ok(())
+}

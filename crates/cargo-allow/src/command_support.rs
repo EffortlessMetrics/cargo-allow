@@ -47,6 +47,11 @@ pub(crate) fn select_mutation_policy(
     std::path::PathBuf,
     allow_policy::federation::FederationEvaluation,
 )> {
+    // Joining a relative override to a verbatim Windows root can drop a
+    // missing directory followed by ".." before the writer ever sees it.
+    if let Some(path) = config {
+        crate::report_outputs::check_parent_traversals(root, path, "--config")?;
+    }
     let (policy_path, federation) = select_policy_path(root, config)?;
     assert_path_within_root(root, &policy_path)?;
     Ok((policy_path, federation))

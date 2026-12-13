@@ -113,9 +113,10 @@ pub(crate) fn configure(matches: &ArgMatches, has_root: bool) -> CargoAllowResul
         .ancestors()
         .find(|dir| dir.join(".git").exists())
         .unwrap_or(&cwd);
-    let distinct_caller = best_effort_canonical(caller) != root;
+    let caller = best_effort_canonical(caller);
+    let distinct_caller = caller != best_effort_canonical(&root);
     if distinct_caller {
-        inputs.extend(policy_inputs(caller));
+        inputs.extend(policy_inputs(&caller));
     }
     let config = path_arg(args, "config");
     let compat = args.try_get_one::<bool>("compat").ok().flatten() == Some(&true);
@@ -206,13 +207,17 @@ pub(crate) fn configure(matches: &ArgMatches, has_root: bool) -> CargoAllowResul
         let include_untracked =
             args.try_get_one::<bool>("include_untracked").ok().flatten() == Some(&true);
         reject_inventory_inputs(&root, &outputs, include_untracked)?;
+        // A selected parent repository does not inventory a nested Git
+        // checkout's files. Its caller still owns those inputs, even when
+        // the requested report also falls under the selected root.
         if distinct_caller
             && outputs.iter().any(|output| {
-                output.target.ownership() != MutationTargetOwnership::SourceTreeOwned
-                    && output.target.normalized_absolute().starts_with(caller)
+                (output.target.ownership() != MutationTargetOwnership::SourceTreeOwned
+                    || allow_inventory::git_worktree_metadata_present(&caller))
+                    && output.target.normalized_absolute().starts_with(&caller)
             })
         {
-            reject_inventory_inputs(caller, &outputs, false)?;
+            reject_inventory_inputs(&caller, &outputs, false)?;
         }
     }
     OUTPUTS
@@ -537,7 +542,11 @@ pub(crate) struct Destination {
 // Inspect each directory *before* the ".." that would remove it. On Windows
 // metadata("missing/..") can succeed, and joining to a verbatim base can
 // discard the component before any filesystem lookup. Keep valid traversals.
-fn check_parent_traversals(base: &Path, path: &Path, flag: &str) -> CargoAllowResult<()> {
+pub(crate) fn check_parent_traversals(
+    base: &Path,
+    path: &Path,
+    flag: &str,
+) -> CargoAllowResult<()> {
     for prefix in path.ancestors().filter(|p| p.ends_with("..")) {
         if !prefix.parent().is_some_and(|dir| base.join(dir).is_dir())
             || !base.join(prefix).is_dir()
