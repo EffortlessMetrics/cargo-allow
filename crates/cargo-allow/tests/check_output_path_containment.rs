@@ -855,7 +855,11 @@ fn executable_cannot_be_its_own_identity_report() -> Result<(), Box<dyn std::err
     let root = temp_root("tool-identity");
     let executable = root.join(format!("copy{}", std::env::consts::EXE_SUFFIX));
     let original = env!("CARGO_BIN_EXE_cargo-allow");
-    let size = fs::copy(original, &executable)?;
+    // Some Windows copy providers report zero progress even on success.
+    // Compare the on-disk lengths with the source before and after the probe.
+    let size = fs::metadata(original)?.len();
+    fs::copy(original, &executable)?;
+    assert_eq!(fs::metadata(&executable)?.len(), size);
     let mut command = Command::new(&executable);
     command
         .current_dir(&root)
