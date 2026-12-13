@@ -94,8 +94,9 @@ cargo-allow check --mode no-new --format markdown \
   `subject.portable_identity` to `inventory.source_identity` in the receipt.
 - Check the exit status and the current receipt before consuming results.
   A late renderer failure can leave earlier members on disk. The error path
-  can replace an evaluated receipt and clear a stale report, so a file's
-  presence alone does not qualify the run.
+  can replace an evaluated receipt and clear a recognizable stale `check`
+  report. It preserves `audit` reports, including SARIF, and files it cannot
+  identify as check output. A file's presence alone cannot qualify the run.
 
 Claim boundary: command output describes source-tree observations and ledger
 state. It is not a compiler, semantic analyzer, test runner, or release proof.

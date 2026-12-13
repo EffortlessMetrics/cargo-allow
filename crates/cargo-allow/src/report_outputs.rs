@@ -692,6 +692,7 @@ impl Destination {
             && matches!(*state, Leaf::Regular(..))
             && self.recheck(&state).is_ok()
             && is_check_report(&self.requested)
+            && self.recheck(&state).is_ok()
         {
             let _ = fs::remove_file(self.target.normalized_absolute());
         }
@@ -702,25 +703,92 @@ impl Destination {
 // Only remove recognizable cargo-allow check reports (#2663). An unrelated
 // untracked file must survive a mistyped --output and a failed evaluation.
 fn is_check_report(path: &Path) -> bool {
-    use std::io::Read;
+    use std::io::{BufRead, BufReader};
     let Ok(file) = fs::File::open(path) else {
         return false;
     };
-    let mut header = Vec::new();
-    if file.take(4096).read_to_end(&mut header).is_err() {
+    let mut reader = BufReader::new(file);
+    let Ok(header) = reader.fill_buf() else {
         return false;
+    };
+    if header.starts_with(b"{") {
+        return is_check_json(reader);
     }
-    let text = String::from_utf8_lossy(&header);
-    (text.starts_with("{")
-        && (text.contains(r#""schema_id": "cargo-allow.report.v1""#)
-            && text.contains(r#""command": "check""#)
-            || text.contains("sarif-2.1.0.json") && text.contains(r#""name": "cargo-allow""#)))
-        || text.starts_with("# cargo-allow check\n\n**Result:**")
-        || (text.starts_with("<!doctype html>")
-            && text.contains("<title>cargo-allow check</title>"))
-        || text.starts_with("cargo-allow check\n\nFindings scanned:")
-        || (text.starts_with("Outcome: ")
-            && text.contains("\ncargo-allow check\n\nFindings scanned:"))
+    let text = String::from_utf8_lossy(header);
+    if text.starts_with("# cargo-allow check\n\n**Result:**") {
+        return text.contains("\n\nFindings scanned: `")
+            && text.contains("\n\nInventory: `source_tree` / `source_syntax` via `");
+    }
+    if text.starts_with("<!doctype html>\n<html lang=\"en\">") {
+        return text.contains("\n  <title>cargo-allow check</title>\n")
+            && text.contains("\n<h1>cargo-allow check</h1>\n")
+            && text.contains("\n<p>Findings scanned: <code>");
+    }
+    let human = "cargo-allow check\n\nFindings scanned:";
+    (text.starts_with(human) || (text.starts_with("Outcome: ") && text.contains(human)))
+        && text.contains("\nInventory: source_tree/source_syntax via ")
+}
+
+/// Read just the identifying fields. Never allocate an entire result array,
+/// or use a string found inside a different command's report as ownership.
+fn is_check_json(reader: impl std::io::Read) -> bool {
+    use serde::Deserialize;
+
+    #[derive(Deserialize)]
+    struct Report {
+        schema_version: Option<u32>,
+        schema_id: Option<String>,
+        tool: Option<String>,
+        command: Option<String>,
+        summary: Option<serde::de::IgnoredAny>,
+        outcomes: Option<serde::de::IgnoredAny>,
+        findings: Option<serde::de::IgnoredAny>,
+        #[serde(rename = "$schema")]
+        schema: Option<String>,
+        version: Option<String>,
+        runs: Option<[Run; 1]>,
+    }
+    #[derive(Deserialize)]
+    struct Run {
+        tool: Tool,
+        #[serde(rename = "automationDetails")]
+        automation: Automation,
+        properties: Properties,
+    }
+    #[derive(Deserialize)]
+    struct Tool {
+        driver: Driver,
+    }
+    #[derive(Deserialize)]
+    struct Driver {
+        name: String,
+    }
+    #[derive(Deserialize)]
+    struct Automation {
+        id: String,
+    }
+    #[derive(Deserialize)]
+    struct Properties {
+        command: String,
+    }
+
+    let Ok(report) = serde_json::from_reader::<_, Report>(reader) else {
+        return false;
+    };
+    if let Some([run]) = report.runs {
+        return report.schema.as_deref() == Some("https://json.schemastore.org/sarif-2.1.0.json")
+            && report.version.as_deref() == Some("2.1.0")
+            && run.tool.driver.name == "cargo-allow"
+            && run.automation.id == "cargo-allow/check"
+            && run.properties.command == "check";
+    }
+    report.schema_version == Some(allow_report::REPORT_SCHEMA_VERSION)
+        && report.schema_id.as_deref() == Some(allow_report::REPORT_SCHEMA_ID)
+        && report.tool.as_deref() == Some("cargo-allow")
+        && report.command.as_deref() == Some("check")
+        && report.summary.is_some()
+        && report.outcomes.is_some()
+        && report.findings.is_some()
 }
 
 fn install(path: &Path, contents: &str, mode: SingleTargetApplyMode) -> CargoAllowResult<()> {

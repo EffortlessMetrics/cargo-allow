@@ -1060,3 +1060,72 @@ fn policy_writes_require_usable_summary_paths_before_creating_backups()
     remove_temp_root(root);
     Ok(())
 }
+
+#[test]
+fn error_cleanup_only_clears_owned_check_reports() -> Result<(), Box<dyn std::error::Error>> {
+    let root = temp_root("check-error-cleanup");
+    write_minimal_policy(&root);
+    let output = root.join("target/saved");
+    let fail = || -> Result<(), Box<dyn std::error::Error>> {
+        let failed = cargo_allow_command()
+            .current_dir(&root)
+            .args([
+                "check",
+                "--config",
+                "missing.toml",
+                "--output",
+                "target/saved",
+            ])
+            .output()?;
+        assert!(!failed.status.success(), "{failed:?}");
+        assert!(
+            String::from_utf8_lossy(&failed.stderr).contains("missing.toml"),
+            "{failed:?}"
+        );
+        Ok(())
+    };
+    for format in ["json", "sarif", "html", "markdown", "human"] {
+        for command in ["audit", "check"] {
+            let report = cargo_allow_command()
+                .current_dir(&root)
+                .args([
+                    command,
+                    "--kind",
+                    "panic",
+                    "--format",
+                    format,
+                    "--output",
+                    "target/saved",
+                ])
+                .output()?;
+            assert!(report.status.success(), "{command} {format}: {report:?}");
+            let bytes = fs::read(&output)?;
+            fail()?;
+            if command == "check" {
+                assert!(!output.exists(), "stale {format} check survived");
+            } else {
+                assert_eq!(fs::read(&output)?, bytes, "lost the {format} audit");
+            }
+            if matches!(format, "json" | "sarif") {
+                let embedded = format!("{{\"example\": {}}}", String::from_utf8(bytes)?);
+                fs::write(&output, &embedded)?;
+                fail()?;
+                assert_eq!(fs::read_to_string(&output)?, embedded);
+            }
+        }
+    }
+    for unrelated in [
+        r#"{"schema_id": "cargo-allow.report.v1", "command": "check","#,
+        r#"{"schema_version": 1, "schema_id": "cargo-allow.report.v1", "tool": "cargo-allow", "command": "check"}"#,
+        r#"{"example": "sarif-2.1.0.json", "name": "cargo-allow"}"#,
+        "<!doctype html><title>cargo-allow check</title>",
+        "# cargo-allow check\n\n**Result:** user notes\n",
+        "cargo-allow check\n\nFindings scanned: manual test\n",
+    ] {
+        fs::write(&output, unrelated)?;
+        fail()?;
+        assert_eq!(fs::read_to_string(&output)?, unrelated);
+    }
+    remove_temp_root(root);
+    Ok(())
+}
