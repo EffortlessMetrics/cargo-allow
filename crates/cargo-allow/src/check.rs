@@ -358,16 +358,7 @@ fn cmd_check_source_tree(args: &CheckArgs, persistent_cache: bool) -> CargoAllow
         denied_classes: Some(&deny_fired_classes),
         artifact_emission: args.artifact_dir.as_deref(),
     };
-    let receipt_only = !should_emit_report_stdout(
-        args.output.as_deref(),
-        args.receipt.as_deref(),
-        effective_format,
-    );
-    if receipt_only {
-        crate::core_command_router::write_report_summary_artifact(&report_args)?;
-    } else {
-        print_report(report_args)?;
-    }
+    let receipt_only = emit_check_report(report_args, args.receipt.as_deref())?;
     // Both receipt routes must cite the same evaluation, run, policy bytes
     // and enforcement posture. The artifact renderer never re-runs discovery.
     if args.receipt.is_some() || args.emit.is_some() {
@@ -679,8 +670,8 @@ fn cmd_check_staged_source_tree(args: &CheckArgs) -> CargoAllowResult<()> {
         // of unreadable or oversized sources remain early loader errors;
         // parse errors and a partial staged snapshot fail the gate.
         || (!mode.is_advisory() && check_selected_input_incomplete(&staged.inventory_facts));
-    if should_emit_report_stdout(args.output.as_deref(), args.receipt.as_deref(), args.format) {
-        print_report(ReportRenderArgs {
+    emit_check_report(
+        ReportRenderArgs {
             command: "check",
             format: args.format,
             baseline_debt_entries,
@@ -701,8 +692,9 @@ fn cmd_check_staged_source_tree(args: &CheckArgs) -> CargoAllowResult<()> {
             denied_classes: Some(&deny_fired_classes),
             // Staged evaluation rejects artifact flags outright (#4547).
             artifact_emission: None,
-        })?;
-    }
+        },
+        args.receipt.as_deref(),
+    )?;
     if let Some(path) = &args.receipt {
         let policy_config = allow_report::source_tree_path_text(&staged.selected_policy_path);
         let effective_mode = args
@@ -801,6 +793,19 @@ fn write_check_error_receipt(
         &bindings,
     );
     crate::report_outputs::write(path, &render_error_receipt(&err.to_string(), context))
+}
+
+/// Both worktree and index checks keep receipt-only stdout quiet, while
+/// emitting the requested command summary for the actual evaluated subject.
+/// Return whether the receipt replaced the detailed report.
+fn emit_check_report(args: ReportRenderArgs<'_>, receipt: Option<&Path>) -> CargoAllowResult<bool> {
+    let receipt_only = !should_emit_report_stdout(args.output, receipt, args.format);
+    if receipt_only {
+        crate::core_command_router::write_report_summary_artifact(&args)?;
+    } else {
+        print_report(args)?;
+    }
+    Ok(receipt_only)
 }
 
 fn should_emit_report_stdout(

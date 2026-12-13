@@ -3377,3 +3377,70 @@ fn require(condition: bool, message: impl Into<String>) -> Result<(), String> {
         Err(message.into())
     }
 }
+
+#[test]
+fn staged_receipt_only_refreshes_summary_for_the_same_index_on_both_verdicts() -> Result<(), String>
+{
+    let root = temp_root("staged-receipt-summary")?;
+    write_source(&root, "pub fn initial() {}\n")?;
+    fs::create_dir_all(root.join("policy")).map_err(|e| e.to_string())?;
+    fs::write(root.join("policy/allow.toml"), "policy = \"cargo-allow\"\n")
+        .map_err(|e| e.to_string())?;
+    git_commit_fixture(&root)?;
+    fs::create_dir_all(root.join("target")).map_err(|e| e.to_string())?;
+    let summary = root.join("target/summary.json");
+    let receipt = root.join("target/receipt.json");
+    let violation = ["pub fn f() { panic", "!(\"test\"); }\n"].concat();
+    let mut prior = None;
+    for (source, exit, status, posture) in [
+        ("pub fn clean() {}\n", 0, "passed", "satisfied"),
+        (violation.as_str(), 1, "failed", "blocking"),
+    ] {
+        write_source(&root, source)?;
+        let stage = fixture_command("git")
+            .current_dir(&root)
+            .args(["add", "src/lib.rs"])
+            .output()
+            .map_err(|e| e.to_string())?;
+        require(stage.status.success(), "git add failed")?;
+        // Only the index carries the second invocation's violation.
+        write_source(&root, "pub fn worktree() {}\n")?;
+        fs::write(&summary, r#"{"stale":true}"#).map_err(|e| e.to_string())?;
+        let output = run_from(
+            &root,
+            &[
+                "check",
+                "--staged",
+                "--phase",
+                "precommit",
+                "--kind",
+                "panic",
+                "--mode",
+                "no-new",
+                "--receipt",
+                "target/receipt.json",
+                "--command-summary-output",
+                "target/summary.json",
+            ],
+        )?;
+        require(
+            output.status.code() == Some(exit) && output.stdout.is_empty(),
+            format!("{output:?}"),
+        )?;
+        let saved = read_summary_json(&summary)?;
+        let evaluation = read_summary_json(&receipt)?;
+        let identity = field(&evaluation, &["inventory", "source_identity"])
+            .and_then(Value::as_str)
+            .ok_or("staged receipt identity missing")?;
+        require(
+            field(&evaluation, &["status"]) == Some(&Value::from(status))
+                && field(&saved, &["subject", "kind"]) == Some(&Value::from("index"))
+                && field(&saved, &["subject", "portable_identity"]) == Some(&Value::from(identity))
+                && field(&saved, &["posture"]) == Some(&Value::from(posture))
+                && prior.as_deref() != Some(identity),
+            format!("unexpected staged summary {saved} for {evaluation}"),
+        )?;
+        prior = Some(identity.to_owned());
+    }
+    remove_temp_root(root)
+}
