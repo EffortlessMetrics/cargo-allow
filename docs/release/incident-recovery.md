@@ -152,13 +152,19 @@ original crates or bytes when the dependency graph, package/source identity,
 and every other release claim are unchanged. Any changed byte, package graph,
 asset, or release claim requires a new version.
 
-Before a same-tag recovery, prove that the workflow checks out the exact
-original tag commit and tree, packages from that checkout, and publishes only
-the explicitly missing original crates. The current `publish_recovery` path
-does not yet prove those conditions: it validates tag existence in preflight
-but its publish step can still read the workspace version. Treat same-tag
-recovery as unavailable until #2509 is fixed and its exact-candidate proof is
-reviewed.
+Before a same-tag recovery, prove the exact original checkout, the bytes of
+each package and which original crates are missing. The current
+[`publish_recovery` workflow](../../.github/workflows/release.yml) checks the
+tagged commit and tree against the requested identities and passes the version
+validated in preflight to the publisher. The [publisher](../../scripts/release-topology-publisher.py)
+can carry an earlier checksum forward as `recovered_already_published_exact`
+while the receipt still records `incident_state = "partial"`.
+
+Keep same-tag recovery unavailable under [#2509](https://github.com/EffortlessMetrics/cargo-allow/issues/2509).
+Require a fresh per-crate visibility and checksum check, an explicit list of
+missing crates, durable authority for that operation and a typed recovery
+receipt linked to the original incident. Verify the resulting manifest,
+installation and actual GitHub Release before closing the incident.
 
 A new-version recovery release must:
 

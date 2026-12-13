@@ -389,6 +389,38 @@ fn checkpoint_sentinel_refuses_anything_but_the_clean_incident_state() {
 }
 
 #[test]
+fn rehearsal_instructions_distinguish_skipped_jobs_from_success() {
+    let root = workspace_root();
+    let workflow = read_workspace_file(&root, RELEASE_WORKFLOW);
+    let doc = read_workspace_file(&root, RELEASE_DOC);
+    let rehearsal = doc
+        .split_once("## Manual Dry-Run")
+        .and_then(|(_, rest)| rest.split_once("\n## "))
+        .map(|(section, _)| section)
+        .unwrap_or_default();
+    for marker in [
+        "publish_recovery",
+        "token lookup skipped",
+        "shared-registry-preflight.receipt.json",
+        "release-publish.receipt.json",
+    ] {
+        assert!(
+            workflow.contains(marker) && rehearsal.contains(marker),
+            "verify rehearsal guidance against {RELEASE_WORKFLOW} for {marker}"
+        );
+    }
+    assert!(rehearsal.contains("dry_run: true") && rehearsal.contains("recovery: false"));
+    if workflow.contains("independent authority and durable one-use selection are unavailable") {
+        assert!(
+            rehearsal.contains("#3760")
+                && rehearsal.contains("before token access")
+                && !doc.contains("Tag pushes always perform real publishes"),
+            "the operator guide must retain the clean tag authorization hold"
+        );
+    }
+}
+
+#[test]
 fn release_workflow_rehearsal_skips_secret_lookup_but_publication_fails_closed() {
     let root = workspace_root();
     let workflow = read_workspace_file(&root, RELEASE_WORKFLOW);

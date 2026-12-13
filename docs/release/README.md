@@ -102,11 +102,12 @@ opens the product archives and compares the shared dependencies in their
 top-level `complete`. Three `already_published_exact` rows alone only
 establish registry state.
 
-The December 12 source walk reproduced a checksum mismatch for the snapshot
-dependency of `allow-diff` and all three dependencies of `cargo-allow`.
-Resolving against the actual public archives also failed to compile with
-`E0432`. The local 13-archive install can pass because it supplies freshly
-packaged local copies. Keep the two results separate.
+The December 12–13 source walk reproduced a checksum mismatch for the
+snapshot dependency of `allow-diff` and all three shared dependencies of
+`cargo-allow`. A separate compile probe against the public archives also
+failed. The public editor lacks APIs the CLI uses for verifying the original
+bytes and reserving a fresh backup. A local 13-archive install can pass
+because it supplies freshly packaged copies. Keep the two results separate.
 
 Before refreezing, reconcile the supplier versions, public checksums,
 dependency requirements and packaged locks. Repeat the locked install with
@@ -268,8 +269,8 @@ checksum with the original publication receipt before proceeding. Follow
 1. **Rehearse without publishing.** A normal `workflow_dispatch` of
    [`.github/workflows/release.yml`](../../.github/workflows/release.yml) and
    package-only topology publisher runs do not read the registry token or upload
-   crates. They prove the selected source candidate and workflow path, not
-   registry publication.
+   crates. Use the [dry-run checklist](#manual-dry-run) to distinguish a
+   completed rehearsal from an early refusal.
 2. **Freeze one exact namespace candidate.** Create
    `release/authorize-v0.2.0.json` only after explicit publication
    authorization. Its commit, parent tree, lockfile digest, topology digest,
@@ -633,7 +634,7 @@ Complete these checks before the `0.2.0` tag-triggered cargo-allow release:
 | GitHub Actions crates.io token | Repository secret `CARGO_REGISTRY_TOKEN` is available to the guarded release workflow; its value is never printed or retained |
 | Namespace rail reconciled | The twelve-row namespace workflow receipt, exact crates.io checksums, and V2 topology publication state agree before tag authorization |
 | Final authorization bundle and custody verified | After a Complete #2501 freeze and separate #3760 authorization, verify the independent producer, exact bundle bytes and one-use state before any tag operation. See the [current hold](#authorization-gated-tag-pushes-3790). |
-| Workflow dry-run green on `main` | **Actions → Release → Run workflow**; preflight passes and publish runs `cargo publish --dry-run` only ([Manual dry-run](#manual-dry-run)) |
+| Workflow dry-run green on `main` | [Run a rehearsal](#manual-dry-run) and verify the successful jobs, smoke evidence, shared registry checksums and packaged locks. Confirm the run skipped token lookup and uploads. |
 | Release prep merged | Version bump, `docs/release/X.Y.Z.md`, and `docs/release/github/vX.Y.Z.md` on `main` before tagging |
 | No-new guard green on release head | `cargo-allow check --mode no-new` receipt on the commit to tag |
 
@@ -722,14 +723,17 @@ diagnosis and use a fresh directory for a retry.
 3. The [Release workflow](../../.github/workflows/release.yml) runs:
    - **preflight** — `fmt`, `clippy`, `cargo test --workspace`, the
      topology-derived candidate preflight, and the default no-new guard.
-   - **authorize** (#3790) — validates the out-of-tree authorization
-     document before registry token access. Rehearsal and recovery take
-     separate branches.
+   - **authorize** (#3790) — checks the authorization document before
+     registry token access. The clean tag path currently stops here under
+     [#3760](#authorization-gated-tag-pushes-3790).
+   - **source-candidate-smoke** — tests the installation and first-hour
+     journey on Linux and Windows. Retain both rows and the aggregate.
    - **publish** — runs [release version preflight](../../scripts/release-version-preflight.sh)
      (tag/workspace alignment, internal dependency versions, CHANGELOG section,
-     and release-record files; release-record checks skip on workflow_dispatch),
-     then publishes the topology-derived cargo-allow rows to crates.io in dependency order
-     (dry-run before each upload).
+     and release records). The job requires preflight, authorization and
+     the smoke aggregate. It verifies the aggregate and the shared registry
+     preflight before any upload. Authorized publication runs Cargo's dry-run
+     before each missing package upload in dependency order.
    - **install-smoke** *(tag pushes only)* — after `cargo-allow` is published,
      runs [release install smoke](../../scripts/release-install-smoke.sh):
      `cargo install cargo-allow --version "$VERSION" --locked`, then
@@ -741,7 +745,7 @@ diagnosis and use a fresh directory for a retry.
 
 4. After the workflow succeeds, finish the release record in
    `docs/release/X.Y.Z.md` with workflow run id, registry visibility checks, and
-   the install-smoke receipt artifact (`release-install-smoke-receipt`).
+   each platform's install receipt (`release-install-smoke-receipt-<os>`).
 
 ## Publish Order
 
@@ -794,7 +798,8 @@ The guarded GitHub Actions workflows authenticate to crates.io with the
 repository secret `CARGO_REGISTRY_TOKEN`, exposed only as the
 `CARGO_REGISTRY_TOKEN` environment variable. The token value is never printed,
 hashed, encoded, placed in a step output, or retained in a receipt. Receipts
-record only `auth_source = "crates_io_api_token"` and the workflow identity.
+identify the configured authentication route and the workflow. See
+[Manual Dry-Run](#manual-dry-run) for how to interpret these fields.
 
 Trusted Publishing/OIDC is optional post-release hardening and is not a
 precondition for the 0.2.0 publication path.
@@ -803,84 +808,70 @@ Do not commit API tokens to the repository.
 
 ## Manual Dry-Run
 
-Use workflow_dispatch to validate release automation without uploading. This is
-a rehearsal of the current cargo-allow candidate, not registry evidence or
-authorization.
+Use the [Release workflow](../../.github/workflows/release.yml) on `main`
+to rehearse the current candidate. A normal `workflow_dispatch` skips token
+lookup and never uploads to crates.io. It can still stop at a registry or
+packaged-lock check.
 
-1. Open **Actions → Release → Run workflow** on `main`.
-2. Leave the branch selector on `main` and start the run.
-3. Confirm the **preflight** job passes (`fmt`, `clippy`, `test`, `package`,
-   no-new guard).
-4. Confirm the **publish** job records `auth: crates_io_api_token` in
-   `release-publish.receipt.json` while the logs show token lookup was skipped.
-5. Confirm the publish job logs topology-derived candidate validation and
-   performs no upload during the rehearsal.
-6. Confirm no real `cargo publish` upload occurs.
-7. Download the `release-publish-receipt` artifact and record the workflow run
-   id in the release record or plan closeout.
+1. Open **Actions → Release → Run workflow**. Select `main`, leave
+   `publish_recovery` false and leave all recovery fields empty.
+2. Record the run URL, attempt, candidate commit and tree. Check **preflight**
+   for the version, formatting, Clippy, workspace tests, topology and no-new
+   results. Confirm **authorize** took the rehearsal branch.
+3. Check the source-candidate smoke rows for Linux and Windows, their harness
+   receipts and the aggregate. If an earlier job failed, record the failing
+   step and which jobs were skipped.
+4. If **publish** reaches token selection, look for `token lookup skipped`.
+   The job output `auth_source` and the receipt field `auth` name the
+   configured route (`crates_io_api_token`). Neither proves token access.
+5. Inspect `shared-registry-preflight.receipt.json` and the process exit.
+   Require top-level `complete` and matching public checksums **and** packaged
+   locks. Expect a refusal while the [lock mismatch](#checking-the-packaged-locks)
+   remains. Preserve it as a failed rehearsal. If this gate passes, check the
+   topology publisher ran without `--publish`.
+6. Retain only the artifacts the run produced, including
+   `release-preflight-receipts` and `release-publish-receipt` when present.
+   Match `release-publish.receipt.json` to the run and candidate, and check
+   `dry_run: true` and `recovery: false`. A failed job can write this receipt.
+   Require successful jobs before recording a green rehearsal.
 
-Tag pushes always perform real publishes once preflight succeeds. A normal
-`workflow_dispatch` run never uploads to crates.io. The guarded
-`publish_recovery` dispatch is a separate exception that requires the exact
-tagged version, commit, tree, and authorization inputs; do not use it as a
-general manual publish route. The recovery path remains unavailable for real
-incidents until the remaining #2509 visibility, checksum-plan, missing-crate,
-and typed-receipt controls are complete. See the [incident and recovery
-runbook](incident-recovery.md).
+**Do not push a test tag.** After preflight, the clean tag path stops in
+**authorize** before token access. Even a consistent compiled bundle cannot
+supply the independent authority and durable one-use selection required by
+[the #3760 hold](#authorization-gated-tag-pushes-3790).
+
+**Keep recovery disabled.** The `publish_recovery` dispatch selects a
+publication path with the original version, commit, tree, authorization
+reference and receipt run ID. Exact checkout alone cannot establish which
+crates are safe to upload. See the [incident and recovery runbook](incident-recovery.md)
+for the remaining #2509 controls.
 
 ## Manual Publish Fallback
 
-Manual fallback does not bypass either release authorization. For `0.2.0`, use
-it only after the twelve-row namespace rail has separate explicit authorization
-and a reconciled receipt, and after the cargo-allow rail receives separate
-explicit authorization for the exact candidate. When automation cannot run
-after those gates are satisfied, follow the per-release record (for example
-[0.1.9.md](0.1.9.md) for the historical patch-release shape):
+Manual fallback does not bypass either release authorization. The current
+[#3760 hold](#authorization-gated-tag-pushes-3790) also blocks a manual
+`0.2.0` release. If automation fails, preserve the run and receipts and
+identify whether any upload might have started.
 
-```bash
-cargo fmt --all --check
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace
-cargo package --workspace --locked
-```
-
-Then publish only the rows authorized for that rail in dependency order:
-
-```bash
-cargo publish --dry-run -p <crate> --locked
-cargo publish -p <crate> --locked
-```
-
-Create the GitHub Release from `docs/release/github/vX.Y.Z.md` after publication.
+Once the hold clears, require a reconciled namespace receipt, separate
+authorization for the exact cargo-allow candidate and explicit approval
+of the fallback procedure. It must enforce the same checks, preserve the
+same evidence and publish only the rows authorized for that rail. Historical
+patch-release commands cannot establish these conditions.
 
 ## Recovery and yank
 
-Published crate versions are irreversible. If a published package is wrong:
+Stop further writes and follow the [incident response order](incident-recovery.md#response-order).
+Preserve the original tag, workflow run, receipts and package checksums.
+Reconcile each crate against crates.io before deciding on containment.
+A failed upload step can leave the public result unknown.
 
-1. **Stop** — do not push another tag for the same version string.
-2. **Assess scope** — identify which crates from [Publish order](#publish-order)
-   reached crates.io before the failure.
-3. **Yank** affected versions (newest dependent first when multiple crates
-   published):
-
-   ```bash
-   cargo yank <crate> --vers X.Y.Z
-   ```
-
-4. **Fix on `main`** — merge corrective changes under a new patch version; never
-   reuse the yanked version number.
-5. **Republish** — either re-run the release workflow on a new tag or follow
-   [Manual publish fallback](#manual-publish-fallback) in dependency order.
-6. **Record** — update `docs/release/X.Y.Z.md` with yank actions, workflow run
-   ids, and the replacement version.
-
-Yanking removes the version from default dependency resolution but does not
-delete download history. Prefer yank plus a new patch over force-publishing the
-same version.
-
-If a workflow fails mid-publish, inspect the publish job log for the last
-successful crate, yank any incorrect uploads, fix `main`, and dry-run again
-before tagging.
+[Yanking](incident-recovery.md#containment-decisions) requires a separate
+decision for the affected versions. It changes default dependency resolution
+and leaves published bytes and existing lockfiles in place. Never reuse a
+yanked version or move an existing tag. For changed bytes or claims, prepare
+a [new recovery version](incident-recovery.md#recovery-release) and record
+the outcome and consumer guidance.
 
 ## Install smoke (tag pushes)
 

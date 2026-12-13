@@ -72,6 +72,8 @@ cargo-allow check --mode no-new --format markdown \
 - Each destination needs a distinct file. Avoid policy files, tracked inputs,
   links, Git metadata and paths that would have to be both a file and a
   directory. The artifact directory must stay separate from the policy.
+  On Windows and macOS, use names that differ by more than capitalization
+  or Unicode composition, even for files that do not exist yet.
   On a collision the command refuses the request before writing either file.
   A successful report can replace an untracked file outside the inventory
   if you name it as the destination. Use a fresh path under an ignored
@@ -80,7 +82,14 @@ cargo-allow check --mode no-new --format markdown \
 - Repository-aware commands protect tracked inputs in the selected tree
   and the calling checkout. They also reserve `.gitattributes` and workflow
   files read directly by the scanners, even before Git tracks them.
+  This protection extends to the product move ledger, its map, product
+  identities and dependency rules, extraction registries and active shim
+  manifests and sources. A malformed input can still produce an error
+  receipt at a separate destination.
   Outside Git, use a fresh file or save repeated reports under `target/`.
+- For policy writes, use the path inside the selected tree directly. If
+  `alias` is a link to `nested/sub`, `alias/../fresh.toml` can name a
+  different file from `fresh.toml`. Use `nested/fresh.toml` explicitly.
   Standalone generators such as `reference` and `completions` can regenerate
   tracked files. Check their destinations before running them.
 - An ordinary worktree `check` infers the report format from a recognized

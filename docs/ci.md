@@ -410,14 +410,16 @@ For adoption details, see
 
 ## Release
 
-Tag pushes matching `v*` trigger the [Release
-workflow](../.github/workflows/release.yml). The workflow runs preflight checks,
-processes and verifies the topology-derived thirteen-row cargo-allow candidate,
-and creates a GitHub Release from `docs/release/github/vX.Y.Z.md` when that file
-exists. The release identity — including the GitHub prerelease posture — comes
-from the typed `cargo-allow release-identity` projection validated in the
-preflight job, so an `-rc.N` tag publishes as a prerelease and a stable tag
-publishes as a full release; no workflow step infers the channel itself.
+Tag pushes matching `v*` trigger the [Release workflow](../.github/workflows/release.yml).
+**Publication is blocked.** The clean tag path stops before token access
+until [independent authorization and durable one-use selection](release/README.md#authorization-gated-tag-pushes-3790)
+are available. Use a [non-publishing dispatch](release/README.md#manual-dry-run)
+to rehearse. Keep recovery disabled.
+
+Preflight checks the topology-derived thirteen-row cargo-allow candidate.
+The typed `cargo-allow release-identity` projection supplies the version,
+release notes path and GitHub prerelease flag. An `-rc.N` tag selects the
+prerelease channel. A stable tag selects the full release channel.
 Before any cargo-allow upload, the workflow derives the
 three selected shared rows from the V2 topology and enforces a shared-first,
 commit/tree/topology-bound read-only registry preflight proving
@@ -428,8 +430,8 @@ satisfied, the expected missing uploads are the ten cargo-allow-family rows. The
 publishes twelve `0.1.0` namespace rows and deliberately does not trigger the
 cargo-allow tag rail.
 
-See [Release Operations](release/README.md) for Trusted Publishing setup, manual
-dry-run via workflow dispatch, and the manual publish fallback.
+See [Release Operations](release/README.md) for the crates.io API token
+contract, installation checks and incident response.
 
 Copy-paste shape for an optional profile artifact:
 
