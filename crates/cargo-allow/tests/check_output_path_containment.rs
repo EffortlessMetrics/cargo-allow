@@ -954,3 +954,109 @@ fn aliased_candidates_and_discovered_ledgers_preserve_resolved_backups()
     remove_temp_root(root);
     Ok(())
 }
+
+#[test]
+fn policy_writes_require_usable_summary_paths_before_creating_backups()
+-> Result<(), Box<dyn std::error::Error>> {
+    let root = temp_root("unusable-policy-summary");
+    fs::create_dir_all(root.join("src"))?;
+    let source = ["pub fn f() { panic", "!(\"test\"); }\n"].concat();
+    fs::write(root.join("src/lib.rs"), source)?;
+    assert!(
+        Command::new("git")
+            .current_dir(&root)
+            .args(["init", "-q"])
+            .status()?
+            .success()
+    );
+    assert!(
+        Command::new("git")
+            .current_dir(&root)
+            .args(["add", "src/lib.rs"])
+            .status()?
+            .success()
+    );
+    assert!(
+        cargo_allow_command()
+            .current_dir(&root)
+            .arg("init")
+            .status()?
+            .success()
+    );
+    let ledger = root.join("policy/allow.toml");
+    let original = fs::read(&ledger)?;
+    let candidate = root.join("candidate.toml");
+    fs::write(&candidate, b"prior candidate")?;
+    fs::create_dir_all(root.join("target/directory"))?;
+    fs::write(root.join("target/file"), "blocker")?;
+    for args in [
+        vec![
+            "migrate",
+            "--from",
+            "policy/allow.toml",
+            "--output",
+            "candidate.toml",
+            "--force",
+        ],
+        vec!["propose", "--write", "candidate.toml", "--force"],
+        vec![
+            "add",
+            "--kind",
+            "panic",
+            "--path",
+            "src/lib.rs",
+            "--line",
+            "1",
+            "--owner",
+            "team",
+            "--reason",
+            "Reviewed fixture",
+            "--evidence",
+            "test:fixture",
+            "--update",
+        ],
+    ] {
+        for flag in ["--summary-output", "--command-summary-output"] {
+            for path in ["target/directory", "target/file/summary.json"] {
+                let output = cargo_allow_command()
+                    .current_dir(&root)
+                    .args(&args)
+                    .args([flag, path])
+                    .output()?;
+                assert!(
+                    !output.status.success(),
+                    "{args:?} {flag} {path}: {output:?}"
+                );
+                assert!(
+                    String::from_utf8_lossy(&output.stderr).contains(flag),
+                    "{output:?}"
+                );
+                assert_eq!(fs::read(&ledger)?, original);
+                assert_eq!(fs::read(&candidate)?, b"prior candidate");
+                assert_eq!(fs::read(root.join("target/file"))?, b"blocker");
+                assert!(!ledger.with_extension("toml.bak").exists());
+                assert!(!candidate.with_extension("toml.bak").exists());
+            }
+        }
+        // Ensure this is an otherwise usable mutation, not an unrelated
+        // validation refusal. Reset just the disposable candidate between cases.
+        let valid = cargo_allow_command()
+            .current_dir(&root)
+            .args(&args)
+            .args(["--summary-output", "target/summary.json"])
+            .output()?;
+        assert!(valid.status.success(), "{args:?}: {valid:?}");
+        assert!(root.join("target/summary.json").is_file());
+        fs::remove_file(root.join("target/summary.json"))?;
+        if args.contains(&"--update") {
+            assert_ne!(fs::read(&ledger)?, original);
+        } else {
+            let backup = candidate.with_extension("toml.bak");
+            assert_eq!(fs::read(&backup)?, b"prior candidate");
+            fs::remove_file(&candidate)?;
+            fs::rename(backup, &candidate)?;
+        }
+    }
+    remove_temp_root(root);
+    Ok(())
+}

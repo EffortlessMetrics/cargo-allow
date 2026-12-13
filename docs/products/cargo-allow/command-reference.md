@@ -47,6 +47,10 @@ sibling. A second forced initialization can replace that recovery copy.
 On the source candidate, `add --write`, `propose --write`, `migrate` and
 spec-system initialization refuse a forced replacement if a backup already
 occupies the recovery path. Move that backup somewhere safe first.
+Before changing a policy or proposal, check that each requested summary
+can be written as a regular file. A directory at the destination or a file
+blocking a parent directory will stop the command before the first change.
+Later I/O failures can still leave an earlier write in place.
 
 ## Saving reports on the source candidate
 
@@ -73,14 +77,21 @@ cargo-allow check --mode no-new --format markdown \
   if you name it as the destination. Use a fresh path under an ignored
   directory such as `target/cargo-allow/`. With `--include-untracked`,
   non-ignored files from earlier runs can become protected inputs.
-- Outside Git, use a fresh file or save repeated reports under `target/`.
-  Existing files elsewhere can be inventory inputs. When working across
-  checkouts, the caller's tracked files and registered ledgers are protected
-  alongside those of the selected repository.
-- `check` infers the report format from a recognized extension only when
-  `--format` is absent. An explicit `--format human` wins even for a JSON
-  filename. Direct and emitted receipts share the same run ID, policy digest
-  and enforcement mode. An audit result remains advisory.
+- Repository-aware commands protect tracked inputs in the selected tree
+  and the calling checkout. They also reserve `.gitattributes` and workflow
+  files read directly by the scanners, even before Git tracks them.
+  Outside Git, use a fresh file or save repeated reports under `target/`.
+  Standalone generators such as `reference` and `completions` can regenerate
+  tracked files. Check their destinations before running them.
+- An ordinary worktree `check` infers the report format from a recognized
+  extension only when `--format` is absent. An explicit `--format human`
+  wins even for a JSON filename. Choose the format explicitly for staged
+  and profile checks. Direct and emitted receipts share the same run ID,
+  policy digest and enforcement mode. An audit result remains advisory.
+- For `check --staged --phase precommit` with the default human format,
+  requesting only a receipt keeps stdout quiet. A requested `--command-summary-output`
+  still records the verdict and the Git index identity. Match its
+  `subject.portable_identity` to `inventory.source_identity` in the receipt.
 - Check the exit status and the current receipt before consuming results.
   A late renderer failure can leave earlier members on disk. The error path
   can replace an evaluated receipt and clear a stale report, so a file's

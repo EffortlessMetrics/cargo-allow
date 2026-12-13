@@ -221,6 +221,14 @@ struct LocalHookPlanV1 {
     plan_identity: String,
 }
 
+impl LocalHookPlanV1 {
+    fn runtime_binary(&self) -> Option<&Path> {
+        self.verified_runtime
+            .as_ref()
+            .map(|runtime| Path::new(&runtime.binary))
+    }
+}
+
 #[derive(Debug, Clone, Deserialize, Eq, PartialEq, Serialize)]
 struct HookRuntimeV1 {
     binary: String,
@@ -726,6 +734,12 @@ fn cmd_status(args: &HookStatusArgs) -> CargoAllowResult<()> {
         build_plan(args.stage)
     };
     let hook_path = hook_path(&root, args.stage)?;
+    if let Some(output) = &args.output {
+        crate::report_outputs::protect_plan_input(output, &hook_path)?;
+        if let Some(binary) = plan.runtime_binary() {
+            crate::report_outputs::protect_plan_input(output, binary)?;
+        }
+    }
     let disposition = hook_disposition(&hook_path, &plan)?;
     let status = HookStatusV1 {
         schema: HOOK_STATUS_SCHEMA,
@@ -771,11 +785,10 @@ fn apply_resolved(args: &HookApplyArgs, root: &Path) -> CargoAllowResult<()> {
         root.join("target/cargo-allow/hooks")
             .join(format!("{}.apply.receipt.json", plan.stage))
     });
-    let receipt_target = crate::report_outputs::Destination::hook_receipt(
-        root,
-        &receipt_path,
-        &[&args.plan, &hook_path],
-    )?;
+    let mut inputs = vec![args.plan.as_path(), hook_path.as_path()];
+    inputs.extend(plan.runtime_binary());
+    let receipt_target =
+        crate::report_outputs::Destination::hook_receipt(root, &receipt_path, &inputs)?;
 
     let disposition = hook_disposition(&hook_path, &plan)?;
     if matches!(disposition, "AlreadyPresent" | "Composed") {
@@ -918,6 +931,7 @@ fn remove_resolved(args: &HookRemoveArgs, root: &Path) -> CargoAllowResult<()> {
     });
     let mut inputs = vec![args.receipt.as_path(), hook_path.as_path()];
     inputs.extend(args.plan.as_deref());
+    inputs.extend(plan.runtime_binary());
     let result_target =
         crate::report_outputs::Destination::hook_receipt(root, &result_receipt, &inputs)?;
 

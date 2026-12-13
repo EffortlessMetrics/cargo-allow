@@ -172,6 +172,13 @@ pub(crate) fn configure(matches: &ArgMatches, has_root: bool) -> CargoAllowResul
         });
     }
 
+    // These commands can commit a policy, candidate or template before
+    // emitting a sidecar. Refuse an unusable destination before dispatch.
+    // Read-only checks retain the report-error and error-receipt routes.
+    let preflight_writes = matches!(
+        name,
+        "add" | "init" | "migrate" | "propose" | "prune" | "refresh"
+    ) || path_arg(args, "write_change_note_template").is_some();
     let mut outputs = Vec::new();
     for (flag, file) in files {
         let under_root =
@@ -190,6 +197,9 @@ pub(crate) fn configure(matches: &ArgMatches, has_root: bool) -> CargoAllowResul
         let dest = Destination::hold(&root, flag, absolute, contained, &inputs)?;
         for prior in &outputs {
             dest.ensure_distinct(prior)?;
+        }
+        if preflight_writes {
+            dest.checked_digest()?;
         }
         outputs.push(dest);
     }
@@ -217,6 +227,17 @@ fn reject_inventory_inputs(
     include_untracked: bool,
 ) -> CargoAllowResult<()> {
     let canonical_root = root.canonicalize()?;
+    // Canonical companion families and legacy adapters can read these
+    // paths without going through Git inventory. Reserve them before even
+    // loading policy, so an error receipt cannot overwrite a scanner input.
+    let workflow_paths = allow_files::workflow_input_paths(root)?;
+    for input in std::iter::once(root.join(".gitattributes"))
+        .chain(workflow_paths.iter().map(|path| root.join(path)))
+    {
+        for dest in outputs {
+            reject_input_collision(root, dest.flag, dest.target.normalized_absolute(), &input)?;
+        }
+    }
     if !allow_inventory::git_worktree_metadata_present(root) {
         // Filesystem fallback selects every regular file outside the default
         // exclusions. Check only these leaves, without walking a second time
@@ -412,6 +433,55 @@ fn leaf(path: &Path) -> CargoAllowResult<Leaf> {
     )))
 }
 
+fn reject_input_collision(
+    root: &Path,
+    flag: &str,
+    canonical: &Path,
+    input: &Path,
+) -> CargoAllowResult<()> {
+    // A dangling input may acquire meaning when a report creates
+    // its target. An unresolved link cannot establish disjointness.
+    if input
+        .ancestors()
+        .any(|path| path.is_symlink() && !path.exists())
+    {
+        return Err(usage(format!(
+            "{flag} cannot resolve a linked command input"
+        )));
+    }
+    if overlaps(canonical, &best_effort_canonical(input)) {
+        let message = match flag {
+            "--command-summary-output" => {
+                "--command-summary-output must differ from --output, --receipt, and --config and may not overwrite the policy ledger or another input"
+            }
+            "--summary-output" => {
+                "--summary-output must differ from the candidate or live policy output"
+            }
+            _ => "may not overwrite the selected policy config or another command input",
+        };
+        let prefix = if message.starts_with("--") {
+            String::new()
+        } else {
+            format!("{flag} ")
+        };
+        let protected = input.strip_prefix(root).unwrap_or(input);
+        return Err(usage(format!("{prefix}{message}: {}", protected.display())));
+    }
+    Ok(())
+}
+
+/// Bind an input discovered only after parsing a plan to the original held
+/// output. Never replace that output plan with a later, weaker observation.
+pub(crate) fn protect_plan_input(output: &Path, input: &Path) -> CargoAllowResult<()> {
+    let held = selected(output)?.ok_or_else(|| artifact("missing output reservation for plan"))?;
+    reject_input_collision(
+        &held.root,
+        held.flag,
+        held.target.normalized_absolute(),
+        input,
+    )
+}
+
 pub(crate) struct Destination {
     flag: &'static str,
     root: PathBuf,
@@ -457,34 +527,7 @@ impl Destination {
             return Err(usage(format!("{flag} may not overwrite Git metadata")));
         }
         for input in inputs {
-            // A dangling input may acquire meaning when a report creates
-            // its target. An unresolved link cannot establish disjointness.
-            if input
-                .ancestors()
-                .any(|path| path.is_symlink() && !path.exists())
-            {
-                return Err(usage(format!(
-                    "{flag} cannot resolve a linked command input"
-                )));
-            }
-            if overlaps(canonical, &best_effort_canonical(input)) {
-                let message = match flag {
-                    "--command-summary-output" => {
-                        "--command-summary-output must differ from --output, --receipt, and --config and may not overwrite the policy ledger or another input"
-                    }
-                    "--summary-output" => {
-                        "--summary-output must differ from the candidate or live policy output"
-                    }
-                    _ => "may not overwrite the selected policy config or another command input",
-                };
-                let prefix = if message.starts_with("--") {
-                    String::new()
-                } else {
-                    format!("{flag} ")
-                };
-                let protected = input.strip_prefix(root).unwrap_or(input);
-                return Err(usage(format!("{prefix}{message}: {}", protected.display())));
-            }
+            reject_input_collision(root, flag, canonical, input)?;
         }
         let state = Mutex::new(leaf(&requested)?);
         Ok(Self {

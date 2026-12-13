@@ -187,7 +187,16 @@ fn hooks_verify_accepts_explicit_preview_binary_and_reports_digest_mismatch() ->
 fn hooks_plan_can_wire_the_verified_runtime_into_an_applied_hook() -> TestResult {
     let fixture = Fixture::new("verified-plan")?;
     init_git(&fixture.path)?;
-    let binary = path_arg(Path::new(env!("CARGO_BIN_EXE_cargo-allow")));
+    // Run the CLI from one path and select a separately installed tool.
+    // Only the plan (not the status/apply/remove arguments) names that input.
+    let source = Path::new(env!("CARGO_BIN_EXE_cargo-allow"));
+    fs::create_dir_all(fixture.path.join("target"))?;
+    let installed = fixture
+        .path
+        .join("target")
+        .join(source.file_name().ok_or("missing tool name")?);
+    fs::copy(source, &installed)?;
+    let binary = path_arg(&installed);
     let identity = run_success(&fixture.path, &["tool", "identity", "--format", "json"])?;
     let identity: Value = serde_json::from_slice(&identity.stdout)?;
     let digest = identity
@@ -282,6 +291,27 @@ fn hooks_plan_can_wire_the_verified_runtime_into_an_applied_hook() -> TestResult
 
     let receipt = fixture.path.join("target/verified-hook-receipt.json");
     let receipt_arg = path_arg(&receipt);
+    for args in [
+        vec!["hooks", "status", "--plan", &plan_arg, "--output", &binary],
+        vec![
+            "hooks",
+            "apply",
+            "--plan",
+            &plan_arg,
+            "--accept",
+            "--receipt",
+            &binary,
+        ],
+    ] {
+        let refused = run(&fixture.path, &args)?;
+        require(
+            !refused.status.success()
+                && String::from_utf8_lossy(&refused.stderr).contains("may not overwrite")
+                && !fixture.path.join(".git/hooks/pre-commit").exists()
+                && fs::read(&installed)? == fs::read(source)?,
+            &format!("plan runtime must survive {args:?}: {refused:?}"),
+        )?;
+    }
     run_success(
         &fixture.path,
         &[
@@ -299,6 +329,27 @@ fn hooks_plan_can_wire_the_verified_runtime_into_an_applied_hook() -> TestResult
         hook.contains(&format!("exec '{binary}' 'hooks' 'run'"))
             && hook.contains(&format!("'{digest}'")),
         "applied hook did not preserve the verified runtime argv",
+    )?;
+    let refused = run(
+        &fixture.path,
+        &[
+            "hooks",
+            "remove",
+            "--receipt",
+            &receipt_arg,
+            "--plan",
+            &plan_arg,
+            "--accept",
+            "--result-receipt",
+            &binary,
+        ],
+    )?;
+    require(
+        !refused.status.success()
+            && String::from_utf8_lossy(&refused.stderr).contains("may not overwrite")
+            && fs::read_to_string(fixture.path.join(".git/hooks/pre-commit"))? == hook
+            && fs::read(&installed)? == fs::read(source)?,
+        &format!("removal must preserve the runtime and hook: {refused:?}"),
     )?;
 
     let mismatch_plan = fixture.path.join("target/verified-pre-push-plan.json");

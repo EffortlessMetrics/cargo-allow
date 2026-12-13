@@ -195,6 +195,10 @@ argv in the plan identity:
   --plan target/cargo-allow/pre-commit-verified-hook-plan.json
 ```
 
+Keep the plan, executable, status output, apply receipt and removal receipt
+at distinct paths. With a verified plan, `status`, `apply` and `remove`
+protect the selected executable even when you invoke a separate CLI copy.
+
 The resulting managed block invokes `hooks run` with the selected absolute
 binary, digest, and closed `check --mode no-new` command. The wrapper verifies
 the binary before launch and after exit. This still observes tracked worktree

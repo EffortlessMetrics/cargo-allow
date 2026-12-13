@@ -496,3 +496,90 @@ language = { name = "HIDDEN_FIELD_VALUE" }
     }
     Ok(())
 }
+
+#[test]
+fn compat_reports_preserve_files_selected_outside_the_git_inventory() -> TestResult {
+    let root = NonRustFixture::new("compat-direct-inputs")?;
+    fs::create_dir_all(root.0.join(".github/workflows"))?;
+    fs::write(
+        root.0.join("policy/allow.toml"),
+        "policy = \"cargo-allow\"\n",
+    )?;
+    for (kind, input, contents) in [
+        (
+            "generated",
+            ".gitattributes",
+            "report.rs linguist-generated=true\n",
+        ),
+        ("workflow", ".github/workflows/build.yml", "name: build\n"),
+        ("workflow", ".github/workflows/test.yaml", "name: test\n"),
+    ] {
+        let policy = root.0.join(format!("policy/{kind}-allowlist.toml"));
+        let entry = if kind == "generated" {
+            "[[allow]]\nid = \"generated-fixture\"\npath = \"report.rs\"\ngenerator = \"cargo xtask\"\nregenerate_command = \"cargo xtask\"\n".to_string()
+        } else {
+            format!(
+                "[[entry]]\npath = \"{input}\"\npermissions = [\"contents:read\"]\nsecrets_used = []\nexternal_actions = []\n"
+            )
+        };
+        fs::write(
+            &policy,
+            format!(
+                "schema_version = 1\npolicy = \"{kind}-allowlist\"\nowner = \"fixture\"\nstatus = \"advisory\"\n\n{entry}owner = \"team\"\nreason = \"Fixture entry\"\ncreated = \"2026-05-09\"\nexpires = \"permanent\"\n"
+            ),
+        )?;
+        let path = root.0.join(input);
+        fs::write(&path, contents)?;
+        let canonical = root.cli("check").args(["--receipt", input]).output()?;
+        assert!(!canonical.status.success());
+        assert!(String::from_utf8_lossy(&canonical.stderr).contains("may not overwrite"));
+        assert_eq!(fs::read_to_string(&path)?, contents);
+        let control = root
+            .cli("check")
+            .args([
+                "--compat",
+                "--kind",
+                kind,
+                "--mode",
+                "no-new",
+                "--receipt",
+                "target/control.json",
+            ])
+            .output()?;
+        let receipt: serde_json::Value =
+            serde_json::from_slice(&fs::read(root.0.join("target/control.json"))?)?;
+        assert!(
+            matches!(
+                receipt.get("status").and_then(serde_json::Value::as_str),
+                Some("passed" | "failed")
+            ),
+            "{control:?}"
+        );
+        fs::remove_file(root.0.join("target/control.json"))?;
+        let upper = kind.to_ascii_uppercase();
+        for spelling in [kind, upper.as_str()] {
+            for flag in ["--receipt", "--output"] {
+                let result = root
+                    .cli("check")
+                    .args(["--compat", "--kind", spelling, flag, input])
+                    .output()?;
+                assert!(!result.status.success(), "{result:?}");
+                assert!(
+                    String::from_utf8_lossy(&result.stderr).contains("may not overwrite"),
+                    "{result:?}"
+                );
+                assert_eq!(fs::read_to_string(&path)?, contents);
+            }
+        }
+        // A malformed policy must not redirect an error receipt into
+        // the same adapter input.
+        fs::write(&policy, "invalid = [")?;
+        let failed = root
+            .cli("check")
+            .args(["--compat", "--kind", kind, "--receipt", input])
+            .output()?;
+        assert!(!failed.status.success());
+        assert_eq!(fs::read_to_string(&path)?, contents);
+    }
+    Ok(())
+}
