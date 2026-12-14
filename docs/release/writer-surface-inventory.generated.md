@@ -14,7 +14,7 @@ This is the checked writer denominator and drift guard for the cargo-allow produ
 - Excluded crates: cargo-intent, intent-*, cargo-proof, proof-*, effortless-rust-source-index (dev-dependency only)
 - Semantic denominator: Direct filesystem mutation calls (std::fs writes/removes/renames/copies/directory/link/permission mutations, File::create, File::options, OpenOptions::new, and .write_all on locally derived file handles), plus calls to the canonical effortless-repo-edit wrapper registry: apply_single_target, apply_single_target_with_target, apply_single_target_with_target_and_expected_digest, write_file, write_file_create_new_atomic, write_file_create_new_atomic_with_permissions, write_file_no_overwrite.
 - Source files scanned: 1199
-- Source content digest: `sha256:eba30fae038936a15b73bb073435127c84c0c699f9a9770d4a9ea955b2ccb2ce`
+- Source content digest: `sha256:55313783eb19db320f60e2364060212d3ff8745883f41a562caf8d8a6b4a6d89`
 
 Exclusions and attribution rules:
 
@@ -79,21 +79,21 @@ Follow-on owners:
 | `wsi1:86f1fee42840f73c7a55b5e7` | `crates/cargo-allow/src/artifact_emit.rs:430` | `emit_artifact_set` | `fs_write` | DeferredWithNamedLimitation | core/report | #3720 |
 | `wsi1:521128dc7b29edc6a8d5f305` | `crates/cargo-allow/src/check.rs:123` | `cmd_check_with_persistent_cache` | `remove_file` | DeferredWithNamedLimitation | core/output | #3720 |
 | `wsi1:61646753ceff5024f17bbccd` | `crates/cargo-allow/src/check.rs:171` | `cmd_check_with_persistent_cache` | `remove_file` | DeferredWithNamedLimitation | core/output | #3720 |
-| `wsi1:8ebca5443157ec1f636b2da4` | `crates/cargo-allow/src/check.rs:434` | `cmd_check_source_tree` | `wrapper_write_file` | DeferredWithNamedLimitation | core/output | #3720 |
-| `wsi1:fb284d962930df4dea552764` | `crates/cargo-allow/src/check.rs:762` | `cmd_check_staged_source_tree` | `wrapper_write_file` | DeferredWithNamedLimitation | core/output | #3720 |
-| `wsi1:2305454ad9fca13255370863` | `crates/cargo-allow/src/check.rs:809` | `write_check_error_receipt` | `wrapper_write_file` | DeferredWithNamedLimitation | core/output | #3720 |
+| `wsi1:8ebca5443157ec1f636b2da4` | `crates/cargo-allow/src/check.rs:442` | `cmd_check_source_tree` | `wrapper_write_file` | DeferredWithNamedLimitation | core/output | #3720 |
+| `wsi1:fb284d962930df4dea552764` | `crates/cargo-allow/src/check.rs:770` | `cmd_check_staged_source_tree` | `wrapper_write_file` | DeferredWithNamedLimitation | core/output | #3720 |
+| `wsi1:2305454ad9fca13255370863` | `crates/cargo-allow/src/check.rs:824` | `write_check_error_receipt` | `wrapper_write_file` | DeferredWithNamedLimitation | core/output | #3720 |
 | `wsi1:edf0a664e68f0428323d271a` | `crates/cargo-allow/src/cli/candidate_preparation_command.rs:156` | `cmd_prep_candidate_apply_with_root` | `wrapper_write_file` | DeferredWithNamedLimitation | core/candidate | #3720 |
-| `wsi1:5260bafed26ffb1cc5268e0c` | `crates/cargo-allow/src/cli/candidate_preparation_command.rs:175` | `cmd_prep_candidate_apply_with_root` | `wrapper_write_file` | DeferredWithNamedLimitation | core/candidate | #3720 |
-| `wsi1:f5726f7e098be978025dc1e3` | `crates/cargo-allow/src/cli/candidate_preparation_command.rs:1810` | `apply_candidate_plan` | `wrapper_write_file` | DeferredWithNamedLimitation | core/candidate | #3721 |
-| `wsi1:6f37a4a3a408e7665b28b86a` | `crates/cargo-allow/src/cli/candidate_preparation_command.rs:1917` | `apply_candidate_plan` | `wrapper_write_file_create_new_atomic` | DeferredWithNamedLimitation | core/candidate | #3721 |
-| `wsi1:83c05f599a11b5f05554e840` | `crates/cargo-allow/src/cli/candidate_preparation_command.rs:1919` | `apply_candidate_plan` | `wrapper_write_file` | DeferredWithNamedLimitation | core/candidate | #3721 |
-| `wsi1:e460e0b751bd4bd4daed26b2` | `crates/cargo-allow/src/cli/candidate_preparation_command.rs:2016` | `apply_candidate_plan` | `remove_file` | DeferredWithNamedLimitation | core/candidate | #3721 |
-| `wsi1:ac46d5fbeb6bad76a2ee3f57` | `crates/cargo-allow/src/cli/candidate_preparation_command.rs:2023` | `apply_candidate_plan` | `wrapper_write_file` | DeferredWithNamedLimitation | core/candidate | #3721 |
+| `wsi1:5260bafed26ffb1cc5268e0c` | `crates/cargo-allow/src/cli/candidate_preparation_command.rs:178` | `cmd_prep_candidate_apply_with_root` | `wrapper_write_file` | DeferredWithNamedLimitation | core/candidate | #3720 |
+| `wsi1:f5726f7e098be978025dc1e3` | `crates/cargo-allow/src/cli/candidate_preparation_command.rs:1813` | `apply_candidate_plan` | `wrapper_write_file` | DeferredWithNamedLimitation | core/candidate | #3721 |
+| `wsi1:6f37a4a3a408e7665b28b86a` | `crates/cargo-allow/src/cli/candidate_preparation_command.rs:1920` | `apply_candidate_plan` | `wrapper_write_file_create_new_atomic` | DeferredWithNamedLimitation | core/candidate | #3721 |
+| `wsi1:83c05f599a11b5f05554e840` | `crates/cargo-allow/src/cli/candidate_preparation_command.rs:1922` | `apply_candidate_plan` | `wrapper_write_file` | DeferredWithNamedLimitation | core/candidate | #3721 |
+| `wsi1:e460e0b751bd4bd4daed26b2` | `crates/cargo-allow/src/cli/candidate_preparation_command.rs:2019` | `apply_candidate_plan` | `remove_file` | DeferredWithNamedLimitation | core/candidate | #3721 |
+| `wsi1:ac46d5fbeb6bad76a2ee3f57` | `crates/cargo-allow/src/cli/candidate_preparation_command.rs:2026` | `apply_candidate_plan` | `wrapper_write_file` | DeferredWithNamedLimitation | core/candidate | #3721 |
 | `wsi1:80d7a5d6f8eef2b5897d736c` | `crates/cargo-allow/src/cli/core_command_migration_command.rs:48` | `cmd_command_migration_evidence` | `open_options` | ContainedNoOverwriteTarget | core/migration-evidence | - |
 | `wsi1:bea6af9ac68ab3f768c0e6ba` | `crates/cargo-allow/src/cli/dependency_graph_delta_command.rs:141` | `cmd_dependency_graph_delta` | `fs_write` | DeferredWithNamedLimitation | core/dependency-graph | #3720 |
 | `wsi1:854771a67affff3851854714` | `crates/cargo-allow/src/cli/dependency_graph_evidence_command.rs:121` | `cmd_dependency_graph_evidence` | `fs_write` | DeferredWithNamedLimitation | core/dependency-graph | #3720 |
-| `wsi1:fed7140404f97085c036654d` | `crates/cargo-allow/src/cli/release_authorization_command.rs:176` | `write_text` | `create_dir_all` | DeferredWithNamedLimitation | release/authorization | #3720 |
-| `wsi1:93878335fc7d49e8b11ae73d` | `crates/cargo-allow/src/cli/release_authorization_command.rs:183` | `write_text` | `fs_write` | DeferredWithNamedLimitation | release/authorization | #3720 |
+| `wsi1:fed7140404f97085c036654d` | `crates/cargo-allow/src/cli/release_authorization_command.rs:179` | `write_text` | `create_dir_all` | DeferredWithNamedLimitation | release/authorization | #3720 |
+| `wsi1:93878335fc7d49e8b11ae73d` | `crates/cargo-allow/src/cli/release_authorization_command.rs:186` | `write_text` | `fs_write` | DeferredWithNamedLimitation | release/authorization | #3720 |
 | `wsi1:7812d316e8ebe7321dbc995f` | `crates/cargo-allow/src/cli/release_freeze_command.rs:1982` | `write_outputs` | `create_dir_all` | DeferredWithNamedLimitation | release/freeze | #3720 |
 | `wsi1:bd443bb0fb63876dbab652ce` | `crates/cargo-allow/src/cli/release_freeze_command.rs:1984` | `write_outputs` | `fs_write` | DeferredWithNamedLimitation | release/freeze | #3720 |
 | `wsi1:c691d60ad95adbd78035b373` | `crates/cargo-allow/src/cli/release_freeze_command.rs:1988` | `write_outputs` | `fs_write` | DeferredWithNamedLimitation | release/freeze | #3720 |
@@ -111,14 +111,14 @@ Follow-on owners:
 | `wsi1:fe0abf848e9904dc3de08af4` | `crates/cargo-allow/src/cli/release_manifest_command.rs:929` | `emit_result_receipt` | `fs_write` | DeferredWithNamedLimitation | release/manifest | #3720 |
 | `wsi1:23fb907d82b17eb2620f22f0` | `crates/cargo-allow/src/cli/release_manifest_command.rs:938` | `emit_result_receipt` | `open_options` | DeferredWithNamedLimitation | release/manifest | #3720 |
 | `wsi1:76d0f9fd79ad80ac5e685040` | `crates/cargo-allow/src/command_support.rs:120` | `emit_text` | `wrapper_write_file` | DeferredWithNamedLimitation | core/output | #3720 |
-| `wsi1:4cc75268141b19d4545ebe8a` | `crates/cargo-allow/src/command_support.rs:194` | `emit_stderr_text` | `wrapper_write_file` | DeferredWithNamedLimitation | core/output | #3720 |
+| `wsi1:4cc75268141b19d4545ebe8a` | `crates/cargo-allow/src/command_support.rs:210` | `emit_stderr_text` | `wrapper_write_file` | DeferredWithNamedLimitation | core/output | #3720 |
 | `wsi1:28e1a9d5572ba8a0f51e877b` | `crates/cargo-allow/src/core_command_migration_readback.rs:212` | `open_regular` | `open_options` | ReadOnlyInput | core/migration-evidence | - |
 | `wsi1:b48f6603e0673e3bb8e23700` | `crates/cargo-allow/src/core_command_router.rs:297` | `write_summary_artifact_with_config` | `wrapper_apply_single_target_with_target` | HeldMutationTarget | core/output | - |
-| `wsi1:07c59de9b9b73d88507645eb` | `crates/cargo-allow/src/diff.rs:475` | `cmd_diff` | `wrapper_write_file` | DeferredWithNamedLimitation | core/output | #3720 |
-| `wsi1:34c2319304cf3765c6777741` | `crates/cargo-allow/src/diff.rs:1190` | `write_change_note_template` | `create_dir_all` | DeferredWithNamedLimitation | core/diff | #3720 |
-| `wsi1:01924568c9d45a0635ba39b8` | `crates/cargo-allow/src/diff.rs:1226` | `write_change_note_template` | `fs_write` | DeferredWithNamedLimitation | core/diff | #3720 |
-| `wsi1:80a3e05f213d5f4da8918645` | `crates/cargo-allow/src/diff.rs:1235` | `write_change_note_template` | `rename` | DeferredWithNamedLimitation | core/diff | #3720 |
-| `wsi1:37942e82048815b81c74498f` | `crates/cargo-allow/src/diff.rs:1236` | `write_change_note_template` | `remove_file` | DeferredWithNamedLimitation | core/diff | #3720 |
+| `wsi1:07c59de9b9b73d88507645eb` | `crates/cargo-allow/src/diff.rs:478` | `cmd_diff` | `wrapper_write_file` | DeferredWithNamedLimitation | core/output | #3720 |
+| `wsi1:34c2319304cf3765c6777741` | `crates/cargo-allow/src/diff.rs:1193` | `write_change_note_template` | `create_dir_all` | DeferredWithNamedLimitation | core/diff | #3720 |
+| `wsi1:01924568c9d45a0635ba39b8` | `crates/cargo-allow/src/diff.rs:1229` | `write_change_note_template` | `fs_write` | DeferredWithNamedLimitation | core/diff | #3720 |
+| `wsi1:80a3e05f213d5f4da8918645` | `crates/cargo-allow/src/diff.rs:1238` | `write_change_note_template` | `rename` | DeferredWithNamedLimitation | core/diff | #3720 |
+| `wsi1:37942e82048815b81c74498f` | `crates/cargo-allow/src/diff.rs:1239` | `write_change_note_template` | `remove_file` | DeferredWithNamedLimitation | core/diff | #3720 |
 | `wsi1:ff34b8bf444991eedc2ab2c1` | `crates/cargo-allow/src/extraction_repo_edit_runtime.rs:43` | `run_repo_edit_parity` | `remove_dir_all` | DeferredWithNamedLimitation | core/extraction-parity | #3721 |
 | `wsi1:59d0a7001bb15a3b8e378df6` | `crates/cargo-allow/src/extraction_repo_edit_runtime.rs:96` | `refresh_command_case` | `create_dir_all` | DeferredWithNamedLimitation | core/extraction-parity | #3721 |
 | `wsi1:11ff224ab9f5729fd248ae6d` | `crates/cargo-allow/src/extraction_repo_edit_runtime.rs:97` | `refresh_command_case` | `create_dir_all` | DeferredWithNamedLimitation | core/extraction-parity | #3721 |
@@ -162,14 +162,14 @@ Follow-on owners:
 | `wsi1:65e6686fca178618ad0bd477` | `crates/cargo-allow/src/extraction_repo_edit_runtime.rs:720` | `no_overwrite_case` | `wrapper_write_file_no_overwrite` | DeferredWithNamedLimitation | core/extraction-parity | #3721 |
 | `wsi1:f478bcd47018f042b25c4fc9` | `crates/cargo-allow/src/extraction_repo_edit_runtime.rs:721` | `no_overwrite_case` | `wrapper_apply_single_target` | DeferredWithNamedLimitation | core/extraction-parity | #3721 |
 | `wsi1:f8f2f05e8c878492ba65bf90` | `crates/cargo-allow/src/extraction_repo_edit_runtime.rs:800` | `parity_workspace` | `create_dir` | DeferredWithNamedLimitation | core/extraction-parity | #3721 |
-| `wsi1:d66ffedcc1b9910d15ea2e6b` | `crates/cargo-allow/src/hooks.rs:827` | `apply_resolved` | `wrapper_write_file_create_new_atomic_with_permissions` | ContainedNoOverwriteTarget | core/hooks | - |
-| `wsi1:5a94621a1c1ded016d044f8d` | `crates/cargo-allow/src/hooks.rs:959` | `remove_resolved` | `remove_file` | DeferredWithNamedLimitation | core/hooks | #3721 |
-| `wsi1:ed769e6822c7d40a4522af6f` | `crates/cargo-allow/src/hooks.rs:992` | `remove_resolved` | `wrapper_write_file` | DeferredWithNamedLimitation | core/hooks | #3721 |
-| `wsi1:415f88e140206b2390fbbbd5` | `crates/cargo-allow/src/hooks.rs:1016` | `remove_resolved` | `remove_file` | DeferredWithNamedLimitation | core/hooks | #3721 |
-| `wsi1:a5cc4c70c0a102ccead18b00` | `crates/cargo-allow/src/hooks.rs:1478` | `write_json_receipt` | `wrapper_write_file` | DeferredWithNamedLimitation | core/output | #3720 |
-| `wsi1:568bdfe0cdd48efd35de5c12` | `crates/cargo-allow/src/init.rs:135` | `cmd_init` | `wrapper_apply_single_target_with_target` | HeldMutationTarget | core/policy | - |
+| `wsi1:d66ffedcc1b9910d15ea2e6b` | `crates/cargo-allow/src/hooks.rs:830` | `apply_resolved` | `wrapper_write_file_create_new_atomic_with_permissions` | ContainedNoOverwriteTarget | core/hooks | - |
+| `wsi1:5a94621a1c1ded016d044f8d` | `crates/cargo-allow/src/hooks.rs:968` | `remove_resolved` | `remove_file` | DeferredWithNamedLimitation | core/hooks | #3721 |
+| `wsi1:ed769e6822c7d40a4522af6f` | `crates/cargo-allow/src/hooks.rs:1004` | `remove_resolved` | `wrapper_write_file` | DeferredWithNamedLimitation | core/hooks | #3721 |
+| `wsi1:415f88e140206b2390fbbbd5` | `crates/cargo-allow/src/hooks.rs:1031` | `remove_resolved` | `remove_file` | DeferredWithNamedLimitation | core/hooks | #3721 |
+| `wsi1:a5cc4c70c0a102ccead18b00` | `crates/cargo-allow/src/hooks.rs:1496` | `write_json_receipt` | `wrapper_write_file` | DeferredWithNamedLimitation | core/output | #3720 |
+| `wsi1:568bdfe0cdd48efd35de5c12` | `crates/cargo-allow/src/init.rs:139` | `cmd_init` | `wrapper_apply_single_target_with_target` | HeldMutationTarget | core/policy | - |
 | `wsi1:09d643cdbe52cea9b734f7f8` | `crates/cargo-allow/src/migrate.rs:144` | `cmd_migrate` | `wrapper_apply_single_target_with_target` | HeldMutationTarget | core/policy | - |
-| `wsi1:209079baa533fd04ec9c5680` | `crates/cargo-allow/src/migrate.rs:272` | `write_external_migrate_output_with_hook` | `wrapper_write_file_no_overwrite` | ExplicitExternalLegacyBoundary | core/migrate | - |
+| `wsi1:209079baa533fd04ec9c5680` | `crates/cargo-allow/src/migrate.rs:273` | `write_external_migrate_output_with_hook` | `wrapper_write_file_no_overwrite` | ExplicitExternalLegacyBoundary | core/migrate | - |
 | `wsi1:3ead66386bebb3e0800be5a8` | `crates/cargo-allow/src/mutation_apply.rs:18` | `apply_target` | `wrapper_apply_single_target` | HeldMutationTarget | core/policy | - |
 | `wsi1:408106cc87d3d15373e908df` | `crates/cargo-allow/src/propose.rs:361` | `cmd_propose` | `wrapper_apply_single_target` | HeldMutationTarget | core/policy | - |
 | `wsi1:4e848268feec47ac6c163abe` | `crates/cargo-allow/src/prune.rs:209` | `cmd_prune` | `wrapper_apply_single_target_with_target_and_expected_digest` | HeldMutationTarget | core/policy | - |
@@ -177,9 +177,9 @@ Follow-on owners:
 | `wsi1:c64fb675db83514ee78de3f3` | `crates/cargo-allow/src/spec_precommit.rs:239` | `emit_identity` | `wrapper_write_file` | DeferredWithNamedLimitation | core/spec-precommit | #3720 |
 | `wsi1:a54a09b5dc9fbc407f46a56a` | `crates/cargo-allow/src/spec_precommit.rs:281` | `emit_report` | `wrapper_write_file` | DeferredWithNamedLimitation | core/spec-precommit | #3720 |
 | `wsi1:3436863799db32aefd5f43b5` | `crates/cargo-allow/src/spec_system_commands.rs:50` | `cmd_spec_system` | `wrapper_write_file` | DeferredWithNamedLimitation | core/spec-system | #3720 |
-| `wsi1:7021c1f8d83808008cbe3b29` | `crates/cargo-allow/src/spec_system_commands.rs:195` | `cmd_spec_system_init` | `create_dir_all` | DeferredWithNamedLimitation | core/spec-system | #3721 |
-| `wsi1:1cfc906fbfa2a0bfdaa79c99` | `crates/cargo-allow/src/spec_system_commands.rs:208` | `cmd_spec_system_init` | `wrapper_apply_single_target_with_target` | HeldMutationTarget | core/spec-system | - |
-| `wsi1:b17ac5dd240cd434a858fa96` | `crates/cargo-allow/src/spec_system_commands.rs:231` | `cmd_spec_system_init` | `fs_write` | DeferredWithNamedLimitation | core/spec-system | #3721 |
+| `wsi1:7021c1f8d83808008cbe3b29` | `crates/cargo-allow/src/spec_system_commands.rs:198` | `cmd_spec_system_init` | `create_dir_all` | DeferredWithNamedLimitation | core/spec-system | #3721 |
+| `wsi1:1cfc906fbfa2a0bfdaa79c99` | `crates/cargo-allow/src/spec_system_commands.rs:211` | `cmd_spec_system_init` | `wrapper_apply_single_target_with_target` | HeldMutationTarget | core/spec-system | - |
+| `wsi1:b17ac5dd240cd434a858fa96` | `crates/cargo-allow/src/spec_system_commands.rs:234` | `cmd_spec_system_init` | `fs_write` | DeferredWithNamedLimitation | core/spec-system | #3721 |
 | `wsi1:c6c683a1d729a0e498d1531d` | `crates/cargo-allow/src/support_bundle.rs:112` | `write_support_bundle` | `wrapper_write_file` | DeferredWithNamedLimitation | core/doctor | #3720 |
 | `wsi1:948a0137abefc18b5399269f` | `crates/cargo-allow/src/why.rs:302` | `cmd_why` | `wrapper_write_file_no_overwrite` | DeferredWithNamedLimitation | core/why | #3720 |
 | `wsi1:d2a60c623ea8f60466f06a82` | `crates/effortless-repo-edit/src/atomic_write.rs:16` | `write_file` | `create_dir_all` | DeferredWithNamedLimitation | core/repo-edit | #3721 |
