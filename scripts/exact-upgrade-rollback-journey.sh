@@ -102,8 +102,9 @@ PY
 else
   CARGO_HOME="${WORK_DIR}/old-cargo-home" cargo install cargo-allow --version 0.1.11 --locked --root "${old_root}" --quiet
 fi
-# MSYS stat aliases the .exe name, so probe the .exe first after install.
-if [[ -f "${old_bin}.exe" ]]; then
+# MSYS stat aliases the .exe name; probe the .exe first only for the default
+# installed path. An explicit OLD_BIN keeps the exact validated caller file.
+if [[ -z "${OLD_BIN:-}" && -f "${old_bin}.exe" ]]; then
   old_bin="${old_bin}.exe"
 fi
 [[ -f "${old_bin}" ]] || fail "exact 0.1.11 binary was not installed"
@@ -271,10 +272,53 @@ def extract_changed_ids(report: dict, label: str) -> set[str]:
     return set(raw_ids)
 
 
+def compatible_surface_projection(data: dict, keys: tuple[str, ...], label: str) -> dict:
+    projection = {}
+    for key in keys:
+        if key not in data:
+            fail(f"{label} missing required JSON field {key!r}")
+        projection[key] = data[key]
+    return projection
+
+
+def compare_compatible_projection(label: str, expected: object, actual: object) -> None:
+    """Compare semantic fields shared by old and candidate outputs.
+
+    Version-additive object fields are ignored, but every shared scalar, list
+    length, and list element must agree. This makes the ReadWithCompatibleProjection
+    claim observable instead of accepting an empty object or a passed status alone.
+    """
+    if isinstance(expected, dict) and isinstance(actual, dict):
+        for key in sorted(set(expected) & set(actual)):
+            compare_compatible_projection(f"{label}.{key}", expected[key], actual[key])
+        return
+    if isinstance(expected, list) and isinstance(actual, list):
+        if len(expected) != len(actual):
+            fail(f"{label}: list length differs ({len(expected)} vs {len(actual)})")
+        for index, (left, right) in enumerate(zip(expected, actual)):
+            compare_compatible_projection(f"{label}[{index}]", left, right)
+        return
+    if expected != actual:
+        fail(f"{label}: value differs ({expected!r} vs {actual!r})")
+
+
 work_dir = Path(os.environ["WORK_DIR"]).resolve()
 package_receipt_path = Path(os.environ["PACKAGE_RECEIPT"]).resolve()
 fixture_path = Path(os.environ["FIXTURE"]).resolve()
-receipt_path = Path(os.environ["RECEIPT"]).resolve()
+receipt_input = Path(os.environ["RECEIPT"])
+if receipt_input.is_symlink():
+    fail("receipt path must not be a symlink")
+receipt_parent = receipt_input.parent
+if receipt_parent.is_symlink():
+    fail("receipt parent must not be a symlink")
+resolved_receipt_parent = receipt_parent.resolve(strict=True)
+try:
+    resolved_receipt_parent.relative_to(work_dir)
+except ValueError as error:
+    raise SystemExit(f"receipt path must stay inside owned work dir {work_dir}") from error
+receipt_path = resolved_receipt_parent / receipt_input.name
+if receipt_path.exists() and not receipt_path.is_file():
+    fail("receipt destination must be a regular file")
 old_bin = Path(os.environ["OLD_BIN"]).resolve()
 candidate_bin = Path(os.environ["CANDIDATE_BIN"]).resolve()
 checkout_root = Path(os.environ["CHECKOUT_ROOT"]).resolve()
@@ -334,7 +378,10 @@ write_lf(repo / "target/cargo-allow/unrelated-user.txt", "unrelated-output-root-
 base_commit = init_git_repo(repo, env)
 
 preimage_dir = work_dir / "preimages"
-preimage_dir.mkdir(parents=True, exist_ok=True)
+if preimage_dir.is_symlink():
+    fail("preimage directory must not be a symlink")
+rmtree_force(preimage_dir)
+preimage_dir.mkdir(parents=True)
 preimage_policy = preimage_dir / "policy.allow.toml"
 preimage_policy.write_bytes((repo / "policy/allow.toml").read_bytes())
 
@@ -368,7 +415,12 @@ def run_readonly_suite(binary: Path, leg: str, label: str) -> dict:
     steps.append({"leg": leg, "id": f"{label}:doctor", "exit_code": p_doc.returncode})
 
     p_aud = run_cmd([str(binary), "audit", "--root", str(repo), "--config", str(stateful_policy), "--format", "json"], repo, env)
-    parse_json_output(p_aud, f"{label}:audit")
+    aud = parse_json_output(p_aud, f"{label}:audit")
+    audit_projection = compatible_surface_projection(
+        aud, ("status", "failed", "summary", "findings"), f"{label}:audit"
+    )
+    if not audit_projection["findings"]:
+        fail(f"{label}:audit returned no findings for the stateful fixture")
     steps.append({"leg": leg, "id": f"{label}:audit", "exit_code": p_aud.returncode})
 
     p_chk = run_cmd([str(binary), "check", "--root", str(repo), "--config", str(stateful_policy), "--mode", "no-new", "--format", "json"], repo, env)
@@ -390,18 +442,31 @@ def run_readonly_suite(binary: Path, leg: str, label: str) -> dict:
     steps.append({"leg": leg, "id": f"{label}:explain", "exit_code": p_exp.returncode})
 
     p_wrk = run_cmd([str(binary), "worklist", "--root", str(repo), "--config", str(stateful_policy), "--format", "json"], repo, env)
-    parse_json_output(p_wrk, f"{label}:worklist")
+    wrk = parse_json_output(p_wrk, f"{label}:worklist")
+    worklist_projection = compatible_surface_projection(
+        wrk, ("summary", "work_items"), f"{label}:worklist"
+    )
+    if not worklist_projection["work_items"]:
+        fail(f"{label}:worklist returned no work_items for the stateful fixture")
     steps.append({"leg": leg, "id": f"{label}:worklist", "exit_code": p_wrk.returncode})
 
     p_dif = run_cmd([str(binary), "diff", "--root", str(repo), "--config", str(stateful_policy), "--base", base_commit, "--format", "json"], repo, env)
     dif = parse_json_output(p_dif, f"{label}:diff")
     if dif.get("status") != "passed":
         fail(f"{label}:diff expected passed, got {dif.get('status')!r}")
+    diff_projection = compatible_surface_projection(
+        dif, ("status", "diff"), f"{label}:diff"
+    )
     steps.append({"leg": leg, "id": f"{label}:diff", "exit_code": p_dif.returncode})
 
     if sha256_file(clean_policy) != before_clean_sha or sha256_file(stateful_policy) != before_stateful_sha:
         fail(f"{label}: read-only command unexpectedly mutated policy/allow.toml")
 
+    snap["projections"] = {
+        "audit": audit_projection,
+        "worklist": worklist_projection,
+        "diff": diff_projection,
+    }
     return snap
 
 
@@ -426,6 +491,12 @@ if candidate_snap["location_drift_ids"] != from_snap["location_drift_ids"]:
     fail(f"0.2.0 location_drift drifted: {candidate_snap['location_drift_ids']}")
 if candidate_snap["stale_ids"] != from_snap["stale_ids"]:
     fail(f"0.2.0 stale detection drifted: {candidate_snap['stale_ids']}")
+for surface in ("audit", "worklist", "diff"):
+    compare_compatible_projection(
+        f"candidate:{surface}",
+        from_snap["projections"][surface],
+        candidate_snap["projections"][surface],
+    )
 post_readonly_policy_sha = sha256_file(repo / "policy/allow.toml")
 
 # Negative control: shallow / missing-base diff must fail closed without mutating policy.
@@ -494,8 +565,8 @@ if ref_prev_json.get("schema_id") != "cargo-allow.refresh.v1":
 if (ref_prev_json.get("mode") or {}).get("write_requested") is not False:
     fail("refresh --dry-run did not report mode.write_requested=false")
 ref_prev_ids = extract_changed_ids(ref_prev_json, "refresh --dry-run")
-if "allow-0003" not in ref_prev_ids:
-    fail(f"refresh preview missing allow-0003: {sorted(ref_prev_ids)}")
+if ref_prev_ids != {"allow-0003"}:
+    fail(f"refresh preview must name exactly allow-0003: {sorted(ref_prev_ids)}")
 
 p_ref_write = run_cmd(
     [
@@ -518,6 +589,8 @@ p_ref_write = run_cmd(
 )
 steps.append({"leg": "candidate", "id": "candidate-0.2.0:refresh-write", "exit_code": p_ref_write.returncode})
 ref_write_json = json.loads(refresh_write_path.read_text(encoding="utf-8"))
+if ref_write_json.get("schema_id") != "cargo-allow.refresh.v1":
+    fail(f"unexpected refresh write schema_id: {ref_write_json.get('schema_id')!r}")
 ref_write_ids = extract_changed_ids(ref_write_json, "refresh --write")
 if (ref_write_json.get("mutation_receipt") or {}).get("result") != "written":
     fail(f"refresh --write did not report written: {ref_write_json.get('mutation_receipt')!r}")
@@ -563,8 +636,8 @@ if prn_prev_json.get("schema_id") != "cargo-allow.prune.v1":
 if (prn_prev_json.get("mode") or {}).get("write_requested") is not False:
     fail("prune --dry-run did not report mode.write_requested=false")
 prn_prev_ids = extract_changed_ids(prn_prev_json, "prune --dry-run")
-if "allow-0004" not in prn_prev_ids:
-    fail(f"prune preview missing allow-0004: {sorted(prn_prev_ids)}")
+if prn_prev_ids != {"allow-0004"}:
+    fail(f"prune preview must name exactly allow-0004: {sorted(prn_prev_ids)}")
 
 p_prn_write = run_cmd(
     [
@@ -586,6 +659,8 @@ p_prn_write = run_cmd(
 )
 steps.append({"leg": "candidate", "id": "candidate-0.2.0:prune-write", "exit_code": p_prn_write.returncode})
 prn_write_json = json.loads(prune_write_path.read_text(encoding="utf-8"))
+if prn_write_json.get("schema_id") != "cargo-allow.prune.v1":
+    fail(f"unexpected prune write schema_id: {prn_write_json.get('schema_id')!r}")
 prn_write_ids = extract_changed_ids(prn_write_json, "prune --write")
 if (prn_write_json.get("mutation_receipt") or {}).get("result") != "written":
     fail(f"prune --write did not report written: {prn_write_json.get('mutation_receipt')!r}")
@@ -727,9 +802,24 @@ p_stale_add = run_cmd(
     expect_ok=False,
 )
 steps.append({"leg": "candidate", "id": "candidate-0.2.0:why-plan-stale-reject", "exit_code": p_stale_add.returncode})
-if "add --from-plan rejected:" not in p_stale_add.stderr or "(policy unchanged)" not in p_stale_add.stderr:
+if (
+    "add --from-plan rejected:" not in p_stale_add.stderr
+    or "(policy unchanged)" not in p_stale_add.stderr
+    or not any(
+        fragment in p_stale_add.stderr
+        for fragment in (
+            "source file changed since the plan was generated",
+            "finding location changed since the plan was generated",
+            "finding kind or family changed since the plan was generated",
+            "finding path changed since the plan was generated",
+            "finding identity changed since the plan was generated",
+            "source inventory changed since the plan was generated",
+            "selector changed since the plan was generated",
+        )
+    )
+):
     fail(
-        f"stale add --from-plan did not emit expected rejection diagnostic on stderr:\n{p_stale_add.stderr}"
+        f"stale add --from-plan did not emit a stale-binding rejection diagnostic on stderr:\n{p_stale_add.stderr}"
     )
 stale_plan_policy_unchanged = sha256_file(repo / "policy/allow.toml") == policy_before_stale_plan
 if not stale_plan_policy_unchanged:
@@ -848,6 +938,12 @@ semantic_parity_restored = (
 )
 if not semantic_parity_restored:
     fail(f"post-rollback 0.1.11 semantic state drifted: {rollback_snap} vs {from_snap}")
+for surface in ("audit", "worklist", "diff"):
+    compare_compatible_projection(
+        f"rollback:{surface}",
+        from_snap["projections"][surface],
+        rollback_snap["projections"][surface],
+    )
 
 receipt = {
     "schema_version": 1,
@@ -1101,8 +1197,19 @@ receipt = {
     ],
 }
 
-receipt_path.write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
+receipt_staging = receipt_path.with_name(receipt_path.name + ".staged")
+if receipt_staging.is_symlink():
+    fail("receipt staging path must not be a symlink")
+if receipt_staging.exists():
+    if not receipt_staging.is_file():
+        fail("receipt staging destination must be a regular file")
+    receipt_staging.unlink()
+receipt_staging.write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
 PY
 
-python3 "${ROOT}/scripts/validate-upgrade-rollback-journey.py" --receipt "${RECEIPT}" --schema "${SCHEMA}" --fixture "${FIXTURE}"
+python3 "${ROOT}/scripts/validate-upgrade-rollback-journey.py" --receipt "${RECEIPT}.staged" --schema "${SCHEMA}" --fixture "${FIXTURE}" || {
+  rm -f "${RECEIPT}.staged"
+  fail "receipt validation failed; Passed receipt was not published"
+}
+mv -f "${RECEIPT}.staged" "${RECEIPT}"
 printf 'exact-upgrade-rollback: passed; receipt: %s\n' "${RECEIPT}"

@@ -64,6 +64,55 @@ REQUIRED_SURFACE_DISPOSITIONS = {
     "shallow_missing_base_diff",
 }
 
+REQUIRED_SURFACE_EVIDENCE = {
+    "policy/allow.toml": {
+        "old-0.1.11:check",
+        "candidate-0.2.0:check",
+        "rollback-0.1.11:check",
+    },
+    "doctor": {
+        "old-0.1.11:doctor",
+        "candidate-0.2.0:doctor",
+        "rollback-0.1.11:doctor",
+    },
+    "audit": {
+        "old-0.1.11:audit",
+        "candidate-0.2.0:audit",
+        "rollback-0.1.11:audit",
+    },
+    "check": {
+        "old-0.1.11:check",
+        "candidate-0.2.0:check",
+        "candidate-0.2.0:post-mutation-check",
+        "rollback-0.1.11:check",
+    },
+    "list": {
+        "old-0.1.11:list",
+        "candidate-0.2.0:list",
+        "rollback-0.1.11:list",
+    },
+    "explain": {
+        "old-0.1.11:explain",
+        "candidate-0.2.0:explain",
+        "rollback-0.1.11:explain",
+    },
+    "worklist": {
+        "old-0.1.11:worklist",
+        "candidate-0.2.0:worklist",
+        "rollback-0.1.11:worklist",
+    },
+    "diff": {
+        "old-0.1.11:diff",
+        "candidate-0.2.0:diff",
+        "rollback-0.1.11:diff",
+    },
+    "shallow_missing_base_diff": {"candidate-0.2.0:diff-missing-base"},
+    "refresh": {"candidate-0.2.0:refresh-preview", "candidate-0.2.0:refresh-write"},
+    "prune": {"candidate-0.2.0:prune-preview", "candidate-0.2.0:prune-write"},
+    "migrate": {"candidate-0.2.0:migrate"},
+    "why_add_from_plan_stale_input": {"candidate-0.2.0:why-plan-stale-reject"},
+}
+
 VALID_DISPOSITIONS = {
     "ReadUnchanged",
     "ReadWithCompatibleProjection",
@@ -478,6 +527,13 @@ def validate_receipt(receipt: dict[str, Any], schema: dict[str, Any], fixture_pa
         for step_id in row["evidence_step_ids"]:
             if step_id not in all_step_ids:
                 fail(f"surface {surface!r} cites unknown evidence step {step_id!r}")
+        required_evidence = REQUIRED_SURFACE_EVIDENCE.get(surface, set())
+        missing_evidence = sorted(required_evidence - set(row["evidence_step_ids"]))
+        if missing_evidence:
+            fail(
+                f"surface {surface!r} must cite the steps that exercise it; missing "
+                f"{missing_evidence}"
+            )
         seen_surfaces[surface] = row
 
     missing_surfaces = sorted(REQUIRED_SURFACE_DISPOSITIONS - set(seen_surfaces))
@@ -570,6 +626,8 @@ def validate_receipt(receipt: dict[str, Any], schema: dict[str, Any], fixture_pa
         fail("rollback removed_owned_files must exactly match owned_write_set.created_owned_files")
     if set(rollback["removed_owned_files"]) & set(rollback["preserved_unrelated_files"]):
         fail("rollback removed_owned_files overlaps preserved_unrelated_files")
+    if set(rollback["restored_modified_files"]) & set(rollback["preserved_unrelated_files"]):
+        fail("rollback restored_modified_files overlaps preserved_unrelated_files")
     if not control_paths <= set(rollback["preserved_unrelated_files"]):
         fail("rollback preserved_unrelated_files missing fixture unrelated controls")
 

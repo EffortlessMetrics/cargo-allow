@@ -274,6 +274,14 @@ class UpgradeRollbackValidatorTests(unittest.TestCase):
             without_cache["rollback"]["removed_owned_files"].remove(rel)
         VALIDATOR.validate_receipt(without_cache, self.schema, FIXTURE_PATH)
 
+    def test_clean_fixture_nonempty_allow_ids_hit_clean_guard_specifically(self):
+        forged = copy.deepcopy(self.base)
+        forged["fixtures"][0]["pre_upgrade_allow_ids"] = ["allow-0001"]
+        forged["fixtures"][0]["post_rollback_allow_ids"] = ["allow-0001"]
+        with self.assertRaises(SystemExit) as context:
+            VALIDATOR.validate_receipt(forged, self.schema, FIXTURE_PATH)
+        self.assertIn("clean fixture must carry no", str(context.exception))
+
     def test_rejects_version_and_binary_identity_forgeries(self):
         cases = {
             "candidate_rc_suffix_rejected": lambda r: r["candidate"].__setitem__("version", "cargo-allow 0.2.0-rc.1"),
@@ -328,6 +336,9 @@ class UpgradeRollbackValidatorTests(unittest.TestCase):
             "unknown_evidence_step_ref": lambda r: r["surface_dispositions"][0]["evidence_step_ids"].append(
                 "candidate-0.2.0:invented-step"
             ),
+            "surface_missing_required_evidence": lambda r: next(
+                row for row in r["surface_dispositions"] if row["surface"] == "refresh"
+            ).__setitem__("evidence_step_ids", ["old-0.1.11:list"]),
         }
         for label, mutate in cases.items():
             with self.subTest(label=label):
@@ -390,6 +401,9 @@ class UpgradeRollbackValidatorTests(unittest.TestCase):
             "rollback_duplicate_removed_owned": lambda r: r["rollback"]["removed_owned_files"].append(
                 "target/cargo-allow/cache/scan-cache.v2.bin"
             ),
+            "rollback_preserved_unrelated_contains_restored": lambda r: r["rollback"][
+                "preserved_unrelated_files"
+            ].append("policy/allow.toml"),
             "migrate_preserved_overlaps_prune_removed": lambda r: r["mutation_journey"]["migrate"]["preserved_allow_ids"].append(
                 "allow-0004"
             ),
