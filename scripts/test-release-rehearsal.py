@@ -849,6 +849,19 @@ class TestEscapedDefectCorpus(unittest.TestCase):
         self.assertEqual(status, "Mismatch")
         self.assertNotIn("escaped_defect_corpus", self.receipt)
 
+        self.receipt["workflow_graph_permissions"]["github_release_scoped"] = True
+        for label, legacy_value in (("falsified", False), ("missing", None)):
+            with self.subTest(legacy_namespace_route_retired=label):
+                permissions = self.receipt["workflow_graph_permissions"]
+                if legacy_value is None:
+                    permissions.pop("legacy_namespace_route_retired", None)
+                else:
+                    permissions["legacy_namespace_route_retired"] = legacy_value
+                status, _ = self.run_phase()
+                self.assertEqual(status, "Mismatch")
+                self.assertNotIn("escaped_defect_corpus", self.receipt)
+                permissions["legacy_namespace_route_retired"] = True
+
     def test_changed_candidate_is_not_accepted(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             candidate = Path(directory) / ("candidate.exe" if os.name == "nt" else "candidate")

@@ -1325,6 +1325,7 @@ def run_phase_escaped_defect_corpus(
         workflow.get("top_level_read_scoped") is True
         and workflow.get("top_level_write_scoped") is True
         and workflow.get("github_release_scoped") is True
+        and workflow.get("legacy_namespace_route_retired") is True
     ):
         return _corpus_failure(PHASE_MISMATCH, "attestation_permission_binding_mismatch")
     machine = receipt.get("publisher_state_machine") or {}
