@@ -58,7 +58,7 @@ The default producer invocation (`python scripts/release-rehearsal.py --commit
 HEAD`, without `--linux-worker`) does not confine itself, deliberately emits
 `Incomplete`, and leaves all seven zero-mutation flags `false`. Its receipts
 therefore remain ineligible for a Complete freeze. Even under the Linux worker
-profile below, the aggregate stays `Incomplete` (the `authorization_boundary`
+profile below, the aggregate stays non-Complete (the `authorization_boundary`
 phase is characterization-only), so no rehearsal receipt authorizes a release.
 The admission repair
 ([#4425](https://github.com/EffortlessMetrics/cargo-allow/issues/4425)) does not
@@ -111,9 +111,9 @@ The confinement and falsifier tests are skipped on hosts that lack the Linux
 worker capability, including hosted CI where unprivileged confinement is not
 available, so hosted CI alone does not exercise this proof. The rehearsal still
 checks only selected token-environment absence and records authorization
-artifact identity without reading a token, pushing a tag, uploading, or
-consuming authorization. Nothing in this section grants release
-authorization.
+artifact identity without reading a token, successfully mutating or pushing a
+tag, uploading, or consuming authorization. Nothing in this section grants
+release authorization.
 
 ### Registry admission to the final freeze
 
