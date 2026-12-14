@@ -1,0 +1,81 @@
+{
+  "schema_id": "cargo-allow.review-disposition.v1",
+  "schema_version": 1,
+  "repository": "EffortlessMetrics/cargo-allow",
+  "pr_number": 4866,
+  "base_ref": "main",
+  "base_sha": "7c30079cc45cebea572af9937263d32fec16adde",
+  "head_ref": "cli-contract-hardening",
+  "head_sha": "f41fc9ebc308dfc0195dcd02e9226e7d6af4cf6c",
+  "merge_base": "7c30079cc45cebea572af9937263d32fec16adde",
+  "reviewed_diff_digest": "sha256:v2:03aa38d27deff23bacf0873347071670f62e7772146ba7f583626da6d574b4fd",
+  "review_protocol": "review-current-head-gen1",
+  "actor_class": "same_maintainer",
+  "reviewer_identity": "Same-maintainer author-side review with two independent read-only model review passes (first on f360b4cf, re-review on 76750e5e). I authored the repair commits, so this is not independent-of-author evidence; the reviewers did not author or mutate any reviewed head.",
+  "independent_review": {
+    "proven": {
+      "reference": "Two independent read-only model reviews bound to exact pairs. Review 1 (base 7c30079c, head f360b4cf) found three non-blocking findings: seven report sites still on print!/eprint!, ACCEPTED_MODE_STRINGS not actually wired to the clap parser, and comments overstating a live CLI downgrade. Review 2 (base 7c30079c, head 76750e5e) verified those closed and found two Low residuals: add_from_plan.rs still used eprint! for its summary, and no test pinned the byte funnel's no-added-newline contract. Both residuals are repaired in 6293db3e with a pinning test. Delta verification after that repair: add_from_plan tests 19 passed, no report print!/eprint! remains in the eight summary files, both retained-receipt drift tests pass at f41fc9eb. Correlated-failure limit: both reviewers share the same model family and the author's framing; hosted CI and the repository's own gates are the non-correlated controls."
+    }
+  },
+  "claimed_verdict": "review_clean",
+  "findings": [
+    {
+      "id": "4866-funnel-completeness",
+      "severity": "advisory",
+      "owned_seam": "cargo-allow CLI output",
+      "source_path": "crates/cargo-allow/src/add_from_plan.rs",
+      "source_line": 549,
+      "repair_route": "landed in 6293db3e; the seventh summary site now uses write_bytes_to_stream like its siblings",
+      "claim_boundary": "Review 1 found seven report sites still on print!/eprint! (init summary plus human core summaries in add, propose, prune, refresh, migrate); repaired in 2b7da815. Review 2 found the eighth (add --from-plan); repaired in 6293db3e. Claim boundary holds for report and summary bodies only: diagnostic lines that explain an imminent failure still write directly, so a closed stderr can still abort a diagnostic."
+    },
+    {
+      "id": "4866-mode-list-binding",
+      "severity": "advisory",
+      "owned_seam": "check mode contract",
+      "source_path": "crates/cargo-allow/src/check_args.rs",
+      "source_line": 69,
+      "repair_route": "landed in 2b7da815; clap value parser consumes allow_match::ACCEPTED_MODE_STRINGS and check_mode_value_parser_matches_the_shared_mode_list binds clap, the constant, and workspace.default_mode",
+      "claim_boundary": "The CLI list was a third hardcoded copy before this repair, so adding a mode to one list stayed green. The binding test is assert-macro free because the occurrence caps have zero headroom."
+    },
+    {
+      "id": "4866-mode-claim-precision",
+      "severity": "advisory",
+      "owned_seam": "check mode contract",
+      "source_path": "crates/allow-match/src/mode.rs",
+      "source_line": 18,
+      "repair_route": "landed in 2b7da815; comments now describe the typed parse as defense-in-depth for callers that bypass clap and policy validation",
+      "claim_boundary": "No live CLI downgrade existed: clap rejects an unknown --mode (exit 2) and workspace.default_mode typos are InvalidConfig (exit 1). The parse guard removes a latent silent fallback for programmatic callers."
+    },
+    {
+      "id": "4866-byte-funnel-contract",
+      "severity": "advisory",
+      "owned_seam": "cargo-allow CLI output",
+      "source_path": "crates/cargo-allow/src/command_support.rs",
+      "source_line": 147,
+      "repair_route": "landed in 6293db3e; write_bytes_to_stream_writes_exactly_the_given_bytes pins the no-added-newline contract and the closed-consumer case",
+      "claim_boundary": "Without this test a future delegation to write_to_stream would silently add a blank line to every converted summary while staying green."
+    },
+    {
+      "id": "4866-receipt-default-divergence",
+      "severity": "advisory",
+      "owned_seam": "check error receipt",
+      "source_path": "crates/cargo-allow/src/check.rs",
+      "source_line": 794,
+      "repair_route": "bounded follow-up; the comment records the pre-existing divergence rather than changing receipt content in this PR",
+      "claim_boundary": "With no --mode, the error receipt records no-new even when policy workspace.default_mode drove the failing run. Identical at base; changing receipt content is a separate decision."
+    }
+  ],
+  "threads_inspected": [
+    "CodeRabbit in-progress note on f360b4cf (no actionable finding; superseded by the repairs)",
+    "gemini-code-assist summary on the initial head (no findings)",
+    "Independent review 1 packet, base 7c30079c / head f360b4cf",
+    "Independent review 2 packet, base 7c30079c / head 76750e5e"
+  ],
+  "required_ci": {
+    "owner": "Delivery owner verifies all required GitHub checks for the exact published head.",
+    "observation_ref": ""
+  },
+  "evidence_class": "current_observation",
+  "scope_claim_boundary": "pull-request:4866",
+  "reviewed_at_utc": "2026-12-14T09:30:00Z"
+}
