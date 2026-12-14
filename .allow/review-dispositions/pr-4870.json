@@ -1,0 +1,72 @@
+{
+  "schema_id": "cargo-allow.review-disposition.v1",
+  "schema_version": 1,
+  "repository": "EffortlessMetrics/cargo-allow",
+  "pr_number": 4870,
+  "base_ref": "main",
+  "base_sha": "0afc13b63a5d199693162856d1335399f13b9fb4",
+  "head_ref": "fix/4864-release-script-verification",
+  "head_sha": "58b4172bfa85c3faeb5bd37c2c1060659b057a0d",
+  "merge_base": "0afc13b63a5d199693162856d1335399f13b9fb4",
+  "reviewed_diff_digest": "sha256:v2:d2eea0032790a6b5d9fda553400c4ba944a7385d42c81dd8d8057b2c83174b34",
+  "review_protocol": "review-current-head-gen1",
+  "actor_class": "same_maintainer",
+  "reviewer_identity": "Same-maintainer author-side review aided by two independent read-only model review passes: initial exact-head review on ef62a6d2 found two blocking stale workflow-test adaptations and a line-ending diff-check issue; delta re-review on 58b4172b confirmed all blocking findings closed and the slice self-contained on current main. I authored the repair commit, so this is not independent-of-author evidence; the reviewers did not author or mutate any reviewed head.",
+  "independent_review": {
+    "proven": {
+      "reference": "Initial read-only review bound to base 0afc13b6 / head ef62a6d2 / merge-base 0afc13b6 reviewed all 23 files and found two blocking findings: scripts/test-linux-gnu-candidate.py and scripts/test-release-topology-publisher.py asserted #4864-only release.yml rewrite/CLI behavior omitted from this script slice; it also reported mixed CRLF in test-release-topology-publisher.py failing git diff --check. Repairs in 58b4172b restored main workflow assertions, removed #4864-only workflow tests and handoff verify-step assertions unsupported by current-main CLI, and normalized line endings. Delta re-review on 58b4172b confirmed both blockers closed, diff --check clean, no #4864-only expectations remain, and clean WSL/Linux suites pass: test-linux-gnu-candidate 14 tests, topology publisher default (11 dispatch scenarios) and --manifest-handoff 44 scenarios, exact-candidate package identity 8 tests, final registry observation, source-candidate smoke gate 22 tests, escaped defect corpus 7/7, registry-version shell controls, dogfood test characterization; no-new guard passed enforcing with 0 new. Correlated-failure limit: shared model family and repository instructions; hosted CI and repository gates are non-correlated controls."
+    }
+  },
+  "claimed_verdict": "review_clean",
+  "findings": [
+    {
+      "id": "4870-stale-workflow-tests",
+      "severity": "advisory",
+      "owned_seam": "release script slice workflow tests",
+      "source_path": "scripts/test-release-topology-publisher.py",
+      "source_line": 1578,
+      "repair_route": "landed in 58b4172b; restored main exercise_workflow_dispatch and test-linux-gnu-candidate assertions, removed #4864-only authorization/workflow-receipt/tree-lookup/attestation tests and handoff verify_step/manifest_sha256 blocks, retaining publisher lock/yank tests and generate-release-manifest wrapper authorization test",
+      "claim_boundary": "Closed by delta re-review on 58b4172b; the slice remains self-contained on current main without #4864's CLI/workflow/docs rewrite."
+    },
+    {
+      "id": "4870-mixed-line-endings",
+      "severity": "advisory",
+      "owned_seam": "publisher test file hygiene",
+      "source_path": "scripts/test-release-topology-publisher.py",
+      "source_line": 2037,
+      "repair_route": "landed in 58b4172b; normalized mixed CRLF lines to LF so git diff --check is clean",
+      "claim_boundary": "Closed; no behavioral change."
+    },
+    {
+      "id": "4870-gemini-curl-disable",
+      "severity": "advisory",
+      "owned_seam": "registry verification script curl flags",
+      "source_path": "scripts/verify-crate-registry-version.sh",
+      "source_line": 24,
+      "repair_route": "refuted false positive; curl 8.23.0 accepts --disable as the long form of -q, verified directly, so no change",
+      "claim_boundary": "No behavioral change; reviewer verified real curl accepts the flag."
+    },
+    {
+      "id": "4870-tomli-fallback-optional",
+      "severity": "advisory",
+      "owned_seam": "Python version compatibility in tests",
+      "source_path": "scripts/exact_candidate_package_identity.py",
+      "source_line": 6,
+      "repair_route": "bounded follow-up; tomllib is already used directly elsewhere and CI pins Python 3.12; fallback to tomli for Python<3.11 is optional and out of scope for this slice",
+      "claim_boundary": "Non-blocking test/helper compatibility note; no runtime behavior change on supported Python 3.11+."
+    }
+  ],
+  "threads_inspected": [
+    "Initial independent read-only review on ef62a6d2 (two blocking findings, minor line-ending note)",
+    "Delta independent read-only re-review on 58b4172b (no blocking findings; Linux suites and handoff pass)",
+    "Gemini Code Assist inline comments: curl --disable high comment refuted by direct curl 8.23 check; tomli fallback suggestions optional/non-blocking",
+    "CodeRabbit rate-limit notice: explicitly not counted as a clean review"
+  ],
+  "required_ci": {
+    "owner": "Delivery owner verifies terminal required checks (pregate, test, review-readiness, frozen-subject-lock) for the exact published head before merge.",
+    "observation_ref": ""
+  },
+  "evidence_class": "current_observation",
+  "scope_claim_boundary": "pull-request:4870",
+  "reviewed_at_utc": "2026-12-14T17:05:00Z"
+}
