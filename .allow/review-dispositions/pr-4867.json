@@ -6,9 +6,9 @@
   "base_ref": "main",
   "base_sha": "0afc13b63a5d199693162856d1335399f13b9fb4",
   "head_ref": "fix/3734-namespace-reconcile",
-  "head_sha": "95937449cd99fb5c5e41c4014b1d8edecbe6f307",
+  "head_sha": "ad95b31c125266539fab2bbce0eaad8698d9dec7",
   "merge_base": "0afc13b63a5d199693162856d1335399f13b9fb4",
-  "reviewed_diff_digest": "sha256:v2:8d159554fa818277d844ff26e343b3fc16dd54f7fe5933776efd96d285c8a24e",
+  "reviewed_diff_digest": "sha256:v2:1046d5a59023bff1b75091b1c107706894779c77f50018e739fcc9da68cf7305",
   "review_protocol": "review-current-head-gen1",
   "actor_class": "same_maintainer",
   "reviewer_identity": "Same-maintainer author-side review with independent read-only model reviews: exact-head review of fff3b688 found one blocking floor-receipt freshness failure and one non-blocking corpus binding gap; P2 fix 593e8e24 was verified by delta review; sanctioned receipt regeneration 95937449 and the final delta were verified. I authored the repair/rebind commits, so this is not independent-of-author evidence; reviewers did not author or mutate any reviewed head.",
@@ -45,6 +45,15 @@
       "source_line": 7,
       "repair_route": "refuted with evidence; authorization_commit is a public 40-hex Git SHA, not a credential, and review confirmed no secrets/absolute paths in the observation block",
       "claim_boundary": "No secret material present; GitGuardian failure is not a code defect."
+    },
+    {
+      "id": "4867-candidate-baseline-sync",
+      "severity": "advisory",
+      "owned_seam": "derived package-candidate baseline",
+      "source_path": "docs/dogfood/receipts/package-candidate-v2.example.json",
+      "source_line": 5,
+      "repair_route": "landed in ad95b31c; topology digest and the three shared rows updated to Published to match policy/product-package-topology-v2.toml after the namespace reconciliation; derived baseline sync only",
+      "claim_boundary": "Fixes the package-smoke baseline drift introduced by this PR; no namespace evidence or publish authorization change."
     }
   ],
   "threads_inspected": [
