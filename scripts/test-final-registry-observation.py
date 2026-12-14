@@ -75,9 +75,11 @@ def quiet_stderr():
         yield buffer
 
 
-def version_payload(version: str, checksum: str = "a" * 64, yanked: bool = False) -> bytes:
+def version_payload(
+    version: str, checksum: str = "a" * 64, yanked: bool = False, name: str = "allow-core"
+) -> bytes:
     return json.dumps(
-        {"version": {"num": version, "checksum": checksum, "yanked": yanked}}
+        {"version": {"crate": name, "num": version, "checksum": checksum, "yanked": yanked}}
     ).encode("utf-8")
 
 
@@ -272,29 +274,40 @@ def test_name_probe_accepts_large_valid_crate_body() -> None:
 
 def test_version_body_validation_and_bounding() -> None:
     cases = [
+        version_payload("0.2.0", name="allow-policy"),
         version_payload("0.2.0-rc.1"),
         version_payload("0.2.0", checksum="A" * 64),
-        json.dumps({"version": {"num": "0.2.0"}}).encode("utf-8"),
-        json.dumps(
-            {"version": {"num": "0.2.0", "checksum": "a" * 64, "yanked": "no"}}
-        ).encode("utf-8"),
+        json.dumps({"version": {"crate": "allow-core", "num": "0.2.0"}}).encode(),
+        json.dumps({"version": {
+            "crate": "allow-core", "num": "0.2.0", "checksum": "a" * 64, "yanked": "no"
+        }}).encode(),
     ]
     for index, body in enumerate(cases):
         with stub_transport(lambda _request, body=body, **_: FakeResponse(body)):
             result = ADAPTER.fetch_endpoint(
                 ADAPTER.version_url("allow-core", "0.2.0"),
-                lambda payload: ADAPTER.parse_version_payload(payload, "0.2.0"),
+                lambda payload: ADAPTER.parse_version_payload(payload, "allow-core", "0.2.0"),
             )
         check(
             result["outcome"] == "malformed_response",
             f"malformed version case {index} was accepted: {result}",
         )
 
+    legacy_body = json.dumps({
+        "version": {"num": "0.2.0", "checksum": "a" * 64, "yanked": False}
+    }).encode()
+    with stub_transport(lambda _request, **_: FakeResponse(legacy_body)):
+        result = ADAPTER.fetch_endpoint(
+            ADAPTER.version_url("allow-core", "0.2.0"),
+            lambda payload: ADAPTER.parse_version_payload(payload, "allow-core", "0.2.0"),
+        )
+    check(result["outcome"] == "found", f"legacy payload without crate field was rejected: {result}")
+
     oversized = b"{" + b"x" * (ADAPTER.MAX_RETAINED_BODY_BYTES + 1)
     with stub_transport(lambda _request, **_: FakeResponse(oversized)):
         result = ADAPTER.fetch_endpoint(
             ADAPTER.version_url("allow-core", "0.2.0"),
-            lambda payload: ADAPTER.parse_version_payload(payload, "0.2.0"),
+            lambda payload: ADAPTER.parse_version_payload(payload, "allow-core", "0.2.0"),
         )
     check(result["outcome"] == "malformed_response", "oversized body was accepted")
     check(result.get("reason") == "body_too_large", "oversized body reason was lost")
@@ -328,7 +341,7 @@ def test_retries_are_bounded_and_typed() -> None:
 def test_observation_fixes_owner_and_authority_as_unproven() -> None:
     row = {"cargo_package_name": "allow-match", "package_version": "0.2.0"}
     with stub_transport(
-        lambda _request, **_: FakeResponse(version_payload("0.2.0", checksum="c" * 64))
+        lambda _request, **_: FakeResponse(version_payload("0.2.0", checksum="c" * 64, name="allow-match"))
     ):
         observation, evidence = ADAPTER.observe_row(row, 1_700_000_000)
     check(observation["owner"] == "permission_not_proven", "owner was escalated")
@@ -421,7 +434,7 @@ def test_main_emits_bound_evidence_and_merged_input() -> None:
                 if url.endswith(f"/{package}/{version}"):
                     if family == "shared":
                         checksum = shared_checksums[package].removeprefix("sha256:")
-                        return FakeResponse(version_payload(version, checksum=checksum))
+                        return FakeResponse(version_payload(version, checksum=checksum, name=package))
                     raise HTTPError(url, 404, "not found", None, None)
                 if url.endswith(f"/{package}"):
                     return FakeResponse(crate_payload(package))

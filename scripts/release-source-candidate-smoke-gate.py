@@ -74,8 +74,9 @@ NOT_INCLUDED_ROWS: tuple[dict[str, str], ...] = (
         "platform": "rust-1.85",
         "classification": "NotIncluded",
         "reason": (
-            "Rust 1.85 is the 0.1.11 rollback-baseline toolchain guidance "
-            "(#2485), not a candidate build row"
+            "Rust 1.85 is the historical 0.1.11 manifest declaration. "
+            "Use Rust 1.88.0 or newer to reinstall the rollback baseline "
+            "(#2485). This row supplies no candidate build evidence."
         ),
     },
 )
