@@ -537,7 +537,7 @@ pub(crate) fn cmd_add(args: &AddArgs) -> CargoAllowResult<()> {
             &rendered,
             args.summary_output.as_deref(),
             std::io::stdout().is_terminal(),
-        );
+        )?;
         eprintln!("dry-run: no files written (--dry-run)");
     } else if args.update {
         let policy_target = live_policy_target.as_deref().ok_or_else(|| {
@@ -614,7 +614,7 @@ pub(crate) fn cmd_add(args: &AddArgs) -> CargoAllowResult<()> {
             &rendered,
             args.summary_output.as_deref(),
             std::io::stdout().is_terminal(),
-        );
+        )?;
         eprintln!(
             "Nothing was persisted. Rerun with --update to write this entry into the live policy."
         );
@@ -645,10 +645,11 @@ pub(crate) fn cmd_add(args: &AddArgs) -> CargoAllowResult<()> {
     })?;
     crate::core_command_router::write_summary_artifact(&root, &core_summary)?;
     if args.summary_format == HumanJsonFormat::Human {
-        eprint!(
-            "{}",
+        crate::command_support::write_bytes_to_stream(
+            &mut std::io::stderr().lock(),
             crate::core_command_summary::render_core_command_summary_human(&core_summary)
-        );
+                .as_bytes(),
+        )?;
     }
     // Dry-run reaches this too: --summary-output carries the add summary in
     // every mode (#4532) — the candidate itself goes only to stdout.
@@ -669,17 +670,20 @@ fn candidate_stderr_note(summary_output: Option<&Path>, is_terminal: bool) -> Op
 
 /// Print the candidate entry to stdout, preceded by the terminal-only note
 /// when the summary block will follow on stderr (#4509). Split from the
-/// command entry point so the note branch is executable — and
-/// coverage-measured — without a real terminal.
+/// command entry point so the note branch is executable - and
+/// coverage-measured - without a real terminal.
+///
+/// Routes through the shared text emitters so a pipeline consumer that closes
+/// mid-candidate is consumer-done rather than a 101 panic.
 fn print_candidate_entry_with_note(
     rendered: &str,
     summary_output: Option<&Path>,
     is_terminal: bool,
-) {
+) -> CargoAllowResult<()> {
     if let Some(note) = candidate_stderr_note(summary_output, is_terminal) {
-        eprintln!("{note}");
+        crate::emit_stderr_text(None, note)?;
     }
-    println!("{rendered}");
+    crate::emit_text(None, rendered)
 }
 
 fn write_target_after_containment(

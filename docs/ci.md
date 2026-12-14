@@ -17,14 +17,20 @@ Troubleshooting: [Troubleshoot cargo-allow](how-to/troubleshoot-cargo-allow.md).
 Rollback: [Rollback cargo-allow adoption](how-to/rollback-cargo-allow-adoption.md).
 
 The examples install and run the standalone `cargo-allow` binary before
-scanning. They pin the published crates.io release by default:
+scanning. Because no published build carries the 0.2 artifact-emission
+surface yet, they pin a source-candidate commit by default:
 
 ```bash
-cargo install cargo-allow --version 0.1.11 --locked
+cargo install cargo-allow \
+  --git https://github.com/EffortlessMetrics/cargo-allow \
+  --rev 65d76b1494656904c8ce30cf518f2e5bf85a6911 \
+  --locked
 ```
 
-If you are testing an unreleased branch, replace only the install step with a
-Git source such as:
+For the published 0.1.11 surface only, the crates.io pin is
+`cargo install cargo-allow --version 0.1.11 --locked`. If you are testing
+an unreleased branch, replace only the install step with a Git source such
+as:
 
 ```bash
 cargo install --git https://github.com/EffortlessMetrics/cargo-allow cargo-allow --locked

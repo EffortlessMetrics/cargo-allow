@@ -64,18 +64,18 @@ pub(super) fn cmd_ci_pregate(args: &CiPregateArgs) -> CargoAllowResult<()> {
     let evaluation = evaluate_ci_pre_gate(&result, &evaluate.head);
     match evaluate.format {
         CiPregateOutputFormat::Json => {
-            println!(
-                "{}",
-                render_ci_pre_gate_json(&evaluation).map_err(|error| {
+            crate::emit_text(
+                None,
+                &render_ci_pre_gate_json(&evaluation).map_err(|error| {
                     CargoAllowError::with_kind(
                         CargoAllowErrorKind::InstrumentFailure,
                         format!("evaluation serialization: {error}"),
                     )
-                })?
-            );
+                })?,
+            )?;
         }
         CiPregateOutputFormat::Human => {
-            println!("{}", render_ci_pre_gate_human(&evaluation));
+            crate::emit_text(None, &render_ci_pre_gate_human(&evaluation))?;
         }
     }
 

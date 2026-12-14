@@ -1,0 +1,3 @@
+kind: Security
+body: Reject output and receipt paths whose symlinked parent or leaf resolves outside the source-tree root, so check artifacts cannot be written outside the root through a planted link.
+time: 2026-12-13T00:00:00Z

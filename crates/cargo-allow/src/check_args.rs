@@ -1,4 +1,7 @@
 use clap::{Parser, ValueEnum};
+
+#[cfg(test)]
+use clap::CommandFactory;
 use std::path::PathBuf;
 
 use crate::{OutputFormat, ProfileArg, RootArgs, parse_kind_filter_arg};
@@ -63,7 +66,7 @@ pub(crate) struct CheckArgs {
     ///   release  Currently equivalent to strict; advisory escalation is
     ///            driven by --deny, not by this mode
     /// Can also be set via the CARGO_ALLOW_MODE environment variable (#3230).
-    #[arg(long, value_parser = ["audit", "no-new", "strict", "release"], env = "CARGO_ALLOW_MODE")]
+    #[arg(long, value_parser = allow_match::ACCEPTED_MODE_STRINGS, env = "CARGO_ALLOW_MODE")]
     pub(crate) mode: Option<String>,
     /// Promote one receipt `advisory` count class to a blocking failure.
     /// Repeatable. Common supported classes: expired, review_due, stale,
@@ -98,6 +101,41 @@ pub(crate) struct CheckArgs {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn check_mode_value_parser_matches_the_shared_mode_list() -> Result<(), String> {
+        // The clap value parser, the parse error text, and
+        // `workspace.default_mode` validation must agree. Before this test the
+        // CLI list was a third hardcoded copy, so adding a mode to one list
+        // stayed green.
+        let command = CheckArgs::command();
+        let mode_arg = command
+            .get_arguments()
+            .find(|arg| arg.get_id() == "mode")
+            .ok_or("check has a --mode argument")?;
+        let possible: Vec<String> = mode_arg
+            .get_possible_values()
+            .into_iter()
+            .map(|value| value.get_name().to_string())
+            .collect();
+        let shared: Vec<String> = allow_match::ACCEPTED_MODE_STRINGS
+            .iter()
+            .map(|mode| (*mode).to_string())
+            .collect();
+        if possible != shared {
+            return Err(format!(
+                "the CLI value parser {possible:?} drifted from ACCEPTED_MODE_STRINGS {shared:?}"
+            ));
+        }
+        for mode in allow_match::ACCEPTED_MODE_STRINGS {
+            if mode.parse::<allow_core::WorkspaceMode>().is_err() {
+                return Err(format!(
+                    "workspace.default_mode must accept the advertised mode `{mode}`"
+                ));
+            }
+        }
+        Ok(())
+    }
 
     #[test]
     fn check_args_emit_requires_artifact_dir() {

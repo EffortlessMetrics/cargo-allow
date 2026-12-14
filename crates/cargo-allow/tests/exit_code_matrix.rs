@@ -128,6 +128,27 @@ fn exit_matrix_missing_required_clap_value_is_2() {
     assert_exit("missing required clap value", &output, 2, "--mode");
 }
 
+/// A typo in a CI workflow `--mode` flag must be refused loudly with the
+/// documented Usage exit code, never silently downgraded to `no-new`. Both
+/// checks ride the shared `assert_exit` helper so the accepted-mode contract
+/// is asserted without a second exit-code reader.
+#[test]
+fn exit_matrix_unknown_check_mode_is_2() {
+    let output = cargo_allow()
+        .arg("check")
+        .arg("--mode")
+        .arg("no_new")
+        .output()
+        .unwrap_or_else(|err| std::panic::panic_any(format!("run unknown mode: {err}")));
+    assert_exit("unknown --mode value", &output, 2, "no_new");
+    assert_exit(
+        "unknown --mode names the accepted modes",
+        &output,
+        2,
+        "possible values: audit, no-new, strict, release",
+    );
+}
+
 #[test]
 fn exit_matrix_clap_conflicting_list_status_shortcuts_is_2() {
     let root = temp_root("exit-list-conflict");

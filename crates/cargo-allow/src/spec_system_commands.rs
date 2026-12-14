@@ -156,10 +156,13 @@ pub(crate) fn cmd_spec_system_init(args: SpecSystemInitCommandArgs<'_>) -> Cargo
         let conflicts = legacy_bootstrap_conflicts(&root);
         if args.dry_run {
             for conflict in &conflicts {
-                println!(
-                    "conflict {}: current bootstrap leaves legacy active-goal state untouched",
-                    root_relative_display(&root, conflict)
-                );
+                crate::emit_text(
+                    None,
+                    &format!(
+                        "conflict {}: current bootstrap leaves legacy active-goal state untouched",
+                        root_relative_display(&root, conflict)
+                    ),
+                )?;
             }
         } else if let Some(conflict) = conflicts.first() {
             return Err(CargoAllowError::with_kind(
@@ -184,11 +187,11 @@ pub(crate) fn cmd_spec_system_init(args: SpecSystemInitCommandArgs<'_>) -> Cargo
             } else {
                 "would create"
             };
-            println!("{action} {display}");
+            crate::emit_text(None, &format!("{action} {display}"))?;
             continue;
         }
         if path.exists() && !args.force {
-            println!("kept {display}");
+            crate::emit_text(None, &format!("kept {display}"))?;
             continue;
         }
         if let Some(parent) = path.parent() {
@@ -236,7 +239,7 @@ pub(crate) fn cmd_spec_system_init(args: SpecSystemInitCommandArgs<'_>) -> Cargo
             })?;
         }
         let action = if args.force { "wrote" } else { "created" };
-        println!("{action} {display}");
+        crate::emit_text(None, &format!("{action} {display}"))?;
     }
 
     // After the file loop, emit next-steps guidance in both dry-run and write
@@ -244,8 +247,11 @@ pub(crate) fn cmd_spec_system_init(args: SpecSystemInitCommandArgs<'_>) -> Cargo
     // init (which prints next steps via init.rs::next_steps_block). The
     // starter-policy preview is intentionally omitted here because spec-system
     // init writes .allow/profiles/spec-system.toml, not policy/allow.toml.
-    println!();
-    print!("{}", crate::init::next_steps_block(None));
+    // One emitter call keeps the blank separator and the block byte-identical
+    // to the previous `println!()` + `print!()` pair while sharing the
+    // broken-pipe policy of every other prose path.
+    let next_steps = crate::init::next_steps_block(None);
+    crate::emit_text(None, &format!("\n{}", next_steps.trim_end_matches('\n')))?;
 
     Ok(())
 }
