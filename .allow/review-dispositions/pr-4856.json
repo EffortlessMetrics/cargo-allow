@@ -1,0 +1,73 @@
+{
+  "schema_id": "cargo-allow.review-disposition.v1",
+  "schema_version": 1,
+  "repository": "EffortlessMetrics/cargo-allow",
+  "pr_number": 4856,
+  "base_ref": "main",
+  "base_sha": "0afc13b63a5d199693162856d1335399f13b9fb4",
+  "head_ref": "test/2485-stateful-upgrade-rollback",
+  "head_sha": "09fe68875f4186e080027e7792772f323de2c34b",
+  "merge_base": "a801c75d1a1ba285de2e2d3c4b2a015f92d0c85f",
+  "reviewed_diff_digest": "sha256:v2:b0417d28879fcadd03d4b8394bf777e9f19778d88adae13eff009f4ef1d99ebb",
+  "review_protocol": "review-current-head-gen1",
+  "actor_class": "same_maintainer",
+  "reviewer_identity": "Same-maintainer author-side repair with three independent read-only model review passes: initial exact-head review on edba5137 (B1/B2), delta review on 87952d31 (B3), and fresh re-review on 09fe6887 (clean). I authored the repair commits, so this is not independent-of-author evidence; the reviewers did not author or mutate any reviewed head.",
+  "independent_review": {
+    "proven": {
+      "reference": "Three read-only model reviews bound to exact pairs. Initial review (base fc646399, merge-base a801c75d, head edba5137) found blocking B1 (clean fixture not independently bound) and B2 (fixture IDs and owned write set only internally consistent). Repairs landed in 87952d31. Delta review found blocking B3 (validator rejected real 9-entry journey receipts carrying the reviewed scan-cache files); repaired in 09fe6887. Fresh re-review on 09fe6887 found no blocking findings: B1/B2/B3 closed, 6/6 unit tests pass, 13/13 independent attack probes rejected forged receipts and accepted 7/9/one-cache shapes. Correlated-failure limit: all reviewers share the repository instructions and model family; hosted CI and repository gates are the non-correlated controls."
+    }
+  },
+  "claimed_verdict": "review_clean",
+  "findings": [
+    {
+      "id": "4856-clean-fixture-binding",
+      "severity": "advisory",
+      "owned_seam": "upgrade/rollback journey validator",
+      "source_path": "scripts/validate-upgrade-rollback-journey.py",
+      "source_line": 404,
+      "repair_route": "landed in 87952d31; validator derives the clean-strict digest from the committed fixture header before [[allow]], requires every clean allowance ID array empty and exactly unrelated.txt control, and replaces the synthetic test digest",
+      "claim_boundary": "Closed by independent re-review on 09fe6887; clean row can no longer borrow the brownfield digest or an arbitrary value."
+    },
+    {
+      "id": "4856-fixture-and-write-set-binding",
+      "severity": "advisory",
+      "owned_seam": "upgrade/rollback journey validator",
+      "source_path": "scripts/validate-upgrade-rollback-journey.py",
+      "source_line": 420,
+      "repair_route": "landed in 87952d31; fixture [[allow]] shape derives stateful IDs and baseline_debt classifications, pins reviewed location_drift/stale/migrate sets, requires migrate.output_path and stale_plan.plan_path to be reviewed owned paths, and enforces duplicate-free required owned outputs",
+      "claim_boundary": "Closed by independent re-review and falsifier probes on 09fe6887; forged self-consistent write-set, migrate, prune, and path rows are rejected."
+    },
+    {
+      "id": "4856-reviewed-cache-owned-files",
+      "severity": "advisory",
+      "owned_seam": "upgrade/rollback journey validator",
+      "source_path": "scripts/validate-upgrade-rollback-journey.py",
+      "source_line": 43,
+      "repair_route": "landed in 09fe6887; validator accepts the seven required outputs plus only optional target/cargo-allow/cache/scan-cache.v2.bin and .lock, rejects unreviewed cache files and duplicates, and tests both real 9-entry and 7-entry receipt shapes",
+      "claim_boundary": "Closed by fresh re-review; real journey receipts are no longer rejected while unreviewed write-set drift remains blocked."
+    },
+    {
+      "id": "4856-nonblocking-residuals",
+      "severity": "advisory",
+      "owned_seam": "upgrade/rollback journey validator tests",
+      "source_path": "scripts/test-exact-upgrade-rollback-journey.sh",
+      "source_line": 266,
+      "repair_route": "bounded follow-up; duplicate created_owned_files/restored_modified_files lack direct unit subtests though validator guards were probe-confirmed, and PR body/rebind follows this disposition",
+      "claim_boundary": "No runtime blocker; the validator guards are present and verified by independent probes."
+    }
+  ],
+  "threads_inspected": [
+    "2026-12-02 blocking comment on clean/brownfield fixture binding (repaired in 87952d31 and re-reviewed on 09fe6887)",
+    "Gemini review comments: symlink-before-resolve, WORK_DIR deletion boundary, redundant Path wrappers (addressed in edba5137; author replied)",
+    "CodeRabbit review attempt was rate-limited and is explicitly not counted as clean",
+    "Codecov comment: all modified and coverable lines covered by tests",
+    "Independent review pass 1 (edba5137), delta pass 2 (87952d31), fresh re-review pass 3 (09fe6887)"
+  ],
+  "required_ci": {
+    "owner": "Delivery owner verifies all required GitHub checks (pregate, test, review-readiness, frozen-subject-lock) for the exact published head before merge.",
+    "observation_ref": ""
+  },
+  "evidence_class": "current_observation",
+  "scope_claim_boundary": "pull-request:4856",
+  "reviewed_at_utc": "2026-12-14T16:55:00Z"
+}
