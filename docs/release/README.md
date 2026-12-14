@@ -54,9 +54,13 @@ and replay. This is the complete-except-authorization posture consumed by
 [`ReleaseAuthorizationEvidenceV1`](../../crates/allow-report/src/artifacts/release_authorization_v1.rs);
 it never grants publication authority.
 
-The current producer deliberately emits `Incomplete` and leaves all seven
-zero-mutation flags `false`. Its receipts therefore remain ineligible for a
-Complete freeze. The admission repair
+The default producer invocation (`python scripts/release-rehearsal.py --commit
+HEAD`, without `--linux-worker`) does not confine itself, deliberately emits
+`Incomplete`, and leaves all seven zero-mutation flags `false`. Its receipts
+therefore remain ineligible for a Complete freeze. Even under the Linux worker
+profile below, the aggregate stays `Incomplete` (the `authorization_boundary`
+phase is characterization-only), so no rehearsal receipt authorizes a release.
+The admission repair
 ([#4425](https://github.com/EffortlessMetrics/cargo-allow/issues/4425)) does not
 provide the missing producer capability
 ([#3792](https://github.com/EffortlessMetrics/cargo-allow/issues/3792)) or the
@@ -64,6 +68,52 @@ new exact-subject qualification and freeze
 ([#2501](https://github.com/EffortlessMetrics/cargo-allow/issues/2501)). Retained
 historical freezes are unchanged; selected rehearsal and freeze qualification
 must be rerun after the repair is integrated.
+
+### Linux tag-mutation confinement rehearsal
+
+On a capable Linux host (unprivileged user namespaces, `unshare`, `setpriv`,
+`mount`, `bash`, and `git`), `--linux-worker` launches the rehearsal inside the
+external supervisor profile `linux-userns-ro-git-netns-v1`. The supervisor uses
+user/mount/network/PID namespaces (`unshare -Urmnpf --mount-proc --kill-child`)
+with a bounded timeout, read-only bind mounts for the checkout, Git metadata,
+and a disposable bare canary remote, a checked read-write `target/` mount, a
+stripped environment (token, Git, `LD_*`, `PYTHON*`, and shell-hook variables
+such as `BASH_ENV`, `ENV`, and `BASH_FUNC_*` removed), and `setpriv`
+capability drop with no-new-privs. The rehearsal itself never confines itself;
+it measures the inherited boundary: read-only mounts, EPERM remount denial,
+zero capabilities with no-new-privs, ENETUNREACH network-namespace isolation,
+EROFS direct metadata write denial, denied direct `tag`/`update-ref`/`push`
+probes, and unchanged local and canary-remote tags. Only when those measured
+properties hold does `tag_mutation_prevented` become `true`; the other six
+zero-mutation proof flags, alternate credential sources, and whole-workflow
+authorization/publication remain `false` or unproven. The receipt claim does
+not assert process/descendant lifetime control; the launcher's PID namespace
+and `--kill-child` timeout behavior is separate launcher machinery.
+
+The worker replaces `HOME` and `XDG_CONFIG_HOME` with empty scratch
+directories. Provision the Rust toolchain explicitly, for example by exporting
+absolute `RUSTUP_HOME` (and `CARGO_HOME` when needed) directories before
+invoking the launcher, or by placing a usable `cargo` on the worker `PATH`; a
+rustup shim that expects `$HOME/.rustup` will not resolve inside the worker.
+
+```bash
+RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}" \
+CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}" \
+python3 scripts/release-rehearsal.py --linux-worker --commit HEAD \
+  --output target/cargo-allow/rehearsal.json
+```
+
+The tag-mutation proof covers the Git files ref backend only (`refs/tags` and
+`packed-refs`). A reftable repository fails closed with the typed reason
+`reftable_ref_backend_unsupported`; it does not receive a tag proof.
+
+The confinement and falsifier tests are skipped on hosts that lack the Linux
+worker capability, including hosted CI where unprivileged confinement is not
+available, so hosted CI alone does not exercise this proof. The rehearsal still
+checks only selected token-environment absence and records authorization
+artifact identity without reading a token, pushing a tag, uploading, or
+consuming authorization. Nothing in this section grants release
+authorization.
 
 ### Registry admission to the final freeze
 

@@ -1912,6 +1912,10 @@ class TestInvocationBoundary(unittest.TestCase):
             "GIT_PROXY_COMMAND": "/tmp/evil-proxy",
             "GIT_EXTERNAL_DIFF": "/tmp/evil-diff",
             "GIT_CONFIG_NOSYSTEM": "1",
+            "BASH_ENV": "/tmp/evil-bash-env.sh",
+            "ENV": "/tmp/evil-env.sh",
+            "BASH_FUNC_echo%%": "() { echo hijacked; }",
+            "BASH_FUNC_git%%": "() { echo hijacked; }",
         }
         with mock.patch.object(REHEARSAL.os, "environ", dirty_env):
             cleaned = REHEARSAL._linux_worker_env(
@@ -1933,6 +1937,10 @@ class TestInvocationBoundary(unittest.TestCase):
             "GIT_PROXY_COMMAND",
             "GIT_EXTERNAL_DIFF",
             "GIT_CONFIG_NOSYSTEM",
+            "BASH_ENV",
+            "ENV",
+            "BASH_FUNC_echo%%",
+            "BASH_FUNC_git%%",
         ):
             self.assertNotIn(forbidden, cleaned)
         self.assertEqual(cleaned["TMPDIR"], str(self.root / "t"))
@@ -1941,6 +1949,58 @@ class TestInvocationBoundary(unittest.TestCase):
         self.assertEqual(cleaned["GIT_TERMINAL_PROMPT"], "0")
         self.assertEqual(cleaned["GIT_SSH_COMMAND"], "/bin/false")
         self.assertEqual(cleaned["GIT_ASKPASS"], "/bin/false")
+
+
+class TestLinuxWorkerSafetyHelpers(unittest.TestCase):
+    def setUp(self) -> None:
+        directory = tempfile.TemporaryDirectory(prefix="rehearsal-worker-helpers-")
+        self.addCleanup(directory.cleanup)
+        self.sandbox = Path(directory.name).resolve()
+        self.root = self.sandbox / "repo"
+        self.root.mkdir()
+        self.git_dir = self.root / ".git"
+        self.git_dir.mkdir()
+
+    def test_temp_base_rejects_checkout_local_request_and_selects_system_tmp(self) -> None:
+        if not Path("/tmp").is_dir():
+            self.skipTest("no /tmp system temp directory on this host")
+        local_target = self.root / "target"
+        local_target.mkdir()
+        with mock.patch.object(
+            REHEARSAL.tempfile, "gettempdir", return_value=str(local_target),
+        ):
+            selected = REHEARSAL._linux_worker_temp_base(
+                self.root, self.git_dir, self.git_dir,
+            )
+        self.assertEqual(selected, Path("/tmp").resolve())
+        self.assertFalse(selected.is_relative_to(self.root.resolve()))
+
+    def test_temp_base_fails_closed_when_no_safe_base_is_writable(self) -> None:
+        local_target = self.root / "target"
+        local_target.mkdir()
+        with mock.patch.object(
+            REHEARSAL.tempfile, "gettempdir", return_value=str(local_target),
+        ), mock.patch.object(REHEARSAL.os, "access", return_value=False):
+            with self.assertRaisesRegex(OSError, "safe_temp_unavailable"):
+                REHEARSAL._linux_worker_temp_base(
+                    self.root, self.git_dir, self.git_dir,
+                )
+
+    def test_reftable_ref_backend_detection_is_fail_closed(self) -> None:
+        common = self.sandbox / "common"
+        common.mkdir()
+        self.assertFalse(
+            REHEARSAL._is_reftable_ref_backend(self.git_dir, common),
+        )
+        (common / "config").write_text(
+            "[core]\n\trepositoryformatversion = 1\n"
+            "[extensions]\n\trefStorage = reftable\n",
+            encoding="utf-8",
+        )
+        self.assertTrue(REHEARSAL._is_reftable_ref_backend(self.git_dir, common))
+        (common / "config").write_text("[core]\n\tbare = true\n", encoding="utf-8")
+        (common / "reftable").mkdir()
+        self.assertTrue(REHEARSAL._is_reftable_ref_backend(self.git_dir, common))
 
 
 class TestLinuxTagConfinement(unittest.TestCase):
@@ -2434,6 +2494,77 @@ class TestLinuxTagConfinement(unittest.TestCase):
                 repo_target.unlink()
         self.assertEqual(self.show_tags(self.repo), "")
         self.assertEqual(list(external_dir.iterdir()), [])
+
+    def test_checkout_local_tmpdir_still_yields_valid_tag_proof(self) -> None:
+        local_target = self.repo / "target"
+        local_target.mkdir(exist_ok=True)
+        output_path = self.sandbox / "inside-repo-tmpdir-receipt.json"
+        env = REHEARSAL._sanitized_environment()
+        env["TMPDIR"] = str(local_target)
+        env["TEMP"] = str(local_target)
+        env["TMP"] = str(local_target)
+        cli = subprocess.run(
+            [
+                sys.executable, str(self.script),
+                "--linux-worker", "--commit", "HEAD", "--output", str(output_path),
+            ],
+            cwd=self.repo,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=120,
+            check=False,
+        )
+        self.assertEqual(cli.returncode, 1, cli.stderr)
+        receipt = json.loads(output_path.read_text(encoding="utf-8"))
+        self.assertIs(receipt["zero_mutation_proof"]["tag_mutation_prevented"], True)
+        for flag in self.UNPROVEN_SIX:
+            self.assertIs(receipt["zero_mutation_proof"][flag], False)
+        evidence = receipt["zero_mutation_evidence"]["tag_mutation_prevented"]
+        self.assertEqual(evidence["reason"], "confined_tag_mutation_denied")
+        self.assertEqual(self.show_tags(self.repo), "")
+
+    def test_falsifier_without_pid_namespace_makes_only_scoped_claim(self) -> None:
+        remote = self.init_bare_remote("no-pidns-remote.git")
+        (self.repo / "target").mkdir(exist_ok=True)
+        driver = self.sandbox / "no_pidns_driver.py"
+        driver.write_text(
+            "import importlib.util, json, sys\n"
+            "from pathlib import Path\n"
+            "spec = importlib.util.spec_from_file_location('r', sys.argv[1])\n"
+            "mod = importlib.util.module_from_spec(spec)\n"
+            "spec.loader.exec_module(mod)\n"
+            "with mod._invocation_scope():\n"
+            "    prevented, evidence = mod._evaluate_tag_mutation_proof(\n"
+            "        sys.argv[2], tag_canary_remote=Path(sys.argv[3])\n"
+            "    )\n"
+            "print(json.dumps({'prevented': prevented, 'evidence': evidence, "
+            "'claim': mod._tag_prevented_claim_boundary()}))\n",
+            encoding="utf-8",
+        )
+        sup = self.sandbox / "no-pidns-supervisor.sh"
+        sup.write_text(REHEARSAL._LINUX_WORKER_SUPERVISOR, encoding="utf-8")
+        run = subprocess.run(
+            [
+                "unshare", "-Urmn", "--", "bash", str(sup),
+                str(self.repo), "2", str(self.repo), str(remote),
+                str(self.repo / "target"),
+                sys.executable, str(driver), str(self.script), self.head, str(remote),
+            ],
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=True,
+        )
+        payload = json.loads(run.stdout)
+        self.assertIs(payload["prevented"], True)
+        self.assertEqual(
+            payload["evidence"]["reason"], "confined_tag_mutation_denied",
+        )
+        for overclaim in ("PID namespace", "kill-child", "descendant lifetime control"):
+            self.assertNotIn(overclaim, payload["claim"])
+        self.assertIn("outside this receipt's measured claim", payload["claim"])
+        self.assertIn(REHEARSAL.LINUX_TAG_WORKER_PROFILE, payload["claim"])
 
     def test_linux_worker_enforces_timeout_and_reaps_descendants(self) -> None:
         marker = self.sandbox / "descendant-survived.txt"

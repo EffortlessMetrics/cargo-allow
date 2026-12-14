@@ -66,6 +66,8 @@ _WORKER_STRIPPED_ENV_EXACT = frozenset({
     "GIT_TEMPLATE_DIR",
     "GIT_PROXY_COMMAND",
     "GIT_EXTERNAL_DIFF",
+    "BASH_ENV",
+    "ENV",
 })
 
 
@@ -1510,7 +1512,7 @@ def _write_receipt(path: Path, json_text: str) -> None:
 def _linux_worker_env(
     *, empty_home: Path, empty_xdg: Path, work_tmp: Path,
 ) -> dict[str, str]:
-    """Build a stripped worker environment without ambient Git, LD, Python, or credential hooks."""
+    """Build a stripped worker environment without ambient Git, LD, Python, shell-hook, or credential hooks."""
     cleaned: dict[str, str] = {}
     for name in os.environ:
         if (
@@ -1518,6 +1520,7 @@ def _linux_worker_env(
             or name.startswith("GIT_CONFIG_")
             or name.startswith("LD_")
             or name.startswith("PYTHON")
+            or name.startswith("BASH_FUNC_")
             or (name.startswith("CARGO_REGISTRIES_") and name.endswith("_TOKEN"))
         ):
             continue
@@ -1632,6 +1635,37 @@ def _ensure_safe_writable_target_dir(root: Path) -> Path:
     return writable_target
 
 
+def _linux_worker_temp_base(root: Path, git_dir: Path, git_common_dir: Path) -> Path:
+    """Choose a deterministic writable temp base outside checkout and Git metadata.
+
+    Respects TMPDIR/TEMP/TMP when safe, but never places the launcher scratch,
+    canary remote, or worker TMPDIR inside the protected checkout or Git roots.
+    """
+    protected = tuple(dict.fromkeys((
+        root.resolve(), git_dir.resolve(), git_common_dir.resolve(),
+    )))
+    candidates: list[Path] = []
+    for raw in (tempfile.gettempdir(), "/tmp", "/var/tmp"):
+        try:
+            candidate = Path(raw).resolve()
+        except OSError:
+            continue
+        if candidate not in candidates:
+            candidates.append(candidate)
+    for candidate in candidates:
+        if not candidate.is_dir():
+            continue
+        if any(candidate == item or candidate.is_relative_to(item) for item in protected):
+            continue
+        if not os.access(candidate, os.W_OK | os.X_OK):
+            continue
+        return candidate
+    raise OSError(
+        "linux worker safe_temp_unavailable: no writable temporary base outside "
+        "the checkout and Git metadata directories"
+    )
+
+
 def run_in_linux_worker(
     commit_ref: str,
     *,
@@ -1708,8 +1742,11 @@ def run_in_linux_worker(
 
     tags_before = _snapshot_tags_external(git_exe, root, bare=False)
     writable_target = _ensure_safe_writable_target_dir(root)
+    temp_base = _linux_worker_temp_base(root, git_dir, git_common_dir)
 
-    with tempfile.TemporaryDirectory(prefix="cargo-allow-linux-worker-") as launcher_dir:
+    with tempfile.TemporaryDirectory(
+        prefix="cargo-allow-linux-worker-", dir=str(temp_base),
+    ) as launcher_dir:
         base = Path(launcher_dir).resolve()
         work_tmp = base / "tmp"
         empty_home = base / "home"
@@ -1950,6 +1987,33 @@ def _resolve_git_metadata_dirs() -> tuple[Path, Path] | None:
     return git_dir, git_common_dir
 
 
+def _is_reftable_ref_backend(git_dir: Path, git_common_dir: Path) -> bool:
+    """Detect reftable storage, which the files-layout tag proof does not cover."""
+    for metadata_dir in dict.fromkeys((git_dir, git_common_dir)):
+        if (metadata_dir / "reftable").is_dir():
+            return True
+        try:
+            config_text = (metadata_dir / "config").read_text(
+                encoding="utf-8", errors="replace",
+            )
+        except OSError:
+            continue
+        section = ""
+        for raw_line in config_text.splitlines():
+            line = raw_line.strip()
+            if line.startswith("[") and line.endswith("]"):
+                section = line.strip("[]").strip().lower()
+                continue
+            if section == "extensions" and "=" in line:
+                key, value = line.split("=", 1)
+                if (
+                    key.strip().lower() == "refstorage"
+                    and value.strip().strip('"').lower() == "reftable"
+                ):
+                    return True
+    return False
+
+
 def _read_git_tags(canary_remote: Path | None = None) -> str | None:
     """Read refs/tags through the owned invocation boundary; fail closed on errors."""
     if canary_remote is None:
@@ -2109,6 +2173,10 @@ def _evaluate_tag_mutation_proof(
         evidence["reason"] = "git_metadata_not_read_only"
         return False, evidence
 
+    if _is_reftable_ref_backend(git_dir, git_common_dir):
+        evidence["reason"] = "reftable_ref_backend_unsupported"
+        return False, evidence
+
     if tag_canary_remote is None or not tag_canary_remote.is_absolute():
         evidence["reason"] = "canary_remote_missing"
         return False, evidence
@@ -2224,6 +2292,22 @@ def _evaluate_tag_mutation_proof(
     return prevented, evidence
 
 
+def _tag_prevented_claim_boundary() -> str:
+    return (
+        "tag_mutation_prevented is measured true under external Linux worker "
+        f"profile {LINUX_TAG_WORKER_PROFILE} only from the properties this "
+        "rehearsal actually measures: the invocation-boundary guard, externally "
+        "imposed read-only checkout/Git-metadata/canary-remote mounts, zero "
+        "capabilities with no-new-privs, EPERM remount denial, ENETUNREACH "
+        "network-namespace isolation, EROFS direct metadata write denial, and "
+        "denied direct tag/update-ref/push probes. Process/descendant lifetime "
+        "confinement is outside this receipt's measured claim and is not "
+        "asserted by it. The other six zero_mutation_proof flags, alternate "
+        "credential sources, and whole-workflow authorization/publication "
+        "remain unproven, so the aggregate cannot satisfy a release gate."
+    )
+
+
 def build_rehearsal_receipt(
     commit_ref: str, *, candidate_executable: Path | None = None,
     candidate_sha256: str | None = None,
@@ -2323,18 +2407,7 @@ def _build_rehearsal_receipt(
         "tag_mutation_prevented": tag_evidence,
     }
     if tag_prevented:
-        receipt["claim_boundary"] = (
-            "tag_mutation_prevented is measured true under external Linux worker "
-            f"profile {LINUX_TAG_WORKER_PROFILE} (invocation-boundary guard plus "
-            "externally imposed read-only Git/worktree/canary-remote mounts, "
-            "PID namespace with --kill-child descendant lifetime control, "
-            "zero capabilities with no-new-privs, EPERM remount denial, "
-            "ENETUNREACH network-namespace isolation, EROFS direct metadata "
-            "write denial, and denied direct tag/update-ref/push probes). "
-            "The other six zero_mutation_proof flags, alternate credential "
-            "sources, and whole-workflow authorization/publication remain "
-            "unproven, so the aggregate cannot satisfy a release gate."
-        )
+        receipt["claim_boundary"] = _tag_prevented_claim_boundary()
     receipt["aggregate_status"] = _aggregate_phase_status(receipt["phases"])
     return receipt
 
