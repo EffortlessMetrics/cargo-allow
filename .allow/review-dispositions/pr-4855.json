@@ -4,34 +4,79 @@
   "repository": "EffortlessMetrics/cargo-allow",
   "pr_number": 4855,
   "base_ref": "main",
-  "base_sha": "fc6463992f52c086ce9e88612eeb0f656a0873c7",
+  "base_sha": "0afc13b63a5d199693162856d1335399f13b9fb4",
   "head_ref": "feat/3792-linux-tag-confinement",
-  "head_sha": "a9ac5ff0368f13cd55083eed9d629d46ae4baf03",
+  "head_sha": "0d85832bc99b92aee2653e8bebd4cafa810d9892",
   "merge_base": "a801c75d1a1ba285de2e2d3c4b2a015f92d0c85f",
-  "reviewed_diff_digest": "sha256:v2:8db24c71cd345d321795752edc977a1658931b0bf93e6eced7897008be8e29f4",
+  "reviewed_diff_digest": "sha256:v2:6fb95de82d0e5332d4e63148a1d481a3a95806c9920b79497dd7df84e36b34c6",
   "review_protocol": "review-current-head-gen1",
-  "actor_class": "independent_model",
-  "reviewer_identity": "Non-author swarm exact-head ReadOnlyReview of PR #4855 at a9ac5ff0368f13cd55083eed9d629d46ae4baf03 (base main@fc6463992f52c086ce9e88612eeb0f656a0873c7, merge-base a801c75d1a1ba285de2e2d3c4b2a015f92d0c85f) across 3 passes with independent WSL2 Ubuntu 22.04 execution (23/23 TestLinuxTagConfinement + TestInvocationBoundary PASS). Correlated-failure limit: shared repository instructions, account transport, and model family; no independent human approval or hosted GitHub Actions Linux unshare observation.",
+  "actor_class": "same_maintainer",
+  "reviewer_identity": "Same-maintainer author-side repair with independent read-only model reviews: initial review of 5d0b7902 found four blocking findings; repaired in d7465537; fresh re-review of d7465537 found no blocking source findings; docs-only wording commit 0d85832b was verified by a delta review. I authored the repair commits, so this is not independent-of-author evidence; reviewers did not author or mutate any reviewed head.",
   "independent_review": {
     "proven": {
-      "reference": "https://github.com/EffortlessMetrics/cargo-allow/pull/4855#issuecomment-7117720514 - Non-author swarm exact-head ReadOnlyReview verdict CLEAN ON SOURCE (0 blocking findings) at a9ac5ff0368f13cd55083eed9d629d46ae4baf03, base fc6463992f52c086ce9e88612eeb0f656a0873c7, merge-base a801c75d1a1ba285de2e2d3c4b2a015f92d0c85f, reviewed_diff_digest=sha256:v2:8db24c71cd345d321795752edc977a1658931b0bf93e6eced7897008be8e29f4."
+      "reference": "Read-only exact-head reviews bound to live pairs. Review 1 on 5d0b7902 found: stale disposition/ready state; TMPDIR inside checkout disabling the tag proof; unmeasured PID/descendant lifetime claim; stale runbook. Repairs in d7465537: safe temp-base selection outside checkout/git dirs with typed fail-closed error and WSL TMPDIR-in-target test; claim boundary scoped to measured properties with no-PID-namespace falsifier; runbook updated for --linux-worker, RUSTUP_HOME/CARGO_HOME, files-backend-only refs, flag posture, hosted-CI skip and no authorization; BASH_ENV/ENV/BASH_FUNC_* scrub and reftable fail-closed detection added. Fresh re-review on d7465537: 28/28 WSL targeted tests pass, 0 skips; 15/15 Windows targeted; no-new guard exit 0 new=0; no blocking source findings. Delta check confirmed 0d85832b only corrects two docs sentences. Correlated-failure limit: shared repository instructions and model family; hosted CI and repository gates are non-correlated controls."
     }
   },
   "claimed_verdict": "review_clean",
-  "findings": [],
+  "findings": [
+    {
+      "id": "4855-stale-disposition-ready",
+      "severity": "advisory",
+      "owned_seam": "review readiness disposition and PR state",
+      "source_path": ".allow/review-dispositions/pr-4855.json",
+      "source_line": 8,
+      "repair_route": "PR converted to draft during repair; disposition rebound to live head 0d85832b/base 0afc13b6/merge-base a801c75d/diff digest 6fb95de8 in this commit",
+      "claim_boundary": "No merge authorization; required checks must still complete on the exact head."
+    },
+    {
+      "id": "4855-tmpdir-in-checkout",
+      "severity": "advisory",
+      "owned_seam": "release rehearsal Linux worker launcher",
+      "source_path": "scripts/release-rehearsal.py",
+      "source_line": 1638,
+      "repair_route": "landed in d7465537; _linux_worker_temp_base excludes root/git dirs and falls back to safe existing writable bases or typed safe_temp_unavailable; WSL TMPDIR=<repo>/target test asserts confined_tag_mutation_denied",
+      "claim_boundary": "Closed by fresh re-review; no unsafe fallback and canary/mount checks unchanged."
+    },
+    {
+      "id": "4855-unmeasured-pid-lifetime-claim",
+      "severity": "advisory",
+      "owned_seam": "release rehearsal tag-proof receipt claim",
+      "source_path": "scripts/release-rehearsal.py",
+      "source_line": 2294,
+      "repair_route": "landed in d7465537; claim scoped to measured properties and explicitly excludes descendant lifetime confinement; no-PID-namespace unshare -Urmn falsifier asserts absence of PID/kill-child lifetime claims",
+      "claim_boundary": "Closed by fresh re-review; residual PID mentions describe machinery/docstrings only, not receipt claims."
+    },
+    {
+      "id": "4855-runbook-merging-capability",
+      "severity": "advisory",
+      "owned_seam": "release operations documentation",
+      "source_path": "docs/release/README.md",
+      "source_line": 57,
+      "repair_route": "landed in d7465537 and wording tightened in 0d85832b; documents --linux-worker confinement, RUSTUP_HOME/CARGO_HOME provisioning, files-backend-only scope, non-Complete aggregate, honest flag posture, hosted-CI skip and no authorization",
+      "claim_boundary": "Closed by fresh re-review and verified docs delta."
+    },
+    {
+      "id": "4855-shell-env-reftable-hardening",
+      "severity": "advisory",
+      "owned_seam": "release rehearsal worker environment and ref backend detection",
+      "source_path": "scripts/release-rehearsal.py",
+      "source_line": 1520,
+      "repair_route": "landed in d7465537; BASH_ENV/ENV/BASH_FUNC_* scrubbed and tested; reftable repositories fail closed with reftable_ref_backend_unsupported and runbook documents files-backend scope",
+      "claim_boundary": "Non-blocking hardening from the review; unit-level reftable detection tested, no end-to-end reftable receipt fixture claimed."
+    }
+  ],
   "threads_inspected": [
-    "PRRT_kwDOSnyN3s67H5iN (Graphite): explicit shell if-guard for symlink/non-dir rw_target fixed in a9ac5ff0, replied PRRC_kwDOSnyN3s8AAAABFpGgqQ, resolved and read back isResolved=true.",
-    "PRRT_kwDOSnyN3s67H6a- (Gemini): _linux_worker_env strips LD_* and PYTHON* and sets TEMP/TMP alongside TMPDIR in a9ac5ff0, replied PRRC_kwDOSnyN3s8AAAABFpGiFQ, resolved and read back isResolved=true.",
-    "PRRT_kwDOSnyN3s67H6bG (Gemini): worker Python launched with -I isolated mode in a9ac5ff0, replied PRRC_kwDOSnyN3s8AAAABFpGjaw, resolved and read back isResolved=true.",
-    "PRRT_kwDOSnyN3s67H6bJ (Gemini): ctypes.CDLL(None, use_errno=True) primary with libc.so.6 fallback in a9ac5ff0, replied PRRC_kwDOSnyN3s8AAAABFpGk4Q, resolved and read back isResolved=true.",
-    "PRRT_kwDOSnyN3s67H6bM (Gemini): _STATVFS/_ST_RDONLY moved below stdlib imports in a9ac5ff0, replied PRRC_kwDOSnyN3s8AAAABFpGmrQ, resolved and read back isResolved=true.",
-    "CodeRabbit rate-limited (IC_kwDOSnyN3s8AAAABqDoP7A): skipped due to quota limit; explicitly not counted as a clean review."
+    "Graphite thread on symlink/non-dir rw_target: fixed in a9ac5ff0, resolved",
+    "Gemini threads on LD_*/PYTHON*/TEMP/TMP scrub, Python -I, ctypes fallback, constant placement: fixed in a9ac5ff0, resolved",
+    "Devin 5 threads: #0002 TMPDIR and #0004 lifetime claim fixed in d7465537; #0001 rustup provisioning and #0003 reftable scoped/documented in d7465537; #0005 runbook updated in d7465537/0d85832b",
+    "CodeRabbit rate-limited comment: explicitly not counted as a clean review",
+    "Independent review passes on 5d0b7902, d7465537, and docs delta 0d85832b"
   ],
   "required_ci": {
-    "owner": "PR #4855 owning session (rehearsal-3792): verify terminal review-readiness, pregate, test, frozen-subject-lock, and merge-group qualification before landing; this record does not authorize merge or release.",
-    "observation_ref": "https://github.com/EffortlessMetrics/cargo-allow/actions/runs/45292330719"
+    "owner": "Delivery owner verifies terminal required checks (pregate, test, review-readiness, frozen-subject-lock) for the exact published head before merge.",
+    "observation_ref": ""
   },
   "evidence_class": "current_observation",
   "scope_claim_boundary": "pull-request:4855",
-  "reviewed_at_utc": "2026-11-24T00:07:00Z"
+  "reviewed_at_utc": "2026-12-14T16:58:00Z"
 }
