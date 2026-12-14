@@ -6,15 +6,15 @@
   "base_ref": "main",
   "base_sha": "0afc13b63a5d199693162856d1335399f13b9fb4",
   "head_ref": "test/2485-stateful-upgrade-rollback",
-  "head_sha": "05a04853e35b475ce780ca56ac539e354858a28f",
-  "merge_base": "a801c75d1a1ba285de2e2d3c4b2a015f92d0c85f",
-  "reviewed_diff_digest": "sha256:v2:1357da3b4983d5fc5ee886458232e16135c68e3f719dfbd6dfff85168d28c1ba",
+  "head_sha": "6f697cd7849c60dde4c84ab5c7901f9182669bd2",
+  "merge_base": "0afc13b63a5d199693162856d1335399f13b9fb4",
+  "reviewed_diff_digest": "sha256:v2:843f8a98038cb91e92e36d26500b855d9cdec1e1486195851019b9c1a62cc944",
   "review_protocol": "review-current-head-gen1",
   "actor_class": "same_maintainer",
-  "reviewer_identity": "Same-maintainer author-side repairs with independent read-only model review passes: initial reviews on edba5137/87952d31/09fe6887, then re-review on c7511f09 that found two blocking journey regressions after ten CodeRabbit repairs, and fresh delta re-review on 05a04853 that found no blocking findings. I authored the repair commits, so this is not independent-of-author evidence; the reviewers did not author or mutate any reviewed head.",
+  "reviewer_identity": "Same-maintainer author-side repairs with independent read-only model review passes: initial reviews on edba5137/87952d31/09fe6887, then re-review on c7511f09 that found two blocking journey regressions after ten CodeRabbit repairs, and fresh delta re-review on 05a04853 that found no blocking findings. I authored the repair commits, so this is not independent-of-author evidence; the reviewers did not author or mutate any reviewed head. Merged current main into branch and obtained fresh delta review of the merge commit.",
   "independent_review": {
     "proven": {
-      "reference": "Prior read-only reviews bound to exact pairs covered validator fixture/cache binding (edba5137, 87952d31, 09fe6887). After ten CodeRabbit findings on e48a7b15 were repaired in c7511f09, re-review on base a801c75d / head c7511f09 found two blocking regressions: the compatible projection rejected real 0.2.0 worklist additive guidance lists (proof_commands 7 vs 9, suggested_actions 1 vs 2) and the stale-plan probe removed the panic finding instead of drifting its binding. Repairs in 05a04853 allowed ordered additive guidance subsequences only for proof_commands/suggested_actions, retained strict comparison elsewhere, shifted the probe line while keeping v.unwrap() so the real stale-binding diagnostic is emitted, and added comparator unit coverage. Fresh delta review on 05a04853 found no blocking findings: both regressions closed, 8/8 validator/comparator tests pass, saved real 0.1.11/0.2.0 JSON replay accepted compatible guidance and rejected dropped/reordered/stable drift, real stale probe matched the rejection predicate, bash -n and git diff --check clean. Correlated-failure limit: shared repository instructions and model family; hosted CI and repository gates are non-correlated controls."
+      "reference": "Prior read-only reviews bound to exact pairs covered validator fixture/cache binding (edba5137, 87952d31, 09fe6887). After ten CodeRabbit findings on e48a7b15 were repaired in c7511f09, re-review on base a801c75d / head c7511f09 found two blocking regressions: the compatible projection rejected real 0.2.0 worklist additive guidance lists (proof_commands 7 vs 9, suggested_actions 1 vs 2) and the stale-plan probe removed the panic finding instead of drifting its binding. Repairs in 05a04853 allowed ordered additive guidance subsequences only for proof_commands/suggested_actions, retained strict comparison elsewhere, shifted the probe line while keeping v.unwrap() so the real stale-binding diagnostic is emitted, and added comparator unit coverage. Fresh delta review on 05a04853 found no blocking findings: both regressions closed, 8/8 validator/comparator tests pass, saved real 0.1.11/0.2.0 JSON replay accepted compatible guidance and rejected dropped/reordered/stable drift, real stale probe matched the rejection predicate, bash -n and git diff --check clean. Correlated-failure limit: shared repository instructions and model family; hosted CI and repository gates are non-correlated controls. After merge queue reported the PR entry UNMERGEABLE with a stale base snapshot, origin/main 0afc13b6 was merged into the branch in 6f697cd7; fresh read-only review confirmed clean integration (docs/release/README.md preserves main and applies the branch journey hunk, scripts unchanged from 05a04853, 8/8 tests, bash -n, py_compile, diff --check pass)."
     }
   },
   "claimed_verdict": "review_clean",
@@ -90,13 +90,23 @@
       "source_line": 318,
       "repair_route": "bounded follow-up optional hardening; ADDITIVE_GUIDANCE_FIELDS matches the final label segment rather than requiring a work_items[*] context; no other surface currently carries those field names",
       "claim_boundary": "Very low risk non-blocking precision note; does not affect current fixture compatibility evidence."
+    },
+    {
+      "id": "4856-main-merge-integration",
+      "severity": "advisory",
+      "owned_seam": "upgrade/rollback branch integration",
+      "source_path": "docs/release/README.md",
+      "source_line": 225,
+      "repair_route": "landed in 6f697cd7 by merging origin/main 0afc13b6 into the branch after queue-entry staleness; docs/release/README.md auto-merge preserves main and the branch journey section and all branch scripts remain unchanged",
+      "claim_boundary": "Merge integration only; no new product behavior. Review on the merge head confirmed no conflicts or lost content."
     }
   ],
   "threads_inspected": [
     "Ten CodeRabbit inline threads on e48a7b15 repaired in c7511f09 and 05a04853",
     "Independent re-review on c7511f09 (two blocking journey regressions identified)",
     "Independent delta re-review on 05a04853 (no blocking findings; both regressions closed)",
-    "Prior independent reviews on edba5137, 87952d31, 09fe6887 and earlier CodeRabbit/Gemini threads"
+    "Prior independent reviews on edba5137, 87952d31, 09fe6887 and earlier CodeRabbit/Gemini threads",
+    "Fresh delta review of merge commit 6f697cd7 (clean; docs README merge preserved)"
   ],
   "required_ci": {
     "owner": "Delivery owner verifies all required GitHub checks (pregate, test, review-readiness, frozen-subject-lock) for the exact published head before merge.",
@@ -104,5 +114,5 @@
   },
   "evidence_class": "current_observation",
   "scope_claim_boundary": "pull-request:4856",
-  "reviewed_at_utc": "2026-12-14T17:06:00Z"
+  "reviewed_at_utc": "2026-12-14T18:50:00Z"
 }
