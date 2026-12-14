@@ -1,0 +1,82 @@
+{
+  "schema_id": "cargo-allow.review-disposition.v1",
+  "schema_version": 1,
+  "repository": "EffortlessMetrics/cargo-allow",
+  "pr_number": 4869,
+  "base_ref": "main",
+  "base_sha": "0afc13b63a5d199693162856d1335399f13b9fb4",
+  "head_ref": "fix/3719-writer-surface-inventory",
+  "head_sha": "86b3e8feb42b1459dd05fa5d317477a19c115693",
+  "merge_base": "0afc13b63a5d199693162856d1335399f13b9fb4",
+  "reviewed_diff_digest": "sha256:v2:560c3fb4e9b32193ef54ce816cfde76e7ac895fc84a85163283a4d2c21156b41",
+  "review_protocol": "review-current-head-gen1",
+  "actor_class": "same_maintainer",
+  "reviewer_identity": "Same-maintainer author-side implementation with three independent read-only model review passes: initial exact-head review, re-review on af5abf46 (prior four blockers closed; found one P2 OpenOptions false-positive row), and delta re-review on 86b3e8fe (no blocking findings). I authored the repair and receipt commits, so this is not independent-of-author evidence; the reviewers did not author or mutate any reviewed head.",
+  "independent_review": {
+    "proven": {
+      "reference": "Initial exact-head review found four blocking findings (stale generated artifacts, generator/ledger blind spots, overstated Held rows, packaged/export interpreter fallback); all were repaired and re-review on af5abf46 confirmed them closed. Re-review found a P2 false-positive production row at scan_cache_store.rs:326 because an OpenOptions builder variable was treated as a file handle. Repair 9944e3b8 excluded OpenOptions from handle tracking, removed the false row and its ledger entry, regenerated artifacts to 2988 total / 157 production / 2831 non-production (deferred #3720=43, #3721=85), and kept inventory --check and tests green. Commit 86b3e8fe retains eight regenerated direct-floor receipt files from workflow run 49348539551; delta review verified all four selected-source digests reproduce from live-head crates/**/*.rs and manifests/lock are unchanged, and the retained-receipt drift test passes. Delta review on 86b3e8fe found no blocking findings: Windows and WSL inventory --check exit 0, writer_surface_inventory 2 passed, retained-receipt drift test passed, cargo fmt --check and no-new guard passed. Correlated-failure limit: shared model family and repository instructions; hosted CI and repository gates are non-correlated controls."
+    }
+  },
+  "claimed_verdict": "review_clean",
+  "findings": [
+    {
+      "id": "4869-stale-generated-artifacts",
+      "severity": "advisory",
+      "owned_seam": "writer surface inventory generator",
+      "source_path": "docs/release/evidence/writer-surface-inventory.v1.json",
+      "source_line": 1,
+      "repair_route": "landed in 29416623/2afae52a/af5abf46; artifacts regenerated from the current source so generated JSON and Markdown match byte-exactly and stale line numbers are removed",
+      "claim_boundary": "Closed by re-review; --check matches generator bytes on Windows and WSL."
+    },
+    {
+      "id": "4869-generator-ledger-blind-spots",
+      "severity": "advisory",
+      "owned_seam": "writer surface inventory generator and disposition ledger",
+      "source_path": "scripts/writer-surface-inventory.py",
+      "source_line": 986,
+      "repair_route": "repaired in af5abf46 and 9944e3b8; detects listed File::create_new, qualified unix/windows symlink, aliased handle writes and UFCS Write calls, stops treating OpenOptions builders as file handles, rejects production NotShippedOrTestOnly and non-production ledger rows, and adds sentinel tests",
+      "claim_boundary": "Closed for listed forms; grouped-import alias, unqualified imported symlink, and aliased UFCS coverage remain a documented non-blocking follow-up with no current production writer missed."
+    },
+    {
+      "id": "4869-overstated-held-rows",
+      "severity": "advisory",
+      "owned_seam": "writer surface disposition ledger",
+      "source_path": "policy/writer-surface-dispositions.toml",
+      "source_line": 1079,
+      "repair_route": "landed in af5abf46; single_target_apply, mutation_apply, and propose rows downgraded to DeferredWithNamedLimitation with accurate unheld reasons, and core_command_router reason no longer claims a target lock",
+      "claim_boundary": "Closed by re-review; 9 HeldMutationTarget rows remain with source-backed claims."
+    },
+    {
+      "id": "4869-packaged-test-safety",
+      "severity": "advisory",
+      "owned_seam": "writer inventory integration tests",
+      "source_path": "crates/cargo-allow/tests/writer_surface_inventory.rs",
+      "source_line": 13,
+      "repair_route": "landed in af5abf46; tests skip when repo-only script/ledger/artifacts are absent, resolve workspace root, try python3 then python, and add sentinel controls for bypass families and ledger rules",
+      "claim_boundary": "Closed by re-review; both tests pass and packaged/export checkouts skip safely."
+    },
+    {
+      "id": "4869-floor-receipts-current",
+      "severity": "advisory",
+      "owned_seam": "retained direct-floor receipts",
+      "source_path": "docs/ci/receipts/direct-floor-proof-cargo-allow-v1.json",
+      "source_line": 1,
+      "repair_route": "landed in 86b3e8fe from workflow run 49348539551; selected-source digests reproduce from live head crates/**/*.rs and manifests/lock are unchanged, with drift test passing",
+      "claim_boundary": "Receipt source-start commit is af5abf46; subsequent commits change no Rust source/manifest/lock, so live drift applicability holds on 86b3e8fe."
+    }
+  ],
+  "threads_inspected": [
+    "Initial exact-head independent read-only review (four blocking findings)",
+    "Re-review on af5abf46 (prior four closed; P2 OpenOptions false-positive found)",
+    "Delta independent read-only review on 86b3e8fe (no blocking findings; P2 closed; alias coverage follow-up bounded)",
+    "Gemini Code Assist low-priority notes (redundant generator expression and comma branches): non-blocking optional cleanup",
+    "CodeRabbit review not counted as clean where rate-limited"
+  ],
+  "required_ci": {
+    "owner": "Delivery owner verifies terminal required checks (pregate, test, review-readiness, frozen-subject-lock) for the exact published head before merge.",
+    "observation_ref": ""
+  },
+  "evidence_class": "current_observation",
+  "scope_claim_boundary": "pull-request:4869",
+  "reviewed_at_utc": "2026-12-14T18:15:00Z"
+}
