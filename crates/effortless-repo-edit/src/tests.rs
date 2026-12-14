@@ -390,9 +390,44 @@ fn rejects_chained_link_targets_outside_root() -> Result<(), Box<dyn std::error:
     if assert_path_within_root(root.path(), Path::new("outer/report.md")).is_ok() {
         return Err("a chained link target outside the root should fail".into());
     }
-    // The intermediate link resolves outside too, not just the full chain.
+    // The intermediate single link resolves outside too, not just the full chain.
     if assert_path_within_root(root.path(), Path::new("inner/report.md")).is_ok() {
         return Err("a single link target outside the root should fail".into());
+    }
+    Ok(())
+}
+
+#[test]
+fn rejects_two_folded_link_targets_outside_root() -> Result<(), Box<dyn std::error::Error>> {
+    // Two folded link targets in one path. The top walk folds m1 away and
+    // rebuilds root/inner/report.md; the single re-resolution folds m2
+    // away inside the link target and judges the outside escape-target
+    // directory by its own location. Both links dangle through missing
+    // segments, so no write could land; the check still rejects the
+    // outside resolution instead of certifying what it cannot resolve.
+    let root = TempRoot::new("containment-two-fold-links")?;
+    let outside = TempRoot::new("containment-two-fold-outside")?;
+    let escape_target = outside.path().join("escape-target");
+    fs::create_dir_all(&escape_target)?;
+    let outside_name = outside
+        .path()
+        .file_name()
+        .ok_or("outside root has no final component")?;
+    // inner -> root/m2/../../<outside>/escape-target (m2 missing): the
+    // folded target is the existing outside directory.
+    let inner_target = root
+        .path()
+        .join("m2")
+        .join("..")
+        .join("..")
+        .join(outside_name)
+        .join("escape-target");
+    let inner = root.path().join("inner");
+    if create_dir_link(&inner_target, &inner).is_err() {
+        return Ok(());
+    }
+    if assert_path_within_root(root.path(), Path::new("m1/../inner/report.md")).is_ok() {
+        return Err("two folded link targets outside the root should fail".into());
     }
     Ok(())
 }
