@@ -263,11 +263,16 @@ fn cmd_check_source_tree(args: &CheckArgs, persistent_cache: bool) -> CargoAllow
     // selector fields (callee, lint). See `redaction_disclosure` for why this
     // is a hard error and why it is not raised at world load.
     crate::redaction_disclosure::reject_redaction_dead_entries(&report_cfg)?;
+    // An unrecognised mode string is a typed Usage error (exit 2). Never fall
+    // back to another mode: a fallback would let a caller silently run a
+    // weaker gate than it asked for. The CLI parser and policy validation
+    // already reject unknown values, so this is the guard for callers that
+    // reach the parse directly.
     let mode = CheckMode::parse(
         args.mode
             .as_deref()
             .unwrap_or(report_cfg.workspace.default_mode.as_str()),
-    );
+    )?;
     let as_of = allow_core::SimpleDate::today_utc_approx();
     let outcomes = evaluate(&report_cfg, &findings, mode, as_of);
     let projected_outcomes = allow_report::ledger_project_outcomes(&report_cfg, &outcomes, as_of);
@@ -378,14 +383,17 @@ fn cmd_check_source_tree(args: &CheckArgs, persistent_cache: bool) -> CargoAllow
         // suppressed to keep stdout clean for CI scripts. But the operator still
         // needs a pass/fail signal — emit a brief summary to stderr (#3190).
         let status_word = if failed { "FAILED" } else { "passed" };
-        eprintln!(
-            "cargo-allow check: {status_word} (mode: {}, receipt written to {})",
-            mode.as_str(),
-            args.receipt
-                .as_deref()
-                .unwrap_or_else(|| std::path::Path::new("<receipt>"))
-                .display()
-        );
+        crate::emit_stderr_text(
+            None,
+            &format!(
+                "cargo-allow check: {status_word} (mode: {}, receipt written to {})",
+                mode.as_str(),
+                args.receipt
+                    .as_deref()
+                    .unwrap_or_else(|| std::path::Path::new("<receipt>"))
+                    .display()
+            ),
+        )?;
     }
     if let Some(path) = &args.receipt {
         let policy_config = config_path(&root, args.config.as_deref())
@@ -628,7 +636,7 @@ fn cmd_check_staged_source_tree(args: &CheckArgs) -> CargoAllowResult<()> {
         args.mode
             .as_deref()
             .unwrap_or(report_cfg.workspace.default_mode.as_str()),
-    );
+    )?;
     if staged.product_move_ledger_present && matches!(mode, CheckMode::NoNew | CheckMode::Strict) {
         return Err(CargoAllowError::with_kind(
             allow_core::CargoAllowErrorKind::Unsupported,
@@ -778,11 +786,18 @@ fn write_check_error_receipt(
     // failed because --receipt escaped the root, writing the error receipt
     // there would itself violate the containment contract (#1791).
     assert_path_within_root(&root, path)?;
-    let mode = args
-        .mode
-        .as_deref()
-        .map(CheckMode::parse)
-        .unwrap_or(CheckMode::NoNew);
+    let mode = match args.mode.as_deref() {
+        // `--mode` already passed clap's value parser, so this is the second
+        // fail-closed guard rather than a fallback: an unknown string must
+        // never be recorded as a different mode in the error receipt.
+        Some(input) => CheckMode::parse(input)?,
+        // No `--mode` was supplied; the receipt records the canonical
+        // enforcing default explicitly. Pre-existing divergence, unchanged
+        // here: the successful path resolves the policy's
+        // `workspace.default_mode`, while this error path has always recorded
+        // `no-new`.
+        None => CheckMode::NoNew,
+    };
     let default_cfg = allow_core::AllowConfig::empty();
     let policy_config = config_path(&root, args.config.as_deref())
         .map(|path| allow_core::strip_win32_verbatim_prefix(&path.display().to_string()));

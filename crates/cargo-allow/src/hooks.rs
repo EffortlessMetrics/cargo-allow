@@ -790,11 +790,14 @@ fn apply_resolved(args: &HookApplyArgs, root: &Path) -> CargoAllowResult<()> {
                 rollback: "no mutation; the recognized managed block already matches this plan",
             },
         )?;
-        println!(
-            "hooks apply: disposition {disposition} at {}; receipt: {}",
-            hook_path.display(),
-            receipt_path.display()
-        );
+        crate::emit_text(
+            None,
+            &format!(
+                "hooks apply: disposition {disposition} at {}; receipt: {}",
+                hook_path.display(),
+                receipt_path.display()
+            ),
+        )?;
         return Ok(());
     }
     if disposition != "Missing" {
@@ -845,11 +848,14 @@ fn apply_resolved(args: &HookApplyArgs, root: &Path) -> CargoAllowResult<()> {
             ),
         )
     })?;
-    println!(
-        "hooks apply: created managed hook {}; receipt: {}",
-        hook_path.display(),
-        receipt_path.display()
-    );
+    crate::emit_text(
+        None,
+        &format!(
+            "hooks apply: created managed hook {}; receipt: {}",
+            hook_path.display(),
+            receipt_path.display()
+        ),
+    )?;
     Ok(())
 }
 
@@ -922,11 +928,14 @@ fn remove_resolved(args: &HookRemoveArgs, root: &Path) -> CargoAllowResult<()> {
                 rollback: "no mutation; re-run hooks apply with a matching plan if the hook should be restored",
             };
             write_json_receipt(&result_receipt, &receipt)?;
-            println!(
-                "hooks remove: no managed hook at {}; receipt: {}",
-                hook_path.display(),
-                result_receipt.display()
-            );
+            crate::emit_text(
+                None,
+                &format!(
+                    "hooks remove: no managed hook at {}; receipt: {}",
+                    hook_path.display(),
+                    result_receipt.display()
+                ),
+            )?;
             return Ok(());
         }
         Err(error) => {
@@ -976,11 +985,14 @@ fn remove_resolved(args: &HookRemoveArgs, root: &Path) -> CargoAllowResult<()> {
             rollback: "re-run hooks plan for this stage and hooks apply with --accept to recreate the managed hook",
         };
         write_json_receipt(&result_receipt, &receipt)?;
-        println!(
-            "hooks remove: removed managed hook {}; receipt: {}",
-            hook_path.display(),
-            result_receipt.display()
-        );
+        crate::emit_text(
+            None,
+            &format!(
+                "hooks remove: removed managed hook {}; receipt: {}",
+                hook_path.display(),
+                result_receipt.display()
+            ),
+        )?;
         return Ok(());
     }
 
@@ -1001,11 +1013,14 @@ fn remove_resolved(args: &HookRemoveArgs, root: &Path) -> CargoAllowResult<()> {
                         removed: true,
                         rollback: "re-run hooks plan for this stage and hooks apply with --accept to recreate the managed block",
                     };
-                    println!(
-                        "hooks remove: removed managed block from {}; receipt: {}",
-                        hook_path.display(),
-                        result_receipt.display()
-                    );
+                    crate::emit_text(
+                        None,
+                        &format!(
+                            "hooks remove: removed managed block from {}; receipt: {}",
+                            hook_path.display(),
+                            result_receipt.display()
+                        ),
+                    )?;
                     write_json_receipt(&result_receipt, &receipt)
                 }
                 None => {
@@ -1032,11 +1047,14 @@ fn remove_resolved(args: &HookRemoveArgs, root: &Path) -> CargoAllowResult<()> {
                         removed: true,
                         rollback: "re-run hooks plan for this stage and hooks apply with --accept to recreate the managed hook",
                     };
-                    println!(
-                        "hooks remove: removed managed block from {}; receipt: {}",
-                        hook_path.display(),
-                        result_receipt.display()
-                    );
+                    crate::emit_text(
+                        None,
+                        &format!(
+                            "hooks remove: removed managed block from {}; receipt: {}",
+                            hook_path.display(),
+                            result_receipt.display()
+                        ),
+                    )?;
                     write_json_receipt(&result_receipt, &receipt)
                 }
             }

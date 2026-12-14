@@ -270,7 +270,10 @@ pub(crate) fn run() -> CargoAllowResult<()> {
                 format!("failed to print help: {e}"),
             )
         })?;
-        println!();
+        // Help already rendered through clap; the trailing blank line is prose
+        // output, so route it through the shared emitter like any other report
+        // text (an exited `--help | head` consumer must not panic).
+        crate::emit_text(None, "")?;
         return Ok(());
     };
     configure_summary_output(cli.command_summary_output, &command)?;

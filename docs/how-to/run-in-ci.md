@@ -43,8 +43,8 @@ explanation instead of a bare usage error. Keep first-run commands inside
 the offline
 registry
 ([`published-command-registry.toml`](../dogfood/fixtures/getting-started/published-command-registry.toml)).
-Do not teach candidate-only commands such as `why` as ordinary Published CI
-steps.
+Do not teach candidate-only commands such as `capabilities`, `adopt`, or
+`cadence` as ordinary Published CI steps.
 
 ## Pull-request posture
 
@@ -85,7 +85,8 @@ Requirements:
 - Install the selected cargo-allow identity above.
 - Create `target/cargo-allow/` before writing outputs.
 - Run `cargo-allow check --mode no-new` with Markdown and receipt outputs
-  (examples also emit advisory `audit` and optional SARIF).
+  (the examples emit markdown, json, sarif, and receipt via `--emit`; they
+  run no separate `audit` command).
 - Upload `target/cargo-allow/` under `if: always()`.
 - Keep the gate blocking: no `continue-on-error` on the check step.
 

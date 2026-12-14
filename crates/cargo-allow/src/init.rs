@@ -79,7 +79,7 @@ pub(crate) fn cmd_init(args: &InitArgs) -> CargoAllowResult<()> {
         };
         let summary = init_summary(&root, &display, args, path.exists())?;
         crate::core_command_router::write_summary_artifact(&root, &summary)?;
-        print!(
+        let text = format!(
             "{}{}",
             crate::core_command_summary::render_core_command_summary_human(&summary),
             dry_run_announcement_styled(
@@ -90,6 +90,10 @@ pub(crate) fn cmd_init(args: &InitArgs) -> CargoAllowResult<()> {
                 git_add_step(&root, &display),
             )
         );
+        crate::command_support::write_bytes_to_stream(
+            &mut std::io::stdout().lock(),
+            text.as_bytes(),
+        )?;
         return Ok(());
     }
     // Lock the actual target file path, not a sidecar lock file (#3224).
@@ -151,7 +155,7 @@ pub(crate) fn cmd_init(args: &InitArgs) -> CargoAllowResult<()> {
     let display = created_path_display(&root, &path);
     let summary = init_summary(&root, &display, args, path_existed)?;
     crate::core_command_router::write_summary_artifact(&root, &summary)?;
-    print!(
+    let text = format!(
         "{}{}",
         crate::core_command_summary::render_core_command_summary_human(&summary),
         post_write_announcement_styled(
@@ -161,6 +165,7 @@ pub(crate) fn cmd_init(args: &InitArgs) -> CargoAllowResult<()> {
             git_add_step(&root, &display),
         )
     );
+    crate::command_support::write_bytes_to_stream(&mut std::io::stdout().lock(), text.as_bytes())?;
     Ok(())
 }
 

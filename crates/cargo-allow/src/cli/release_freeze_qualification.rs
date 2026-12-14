@@ -592,12 +592,13 @@ pub(super) fn prepare(
         &out.join("final-freeze.evidence-graph.json"),
         &prepared.graph,
     )?;
-    println!(
-        "{}",
-        serde_json::json!({"stage":"prepared", "freeze_state":"Incomplete",
+    crate::emit_text(
+        None,
+        &serde_json::json!({"stage":"prepared", "freeze_state":"Incomplete",
         "receipt_sha256":sha256_v1_bytes(&prepared.receipt_bytes),
         "claim_boundary":"immutable inputs prepared; qualification, custody, readiness and replay remain separate"})
-    );
+        .to_string(),
+    )?;
     Ok(())
 }
 
@@ -732,7 +733,7 @@ pub(super) fn qualify(
         "claim_boundary":"computed from freshly supplied records and bytes; this output is not provider authentication or release authorization"
     });
     write_json(&out.join("final-freeze.composition.json"), &summary)?;
-    println!("{summary}");
+    crate::emit_text(None, &summary.to_string())?;
     // A successful computation can faithfully retain an Incomplete freeze.
     // The production driver checks both the stage and the result before use.
     Ok(())

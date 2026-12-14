@@ -30,8 +30,10 @@ fn candidate_stderr_note_skips_capture_and_sidecar_writes() {
     );
     // Executing the print path keeps the terminal-only branch
     // coverage-measured; the note text itself is pinned above.
-    print_candidate_entry_with_note("candidate entry", None, true);
-    print_candidate_entry_with_note("candidate entry", Some(Path::new("s.json")), false);
+    print_candidate_entry_with_note("candidate entry", None, true)
+        .unwrap_or_else(|err| std::panic::panic_any(format!("print candidate: {err}")));
+    print_candidate_entry_with_note("candidate entry", Some(Path::new("s.json")), false)
+        .unwrap_or_else(|err| std::panic::panic_any(format!("print candidate: {err}")));
 }
 
 #[test]
