@@ -70,7 +70,7 @@
     }
   ],
   "head_ref": "fix/release-ready-blockers",
-  "head_sha": "cd581f0809eb211b222a6fd95a8330808249ad4d",
+  "head_sha": "3f01bb2fca8d80193894ab968b9e79bc314ada26",
   "independent_review": {
     "proven": {
       "reference": "CodeRabbit exact-head review 2026-12-14T01:00:34Z on 855a840f (one Minor, refuted with the chained-fold pin test); Graphite exact-head inline on a4fe974c (stale-code quote, recommended repair already implemented); CodeRabbit/Graphite Majors on 6d241f54 (both repaired in ed12e019); five independent read-only subagent packets (diff review, test verification, CI audit, 4864 reconciliation, campaign inventory); hosted CI runs 49187747161 (855a840f, all green except review-readiness/review-readiness-publisher draft signals) and 49193352667 (a4fe974c, terminal green verified 2026-12-14: run 49198717073 test/conclusion success, all platform jobs pass, only review-readiness fails closed pending this disposition). Correlated-failure limit: same-model subagents share author blind spots; bot reviews and hosted CI are the non-correlated controls.; final head cd581f08 carries the corrected cap wording, the two-fold pin, and receipts from regen run 49212520843"
@@ -84,8 +84,8 @@
     "owner": "Delivery owner verifies all required GitHub checks for the exact published head."
   },
   "review_protocol": "review-current-head-gen1",
-  "reviewed_at_utc": "2026-12-14T04:48:40Z",
-  "reviewed_diff_digest": "sha256:v2:66aa99038f39153ca9969ab1cc7f9942965ad501d06fbf8d20b38fe7b7b45253",
+  "reviewed_at_utc": "2026-12-14T05:53:03Z",
+  "reviewed_diff_digest": "sha256:v2:41814430a1d604f761ac24acf14df6e6dde85fd03272707443b885abc9a6b155",
   "reviewer_identity": "Same-maintainer author-side review. I authored the repair commits ed12e019, 1e34db58, 520228bb (and the receipt/note retentions), so this is not independent-of-author evidence. Fresh pass on the exact pair with live state reloaded: full diff, current files, callers (single_target_apply, core_command_router, policy_config), all PR threads, exact-pair hosted checks, retained receipts, and the sanctioned regen runs. Prior Muse lanes (interrupted at 1/5 tasks, no verdict) are inherited as evidence only, not as verdicts. Correlated-failure limit stated in independent_review.",
   "schema_id": "cargo-allow.review-disposition.v1",
   "schema_version": 1,
