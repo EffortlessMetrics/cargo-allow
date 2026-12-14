@@ -20,6 +20,15 @@ materializes the current-main go/no-go input for the prospective 0.2.0 final
 release (#2263). It classifies evidence and routes work; it is not release
 authorization.
 
+The [writer surface inventory](writer-surface-inventory.generated.md) is a
+generated projection of the
+[WriterSurfaceInventoryV1 machine authority](evidence/writer-surface-inventory.v1.json)
+and the reviewed row dispositions in `policy/writer-surface-dispositions.toml`
+(#3719). It is a checked denominator and drift guard for shipped Rust
+filesystem writers. It does not prove writer atomicity or collision freedom and
+does not itself change any writer behavior; unresolved production rows name
+their follow-up owner (`#3720` or `#3721`).
+
 ## Rehearsal receipt output
 
 `python scripts/release-rehearsal.py --commit HEAD` emits its characterization

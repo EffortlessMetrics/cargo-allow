@@ -1,0 +1,1073 @@
+# Reviewed dispositions for the cargo-allow writer-surface denominator (#3719).
+# Rows are discovered from current Rust source; this ledger only attaches exactly
+# one semantic disposition and justification to each production row ID.
+# Unclassified, moved, renamed, or deleted production rows fail the guard.
+schema = "cargo-allow.writer-surface-dispositions.v1"
+owner_issue = 3719
+
+[[disposition]]
+id = "wsi1:01924568c9d45a0635ba39b8"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "core/diff"
+reason = "Change-note template staging uses raw fs::create_dir_all/fs::write/fs::rename/remove_file with sibling temp cleanup but no held target identity or collision preflight; general-output convergence is owned by #3720."
+follow_up_issue = "#3720"
+
+[[disposition]]
+id = "wsi1:040f690bc446754b1c8ea51e"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "core/extraction-parity"
+reason = "Shipped extraction-parity diagnostic harness creates an ephemeral temp_dir fixture workspace with raw fs setup/cleanup and wrapper calls; it is not a user policy or receipt target, and fixture-workspace cleanup/Windows bounds remain owned by #3721."
+follow_up_issue = "#3721"
+
+[[disposition]]
+id = "wsi1:0571285b92a22c237ee4c465"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "core/extraction-parity"
+reason = "Shipped extraction-parity diagnostic harness creates an ephemeral temp_dir fixture workspace with raw fs setup/cleanup and wrapper calls; it is not a user policy or receipt target, and fixture-workspace cleanup/Windows bounds remain owned by #3721."
+follow_up_issue = "#3721"
+
+[[disposition]]
+id = "wsi1:05d34a2af236b855031d8825"
+disposition = "ContainedNoOverwriteTarget"
+semantic_owner = "core/repo-edit"
+reason = "Non-force write_file_no_overwrite opens with OpenOptions create_new(true), writes/syncs the new file, and removes it on failure; an existing destination cannot be overwritten."
+
+[[disposition]]
+id = "wsi1:07769d7e143af0cde4525f46"
+disposition = "HeldMutationTarget"
+semantic_owner = "core/repo-edit"
+reason = "AtomicReplace branch of canonical apply_single_target writes only after containment, held-target/leaf identity, and optional preimage digest rechecks."
+
+[[disposition]]
+id = "wsi1:07c59de9b9b73d88507645eb"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "core/output"
+reason = "diff receipt output uses direct write_file without held target identity or collision preflight; receipt output convergence is owned by #3720."
+follow_up_issue = "#3720"
+
+[[disposition]]
+id = "wsi1:099d1467002e9f693a6ba88d"
+disposition = "HeldMutationTarget"
+semantic_owner = "core/policy"
+reason = "Calls canonical effortless-repo-edit held-target apply wrapper after resolve/lock; shared authority rechecks target identity immediately before write."
+
+[[disposition]]
+id = "wsi1:09d643cdbe52cea9b734f7f8"
+disposition = "HeldMutationTarget"
+semantic_owner = "core/policy"
+reason = "Calls canonical effortless-repo-edit held-target apply wrapper after resolve/lock; shared authority rechecks target identity immediately before write."
+
+[[disposition]]
+id = "wsi1:0c19454c21090c72b354237b"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "release/manifest"
+reason = "Release-manifest paired manifest/checksum/receipt/GitHub-output writes use direct fs::create_dir_all/fs::write or OpenOptions create+append without coordinated target identity or collision preflight; output convergence is owned by #3720."
+follow_up_issue = "#3720"
+
+[[disposition]]
+id = "wsi1:0dd7d9c5f9fd67064685d42d"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "core/repo-edit"
+reason = "Advisory mutation lock sidecar in the OS temp lock directory creates its directory/lock file and removes the lock file on Drop; lock cleanup and Windows release semantics are owned by #3721."
+follow_up_issue = "#3721"
+
+[[disposition]]
+id = "wsi1:0fd81607fa491b113a88af66"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "core/extraction-parity"
+reason = "Shipped extraction-parity diagnostic harness creates an ephemeral temp_dir fixture workspace with raw fs setup/cleanup and wrapper calls; it is not a user policy or receipt target, and fixture-workspace cleanup/Windows bounds remain owned by #3721."
+follow_up_issue = "#3721"
+
+[[disposition]]
+id = "wsi1:11ff224ab9f5729fd248ae6d"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "core/extraction-parity"
+reason = "Shipped extraction-parity diagnostic harness creates an ephemeral temp_dir fixture workspace with raw fs setup/cleanup and wrapper calls; it is not a user policy or receipt target, and fixture-workspace cleanup/Windows bounds remain owned by #3721."
+follow_up_issue = "#3721"
+
+[[disposition]]
+id = "wsi1:14affd72a7209ddc2119d351"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "core/extraction-parity"
+reason = "Shipped extraction-parity diagnostic harness creates an ephemeral temp_dir fixture workspace with raw fs setup/cleanup and wrapper calls; it is not a user policy or receipt target, and fixture-workspace cleanup/Windows bounds remain owned by #3721."
+follow_up_issue = "#3721"
+
+[[disposition]]
+id = "wsi1:1796e47fe849e8cb9fc63b92"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "core/repo-edit"
+reason = "Advisory mutation lock sidecar in the OS temp lock directory creates its directory/lock file and removes the lock file on Drop; lock cleanup and Windows release semantics are owned by #3721."
+follow_up_issue = "#3721"
+
+[[disposition]]
+id = "wsi1:194e921f5aedbeedbabf8869"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "allow-rust.scan-cache"
+reason = "Persistent scan cache under target/cargo-allow/cache uses dedicated root-bound identity checks and its own temp/rename/removal rather than the canonical MutationTarget substrate; convergence and cleanup/Windows persistence bounds are owned by #3721."
+follow_up_issue = "#3721"
+
+[[disposition]]
+id = "wsi1:1c21a789699d830bf05da5ff"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "release/freeze"
+reason = "Final-freeze output bundle writes receipt/replay/readiness/composition files into out_dir with direct fs::create_dir_all/fs::write; multi-output target-set identity and collision preflight are owned by #3720."
+follow_up_issue = "#3720"
+
+[[disposition]]
+id = "wsi1:1cfc906fbfa2a0bfdaa79c99"
+disposition = "HeldMutationTarget"
+semantic_owner = "core/spec-system"
+reason = "Primary spec-system bootstrap file routes through canonical apply_single_target_with_target with the held target from init; secondary bootstrap files are classified separately."
+
+[[disposition]]
+id = "wsi1:209079baa533fd04ec9c5680"
+disposition = "ExplicitExternalLegacyBoundary"
+semantic_owner = "core/migrate"
+reason = "Legacy external migrate --out compatibility writer rechecks the held target identity and external leaf writability immediately before no-overwrite/force backup; this is an explicit bounded external output boundary, not general external-write support."
+
+[[disposition]]
+id = "wsi1:20c876fb206e68005cbaa238"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "core/repo-edit"
+reason = "Canonical atomic-replace substrate writes a sibling temp and renames it into place; call sites here lack an independent held-target check and non-Unix parent-directory sync is a no-op limitation; backup/Windows/cleanup convergence is owned by #3721."
+follow_up_issue = "#3721"
+
+[[disposition]]
+id = "wsi1:2305454ad9fca13255370863"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "core/output"
+reason = "check receipt output uses direct write_file without held target identity or output/input collision preflight; receipt output convergence is owned by #3720."
+follow_up_issue = "#3720"
+
+[[disposition]]
+id = "wsi1:23a25cf912ad9de0886febaa"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "core/extraction-parity"
+reason = "Shipped extraction-parity diagnostic harness creates an ephemeral temp_dir fixture workspace with raw fs setup/cleanup and wrapper calls; it is not a user policy or receipt target, and fixture-workspace cleanup/Windows bounds remain owned by #3721."
+follow_up_issue = "#3721"
+
+[[disposition]]
+id = "wsi1:23fb907d82b17eb2620f22f0"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "release/manifest"
+reason = "Release-manifest paired manifest/checksum/receipt/GitHub-output writes use direct fs::create_dir_all/fs::write or OpenOptions create+append without coordinated target identity or collision preflight; output convergence is owned by #3720."
+follow_up_issue = "#3720"
+
+[[disposition]]
+id = "wsi1:257e3e51a7973143385d0b04"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "release/impact"
+reason = "Release-impact output creates parent directories and writes with direct fs::write without held target identity or collision preflight; general-output convergence is owned by #3720."
+follow_up_issue = "#3720"
+
+[[disposition]]
+id = "wsi1:261814cfc8d7a12d22d35a5d"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "core/extraction-parity"
+reason = "Shipped extraction-parity diagnostic harness creates an ephemeral temp_dir fixture workspace with raw fs setup/cleanup and wrapper calls; it is not a user policy or receipt target, and fixture-workspace cleanup/Windows bounds remain owned by #3721."
+follow_up_issue = "#3721"
+
+[[disposition]]
+id = "wsi1:27ecfdd71705ad2b2394dba1"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "core/extraction-parity"
+reason = "Shipped extraction-parity diagnostic harness creates an ephemeral temp_dir fixture workspace with raw fs setup/cleanup and wrapper calls; it is not a user policy or receipt target, and fixture-workspace cleanup/Windows bounds remain owned by #3721."
+follow_up_issue = "#3721"
+
+[[disposition]]
+id = "wsi1:28e1a9d5572ba8a0f51e877b"
+disposition = "ReadOnlyInput"
+semantic_owner = "core/migration-evidence"
+reason = "Read-only OpenOptions builder in open_regular sets read access and platform read flags to validate and read retained evidence inputs; it never creates, truncates, or writes."
+
+[[disposition]]
+id = "wsi1:2c5f446138bc88b2d5982ae0"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "core/extraction-parity"
+reason = "Shipped extraction-parity diagnostic harness creates an ephemeral temp_dir fixture workspace with raw fs setup/cleanup and wrapper calls; it is not a user policy or receipt target, and fixture-workspace cleanup/Windows bounds remain owned by #3721."
+follow_up_issue = "#3721"
+
+[[disposition]]
+id = "wsi1:2c657ba81df51ab89b0e5df0"
+disposition = "HeldMutationTarget"
+semantic_owner = "core/policy"
+reason = "Calls canonical effortless-repo-edit held-target apply wrapper after resolve/lock; shared authority rechecks target identity immediately before write."
+
+[[disposition]]
+id = "wsi1:2dccb352b8831c089f9c032e"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "core/extraction-parity"
+reason = "Shipped extraction-parity diagnostic harness creates an ephemeral temp_dir fixture workspace with raw fs setup/cleanup and wrapper calls; it is not a user policy or receipt target, and fixture-workspace cleanup/Windows bounds remain owned by #3721."
+follow_up_issue = "#3721"
+
+[[disposition]]
+id = "wsi1:2f4f6c56a9a5a49ab226d8c9"
+disposition = "ContainedNoOverwriteTarget"
+semantic_owner = "core/repo-edit"
+reason = "Canonical create-new atomic writer creates parent directories, writes/syncs a unique sibling temp, optionally sets permissions, and hard-link installs it; an existing destination is refused and temp files are removed."
+
+[[disposition]]
+id = "wsi1:337a975b3f51f0d34b702feb"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "release/freeze"
+reason = "Final-freeze output bundle writes receipt/replay/readiness/composition files into out_dir with direct fs::create_dir_all/fs::write; multi-output target-set identity and collision preflight are owned by #3720."
+follow_up_issue = "#3720"
+
+[[disposition]]
+id = "wsi1:3436863799db32aefd5f43b5"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "core/spec-system"
+reason = "Spec-system command receipt output uses direct write_file without held target identity or collision preflight; receipt output convergence is owned by #3720."
+follow_up_issue = "#3720"
+
+[[disposition]]
+id = "wsi1:34c2319304cf3765c6777741"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "core/diff"
+reason = "Change-note template staging uses raw fs::create_dir_all/fs::write/fs::rename/remove_file with sibling temp cleanup but no held target identity or collision preflight; general-output convergence is owned by #3720."
+follow_up_issue = "#3720"
+
+[[disposition]]
+id = "wsi1:36a0f9f62739ef054162b843"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "release/freeze"
+reason = "Final-freeze output bundle writes receipt/replay/readiness/composition files into out_dir with direct fs::create_dir_all/fs::write; multi-output target-set identity and collision preflight are owned by #3720."
+follow_up_issue = "#3720"
+
+[[disposition]]
+id = "wsi1:37942e82048815b81c74498f"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "core/diff"
+reason = "Change-note template staging uses raw fs::create_dir_all/fs::write/fs::rename/remove_file with sibling temp cleanup but no held target identity or collision preflight; general-output convergence is owned by #3720."
+follow_up_issue = "#3720"
+
+[[disposition]]
+id = "wsi1:37e838c6f3e6e252d9e0d184"
+disposition = "ContainedNoOverwriteTarget"
+semantic_owner = "core/repo-edit"
+reason = "Canonical create-new atomic writer creates parent directories, writes/syncs a unique sibling temp, optionally sets permissions, and hard-link installs it; an existing destination is refused and temp files are removed."
+
+[[disposition]]
+id = "wsi1:399061a89dfc0b1d9a5bf500"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "core/extraction-parity"
+reason = "Shipped extraction-parity diagnostic harness creates an ephemeral temp_dir fixture workspace with raw fs setup/cleanup and wrapper calls; it is not a user policy or receipt target, and fixture-workspace cleanup/Windows bounds remain owned by #3721."
+follow_up_issue = "#3721"
+
+[[disposition]]
+id = "wsi1:3d37a0120c1a3e2e9813b09e"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "core/extraction-parity"
+reason = "Shipped extraction-parity diagnostic harness creates an ephemeral temp_dir fixture workspace with raw fs setup/cleanup and wrapper calls; it is not a user policy or receipt target, and fixture-workspace cleanup/Windows bounds remain owned by #3721."
+follow_up_issue = "#3721"
+
+[[disposition]]
+id = "wsi1:3ead66386bebb3e0800be5a8"
+disposition = "HeldMutationTarget"
+semantic_owner = "core/policy"
+reason = "Product-neutral adapter delegates to canonical effortless-repo-edit apply_single_target and retains the typed apply receipt."
+
+[[disposition]]
+id = "wsi1:3f86016c9da2834fa19477ca"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "allow-rust.scan-cache"
+reason = "Persistent scan cache under target/cargo-allow/cache uses dedicated root-bound identity checks and its own temp/rename/removal rather than the canonical MutationTarget substrate; convergence and cleanup/Windows persistence bounds are owned by #3721."
+follow_up_issue = "#3721"
+
+[[disposition]]
+id = "wsi1:408106cc87d3d15373e908df"
+disposition = "HeldMutationTarget"
+semantic_owner = "core/policy"
+reason = "Calls canonical apply_single_target after resolving the mutation target and acquiring MutationLock; this is the canonical single-target wrapper call site."
+
+[[disposition]]
+id = "wsi1:4081390904da353ef1d8f96d"
+disposition = "ContainedNoOverwriteTarget"
+semantic_owner = "core/repo-edit"
+reason = "Delegates to the canonical create-new atomic helper that stages a temp file and hard-link installs it, refusing an existing destination."
+
+[[disposition]]
+id = "wsi1:40b73d6506b07042f380a237"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "core/report"
+reason = "Artifact-set emission creates the artifact directory and writes each renderer output with direct fs::create_dir_all/fs::write; coordinated target-set identity and collision preflight are owned by #3720."
+follow_up_issue = "#3720"
+
+[[disposition]]
+id = "wsi1:415f88e140206b2390fbbbd5"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "core/hooks"
+reason = "Managed-hook removal rewrites or deletes a composed hook with raw write_file/remove_file after inspection; backup/restore/cleanup authority and Windows semantics are owned by #3721."
+follow_up_issue = "#3721"
+
+[[disposition]]
+id = "wsi1:43593c947ab0c396485c91cb"
+disposition = "ReadOnlyInput"
+semantic_owner = "core/repo-edit"
+reason = "Opens the parent directory read-only for a Unix sync_all durability barrier; no file content or directory entry is written by this call."
+
+[[disposition]]
+id = "wsi1:4cc75268141b19d4545ebe8a"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "core/output"
+reason = "Shared CLI text/stderr output writer uses direct write_file without held target identity or input/output collision preflight; general-output convergence is owned by #3720."
+follow_up_issue = "#3720"
+
+[[disposition]]
+id = "wsi1:4e848268feec47ac6c163abe"
+disposition = "HeldMutationTarget"
+semantic_owner = "core/policy"
+reason = "Calls canonical apply_single_target_with_target_and_expected_digest after resolve/lock; held target identity and preimage digest are rechecked before write."
+
+[[disposition]]
+id = "wsi1:521128dc7b29edc6a8d5f305"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "core/output"
+reason = "check failure path best-effort removes a stale --output report with direct fs::remove_file without held target or output/input collision preflight; failure-output convergence is owned by #3720."
+follow_up_issue = "#3720"
+
+[[disposition]]
+id = "wsi1:5260bafed26ffb1cc5268e0c"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "core/candidate"
+reason = "Candidate preparation final/apply receipt is written with direct write_file without held target identity or collision preflight; receipt output convergence is owned by #3720."
+follow_up_issue = "#3720"
+
+[[disposition]]
+id = "wsi1:53c939cb72002902c87a5bf8"
+disposition = "ContainedNoOverwriteTarget"
+semantic_owner = "core/repo-edit"
+reason = "Canonical create-new atomic writer creates parent directories, writes/syncs a unique sibling temp, optionally sets permissions, and hard-link installs it; an existing destination is refused and temp files are removed."
+
+[[disposition]]
+id = "wsi1:563618ec4ccd470d2cad3207"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "core/repo-edit"
+reason = "Canonical atomic-replace substrate writes a sibling temp and renames it into place; call sites here lack an independent held-target check and non-Unix parent-directory sync is a no-op limitation; backup/Windows/cleanup convergence is owned by #3721."
+follow_up_issue = "#3721"
+
+[[disposition]]
+id = "wsi1:568bdfe0cdd48efd35de5c12"
+disposition = "HeldMutationTarget"
+semantic_owner = "core/policy"
+reason = "Calls canonical effortless-repo-edit held-target apply wrapper after resolve/lock; shared authority rechecks target identity immediately before write."
+
+[[disposition]]
+id = "wsi1:59d0a7001bb15a3b8e378df6"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "core/extraction-parity"
+reason = "Shipped extraction-parity diagnostic harness creates an ephemeral temp_dir fixture workspace with raw fs setup/cleanup and wrapper calls; it is not a user policy or receipt target, and fixture-workspace cleanup/Windows bounds remain owned by #3721."
+follow_up_issue = "#3721"
+
+[[disposition]]
+id = "wsi1:5a94621a1c1ded016d044f8d"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "core/hooks"
+reason = "Managed-hook removal rewrites or deletes a composed hook with raw write_file/remove_file after inspection; backup/restore/cleanup authority and Windows semantics are owned by #3721."
+follow_up_issue = "#3721"
+
+[[disposition]]
+id = "wsi1:5b23d93c16267a8c42464ec6"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "core/repo-edit"
+reason = "Canonical atomic-replace substrate writes a sibling temp and renames it into place; call sites here lack an independent held-target check and non-Unix parent-directory sync is a no-op limitation; backup/Windows/cleanup convergence is owned by #3721."
+follow_up_issue = "#3721"
+
+[[disposition]]
+id = "wsi1:5b3c814045e8e011be3e8d45"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "release/impact"
+reason = "Release-impact output creates parent directories and writes with direct fs::write without held target identity or collision preflight; general-output convergence is owned by #3720."
+follow_up_issue = "#3720"
+
+[[disposition]]
+id = "wsi1:5c49f2c40cf3ae6f466b46fa"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "core/extraction-parity"
+reason = "Shipped extraction-parity diagnostic harness creates an ephemeral temp_dir fixture workspace with raw fs setup/cleanup and wrapper calls; it is not a user policy or receipt target, and fixture-workspace cleanup/Windows bounds remain owned by #3721."
+follow_up_issue = "#3721"
+
+[[disposition]]
+id = "wsi1:5c88cb61d690d9c8dca9aa42"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "core/repo-edit"
+reason = "write_file_no_overwrite force/backup path renames the target to a fixed .toml.bak companion and restores it on failure; target/backup pair is not jointly held or collision-checked, and shared parent creation serves that path; backup/restore convergence is owned by #3721."
+follow_up_issue = "#3721"
+
+[[disposition]]
+id = "wsi1:5f54c0ab83846f57b27ba6b1"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "allow-rust.scan-cache"
+reason = "Persistent scan cache under target/cargo-allow/cache uses dedicated root-bound identity checks and its own temp/rename/removal rather than the canonical MutationTarget substrate; convergence and cleanup/Windows persistence bounds are owned by #3721."
+follow_up_issue = "#3721"
+
+[[disposition]]
+id = "wsi1:5fa9a847e79aa2f82832fdaf"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "core/extraction-parity"
+reason = "Shipped extraction-parity diagnostic harness creates an ephemeral temp_dir fixture workspace with raw fs setup/cleanup and wrapper calls; it is not a user policy or receipt target, and fixture-workspace cleanup/Windows bounds remain owned by #3721."
+follow_up_issue = "#3721"
+
+[[disposition]]
+id = "wsi1:61646753ceff5024f17bbccd"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "core/output"
+reason = "check failure path best-effort removes a stale --output report with direct fs::remove_file without held target or output/input collision preflight; failure-output convergence is owned by #3720."
+follow_up_issue = "#3720"
+
+[[disposition]]
+id = "wsi1:65e6686fca178618ad0bd477"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "core/extraction-parity"
+reason = "Shipped extraction-parity diagnostic harness creates an ephemeral temp_dir fixture workspace with raw fs setup/cleanup and wrapper calls; it is not a user policy or receipt target, and fixture-workspace cleanup/Windows bounds remain owned by #3721."
+follow_up_issue = "#3721"
+
+[[disposition]]
+id = "wsi1:65edbd6c5a6b298121178531"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "core/extraction-parity"
+reason = "Shipped extraction-parity diagnostic harness creates an ephemeral temp_dir fixture workspace with raw fs setup/cleanup and wrapper calls; it is not a user policy or receipt target, and fixture-workspace cleanup/Windows bounds remain owned by #3721."
+follow_up_issue = "#3721"
+
+[[disposition]]
+id = "wsi1:69221925cf17029443b673ff"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "core/repo-edit"
+reason = "Advisory mutation lock sidecar in the OS temp lock directory creates its directory/lock file and removes the lock file on Drop; lock cleanup and Windows release semantics are owned by #3721."
+follow_up_issue = "#3721"
+
+[[disposition]]
+id = "wsi1:6b97d6cb8d8ebcef0311551b"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "core/extraction-parity"
+reason = "Shipped extraction-parity diagnostic harness creates an ephemeral temp_dir fixture workspace with raw fs setup/cleanup and wrapper calls; it is not a user policy or receipt target, and fixture-workspace cleanup/Windows bounds remain owned by #3721."
+follow_up_issue = "#3721"
+
+[[disposition]]
+id = "wsi1:6e2ccc55f880849c063f49c7"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "release/freeze"
+reason = "Final-freeze output bundle writes receipt/replay/readiness/composition files into out_dir with direct fs::create_dir_all/fs::write; multi-output target-set identity and collision preflight are owned by #3720."
+follow_up_issue = "#3720"
+
+[[disposition]]
+id = "wsi1:6f37a4a3a408e7665b28b86a"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "core/candidate"
+reason = "Candidate apply stages per-target write_file/remove_file operations and rollback/fault-injected mutation without a jointly held target set; multi-file backup/restore/cleanup settlement is owned by #3721."
+follow_up_issue = "#3721"
+
+[[disposition]]
+id = "wsi1:7021c1f8d83808008cbe3b29"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "core/spec-system"
+reason = "Spec-system init creates parent directories for every bootstrap file with direct fs::create_dir_all before the complete file set is authorized; secondary bootstrap and multi-file preflight settlement is owned by #3721."
+follow_up_issue = "#3721"
+
+[[disposition]]
+id = "wsi1:70d16bcb3a422bc1ed1aae2d"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "core/extraction-parity"
+reason = "Shipped extraction-parity diagnostic harness creates an ephemeral temp_dir fixture workspace with raw fs setup/cleanup and wrapper calls; it is not a user policy or receipt target, and fixture-workspace cleanup/Windows bounds remain owned by #3721."
+follow_up_issue = "#3721"
+
+[[disposition]]
+id = "wsi1:74349ea72c5641568a475e38"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "core/report"
+reason = "Artifact-set emission creates the artifact directory and writes each renderer output with direct fs::create_dir_all/fs::write; coordinated target-set identity and collision preflight are owned by #3720."
+follow_up_issue = "#3720"
+
+[[disposition]]
+id = "wsi1:76d0f9fd79ad80ac5e685040"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "core/output"
+reason = "Shared CLI text/stderr output writer uses direct write_file without held target identity or input/output collision preflight; general-output convergence is owned by #3720."
+follow_up_issue = "#3720"
+
+[[disposition]]
+id = "wsi1:7812d316e8ebe7321dbc995f"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "release/freeze"
+reason = "Final-freeze output bundle writes receipt/replay/readiness/composition files into out_dir with direct fs::create_dir_all/fs::write; multi-output target-set identity and collision preflight are owned by #3720."
+follow_up_issue = "#3720"
+
+[[disposition]]
+id = "wsi1:78909637b4817efd80e022d7"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "core/extraction-parity"
+reason = "Shipped extraction-parity diagnostic harness creates an ephemeral temp_dir fixture workspace with raw fs setup/cleanup and wrapper calls; it is not a user policy or receipt target, and fixture-workspace cleanup/Windows bounds remain owned by #3721."
+follow_up_issue = "#3721"
+
+[[disposition]]
+id = "wsi1:78c8ba61f60af1594301e2dc"
+disposition = "ContainedNoOverwriteTarget"
+semantic_owner = "core/repo-edit"
+reason = "Creates a unique sibling temp file with OpenOptions create_new(true); staging only, never overwrites a target."
+
+[[disposition]]
+id = "wsi1:7980d2bb7abe8605e18f21c3"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "core/extraction-parity"
+reason = "Shipped extraction-parity diagnostic harness creates an ephemeral temp_dir fixture workspace with raw fs setup/cleanup and wrapper calls; it is not a user policy or receipt target, and fixture-workspace cleanup/Windows bounds remain owned by #3721."
+follow_up_issue = "#3721"
+
+[[disposition]]
+id = "wsi1:7aad1bd3e4479bf8940c30d3"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "release/manifest"
+reason = "Release-manifest paired manifest/checksum/receipt/GitHub-output writes use direct fs::create_dir_all/fs::write or OpenOptions create+append without coordinated target identity or collision preflight; output convergence is owned by #3720."
+follow_up_issue = "#3720"
+
+[[disposition]]
+id = "wsi1:7da7a48ff7f9f77425465b23"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "allow-rust.scan-cache"
+reason = "Persistent scan cache under target/cargo-allow/cache uses dedicated root-bound identity checks and its own temp/rename/removal rather than the canonical MutationTarget substrate; convergence and cleanup/Windows persistence bounds are owned by #3721."
+follow_up_issue = "#3721"
+
+[[disposition]]
+id = "wsi1:7f07c8765a26da48eed8ccfc"
+disposition = "ContainedNoOverwriteTarget"
+semantic_owner = "core/repo-edit"
+reason = "Canonical create-new atomic writer creates parent directories, writes/syncs a unique sibling temp, optionally sets permissions, and hard-link installs it; an existing destination is refused and temp files are removed."
+
+[[disposition]]
+id = "wsi1:80a3e05f213d5f4da8918645"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "core/diff"
+reason = "Change-note template staging uses raw fs::create_dir_all/fs::write/fs::rename/remove_file with sibling temp cleanup but no held target identity or collision preflight; general-output convergence is owned by #3720."
+follow_up_issue = "#3720"
+
+[[disposition]]
+id = "wsi1:80d7a5d6f8eef2b5897d736c"
+disposition = "ContainedNoOverwriteTarget"
+semantic_owner = "core/migration-evidence"
+reason = "Hidden command-migration-evidence admission output validates a new non-existing path with symlink-component rejection and opens it with create_new(true), refusing replacement of existing inputs/context/prior output."
+
+[[disposition]]
+id = "wsi1:83c05f599a11b5f05554e840"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "core/candidate"
+reason = "Candidate apply stages per-target write_file/remove_file operations and rollback/fault-injected mutation without a jointly held target set; multi-file backup/restore/cleanup settlement is owned by #3721."
+follow_up_issue = "#3721"
+
+[[disposition]]
+id = "wsi1:854771a67affff3851854714"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "core/dependency-graph"
+reason = "Dependency-graph CLI receipt/output writes directly with fs::write without held target identity or collision preflight; general-output convergence is owned by #3720."
+follow_up_issue = "#3720"
+
+[[disposition]]
+id = "wsi1:86f1fee42840f73c7a55b5e7"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "core/report"
+reason = "Artifact-set emission creates the artifact directory and writes each renderer output with direct fs::create_dir_all/fs::write; coordinated target-set identity and collision preflight are owned by #3720."
+follow_up_issue = "#3720"
+
+[[disposition]]
+id = "wsi1:8832c2f081a590934fc3fa80"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "core/extraction-parity"
+reason = "Shipped extraction-parity diagnostic harness creates an ephemeral temp_dir fixture workspace with raw fs setup/cleanup and wrapper calls; it is not a user policy or receipt target, and fixture-workspace cleanup/Windows bounds remain owned by #3721."
+follow_up_issue = "#3721"
+
+[[disposition]]
+id = "wsi1:89b1fd6443ae3b263e3d1010"
+disposition = "ContainedNoOverwriteTarget"
+semantic_owner = "core/repo-edit"
+reason = "Canonical create-new atomic writer creates parent directories, writes/syncs a unique sibling temp, optionally sets permissions, and hard-link installs it; an existing destination is refused and temp files are removed."
+
+[[disposition]]
+id = "wsi1:8b0b65a2729650873eb318c5"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "core/repo-edit"
+reason = "Canonical atomic-replace substrate writes a sibling temp and renames it into place; call sites here lack an independent held-target check and non-Unix parent-directory sync is a no-op limitation; backup/Windows/cleanup convergence is owned by #3721."
+follow_up_issue = "#3721"
+
+[[disposition]]
+id = "wsi1:8b648a205940b50107a35b15"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "core/repo-edit"
+reason = "write_file_no_overwrite force/backup path renames the target to a fixed .toml.bak companion and restores it on failure; target/backup pair is not jointly held or collision-checked, and shared parent creation serves that path; backup/restore convergence is owned by #3721."
+follow_up_issue = "#3721"
+
+[[disposition]]
+id = "wsi1:8e7a2d14c10928716b340d57"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "release/manifest"
+reason = "Release-manifest paired manifest/checksum/receipt/GitHub-output writes use direct fs::create_dir_all/fs::write or OpenOptions create+append without coordinated target identity or collision preflight; output convergence is owned by #3720."
+follow_up_issue = "#3720"
+
+[[disposition]]
+id = "wsi1:8ebca5443157ec1f636b2da4"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "core/output"
+reason = "check receipt output uses direct write_file without held target identity or output/input collision preflight; receipt output convergence is owned by #3720."
+follow_up_issue = "#3720"
+
+[[disposition]]
+id = "wsi1:90cee49ae9600bd3c3f29375"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "core/repo-edit"
+reason = "ReplaceWithBackup branch of canonical apply_single_target uses force write_file_no_overwrite with the fixed .toml.bak companion; target/backup pair is not jointly held or collision-checked, and backup/restore signatures are owned by #3721."
+follow_up_issue = "#3721"
+
+[[disposition]]
+id = "wsi1:93878335fc7d49e8b11ae73d"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "release/authorization"
+reason = "Release authorization receipt/transition output creates parent directories and writes with direct fs::create_dir_all/fs::write without target identity or collision preflight; receipt output convergence is owned by #3720."
+follow_up_issue = "#3720"
+
+[[disposition]]
+id = "wsi1:948a0137abefc18b5399269f"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "core/why"
+reason = "why --plan output uses write_file_no_overwrite without held target identity or full input/output/policy collision preflight; general-output convergence is owned by #3720."
+follow_up_issue = "#3720"
+
+[[disposition]]
+id = "wsi1:9683b217876ac86ea3d1a215"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "core/repo-edit"
+reason = "Canonical atomic-replace substrate writes a sibling temp and renames it into place; call sites here lack an independent held-target check and non-Unix parent-directory sync is a no-op limitation; backup/Windows/cleanup convergence is owned by #3721."
+follow_up_issue = "#3721"
+
+[[disposition]]
+id = "wsi1:9841df8ff0658c931d99d21f"
+disposition = "ContainedNoOverwriteTarget"
+semantic_owner = "core/repo-edit"
+reason = "Non-force write_file_no_overwrite opens with OpenOptions create_new(true), writes/syncs the new file, and removes it on failure; an existing destination cannot be overwritten."
+
+[[disposition]]
+id = "wsi1:98cb832ee6a3a8b9533702ba"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "core/extraction-parity"
+reason = "Shipped extraction-parity diagnostic harness creates an ephemeral temp_dir fixture workspace with raw fs setup/cleanup and wrapper calls; it is not a user policy or receipt target, and fixture-workspace cleanup/Windows bounds remain owned by #3721."
+follow_up_issue = "#3721"
+
+[[disposition]]
+id = "wsi1:992aad92a02e1f47e966ea97"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "core/extraction-parity"
+reason = "Shipped extraction-parity diagnostic harness creates an ephemeral temp_dir fixture workspace with raw fs setup/cleanup and wrapper calls; it is not a user policy or receipt target, and fixture-workspace cleanup/Windows bounds remain owned by #3721."
+follow_up_issue = "#3721"
+
+[[disposition]]
+id = "wsi1:9c9e67e3e2afac76d9396262"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "release/freeze"
+reason = "Final-freeze output bundle writes receipt/replay/readiness/composition files into out_dir with direct fs::create_dir_all/fs::write; multi-output target-set identity and collision preflight are owned by #3720."
+follow_up_issue = "#3720"
+
+[[disposition]]
+id = "wsi1:9da9f8cc74eeb1839dfeec74"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "allow-rust.scan-cache"
+reason = "Persistent scan cache under target/cargo-allow/cache uses dedicated root-bound identity checks and its own temp/rename/removal rather than the canonical MutationTarget substrate; convergence and cleanup/Windows persistence bounds are owned by #3721."
+follow_up_issue = "#3721"
+
+[[disposition]]
+id = "wsi1:9e1e90647e51bcb1d1e2d747"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "allow-rust.scan-cache"
+reason = "Persistent scan cache under target/cargo-allow/cache uses dedicated root-bound identity checks and its own temp/rename/removal rather than the canonical MutationTarget substrate; convergence and cleanup/Windows persistence bounds are owned by #3721."
+follow_up_issue = "#3721"
+
+[[disposition]]
+id = "wsi1:a18e37264e2555418ecc3b78"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "core/repo-edit"
+reason = "write_file_no_overwrite force/backup path renames the target to a fixed .toml.bak companion and restores it on failure; target/backup pair is not jointly held or collision-checked, and shared parent creation serves that path; backup/restore convergence is owned by #3721."
+follow_up_issue = "#3721"
+
+[[disposition]]
+id = "wsi1:a54a09b5dc9fbc407f46a56a"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "core/spec-precommit"
+reason = "Spec precommit identity/report receipt output uses direct write_file without held target identity or collision preflight; receipt output convergence is owned by #3720."
+follow_up_issue = "#3720"
+
+[[disposition]]
+id = "wsi1:a5cc4c70c0a102ccead18b00"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "core/output"
+reason = "Hook apply/remove receipt output uses direct write_file without held target identity or collision preflight; receipt output convergence is owned by #3720."
+follow_up_issue = "#3720"
+
+[[disposition]]
+id = "wsi1:ac46d5fbeb6bad76a2ee3f57"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "core/candidate"
+reason = "Candidate apply stages per-target write_file/remove_file operations and rollback/fault-injected mutation without a jointly held target set; multi-file backup/restore/cleanup settlement is owned by #3721."
+follow_up_issue = "#3721"
+
+[[disposition]]
+id = "wsi1:b01f9db9f07fd845801d2f78"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "core/extraction-parity"
+reason = "Shipped extraction-parity diagnostic harness creates an ephemeral temp_dir fixture workspace with raw fs setup/cleanup and wrapper calls; it is not a user policy or receipt target, and fixture-workspace cleanup/Windows bounds remain owned by #3721."
+follow_up_issue = "#3721"
+
+[[disposition]]
+id = "wsi1:b17ac5dd240cd434a858fa96"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "core/spec-system"
+reason = "Secondary spec-system bootstrap files use direct fs::write without held target identity, complete-set preflight, or a typed partial result; secondary bootstrap convergence is owned by #3721."
+follow_up_issue = "#3721"
+
+[[disposition]]
+id = "wsi1:b42148e5f52ea1a0c2b895f4"
+disposition = "HeldMutationTarget"
+semantic_owner = "core/policy"
+reason = "Calls canonical effortless-repo-edit held-target apply wrapper after resolve/lock; shared authority rechecks target identity immediately before write."
+
+[[disposition]]
+id = "wsi1:b48f6603e0673e3bb8e23700"
+disposition = "HeldMutationTarget"
+semantic_owner = "core/output"
+reason = "Calls canonical apply_single_target_with_target for --command-summary-output after resolve/lock; held target identity is rechecked before write."
+
+[[disposition]]
+id = "wsi1:b5ec53dd1077b41ad2ff02b3"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "allow-rust.scan-cache"
+reason = "Persistent scan cache under target/cargo-allow/cache uses dedicated root-bound identity checks and its own temp/rename/removal rather than the canonical MutationTarget substrate; convergence and cleanup/Windows persistence bounds are owned by #3721."
+follow_up_issue = "#3721"
+
+[[disposition]]
+id = "wsi1:ba7fbe76361c6e9584338187"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "core/repo-edit"
+reason = "Canonical atomic-replace substrate writes a sibling temp and renames it into place; call sites here lack an independent held-target check and non-Unix parent-directory sync is a no-op limitation; backup/Windows/cleanup convergence is owned by #3721."
+follow_up_issue = "#3721"
+
+[[disposition]]
+id = "wsi1:bd443bb0fb63876dbab652ce"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "release/freeze"
+reason = "Final-freeze output bundle writes receipt/replay/readiness/composition files into out_dir with direct fs::create_dir_all/fs::write; multi-output target-set identity and collision preflight are owned by #3720."
+follow_up_issue = "#3720"
+
+[[disposition]]
+id = "wsi1:bdad30ab85b8be949ca24bdd"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "allow-rust.scan-cache"
+reason = "Persistent scan cache under target/cargo-allow/cache uses dedicated root-bound identity checks and its own temp/rename/removal rather than the canonical MutationTarget substrate; convergence and cleanup/Windows persistence bounds are owned by #3721."
+follow_up_issue = "#3721"
+
+[[disposition]]
+id = "wsi1:bea6af9ac68ab3f768c0e6ba"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "core/dependency-graph"
+reason = "Dependency-graph CLI receipt/output writes directly with fs::write without held target identity or collision preflight; general-output convergence is owned by #3720."
+follow_up_issue = "#3720"
+
+[[disposition]]
+id = "wsi1:bf78427dbc8601286fc5e321"
+disposition = "HeldMutationTarget"
+semantic_owner = "core/policy"
+reason = "Calls canonical apply_single_target_with_target_and_expected_digest after resolve/lock; held target identity and preimage digest are rechecked before write."
+
+[[disposition]]
+id = "wsi1:bfbe67874a7b9392c5755363"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "core/repo-edit"
+reason = "Canonical atomic-replace substrate writes a sibling temp and renames it into place; call sites here lack an independent held-target check and non-Unix parent-directory sync is a no-op limitation; backup/Windows/cleanup convergence is owned by #3721."
+follow_up_issue = "#3721"
+
+[[disposition]]
+id = "wsi1:c199917286885239f6732849"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "core/extraction-parity"
+reason = "Shipped extraction-parity diagnostic harness creates an ephemeral temp_dir fixture workspace with raw fs setup/cleanup and wrapper calls; it is not a user policy or receipt target, and fixture-workspace cleanup/Windows bounds remain owned by #3721."
+follow_up_issue = "#3721"
+
+[[disposition]]
+id = "wsi1:c267d5b5ac7df12fe86cb465"
+disposition = "ContainedNoOverwriteTarget"
+semantic_owner = "core/repo-edit"
+reason = "Non-force write_file_no_overwrite opens with OpenOptions create_new(true), writes/syncs the new file, and removes it on failure; an existing destination cannot be overwritten."
+
+[[disposition]]
+id = "wsi1:c30595f7ccac1e2fe3e3da76"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "core/repo-edit"
+reason = "write_file_no_overwrite force/backup path renames the target to a fixed .toml.bak companion and restores it on failure; target/backup pair is not jointly held or collision-checked, and shared parent creation serves that path; backup/restore convergence is owned by #3721."
+follow_up_issue = "#3721"
+
+[[disposition]]
+id = "wsi1:c32d44a1fe8388a58686324c"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "allow-rust.scan-cache"
+reason = "Persistent scan cache under target/cargo-allow/cache uses dedicated root-bound identity checks and its own temp/rename/removal rather than the canonical MutationTarget substrate; convergence and cleanup/Windows persistence bounds are owned by #3721."
+follow_up_issue = "#3721"
+
+[[disposition]]
+id = "wsi1:c37850d2219df14e80988bb0"
+disposition = "ContainedNoOverwriteTarget"
+semantic_owner = "core/repo-edit"
+reason = "Non-force write_file_no_overwrite opens with OpenOptions create_new(true), writes/syncs the new file, and removes it on failure; an existing destination cannot be overwritten."
+
+[[disposition]]
+id = "wsi1:c563c097342be79f3f9349df"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "core/extraction-parity"
+reason = "Shipped extraction-parity diagnostic harness creates an ephemeral temp_dir fixture workspace with raw fs setup/cleanup and wrapper calls; it is not a user policy or receipt target, and fixture-workspace cleanup/Windows bounds remain owned by #3721."
+follow_up_issue = "#3721"
+
+[[disposition]]
+id = "wsi1:c59a958c5a55449d1c47e538"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "core/extraction-parity"
+reason = "Shipped extraction-parity diagnostic harness creates an ephemeral temp_dir fixture workspace with raw fs setup/cleanup and wrapper calls; it is not a user policy or receipt target, and fixture-workspace cleanup/Windows bounds remain owned by #3721."
+follow_up_issue = "#3721"
+
+[[disposition]]
+id = "wsi1:c64fb675db83514ee78de3f3"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "core/spec-precommit"
+reason = "Spec precommit identity/report receipt output uses direct write_file without held target identity or collision preflight; receipt output convergence is owned by #3720."
+follow_up_issue = "#3720"
+
+[[disposition]]
+id = "wsi1:c691d60ad95adbd78035b373"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "release/freeze"
+reason = "Final-freeze output bundle writes receipt/replay/readiness/composition files into out_dir with direct fs::create_dir_all/fs::write; multi-output target-set identity and collision preflight are owned by #3720."
+follow_up_issue = "#3720"
+
+[[disposition]]
+id = "wsi1:c6c683a1d729a0e498d1531d"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "core/doctor"
+reason = "Doctor support-bundle output asserts root containment but uses direct write_file without held target identity or collision preflight; general-output convergence is owned by #3720."
+follow_up_issue = "#3720"
+
+[[disposition]]
+id = "wsi1:c776cfafd555a1ac1a72c0ae"
+disposition = "ContainedNoOverwriteTarget"
+semantic_owner = "core/repo-edit"
+reason = "CreateNewOnly branch of canonical apply_single_target uses non-force write_file_no_overwrite(create_new) after target validation; an existing destination is refused."
+
+[[disposition]]
+id = "wsi1:c9218e3b528db3666708340f"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "core/extraction-parity"
+reason = "Shipped extraction-parity diagnostic harness creates an ephemeral temp_dir fixture workspace with raw fs setup/cleanup and wrapper calls; it is not a user policy or receipt target, and fixture-workspace cleanup/Windows bounds remain owned by #3721."
+follow_up_issue = "#3721"
+
+[[disposition]]
+id = "wsi1:ca17634090851a962cba281b"
+disposition = "ContainedNoOverwriteTarget"
+semantic_owner = "core/repo-edit"
+reason = "Canonical create-new atomic writer creates parent directories, writes/syncs a unique sibling temp, optionally sets permissions, and hard-link installs it; an existing destination is refused and temp files are removed."
+
+[[disposition]]
+id = "wsi1:d01ab61e8eef43187513dec1"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "allow-rust.scan-cache"
+reason = "Persistent scan cache under target/cargo-allow/cache uses dedicated root-bound identity checks and its own temp/rename/removal rather than the canonical MutationTarget substrate; convergence and cleanup/Windows persistence bounds are owned by #3721."
+follow_up_issue = "#3721"
+
+[[disposition]]
+id = "wsi1:d0c4cdbe63d8cb95b6ef331c"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "core/extraction-parity"
+reason = "Shipped extraction-parity diagnostic harness creates an ephemeral temp_dir fixture workspace with raw fs setup/cleanup and wrapper calls; it is not a user policy or receipt target, and fixture-workspace cleanup/Windows bounds remain owned by #3721."
+follow_up_issue = "#3721"
+
+[[disposition]]
+id = "wsi1:d1ee1927f9e7cf7dc17d5865"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "core/extraction-parity"
+reason = "Shipped extraction-parity diagnostic harness creates an ephemeral temp_dir fixture workspace with raw fs setup/cleanup and wrapper calls; it is not a user policy or receipt target, and fixture-workspace cleanup/Windows bounds remain owned by #3721."
+follow_up_issue = "#3721"
+
+[[disposition]]
+id = "wsi1:d2a60c623ea8f60466f06a82"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "core/repo-edit"
+reason = "Canonical atomic-replace substrate writes a sibling temp and renames it into place; call sites here lack an independent held-target check and non-Unix parent-directory sync is a no-op limitation; backup/Windows/cleanup convergence is owned by #3721."
+follow_up_issue = "#3721"
+
+[[disposition]]
+id = "wsi1:d66ffedcc1b9910d15ea2e6b"
+disposition = "ContainedNoOverwriteTarget"
+semantic_owner = "core/hooks"
+reason = "Missing managed hook is installed via canonical write_file_create_new_atomic_with_permissions using atomic hard-link create-new install that refuses an existing destination after hook-path containment."
+
+[[disposition]]
+id = "wsi1:d8110bea953a13205703a478"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "core/extraction-parity"
+reason = "Shipped extraction-parity diagnostic harness creates an ephemeral temp_dir fixture workspace with raw fs setup/cleanup and wrapper calls; it is not a user policy or receipt target, and fixture-workspace cleanup/Windows bounds remain owned by #3721."
+follow_up_issue = "#3721"
+
+[[disposition]]
+id = "wsi1:d8ec19486c003a1181b16f1d"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "core/extraction-parity"
+reason = "Shipped extraction-parity diagnostic harness creates an ephemeral temp_dir fixture workspace with raw fs setup/cleanup and wrapper calls; it is not a user policy or receipt target, and fixture-workspace cleanup/Windows bounds remain owned by #3721."
+follow_up_issue = "#3721"
+
+[[disposition]]
+id = "wsi1:db1c6f9f6896a533d0f496e6"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "core/extraction-parity"
+reason = "Shipped extraction-parity diagnostic harness creates an ephemeral temp_dir fixture workspace with raw fs setup/cleanup and wrapper calls; it is not a user policy or receipt target, and fixture-workspace cleanup/Windows bounds remain owned by #3721."
+follow_up_issue = "#3721"
+
+[[disposition]]
+id = "wsi1:db9183134246d81fccf02291"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "allow-rust.scan-cache"
+reason = "Persistent scan cache under target/cargo-allow/cache uses dedicated root-bound identity checks and its own temp/rename/removal rather than the canonical MutationTarget substrate; convergence and cleanup/Windows persistence bounds are owned by #3721."
+follow_up_issue = "#3721"
+
+[[disposition]]
+id = "wsi1:e0dcf7b05344895b993c96db"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "release/manifest"
+reason = "Release-manifest paired manifest/checksum/receipt/GitHub-output writes use direct fs::create_dir_all/fs::write or OpenOptions create+append without coordinated target identity or collision preflight; output convergence is owned by #3720."
+follow_up_issue = "#3720"
+
+[[disposition]]
+id = "wsi1:e11f5bf673032cf9bd6900bb"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "core/extraction-parity"
+reason = "Shipped extraction-parity diagnostic harness creates an ephemeral temp_dir fixture workspace with raw fs setup/cleanup and wrapper calls; it is not a user policy or receipt target, and fixture-workspace cleanup/Windows bounds remain owned by #3721."
+follow_up_issue = "#3721"
+
+[[disposition]]
+id = "wsi1:e1b0911782a439240af03934"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "allow-rust.scan-cache"
+reason = "Persistent scan cache under target/cargo-allow/cache uses dedicated root-bound identity checks and its own temp/rename/removal rather than the canonical MutationTarget substrate; convergence and cleanup/Windows persistence bounds are owned by #3721."
+follow_up_issue = "#3721"
+
+[[disposition]]
+id = "wsi1:e460e0b751bd4bd4daed26b2"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "core/candidate"
+reason = "Candidate apply stages per-target write_file/remove_file operations and rollback/fault-injected mutation without a jointly held target set; multi-file backup/restore/cleanup settlement is owned by #3721."
+follow_up_issue = "#3721"
+
+[[disposition]]
+id = "wsi1:e9742dfdd84e60dd206fc81a"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "core/extraction-parity"
+reason = "Shipped extraction-parity diagnostic harness creates an ephemeral temp_dir fixture workspace with raw fs setup/cleanup and wrapper calls; it is not a user policy or receipt target, and fixture-workspace cleanup/Windows bounds remain owned by #3721."
+follow_up_issue = "#3721"
+
+[[disposition]]
+id = "wsi1:e9fd89a2485b5a65cc3b85e1"
+disposition = "ContainedNoOverwriteTarget"
+semantic_owner = "core/repo-edit"
+reason = "Non-force write_file_no_overwrite opens with OpenOptions create_new(true), writes/syncs the new file, and removes it on failure; an existing destination cannot be overwritten."
+
+[[disposition]]
+id = "wsi1:ec10bdfa1e936bd50076900f"
+disposition = "ContainedNoOverwriteTarget"
+semantic_owner = "core/repo-edit"
+reason = "Canonical create-new atomic writer creates parent directories, writes/syncs a unique sibling temp, optionally sets permissions, and hard-link installs it; an existing destination is refused and temp files are removed."
+
+[[disposition]]
+id = "wsi1:ec7a25a69b9b9e90c59c57cd"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "core/extraction-parity"
+reason = "Shipped extraction-parity diagnostic harness creates an ephemeral temp_dir fixture workspace with raw fs setup/cleanup and wrapper calls; it is not a user policy or receipt target, and fixture-workspace cleanup/Windows bounds remain owned by #3721."
+follow_up_issue = "#3721"
+
+[[disposition]]
+id = "wsi1:ed769e6822c7d40a4522af6f"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "core/hooks"
+reason = "Managed-hook removal rewrites or deletes a composed hook with raw write_file/remove_file after inspection; backup/restore/cleanup authority and Windows semantics are owned by #3721."
+follow_up_issue = "#3721"
+
+[[disposition]]
+id = "wsi1:edf0a664e68f0428323d271a"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "core/candidate"
+reason = "Candidate preparation final/apply receipt is written with direct write_file without held target identity or collision preflight; receipt output convergence is owned by #3720."
+follow_up_issue = "#3720"
+
+[[disposition]]
+id = "wsi1:f478bcd47018f042b25c4fc9"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "core/extraction-parity"
+reason = "Shipped extraction-parity diagnostic harness creates an ephemeral temp_dir fixture workspace with raw fs setup/cleanup and wrapper calls; it is not a user policy or receipt target, and fixture-workspace cleanup/Windows bounds remain owned by #3721."
+follow_up_issue = "#3721"
+
+[[disposition]]
+id = "wsi1:f5726f7e098be978025dc1e3"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "core/candidate"
+reason = "Candidate apply stages per-target write_file/remove_file operations and rollback/fault-injected mutation without a jointly held target set; multi-file backup/restore/cleanup settlement is owned by #3721."
+follow_up_issue = "#3721"
+
+[[disposition]]
+id = "wsi1:f8f2f05e8c878492ba65bf90"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "core/extraction-parity"
+reason = "Shipped extraction-parity diagnostic harness creates an ephemeral temp_dir fixture workspace with raw fs setup/cleanup and wrapper calls; it is not a user policy or receipt target, and fixture-workspace cleanup/Windows bounds remain owned by #3721."
+follow_up_issue = "#3721"
+
+[[disposition]]
+id = "wsi1:f9a80436fe6503b8756b5249"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "core/extraction-parity"
+reason = "Shipped extraction-parity diagnostic harness creates an ephemeral temp_dir fixture workspace with raw fs setup/cleanup and wrapper calls; it is not a user policy or receipt target, and fixture-workspace cleanup/Windows bounds remain owned by #3721."
+follow_up_issue = "#3721"
+
+[[disposition]]
+id = "wsi1:fa397227825e6d5f47392f63"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "core/repo-edit"
+reason = "Canonical atomic-replace substrate writes a sibling temp and renames it into place; call sites here lack an independent held-target check and non-Unix parent-directory sync is a no-op limitation; backup/Windows/cleanup convergence is owned by #3721."
+follow_up_issue = "#3721"
+
+[[disposition]]
+id = "wsi1:fb284d962930df4dea552764"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "core/output"
+reason = "check receipt output uses direct write_file without held target identity or output/input collision preflight; receipt output convergence is owned by #3720."
+follow_up_issue = "#3720"
+
+[[disposition]]
+id = "wsi1:fbb9dd9687011068d0fa7cc9"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "core/extraction-parity"
+reason = "Shipped extraction-parity diagnostic harness creates an ephemeral temp_dir fixture workspace with raw fs setup/cleanup and wrapper calls; it is not a user policy or receipt target, and fixture-workspace cleanup/Windows bounds remain owned by #3721."
+follow_up_issue = "#3721"
+
+[[disposition]]
+id = "wsi1:fdcfa9deba85816b73d56491"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "core/extraction-parity"
+reason = "Shipped extraction-parity diagnostic harness creates an ephemeral temp_dir fixture workspace with raw fs setup/cleanup and wrapper calls; it is not a user policy or receipt target, and fixture-workspace cleanup/Windows bounds remain owned by #3721."
+follow_up_issue = "#3721"
+
+[[disposition]]
+id = "wsi1:fe0abf848e9904dc3de08af4"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "release/manifest"
+reason = "Release-manifest paired manifest/checksum/receipt/GitHub-output writes use direct fs::create_dir_all/fs::write or OpenOptions create+append without coordinated target identity or collision preflight; output convergence is owned by #3720."
+follow_up_issue = "#3720"
+
+[[disposition]]
+id = "wsi1:fed7140404f97085c036654d"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "release/authorization"
+reason = "Release authorization receipt/transition output creates parent directories and writes with direct fs::create_dir_all/fs::write without target identity or collision preflight; receipt output convergence is owned by #3720."
+follow_up_issue = "#3720"
+
+[[disposition]]
+id = "wsi1:ff34b8bf444991eedc2ab2c1"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "core/extraction-parity"
+reason = "Shipped extraction-parity diagnostic harness creates an ephemeral temp_dir fixture workspace with raw fs setup/cleanup and wrapper calls; it is not a user policy or receipt target, and fixture-workspace cleanup/Windows bounds remain owned by #3721."
+follow_up_issue = "#3721"
