@@ -190,7 +190,10 @@ def parse_version_payload(
     if not isinstance(payload, dict) or not isinstance(payload.get("version"), dict):
         raise ValueError("missing_version_object")
     version = payload["version"]
-    if version.get("crate") != expected_name:
+    # crates.io version payloads carry the owning crate; older fixture
+    # responses in current-main consumers omit it. Reject a present conflict
+    # while preserving compatibility with those responses.
+    if "crate" in version and version.get("crate") != expected_name:
         raise ValueError("unexpected_crate_name")
     if version.get("num") != expected_version:
         raise ValueError("unexpected_version")

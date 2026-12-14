@@ -275,7 +275,6 @@ def test_name_probe_accepts_large_valid_crate_body() -> None:
 def test_version_body_validation_and_bounding() -> None:
     cases = [
         version_payload("0.2.0", name="allow-policy"),
-        json.dumps({"version": {"num": "0.2.0", "checksum": "a" * 64, "yanked": False}}).encode(),
         version_payload("0.2.0-rc.1"),
         version_payload("0.2.0", checksum="A" * 64),
         json.dumps({"version": {"crate": "allow-core", "num": "0.2.0"}}).encode(),
@@ -293,6 +292,16 @@ def test_version_body_validation_and_bounding() -> None:
             result["outcome"] == "malformed_response",
             f"malformed version case {index} was accepted: {result}",
         )
+
+    legacy_body = json.dumps({
+        "version": {"num": "0.2.0", "checksum": "a" * 64, "yanked": False}
+    }).encode()
+    with stub_transport(lambda _request, **_: FakeResponse(legacy_body)):
+        result = ADAPTER.fetch_endpoint(
+            ADAPTER.version_url("allow-core", "0.2.0"),
+            lambda payload: ADAPTER.parse_version_payload(payload, "allow-core", "0.2.0"),
+        )
+    check(result["outcome"] == "found", f"legacy payload without crate field was rejected: {result}")
 
     oversized = b"{" + b"x" * (ADAPTER.MAX_RETAINED_BODY_BYTES + 1)
     with stub_transport(lambda _request, **_: FakeResponse(oversized)):
