@@ -25,6 +25,22 @@ REQUIRED_FIXTURE_IDS = {
     "stateful_brownfield_lifecycle",
 }
 
+# Reviewed lifecycle shape of the committed stateful fixture and journey.
+# These are tied to the committed fixture digest verified below; changing the
+# fixture requires updating them together with its digest.
+EXPECTED_STATEFUL_LOCATION_DRIFT_IDS = ["allow-0003"]
+EXPECTED_STATEFUL_STALE_IDS = ["allow-0004"]
+EXPECTED_MUTATION_MODIFIED_FILES = ["policy/allow.toml"]
+EXPECTED_CREATED_OWNED_FILES = [
+    "target/cargo-allow/refresh-preview.json",
+    "target/cargo-allow/refresh-write.json",
+    "target/cargo-allow/prune-preview.json",
+    "target/cargo-allow/prune-write.json",
+    "target/cargo-allow/migrated-allow.toml",
+    "target/cargo-allow/migrate-summary.json",
+    "target/cargo-allow/stale-probe-plan.json",
+]
+
 REQUIRED_SURFACE_DISPOSITIONS = {
     "policy/allow.toml",
     "doctor",
@@ -136,6 +152,60 @@ def load(path: Path) -> dict[str, Any]:
 
 def digest(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def expected_clean_policy_digest(fixture_path: Path) -> str:
+    # The fixture's header before the first [[allow]] is the clean-strict
+    # policy. Derive its identity from the committed fixture bytes so a clean
+    # row cannot borrow the stateful/brownfield digest or an arbitrary value.
+    try:
+        fixture_text = fixture_path.read_bytes().decode("utf-8").replace("\r\n", "\n")
+    except (OSError, UnicodeDecodeError) as error:
+        fail(f"cannot read fixture {fixture_path}: {error}")
+    header_cutoff = fixture_text.find("\n[[allow]]")
+    if header_cutoff < 0:
+        fail("fixture missing [[allow]] section")
+    clean_policy_text = fixture_text[:header_cutoff].rstrip() + "\n"
+    return hashlib.sha256(clean_policy_text.encode("utf-8")).hexdigest()
+
+
+def fixture_allow_shape(fixture_path: Path) -> tuple[list[str], list[str]]:
+    # Derive the stateful fixture's allow IDs and baseline_debt classifications
+    # from its committed [[allow]] blocks so a receipt cannot self-report a
+    # reduced or reclassified fixture.
+    try:
+        fixture_text = fixture_path.read_bytes().decode("utf-8").replace("\r\n", "\n")
+    except (OSError, UnicodeDecodeError) as error:
+        fail(f"cannot read fixture {fixture_path}: {error}")
+    entries: list[tuple[str, str]] = []
+    current_id: str | None = None
+    current_classification: str | None = None
+    for raw_line in fixture_text.splitlines() + ["[[allow]]"]:
+        line = raw_line.strip()
+        if line == "[[allow]]":
+            if current_id is not None:
+                entries.append((current_id, current_classification or ""))
+            current_id = None
+            current_classification = None
+            continue
+        if current_id is None:
+            match = re.fullmatch(r'id\s*=\s*"([^"]+)"', line)
+            if match:
+                current_id = match.group(1)
+            continue
+        if current_classification is None:
+            match = re.fullmatch(r'classification\s*=\s*"([^"]+)"', line)
+            if match:
+                current_classification = match.group(1)
+    ids = [entry_id for entry_id, _ in entries]
+    if not ids:
+        fail("fixture has no [[allow]] entries")
+    if len(ids) != len(set(ids)):
+        fail("fixture has duplicate [[allow]] ids")
+    if any(not classification for _, classification in entries):
+        fail("fixture allow entry missing classification")
+    baseline = sorted(entry_id for entry_id, classification in entries if classification == "baseline_debt")
+    return sorted(ids), baseline
 
 
 def schema_type(value: Any, expected: str) -> bool:
@@ -307,9 +377,51 @@ def validate_receipt(receipt: dict[str, Any], schema: dict[str, Any], fixture_pa
     if missing_fixtures:
         fail(f"missing required fixtures: {missing_fixtures}")
 
+    clean = fixtures_by_id["clean_strict"]
+    if clean["policy_sha256"] != expected_clean_policy_digest(fixture_path):
+        fail("clean fixture policy_sha256 does not match the fixture's clean-strict header digest")
+    for key in (
+        "pre_upgrade_allow_ids",
+        "post_rollback_allow_ids",
+        "baseline_debt_ids",
+        "location_drift_ids",
+        "stale_ids",
+    ):
+        if clean[key]:
+            fail(f"clean fixture must carry no {key}")
+    clean_control_paths = [control["path"] for control in clean["unrelated_controls"]]
+    if clean_control_paths != ["unrelated.txt"]:
+        fail(f"clean fixture must carry exactly the unrelated.txt control, got {clean_control_paths!r}")
+
     stateful = fixtures_by_id["stateful_brownfield_lifecycle"]
     if stateful["policy_sha256"] != repo["fixture_sha256"]:
         fail("stateful fixture policy_sha256 does not match committed fixture digest")
+    fixture_ids, fixture_baseline_ids = fixture_allow_shape(fixture_path)
+    if stateful["pre_upgrade_allow_ids"] != fixture_ids:
+        fail(
+            f"stateful pre_upgrade_allow_ids must match fixture allow IDs {fixture_ids}, "
+            f"got {stateful['pre_upgrade_allow_ids']!r}"
+        )
+    if stateful["post_rollback_allow_ids"] != fixture_ids:
+        fail(
+            f"stateful post_rollback_allow_ids must match fixture allow IDs {fixture_ids}, "
+            f"got {stateful['post_rollback_allow_ids']!r}"
+        )
+    if stateful["baseline_debt_ids"] != fixture_baseline_ids:
+        fail(
+            f"stateful baseline_debt_ids must match fixture baseline_debt classifications "
+            f"{fixture_baseline_ids}, got {stateful['baseline_debt_ids']!r}"
+        )
+    if stateful["location_drift_ids"] != EXPECTED_STATEFUL_LOCATION_DRIFT_IDS:
+        fail(
+            "stateful location_drift_ids must match the reviewed fixture drift entries "
+            f"{EXPECTED_STATEFUL_LOCATION_DRIFT_IDS}"
+        )
+    if stateful["stale_ids"] != EXPECTED_STATEFUL_STALE_IDS:
+        fail(
+            "stateful stale_ids must match the reviewed fixture stale entries "
+            f"{EXPECTED_STATEFUL_STALE_IDS}"
+        )
     if not stateful["baseline_debt_ids"]:
         fail("stateful fixture must retain at least one baseline_debt entry")
     if not stateful["location_drift_ids"]:
@@ -317,10 +429,9 @@ def validate_receipt(receipt: dict[str, Any], schema: dict[str, Any], fixture_pa
     if not stateful["stale_ids"]:
         fail("stateful fixture must exercise at least one stale entry")
     control_paths = {c["path"] for c in stateful["unrelated_controls"]}
-    if "unrelated.txt" not in control_paths:
-        fail("stateful fixture missing repo-root unrelated.txt control")
-    if not any(path.startswith("target/cargo-allow/") for path in control_paths):
-        fail("stateful fixture missing unrelated control inside target/cargo-allow/")
+    for required_control in ("unrelated.txt", "target/cargo-allow/unrelated-user.txt"):
+        if required_control not in control_paths:
+            fail(f"stateful fixture missing unrelated control {required_control!r}")
 
     # Per-surface compatibility dispositions.
     seen_surfaces: dict[str, dict[str, Any]] = {}
@@ -372,14 +483,20 @@ def validate_receipt(receipt: dict[str, Any], schema: dict[str, Any], fixture_pa
     prune = mutation["prune"]
     if prune["preview_unchanged_policy"] is not True or prune["preview_apply_agree"] is not True:
         fail("prune preview/apply invariant failed")
-    if not set(prune["removed_allow_ids"]) <= set(stateful["stale_ids"]):
-        fail("prune removed_allow_ids must match declared stale fixture entries")
+    if sorted(prune["removed_allow_ids"]) != sorted(stateful["stale_ids"]):
+        fail("prune removed_allow_ids must exactly match declared stale fixture entries")
 
     migrate = mutation["migrate"]
     if migrate["validated_with_check"] is not True:
         fail("migrated policy output was not validated with check")
     if not set(stateful["baseline_debt_ids"]) <= set(migrate["preserved_allow_ids"]):
         fail("migrate dropped baseline_debt entry")
+    expected_preserved = sorted(set(fixture_ids) - set(stateful["stale_ids"]))
+    if sorted(migrate["preserved_allow_ids"]) != expected_preserved:
+        fail(
+            "migrate preserved_allow_ids must exactly match pre-upgrade fixture allow IDs "
+            f"minus pruned stale entries {expected_preserved}"
+        )
     if not set(migrate["preserved_allow_ids"]).isdisjoint(set(prune["removed_allow_ids"])):
         fail("migrate preserved_allow_ids overlaps prune removed_allow_ids")
 
@@ -390,6 +507,23 @@ def validate_receipt(receipt: dict[str, Any], schema: dict[str, Any], fixture_pa
     # Owned-state rollback and unrelated preservation invariants.
     rollback = receipt["rollback"]
     write_set = mutation["owned_write_set"]
+    if write_set["modified_files"] != EXPECTED_MUTATION_MODIFIED_FILES:
+        fail(
+            "owned_write_set.modified_files must exactly match the reviewed mutation target "
+            f"{EXPECTED_MUTATION_MODIFIED_FILES}"
+        )
+    created_owned = write_set["created_owned_files"]
+    if len(created_owned) != len(set(created_owned)) or set(created_owned) != set(
+        EXPECTED_CREATED_OWNED_FILES
+    ):
+        fail(
+            "owned_write_set.created_owned_files must exactly match the reviewed journey outputs "
+            f"{EXPECTED_CREATED_OWNED_FILES}"
+        )
+    if migrate["output_path"] != "target/cargo-allow/migrated-allow.toml":
+        fail("migrate.output_path is not the reviewed owned output path")
+    if stale_plan["plan_path"] != "target/cargo-allow/stale-probe-plan.json":
+        fail("stale_plan_rejection.plan_path is not the reviewed owned plan path")
     if rollback["restored_preimage"] is not True or rollback["owned_restore_only"] is not True:
         fail("rollback must use owned-state preimage restoration only")
     if rollback["semantic_parity_restored"] is not True:

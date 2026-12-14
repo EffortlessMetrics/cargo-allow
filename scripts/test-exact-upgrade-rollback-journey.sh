@@ -28,6 +28,7 @@ SPEC.loader.exec_module(VALIDATOR)
 
 def make_valid_receipt(fixture_path: Path) -> dict:
     fixture_digest = hashlib.sha256(fixture_path.read_bytes()).hexdigest()
+    clean_digest = VALIDATOR.expected_clean_policy_digest(fixture_path)
     from_steps = [
         {"leg": "from", "id": step_id, "exit_code": 0}
         for step_id in sorted(VALIDATOR.REQUIRED_FROM_STEPS)
@@ -124,7 +125,7 @@ def make_valid_receipt(fixture_path: Path) -> dict:
         "fixtures": [
             {
                 "id": "clean_strict",
-                "policy_sha256": "3" * 64,
+                "policy_sha256": clean_digest,
                 "pre_upgrade_allow_ids": [],
                 "post_rollback_allow_ids": [],
                 "baseline_debt_ids": [],
@@ -335,6 +336,31 @@ class UpgradeRollbackValidatorTests(unittest.TestCase):
             "migrate_dropped_baseline_debt": lambda r: r["mutation_journey"]["migrate"].__setitem__(
                 "preserved_allow_ids", ["allow-0001", "allow-0003"]
             ),
+            "migrate_dropped_allow_0001": lambda r: r["mutation_journey"]["migrate"].__setitem__(
+                "preserved_allow_ids", ["allow-0002", "allow-0003"]
+            ),
+            "prune_did_not_remove_all_stale": lambda r: r["mutation_journey"]["prune"].__setitem__(
+                "removed_allow_ids", []
+            ),
+            "owned_write_set_self_consistent_fake_path": lambda r: (
+                r["mutation_journey"]["owned_write_set"].__setitem__(
+                    "created_owned_files", ["target/cargo-allow/fake-only.json"]
+                ),
+                r["rollback"].__setitem__(
+                    "removed_owned_files", ["target/cargo-allow/fake-only.json"]
+                ),
+                r["mutation_journey"]["migrate"].__setitem__(
+                    "output_path", "elsewhere/not-owned.toml"
+                ),
+            ),
+            "owned_write_set_omits_migrate_output": lambda r: (
+                r["mutation_journey"]["owned_write_set"]["created_owned_files"].remove(
+                    "target/cargo-allow/migrated-allow.toml"
+                ),
+                r["rollback"]["removed_owned_files"].remove(
+                    "target/cargo-allow/migrated-allow.toml"
+                ),
+            ),
             "migrate_preserved_overlaps_prune_removed": lambda r: r["mutation_journey"]["migrate"]["preserved_allow_ids"].append(
                 "allow-0004"
             ),
@@ -343,6 +369,34 @@ class UpgradeRollbackValidatorTests(unittest.TestCase):
             ),
             "fixture_baseline_debt_not_in_pre_upgrade": lambda r: r["fixtures"][1]["baseline_debt_ids"].append(
                 "allow-9999"
+            ),
+            "clean_fixture_borrows_stateful_digest": lambda r: r["fixtures"][0].__setitem__(
+                "policy_sha256", r["repository"]["fixture_sha256"]
+            ),
+            "clean_fixture_carries_allow_id": lambda r: r["fixtures"][0]["pre_upgrade_allow_ids"].append(
+                "allow-0001"
+            ),
+            "clean_fixture_carries_baseline_debt": lambda r: r["fixtures"][0]["baseline_debt_ids"].append(
+                "allow-0002"
+            ),
+            "clean_fixture_extra_unrelated_control": lambda r: r["fixtures"][0]["unrelated_controls"].append(
+                copy.deepcopy(r["fixtures"][0]["unrelated_controls"][0])
+            ),
+            "stateful_fixture_pre_ids_omit_allow_0001": lambda r: [
+                ids.remove("allow-0001")
+                for ids in (
+                    r["fixtures"][1]["pre_upgrade_allow_ids"],
+                    r["fixtures"][1]["post_rollback_allow_ids"],
+                )
+            ],
+            "stateful_fixture_baseline_debt_reclassified": lambda r: r["fixtures"][1].__setitem__(
+                "baseline_debt_ids", ["allow-0001"]
+            ),
+            "stateful_fixture_location_drift_changed": lambda r: r["fixtures"][1].__setitem__(
+                "location_drift_ids", ["allow-0004"]
+            ),
+            "stateful_fixture_stale_changed": lambda r: r["fixtures"][1].__setitem__(
+                "stale_ids", ["allow-0003"]
             ),
             "fixture_location_drift_not_in_pre_upgrade": lambda r: r["fixtures"][1]["location_drift_ids"].append(
                 "allow-9999"
