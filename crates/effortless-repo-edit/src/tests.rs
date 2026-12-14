@@ -371,6 +371,33 @@ fn rejects_dangling_symlink_dir_with_missing_suffix() -> Result<(), Box<dyn std:
 }
 
 #[test]
+fn rejects_chained_link_targets_outside_root() -> Result<(), Box<dyn std::error::Error>> {
+    // Nested link folds converge in a single re-resolution round: the
+    // suppressed inner walk still chases the whole link chain, and the one
+    // outer re-resolve judges the final target. A two-link chain to the
+    // outside must therefore fail without fixpoint iteration.
+    let root = TempRoot::new("containment-chained-links")?;
+    let outside = TempRoot::new("containment-chained-outside")?;
+    fs::write(outside.path().join("sentinel.txt"), "sentinel")?;
+    let inner = root.path().join("inner");
+    let outer = root.path().join("outer");
+    if create_dir_link(outside.path(), &inner).is_err() {
+        return Ok(());
+    }
+    if create_dir_link(&inner, &outer).is_err() {
+        return Ok(());
+    }
+    if assert_path_within_root(root.path(), Path::new("outer/report.md")).is_ok() {
+        return Err("a chained link target outside the root should fail".into());
+    }
+    // The intermediate link resolves outside too, not just the full chain.
+    if assert_path_within_root(root.path(), Path::new("inner/report.md")).is_ok() {
+        return Err("a single link target outside the root should fail".into());
+    }
+    Ok(())
+}
+
+#[test]
 fn rejects_symlink_chain_beyond_resolution_depth() -> Result<(), Box<dyn std::error::Error>> {
     // A link chain deeper than the resolution bound must fail closed: the
     // exhausted walk must reject rather than fall back to the lexical
