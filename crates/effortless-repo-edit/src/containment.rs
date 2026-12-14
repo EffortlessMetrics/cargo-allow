@@ -146,17 +146,14 @@ fn canonicalize_with_missing_leaf_depth(
             } else {
                 parent.join(target)
             };
-            let resolved_target = match canonicalize_with_missing_leaf_depth(
-                &target_path,
-                depth + 1,
-                false,
-            ) {
-                MissingLeafResolution::Resolved(resolved) => resolved,
-                MissingLeafResolution::MissingAncestors => lexical_normalize(&target_path),
-                MissingLeafResolution::DepthExceeded => {
-                    return MissingLeafResolution::DepthExceeded;
-                }
-            };
+            let resolved_target =
+                match canonicalize_with_missing_leaf_depth(&target_path, depth + 1, false) {
+                    MissingLeafResolution::Resolved(resolved) => resolved,
+                    MissingLeafResolution::MissingAncestors => lexical_normalize(&target_path),
+                    MissingLeafResolution::DepthExceeded => {
+                        return MissingLeafResolution::DepthExceeded;
+                    }
+                };
             let mut result = resolved_target;
             apply_missing_components(&mut result, missing);
             if reresolve {

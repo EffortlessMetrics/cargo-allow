@@ -319,7 +319,8 @@ fn rejects_dangling_symlink_leaf_pointing_outside_root() -> Result<(), Box<dyn s
 }
 
 #[test]
-fn rejects_double_dotdot_collapse_back_inside_root() -> Result<(), Box<dyn std::error::Error>> {    // Two `..` segments must not cancel each other while the missing
+fn rejects_double_dotdot_collapse_back_inside_root() -> Result<(), Box<dyn std::error::Error>> {
+    // Two `..` segments must not cancel each other while the missing
     // suffix is folded: root/n1/../../../evil.txt is
     // parent(parent(root))/evil.txt and must fail, even though folding
     // the first `..` against n1 leaves more `..` segments behind.
@@ -383,9 +384,7 @@ fn rejects_symlink_chain_beyond_resolution_depth() -> Result<(), Box<dyn std::er
     let final_target = root.path().join("nowhere-missing");
     let mut next = final_target;
     for index in (1..=41).rev() {
-        let link = root
-            .path()
-            .join(format!("chain-{index:02}"));
+        let link = root.path().join(format!("chain-{index:02}"));
         if create_dir_link(&next, &link).is_err() {
             return Ok(());
         }
