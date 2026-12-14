@@ -1,0 +1,63 @@
+{
+  "schema_id": "cargo-allow.review-disposition.v1",
+  "schema_version": 1,
+  "repository": "EffortlessMetrics/cargo-allow",
+  "pr_number": 4867,
+  "base_ref": "main",
+  "base_sha": "0afc13b63a5d199693162856d1335399f13b9fb4",
+  "head_ref": "fix/3734-namespace-reconcile",
+  "head_sha": "95937449cd99fb5c5e41c4014b1d8edecbe6f307",
+  "merge_base": "0afc13b63a5d199693162856d1335399f13b9fb4",
+  "reviewed_diff_digest": "sha256:v2:8d159554fa818277d844ff26e343b3fc16dd54f7fe5933776efd96d285c8a24e",
+  "review_protocol": "review-current-head-gen1",
+  "actor_class": "same_maintainer",
+  "reviewer_identity": "Same-maintainer author-side review with independent read-only model reviews: exact-head review of fff3b688 found one blocking floor-receipt freshness failure and one non-blocking corpus binding gap; P2 fix 593e8e24 was verified by delta review; sanctioned receipt regeneration 95937449 and the final delta were verified. I authored the repair/rebind commits, so this is not independent-of-author evidence; reviewers did not author or mutate any reviewed head.",
+  "independent_review": {
+    "proven": {
+      "reference": "Read-only review bound to base 0afc13b6 / head fff3b688 / merge-base 0afc13b6 verified the 23-file retirement and evidence record: 8/8 retained receipt hashes match, 7/7 failure excerpts match, final attempt rows match 12/12 live and retained checksums, historical marker and workflow object hashes match, release.yml is the only active rail, no secrets/absolute paths and historical-only claim boundary. Review found floor receipts stale (blocking) and the escaped-defect corpus no longer requiring workflow_graph_permissions.legacy_namespace_route_retired true (non-blocking). P2 fix 593e8e24 adds the true check plus falsified/missing negative controls and was verified by delta review. Receipts 95937449 are artifacts of sanctioned workflow run 49340707233; drift test passes on live head; receipts delta verified. Correlated-failure limit: shared repository instructions and model family; hosted CI and repository gates are non-correlated controls."
+    }
+  },
+  "claimed_verdict": "review_clean",
+  "findings": [
+    {
+      "id": "4867-stale-floor-receipts",
+      "severity": "advisory",
+      "owned_seam": "CI floor freshness gate",
+      "source_path": "docs/ci/receipts/direct-floor-proof-cargo-allow-v1.json",
+      "source_line": 162,
+      "repair_route": "landed in 95937449; regenerated all four direct-floor receipt pairs via sanctioned floor-receipt-regeneration run 49340707233 on fff3b688 without hand edits; drift test passes at final head",
+      "claim_boundary": "Closed by verified receipts delta; selected Rust source digest matches live head."
+    },
+    {
+      "id": "4867-corpus-route-retired-binding",
+      "severity": "advisory",
+      "owned_seam": "release rehearsal escaped-defect corpus binding",
+      "source_path": "scripts/release-rehearsal.py",
+      "source_line": 1328,
+      "repair_route": "landed in 593e8e24; run_phase_escaped_defect_corpus now requires workflow_graph_permissions.legacy_namespace_route_retired is True; falsified/missing negative controls added in scripts/test-release-rehearsal.py and verified by delta review",
+      "claim_boundary": "Closed by delta review; a receipt omitting or falsifying the retired-route bit is Mismatch and cannot mark RC1-ESCAPE-009 proven."
+    },
+    {
+      "id": "4867-gitguardian-false-positive",
+      "severity": "advisory",
+      "owned_seam": "repository secret scanning",
+      "source_path": "docs/release/evidence/namespace-publication-incident.v1.json",
+      "source_line": 7,
+      "repair_route": "refuted with evidence; authorization_commit is a public 40-hex Git SHA, not a credential, and review confirmed no secrets/absolute paths in the observation block",
+      "claim_boundary": "No secret material present; GitGuardian failure is not a code defect."
+    }
+  ],
+  "threads_inspected": [
+    "Independent exact-head review of fff3b688 with full 23-file diff and evidence integrity checks",
+    "Delta review of P2 fix 593e8e24",
+    "Receipts-only delta check of 95937449",
+    "CodeRabbit rate-limited comment: explicitly not counted as a clean review; Devin skipped trial expired; no human review comments"
+  ],
+  "required_ci": {
+    "owner": "Delivery owner verifies terminal required checks (pregate, test, review-readiness, frozen-subject-lock) for the exact published head before merge.",
+    "observation_ref": ""
+  },
+  "evidence_class": "current_observation",
+  "scope_claim_boundary": "pull-request:4867",
+  "reviewed_at_utc": "2026-12-14T17:15:00Z"
+}
