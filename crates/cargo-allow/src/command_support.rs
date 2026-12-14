@@ -125,16 +125,18 @@ pub(crate) fn emit_text(output: Option<&Path>, contents: &str) -> CargoAllowResu
     Ok(())
 }
 
-/// Single output funnel for user-visible report, prose, and summary text.
+/// Single output funnel for user-visible report bodies, prose, and summary
+/// text.
 ///
 /// Write report text without panicking when the reader closes the pipe
 /// (`check --format json | head`). A broken pipe means the consumer is done,
 /// so it is not an error; other I/O failures stay typed errors and keep the
 /// documented 0/1/2 exit contract instead of a 101 panic. Every stdout/stderr
-/// emitter in this binary (`emit_text`, `emit_stderr_text`, and the
-/// `write_bytes_to_stream` callers that already carry their own trailing
-/// newline) routes through this one policy so no report path can own a
-/// different pipe policy.
+/// report or summary emitter in this binary (`emit_text`,
+/// `emit_stderr_text`, and the `write_bytes_to_stream` callers that already
+/// carry their own trailing newline) routes through this one policy so no
+/// report path can own a different pipe policy. Diagnostic lines that exist
+/// only to explain an imminent failure still write directly.
 fn write_to_stream(stream: &mut impl std::io::Write, contents: &str) -> CargoAllowResult<()> {
     write_bytes_to_stream(stream, contents.as_bytes())?;
     write_bytes_to_stream(stream, b"\n")
@@ -360,6 +362,27 @@ mod io_tests {
         fn flush(&mut self) -> std::io::Result<()> {
             Ok(())
         }
+    }
+
+    #[test]
+    fn write_bytes_to_stream_writes_exactly_the_given_bytes() -> Result<(), String> {
+        // The byte funnel exists so summary sites that already own their
+        // trailing newline stop panicking without gaining another one. If a
+        // future refactor delegated this to `write_to_stream`, every converted
+        // summary would silently grow a blank line; this pins the contract.
+        let mut sink: Vec<u8> = Vec::new();
+        write_bytes_to_stream(&mut sink, b"summary line\n")
+            .map_err(|error| format!("exact bytes must write: {error}"))?;
+        if sink != b"summary line\n" {
+            return Err(format!(
+                "byte funnel altered the output: {:?}",
+                String::from_utf8_lossy(&sink)
+            ));
+        }
+        let mut writer = AlwaysBrokenPipe;
+        write_bytes_to_stream(&mut writer, b"summary line\n")
+            .map_err(|error| format!("a closed consumer must be consumer-done: {error}"))?;
+        Ok(())
     }
 
     #[test]

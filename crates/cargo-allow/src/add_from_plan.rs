@@ -547,10 +547,11 @@ pub(super) fn cmd_add_from_plan(args: &AddArgs, plan_path: &Path) -> CargoAllowR
     })?;
     crate::core_command_router::write_summary_artifact(&root, &core_summary)?;
     if args.summary_output.is_none() {
-        eprint!(
-            "{}",
+        crate::command_support::write_bytes_to_stream(
+            &mut std::io::stderr().lock(),
             crate::core_command_summary::render_core_command_summary_human(&core_summary)
-        );
+                .as_bytes(),
+        )?;
     }
 
     let receipt = AddPlanApplicationV1 {
