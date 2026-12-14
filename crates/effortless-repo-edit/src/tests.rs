@@ -319,6 +319,85 @@ fn rejects_dangling_symlink_leaf_pointing_outside_root() -> Result<(), Box<dyn s
 }
 
 #[test]
+fn rejects_double_dotdot_collapse_back_inside_root() -> Result<(), Box<dyn std::error::Error>> {    // Two `..` segments must not cancel each other while the missing
+    // suffix is folded: root/n1/../../../evil.txt is
+    // parent(parent(root))/evil.txt and must fail, even though folding
+    // the first `..` against n1 leaves more `..` segments behind.
+    let root = TempRoot::new("containment-double-dotdot")?;
+    if assert_path_within_root(root.path(), Path::new("n1/../../../evil.txt")).is_ok() {
+        return Err("a second .. must not cancel a literal .. escape".into());
+    }
+    // A single fold against a missing segment stays valid when the
+    // result remains inside the root.
+    assert_path_within_root(root.path(), Path::new("n1/../inside.txt"))?;
+    Ok(())
+}
+
+#[test]
+fn rejects_dotdot_climb_above_root_from_deep_parent() -> Result<(), Box<dyn std::error::Error>> {
+    // The walk resolves the deepest existing ancestor (root/sub), so the
+    // remaining `..` segments must keep folding against it: truthfully
+    // root/sub/nonexistent/../../../evil.txt is parent(root)/evil.txt.
+    // A `..` with nothing left to fold against must stay literal instead
+    // of cancelling a sibling `..` back inside the root.
+    let root = TempRoot::new("containment-deep-dotdot")?;
+    fs::create_dir_all(root.path().join("sub"))?;
+    if assert_path_within_root(root.path(), Path::new("sub/nonexistent/../../../evil.txt")).is_ok()
+    {
+        return Err(".. climb above the root from a deep parent should fail".into());
+    }
+    // The genuinely in-root sibling fold still passes.
+    assert_path_within_root(root.path(), Path::new("sub/nonexistent/../../inside.txt"))?;
+    Ok(())
+}
+
+#[test]
+fn rejects_dangling_symlink_dir_with_missing_suffix() -> Result<(), Box<dyn std::error::Error>> {
+    // A dangling directory link with a missing leaf below it must be
+    // judged by the link target, and re-resolving the rebuilt path must
+    // not flip the verdict back to inside-root.
+    let root = TempRoot::new("containment-dangling-suffix")?;
+    let outside = TempRoot::new("containment-dangling-suffix-outside")?;
+    let target = outside.path().join("not-created-yet");
+    let link = root.path().join("dangling");
+    if create_dir_link(&target, &link).is_err() {
+        return Ok(());
+    }
+    if assert_path_within_root(root.path(), Path::new("dangling/report.md")).is_ok() {
+        return Err("a dangling link target outside the root should fail".into());
+    }
+    Ok(())
+}
+
+#[test]
+fn rejects_symlink_chain_beyond_resolution_depth() -> Result<(), Box<dyn std::error::Error>> {
+    // A link chain deeper than the resolution bound must fail closed: the
+    // exhausted walk must reject rather than fall back to the lexical
+    // in-root spelling. The tail stays missing inside the root, so the old
+    // fallback would certify the chain while resolving nothing; the check
+    // refuses to certify what it cannot resolve. Directory links keep this
+    // portable: Unix symlinks take the link-target branch directly, and
+    // Windows junctions report as symlinks through symlink_metadata the
+    // same way.
+    let root = TempRoot::new("containment-deep-chain")?;
+    let final_target = root.path().join("nowhere-missing");
+    let mut next = final_target;
+    for index in (1..=41).rev() {
+        let link = root
+            .path()
+            .join(format!("chain-{index:02}"));
+        if create_dir_link(&next, &link).is_err() {
+            return Ok(());
+        }
+        next = link;
+    }
+    if assert_path_within_root(root.path(), Path::new("chain-01/evil.txt")).is_ok() {
+        return Err("an unresolvable link chain must fail closed".into());
+    }
+    Ok(())
+}
+
+#[test]
 fn write_file_reports_parent_creation_errors() -> Result<(), Box<dyn std::error::Error>> {
     let root = TempRoot::new("write-parent-error")?;
     let file_parent = root.path().join("not-a-directory");

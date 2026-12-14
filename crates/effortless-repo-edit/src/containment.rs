@@ -12,15 +12,23 @@ pub fn assert_path_within_root(root: &Path, path: &Path) -> RepoEditResult<()> {
     } else {
         root.join(path)
     };
-    if let (Ok(canonical_root), Some(canonical_joined)) =
-        (root.canonicalize(), canonicalize_with_missing_leaf(&joined))
-    {
-        let canonical_root = lexical_normalize(&canonical_root);
-        let canonical_joined = lexical_normalize(&canonical_joined);
-        if canonical_joined.starts_with(&canonical_root) {
-            return Ok(());
+    if let Ok(canonical_root) = root.canonicalize() {
+        match canonicalize_with_missing_leaf(&joined) {
+            MissingLeafResolution::Resolved(canonical_joined) => {
+                let canonical_root = lexical_normalize(&canonical_root);
+                let canonical_joined = lexical_normalize(&canonical_joined);
+                if canonical_joined.starts_with(&canonical_root) {
+                    return Ok(());
+                }
+                return Err(outside_root_error(root, path));
+            }
+            // An unresolvable depth exhaustion is not evidence of
+            // containment; reject instead of judging the lexical spelling.
+            MissingLeafResolution::DepthExceeded => {
+                return Err(outside_root_error(root, path));
+            }
+            MissingLeafResolution::MissingAncestors => {}
         }
-        return Err(outside_root_error(root, path));
     }
     let normalized = lexical_normalize(&joined);
     let root_normalized = lexical_normalize(root);
@@ -28,6 +36,17 @@ pub fn assert_path_within_root(root: &Path, path: &Path) -> RepoEditResult<()> {
         return Ok(());
     }
     Err(outside_root_error(root, path))
+}
+
+/// Outcome of resolving a path whose leaf may not exist yet.
+enum MissingLeafResolution {
+    /// An existing ancestor resolved; the value is the rebuilt path.
+    Resolved(PathBuf),
+    /// No ancestor resolves; the caller may fall back to lexical judgment.
+    MissingAncestors,
+    /// Resolution gave up on the depth bound (symlink loop or chain);
+    /// the caller must fail closed, never fall back to lexical judgment.
+    DepthExceeded,
 }
 
 fn outside_root_error(root: &Path, path: &Path) -> RepoEditError {
@@ -57,33 +76,59 @@ fn lexical_normalize(path: &Path) -> PathBuf {
     out.iter().collect()
 }
 
-/// Append the missing suffix to a resolved base, folding each preserved
-/// `..` against the component before it instead of leaving it for a later
-/// lexical pass. A `..` with nothing to fold against stays literal, so the
-/// caller's normalization still sees the escape.
+/// Append the missing suffix to a resolved base, folding each `..`
+/// against a component this function pushed. A `..` with nothing it pushed
+/// to fold against stays literal, so the caller still sees the escape.
+/// Counting pushed `..` segments as foldable would let a later `..` pop
+/// one away (`PathBuf::pop` removes a trailing `..`), cancelling an escape
+/// back inside the root.
 fn apply_missing_components(result: &mut PathBuf, missing: Vec<std::ffi::OsString>) {
-    let mut pushed = 0usize;
+    // Number of trailing components pushed by this function that a later
+    // `..` may fold against. Only `Normal` pushes count: a literal `..`
+    // is never foldable, and the resolved base below is never popped.
+    let mut foldable = 0usize;
     for component in missing.into_iter().rev() {
-        if component.as_os_str() == ".." && pushed > 0 {
-            result.pop();
-            pushed -= 1;
+        if component.as_os_str() == ".." {
+            if foldable > 0 {
+                result.pop();
+                foldable -= 1;
+            } else {
+                result.push(component);
+            }
         } else {
             result.push(component);
-            pushed += 1;
+            foldable += 1;
         }
     }
 }
 
-fn canonicalize_with_missing_leaf(path: &Path) -> Option<PathBuf> {
-    canonicalize_with_missing_leaf_depth(path, 0)
+/// Resolve `result` once more so a folded `..` or a symlinked component
+/// reintroduced by the suffix is judged by its target. Single level only:
+/// the recursive call runs with re-resolution disabled, so a benign
+/// missing-leaf path terminates after one extra walk instead of burning
+/// the depth bound to prove the same answer forty times.
+fn reresolve_once(result: PathBuf, depth: u32) -> MissingLeafResolution {
+    match canonicalize_with_missing_leaf_depth(&result, depth + 1, false) {
+        MissingLeafResolution::Resolved(reresolved) => MissingLeafResolution::Resolved(reresolved),
+        MissingLeafResolution::MissingAncestors => MissingLeafResolution::Resolved(result),
+        MissingLeafResolution::DepthExceeded => MissingLeafResolution::DepthExceeded,
+    }
 }
 
-fn canonicalize_with_missing_leaf_depth(path: &Path, depth: u32) -> Option<PathBuf> {
+fn canonicalize_with_missing_leaf(path: &Path) -> MissingLeafResolution {
+    canonicalize_with_missing_leaf_depth(path, 0, true)
+}
+
+fn canonicalize_with_missing_leaf_depth(
+    path: &Path,
+    depth: u32,
+    reresolve: bool,
+) -> MissingLeafResolution {
     if let Ok(canonical) = path.canonicalize() {
-        return Some(canonical);
+        return MissingLeafResolution::Resolved(canonical);
     }
     if depth > 40 {
-        return None;
+        return MissingLeafResolution::DepthExceeded;
     }
     let mut missing = Vec::new();
     let mut current = path.to_path_buf();
@@ -101,10 +146,23 @@ fn canonicalize_with_missing_leaf_depth(path: &Path, depth: u32) -> Option<PathB
             } else {
                 parent.join(target)
             };
-            let mut result = canonicalize_with_missing_leaf_depth(&target_path, depth + 1)
-                .unwrap_or_else(|| lexical_normalize(&target_path));
+            let resolved_target = match canonicalize_with_missing_leaf_depth(
+                &target_path,
+                depth + 1,
+                false,
+            ) {
+                MissingLeafResolution::Resolved(resolved) => resolved,
+                MissingLeafResolution::MissingAncestors => lexical_normalize(&target_path),
+                MissingLeafResolution::DepthExceeded => {
+                    return MissingLeafResolution::DepthExceeded;
+                }
+            };
+            let mut result = resolved_target;
             apply_missing_components(&mut result, missing);
-            return Some(result);
+            if reresolve {
+                return reresolve_once(result, depth);
+            }
+            return MissingLeafResolution::Resolved(result);
         }
         // Preserve a trailing `..` as a component instead of dropping it:
         // the caller's lexical normalization folds it against the
@@ -128,13 +186,14 @@ fn canonicalize_with_missing_leaf_depth(path: &Path, depth: u32) -> Option<PathB
             // back into the path (missing/../escape/...). Resolve the
             // rebuilt path once more so that component is judged by its
             // target, not by its in-tree name.
-            let resolved = canonicalize_with_missing_leaf_depth(&result, depth + 1)
-                .unwrap_or_else(|| result.clone());
-            return Some(resolved);
+            if reresolve {
+                return reresolve_once(result, depth);
+            }
+            return MissingLeafResolution::Resolved(result);
         }
         current = parent.to_path_buf();
     }
-    None
+    MissingLeafResolution::MissingAncestors
 }
 
 /// Strip the Windows verbatim (`\\?\`) prefix from a path so it can be compared
