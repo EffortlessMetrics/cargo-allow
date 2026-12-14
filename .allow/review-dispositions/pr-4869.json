@@ -4,14 +4,14 @@
   "repository": "EffortlessMetrics/cargo-allow",
   "pr_number": 4869,
   "base_ref": "main",
-  "base_sha": "0afc13b63a5d199693162856d1335399f13b9fb4",
+  "base_sha": "ce53cc56ed37170ab65f5bfa325e33ca8f3b50ed",
   "head_ref": "fix/3719-writer-surface-inventory",
   "head_sha": "c745e6341063d85a59c168fa4bd34c85e67730af",
   "merge_base": "0afc13b63a5d199693162856d1335399f13b9fb4",
   "reviewed_diff_digest": "sha256:v2:ce6e8dc64f3f9927cc360d08e9af6e257e3f75bb78704a0c633a4eed2d9904e8",
   "review_protocol": "review-current-head-gen1",
   "actor_class": "same_maintainer",
-  "reviewer_identity": "Same-maintainer author-side implementation with independent read-only model review passes: initial exact-head review, re-review on af5abf46, delta review on 86b3e8fe, and final delta review on c745e634 (no blocking findings). I authored the repair and receipt commits, so this is not independent-of-author evidence; the reviewers did not author or mutate any reviewed head.",
+  "reviewer_identity": "Same-maintainer author-side implementation with independent read-only model review passes: initial exact-head review, re-review on af5abf46, delta review on 86b3e8fe, and final delta review on c745e634 (no blocking findings). I authored the repair and receipt commits, so this is not independent-of-author evidence; the reviewers did not author or mutate any reviewed head. Base moved to ce53cc56 when #4855 landed; merge-tree with the branch is clean and the effective branch diff is unchanged.",
   "independent_review": {
     "proven": {
       "reference": "Initial exact-head review found four blocking findings (stale generated artifacts, generator/ledger blind spots, overstated Held rows, packaged/export interpreter fallback); all were repaired and re-review on af5abf46 confirmed them closed. Re-review found a P2 false-positive production row at scan_cache_store.rs:326 because an OpenOptions builder variable was treated as a file handle. Repair 9944e3b8 excluded OpenOptions from handle tracking, removed the false row and its ledger entry, regenerated artifacts to 2988 total / 157 production / 2831 non-production (deferred #3720=43, #3721=85), and kept inventory --check and tests green. Commit 86b3e8fe retains eight regenerated direct-floor receipt files from workflow run 49348539551; delta review verified all four selected-source digests reproduce from live-head crates/**/*.rs and manifests/lock are unchanged, and the retained-receipt drift test passes. Delta review on 86b3e8fe found no blocking findings: Windows and WSL inventory --check exit 0, writer_surface_inventory 2 passed, retained-receipt drift test passed, cargo fmt --check and no-new guard passed. Correlated-failure limit: shared model family and repository instructions; hosted CI and repository gates are non-correlated controls. Final delta review on c745e634 confirmed the Windows CI CRLF checkout compatibility fix in writer-surface-inventory.py: only CRLF is collapsed before exact comparison, CRLF content drift still fails, Windows and WSL --check pass, writer_surface_inventory test 2 passed, py_compile and diff --check clean. Non-blocking follow-up: optional CRLF sentinel in the Rust test and the previously documented alias coverage gap."
