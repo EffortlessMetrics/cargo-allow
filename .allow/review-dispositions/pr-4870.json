@@ -4,14 +4,14 @@
   "repository": "EffortlessMetrics/cargo-allow",
   "pr_number": 4870,
   "base_ref": "main",
-  "base_sha": "0afc13b63a5d199693162856d1335399f13b9fb4",
+  "base_sha": "ce53cc56ed37170ab65f5bfa325e33ca8f3b50ed",
   "head_ref": "fix/4864-release-script-verification",
   "head_sha": "a5fdca4de42f448a3a059becd88c64c48a9108d2",
   "merge_base": "0afc13b63a5d199693162856d1335399f13b9fb4",
   "reviewed_diff_digest": "sha256:v2:ba64d7b1e8bf5f26ebc29a014450cad97b8395b939ff78cb0c587dafcc22a35f",
   "review_protocol": "review-current-head-gen1",
   "actor_class": "same_maintainer",
-  "reviewer_identity": "Same-maintainer author-side review aided by independent read-only model review passes on ef62a6d2, 58b4172b, and a5fdca4d. I authored all repair commits, so this is not independent-of-author evidence; the reviewers did not author or mutate any reviewed head.",
+  "reviewer_identity": "Same-maintainer author-side review aided by independent read-only model review passes on ef62a6d2, 58b4172b, and a5fdca4d. I authored all repair commits, so this is not independent-of-author evidence; the reviewers did not author or mutate any reviewed head. Base moved to ce53cc56 when #4855 landed; merge-tree with the branch is clean and the effective branch diff is unchanged.",
   "independent_review": {
     "proven": {
       "reference": "Initial review bound to base 0afc13b6 / head ef62a6d2 found two blocking stale workflow-test findings and a mixed line-ending issue; 58b4172b restored current-main workflow assertions, removed #4864-only workflow/handoff assertions, and normalized endings. Delta review on 58b4172b found no blocking findings. CI on f358a2c0 then exposed three mainline Rust failures because the salvaged final-registry-observation.py required a crate name that current-main fixtures omit; a5fdca4d now rejects only a present mismatched crate while accepting legacy payloads and adds a positive legacy-payload test. Delta review on a5fdca4d found no blocking findings and confirmed compatibility with current-main OBSERVER_FIXTURE: test-final-registry-observation passes, py_compile and diff --check clean, no-new passes enforcing, and targeted WSL/Linux cargo tests for delivered_public_observer_cannot_supply_missing_freeze_authority, compose_retains_rehearsal_denials_through_graph_readiness_and_replay, and existing_freeze_fixtures_ignore_repository_environment all pass. Prior clean Linux suites remained: test-linux-gnu-candidate 14 tests, topology publisher default and --manifest-handoff 44 scenarios, package identity 8 tests, source-candidate smoke gate 22 tests, escaped defect corpus 7/7, registry-version shell controls. Correlated-failure limit: shared model family and repository instructions; hosted CI and repository gates are non-correlated controls."
