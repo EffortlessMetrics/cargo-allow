@@ -7,15 +7,15 @@ they are local activation witnesses, not a complete cross-crate feature graph.
 - Product: shared
 - Package roots: effortless-repo-protocol, effortless-repo-snapshot, effortless-repo-edit, effortless-rust-source-index
 - Selected closure: effortless-repo-edit, effortless-repo-protocol, effortless-repo-snapshot, effortless-rust-source-index
-- Starting source commit: 520228bbb119653bae7cc36815fbf990eddc6f2f
+- Starting source commit: 2c75b44ebf26adbec6cab8a826b0e32c7fbe4161
 - Workspace projection: cargo-allow.direct-floor-product-workspace.v1
 - Projected manifest digest: sha256:v1:fb753f33a2a92034a78d45bcf7f3ca4eafd9d82d18378fdea9e73d99207c2ac7
 - Certified member paths: crates/effortless-repo-protocol, crates/effortless-repo-snapshot, crates/effortless-repo-edit, crates/effortless-rust-source-index
 - Execution member paths: crates/effortless-repo-protocol, crates/effortless-repo-snapshot, crates/effortless-repo-edit, crates/effortless-rust-source-index
-- Executed floor commit: f3925d86250ad43e3404f16bb6300234841d72f1
-- Executed floor tree: de22d9db08c23c5f71ad63dd11c51630743d18e5
+- Executed floor commit: 0257ad1586c7c21c002334bb592ef4c82133cb47
+- Executed floor tree: e33695125bff1aa21ca766a223781e6870e3ad86
 - Receipt: direct-floor-proof-shared-v1.json
-- Receipt SHA-256: sha256:v1:4127b0743065df92ee9a20af7d98721f86165c93734676e2b481da0a31413983
+- Receipt SHA-256: sha256:v1:d4e0e7a2864960a3ce8d78d5470cd0516844ca0d355dae49ebeec2cb03494bbe
 - Manifest-set digest: 18db841f212518f4d9575251c764300c2962c7bbba0d96f72a68745a0698f8db
 - Starting lock digest: dc3ac229ab8277b7328ed82d72a67cebb926e3f07781cab1e799b11e15b3896a
 - Executed floor-lock digest: sha256:v1:ba526999057bf795c39d7390051b8ada2f73f4bb74041f1e99e0bb9e7d95d64a
