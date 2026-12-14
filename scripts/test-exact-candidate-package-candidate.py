@@ -62,19 +62,19 @@ class CandidateProducerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             topology_path = Path(directory) / "topology.toml"
             text = self.real_topology().read_text(encoding="utf-8")
-            # Exclude effortless-repo-protocol from the candidate; the allow
-            # family still depends on it and the topology marks it
-            # unpublished, so derivation must fail closed.
+            # Exclude effortless-repo-protocol from the candidate and mark it
+            # unpublished; the allow family still depends on it, so derivation
+            # must fail closed regardless of the live registry state.
             block_start = text.index('logical_id = "repo-protocol"')
             if block_start < 0:
                 self.fail("repo-protocol row missing from topology")
             segment = text[block_start : block_start + 600]
             self.assertIn("candidate_inclusion = true", segment)
-            patched = (
-                text[:block_start]
-                + segment.replace("candidate_inclusion = true", "candidate_inclusion = false", 1)
-                + text[block_start + 600 :]
-            )
+            self.assertIn('publication_state = "Published"', segment)
+            segment = segment.replace(
+                "candidate_inclusion = true", "candidate_inclusion = false", 1
+            ).replace('publication_state = "Published"', 'publication_state = "UnpublishedInternal"', 1)
+            patched = text[:block_start] + segment + text[block_start + 600 :]
             topology_path.write_text(patched, encoding="utf-8")
             with self.assertRaises(ValueError):
                 candidate.derive_payload(ROOT, topology_path, self.real_identities())
