@@ -1,0 +1,118 @@
+{
+  "schema_id": "cargo-allow.review-disposition.v1",
+  "schema_version": 1,
+  "repository": "EffortlessMetrics/cargo-allow",
+  "pr_number": 4856,
+  "base_ref": "main",
+  "base_sha": "ac2cf6951604b8b40a7d37b42bbc349bfa816028",
+  "head_ref": "test/2485-stateful-upgrade-rollback",
+  "head_sha": "6f697cd7849c60dde4c84ab5c7901f9182669bd2",
+  "merge_base": "0afc13b63a5d199693162856d1335399f13b9fb4",
+  "reviewed_diff_digest": "sha256:v2:843f8a98038cb91e92e36d26500b855d9cdec1e1486195851019b9c1a62cc944",
+  "review_protocol": "review-current-head-gen1",
+  "actor_class": "same_maintainer",
+  "reviewer_identity": "Same-maintainer author-side repairs with independent read-only model review passes: initial reviews on edba5137/87952d31/09fe6887, then re-review on c7511f09 that found two blocking journey regressions after ten CodeRabbit repairs, and fresh delta re-review on 05a04853 that found no blocking findings. I authored the repair commits, so this is not independent-of-author evidence; the reviewers did not author or mutate any reviewed head. Merged current main into branch and obtained fresh delta review of the merge commit. Base moved to ce53cc56 when #4855 landed; merge-tree with the branch is clean and the effective branch diff is unchanged. Prepared base binding for queued #4870 squash ac2cf695 so this branch can qualify in the next merge group. Pushed disposition-only refresh after #4870 landed on main ac2cf695 so a fresh pull_request merge ref binds the current base.",
+  "independent_review": {
+    "proven": {
+      "reference": "Prior read-only reviews bound to exact pairs covered validator fixture/cache binding (edba5137, 87952d31, 09fe6887). After ten CodeRabbit findings on e48a7b15 were repaired in c7511f09, re-review on base a801c75d / head c7511f09 found two blocking regressions: the compatible projection rejected real 0.2.0 worklist additive guidance lists (proof_commands 7 vs 9, suggested_actions 1 vs 2) and the stale-plan probe removed the panic finding instead of drifting its binding. Repairs in 05a04853 allowed ordered additive guidance subsequences only for proof_commands/suggested_actions, retained strict comparison elsewhere, shifted the probe line while keeping v.unwrap() so the real stale-binding diagnostic is emitted, and added comparator unit coverage. Fresh delta review on 05a04853 found no blocking findings: both regressions closed, 8/8 validator/comparator tests pass, saved real 0.1.11/0.2.0 JSON replay accepted compatible guidance and rejected dropped/reordered/stable drift, real stale probe matched the rejection predicate, bash -n and git diff --check clean. Correlated-failure limit: shared repository instructions and model family; hosted CI and repository gates are non-correlated controls. After merge queue reported the PR entry UNMERGEABLE with a stale base snapshot, origin/main 0afc13b6 was merged into the branch in 6f697cd7; fresh read-only review confirmed clean integration (docs/release/README.md preserves main and applies the branch journey hunk, scripts unchanged from 05a04853, 8/8 tests, bash -n, py_compile, diff --check pass)."
+    }
+  },
+  "claimed_verdict": "review_clean",
+  "findings": [
+    {
+      "id": "4856-clean-fixture-binding",
+      "severity": "advisory",
+      "owned_seam": "upgrade/rollback journey validator",
+      "source_path": "scripts/validate-upgrade-rollback-journey.py",
+      "source_line": 404,
+      "repair_route": "landed in 87952d31; validator derives the clean-strict digest from the committed fixture header before [[allow]], requires every clean allowance ID array empty and exactly unrelated.txt control, and replaces the synthetic test digest",
+      "claim_boundary": "Closed by independent re-review on 09fe6887; clean row can no longer borrow the brownfield digest or an arbitrary value."
+    },
+    {
+      "id": "4856-fixture-and-write-set-binding",
+      "severity": "advisory",
+      "owned_seam": "upgrade/rollback journey validator",
+      "source_path": "scripts/validate-upgrade-rollback-journey.py",
+      "source_line": 420,
+      "repair_route": "landed in 87952d31; fixture [[allow]] shape derives stateful IDs and baseline_debt classifications, pins reviewed location_drift/stale/migrate sets, requires migrate.output_path and stale_plan.plan_path to be reviewed owned paths, and enforces duplicate-free required owned outputs",
+      "claim_boundary": "Closed by independent re-review and falsifier probes on 09fe6887; forged self-consistent write-set, migrate, prune, and path rows are rejected."
+    },
+    {
+      "id": "4856-reviewed-cache-owned-files",
+      "severity": "advisory",
+      "owned_seam": "upgrade/rollback journey validator",
+      "source_path": "scripts/validate-upgrade-rollback-journey.py",
+      "source_line": 43,
+      "repair_route": "landed in 09fe6887; validator accepts the seven required outputs plus only optional target/cargo-allow/cache/scan-cache.v2.bin and .lock, rejects unreviewed cache files and duplicates, and tests both real 9-entry and 7-entry receipt shapes",
+      "claim_boundary": "Closed by fresh re-review; real journey receipts are no longer rejected while unreviewed write-set drift remains blocked."
+    },
+    {
+      "id": "4856-nonblocking-residuals",
+      "severity": "advisory",
+      "owned_seam": "upgrade/rollback journey validator tests",
+      "source_path": "scripts/test-exact-upgrade-rollback-journey.sh",
+      "source_line": 266,
+      "repair_route": "bounded follow-up; duplicate created_owned_files/restored_modified_files lack direct unit subtests though validator guards were probe-confirmed, and PR body/rebind follows this disposition",
+      "claim_boundary": "No runtime blocker; the validator guards are present and verified by independent probes."
+    },
+    {
+      "id": "4856-coderabbit-ten-repair-round",
+      "severity": "advisory",
+      "owned_seam": "upgrade/rollback journey harness",
+      "source_path": "scripts/exact-upgrade-rollback-journey.sh",
+      "source_line": 107,
+      "repair_route": "closed across c7511f09 and 05a04853: OLD_BIN keeps validated caller path and only default install probes .exe; preimages recreated under owned work dir and receipt path symlink/containment checked; audit/worklist/diff compare compatible semantic projections; refresh/prune previews require exact allow IDs and write schema IDs; stale-plan probe uses a real stale-binding diagnostic; receipt validated from staged file before rename; clean fixture empty-ID falsifier; required per-surface evidence steps; restored_files cannot overlap preserved_unrelated_files; worklist guidance additive subsequence handling",
+      "claim_boundary": "Closed by fresh re-review on 05a04853 with one optional named-owner precision follow-up (guidance field matching by leaf name is very low risk)."
+    },
+    {
+      "id": "4856-worklist-guidance-projection",
+      "severity": "advisory",
+      "owned_seam": "upgrade/rollback cross-version projection",
+      "source_path": "scripts/exact-upgrade-rollback-journey.sh",
+      "source_line": 282,
+      "repair_route": "landed in 05a04853; compare_compatible_projection permits ordered additive guidance subsequences for proof_commands/suggested_actions while rejecting dropped/reordered entries, all other lists remain strict, and the projection still requires non-empty work_items",
+      "claim_boundary": "Closed by re-review replaying saved real 0.1.11/0.2.0 worklist JSONs and negative controls."
+    },
+    {
+      "id": "4856-stale-binding-probe",
+      "severity": "advisory",
+      "owned_seam": "upgrade/rollback stale-plan negative control",
+      "source_path": "scripts/exact-upgrade-rollback-journey.sh",
+      "source_line": 806,
+      "repair_route": "landed in 05a04853; mutation prepends a comment while retaining v.unwrap(), so add --from-plan rejects on source inventory/binding drift with the whitelisted diagnostic instead of no-current-finding",
+      "claim_boundary": "Closed by re-review replicating the real probe diagnostic and matching the script predicate."
+    },
+    {
+      "id": "4856-optional-guidance-label-tightening",
+      "severity": "advisory",
+      "owned_seam": "upgrade/rollback projection comparator",
+      "source_path": "scripts/exact-upgrade-rollback-journey.sh",
+      "source_line": 318,
+      "repair_route": "bounded follow-up optional hardening; ADDITIVE_GUIDANCE_FIELDS matches the final label segment rather than requiring a work_items[*] context; no other surface currently carries those field names",
+      "claim_boundary": "Very low risk non-blocking precision note; does not affect current fixture compatibility evidence."
+    },
+    {
+      "id": "4856-main-merge-integration",
+      "severity": "advisory",
+      "owned_seam": "upgrade/rollback branch integration",
+      "source_path": "docs/release/README.md",
+      "source_line": 225,
+      "repair_route": "landed in 6f697cd7 by merging origin/main 0afc13b6 into the branch after queue-entry staleness; docs/release/README.md auto-merge preserves main and the branch journey section and all branch scripts remain unchanged",
+      "claim_boundary": "Merge integration only; no new product behavior. Review on the merge head confirmed no conflicts or lost content."
+    }
+  ],
+  "threads_inspected": [
+    "Ten CodeRabbit inline threads on e48a7b15 repaired in c7511f09 and 05a04853",
+    "Independent re-review on c7511f09 (two blocking journey regressions identified)",
+    "Independent delta re-review on 05a04853 (no blocking findings; both regressions closed)",
+    "Prior independent reviews on edba5137, 87952d31, 09fe6887 and earlier CodeRabbit/Gemini threads",
+    "Fresh delta review of merge commit 6f697cd7 (clean; docs README merge preserved)"
+  ],
+  "required_ci": {
+    "owner": "Delivery owner verifies all required GitHub checks (pregate, test, review-readiness, frozen-subject-lock) for the exact published head before merge.",
+    "observation_ref": ""
+  },
+  "evidence_class": "current_observation",
+  "scope_claim_boundary": "pull-request:4856",
+  "reviewed_at_utc": "2026-12-14T18:50:00Z"
+}
