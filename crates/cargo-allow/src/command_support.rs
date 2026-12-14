@@ -131,17 +131,24 @@ pub(crate) fn emit_text(output: Option<&Path>, contents: &str) -> CargoAllowResu
 /// (`check --format json | head`). A broken pipe means the consumer is done,
 /// so it is not an error; other I/O failures stay typed errors and keep the
 /// documented 0/1/2 exit contract instead of a 101 panic. Every stdout/stderr
-/// emitter in this binary (`emit_text`, `emit_stderr_text`) routes through
-/// this one function so no report path can own a different pipe policy.
-pub(crate) fn write_to_stream(
+/// emitter in this binary (`emit_text`, `emit_stderr_text`, and the
+/// `write_bytes_to_stream` callers that already carry their own trailing
+/// newline) routes through this one policy so no report path can own a
+/// different pipe policy.
+fn write_to_stream(stream: &mut impl std::io::Write, contents: &str) -> CargoAllowResult<()> {
+    write_bytes_to_stream(stream, contents.as_bytes())?;
+    write_bytes_to_stream(stream, b"\n")
+}
+
+/// The same broken-pipe policy for callers that already own their exact
+/// bytes, including their trailing newline. It exists so a `print!` site can
+/// stop panicking on a closed pipe without gaining an extra newline; the
+/// policy itself is still owned in one place.
+pub(crate) fn write_bytes_to_stream(
     stream: &mut impl std::io::Write,
-    contents: &str,
+    bytes: &[u8],
 ) -> CargoAllowResult<()> {
-    match stream
-        .write_all(contents.as_bytes())
-        .and_then(|()| stream.write_all(b"\n"))
-        .and_then(|()| stream.flush())
-    {
+    match stream.write_all(bytes).and_then(|()| stream.flush()) {
         Ok(()) => Ok(()),
         Err(error) if error.kind() == std::io::ErrorKind::BrokenPipe => Ok(()),
         Err(error) => Err(allow_core::CargoAllowError::from(error)),

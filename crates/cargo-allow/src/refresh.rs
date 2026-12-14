@@ -303,10 +303,11 @@ fn render_and_emit(args: &RefreshArgs, inputs: &[RefreshEmitInput<'_>]) -> Cargo
     })?;
     crate::core_command_router::write_summary_artifact(first.root, &core_summary)?;
     if args.format == HumanJsonFormat::Human {
-        eprint!(
-            "{}",
+        crate::command_support::write_bytes_to_stream(
+            &mut std::io::stderr().lock(),
             crate::core_command_summary::render_core_command_summary_human(&core_summary)
-        );
+                .as_bytes(),
+        )?;
     }
     let style = if args.output.is_none() {
         crate::reporting::output_style()

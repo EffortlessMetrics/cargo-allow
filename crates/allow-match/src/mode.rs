@@ -16,11 +16,11 @@ impl CheckMode {
     /// Parse one mode string, failing closed on anything unrecognised.
     ///
     /// An unknown string is a [`CargoAllowErrorKind::Usage`] error naming the
-    /// accepted modes. It must never fall back to another mode: a typo in a CI
-    /// workflow flag would otherwise silently downgrade the gate. The CLI value
-    /// parser rejects unknown values at parse time, so this is the second guard
-    /// for programmatic callers and for `workspace.default_mode` text that
-    /// reached this point without a parser.
+    /// accepted modes. It must never fall back to another mode: a fallback
+    /// would let a programmatic caller silently run a weaker gate than it
+    /// asked for. The CLI value parser and `workspace.default_mode` validation
+    /// both reject unknown values before this point, so this is the guard for
+    /// callers that bypass them, not a live CLI escape.
     pub fn parse(input: &str) -> CargoAllowResult<Self> {
         match input {
             "strict" => Ok(Self::Strict),

@@ -645,10 +645,11 @@ pub(crate) fn cmd_add(args: &AddArgs) -> CargoAllowResult<()> {
     })?;
     crate::core_command_router::write_summary_artifact(&root, &core_summary)?;
     if args.summary_format == HumanJsonFormat::Human {
-        eprint!(
-            "{}",
+        crate::command_support::write_bytes_to_stream(
+            &mut std::io::stderr().lock(),
             crate::core_command_summary::render_core_command_summary_human(&core_summary)
-        );
+                .as_bytes(),
+        )?;
     }
     // Dry-run reaches this too: --summary-output carries the add summary in
     // every mode (#4532) — the candidate itself goes only to stdout.

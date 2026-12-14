@@ -264,8 +264,10 @@ fn cmd_check_source_tree(args: &CheckArgs, persistent_cache: bool) -> CargoAllow
     // is a hard error and why it is not raised at world load.
     crate::redaction_disclosure::reject_redaction_dead_entries(&report_cfg)?;
     // An unrecognised mode string is a typed Usage error (exit 2). Never fall
-    // back to another mode: a typo in a CI workflow flag would silently
-    // downgrade the gate.
+    // back to another mode: a fallback would let a caller silently run a
+    // weaker gate than it asked for. The CLI parser and policy validation
+    // already reject unknown values, so this is the guard for callers that
+    // reach the parse directly.
     let mode = CheckMode::parse(
         args.mode
             .as_deref()
@@ -790,7 +792,10 @@ fn write_check_error_receipt(
         // never be recorded as a different mode in the error receipt.
         Some(input) => CheckMode::parse(input)?,
         // No `--mode` was supplied; the receipt records the canonical
-        // enforcing default explicitly.
+        // enforcing default explicitly. Pre-existing divergence, unchanged
+        // here: the successful path resolves the policy's
+        // `workspace.default_mode`, while this error path has always recorded
+        // `no-new`.
         None => CheckMode::NoNew,
     };
     let default_cfg = allow_core::AllowConfig::empty();
