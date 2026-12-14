@@ -893,6 +893,23 @@ last_reconciled_commit = "main@current"
 claim_boundary = "The checker validates the ledger's internal contract and derivation; hosted qualification runs, live repository controls, operator pilots, and real registry receipts remain operator or post-publication evidence."
 
 [[surfaces]]
+id = "release-v2-acceptance-map"
+owner_issue = 3735
+semantic_authority = "V1-era to ReleaseManifestV2 acceptance map"
+path = "crates/cargo-allow/tests/release_v2_acceptance_map.rs"
+subject = "docs/release/evidence/release-v2-acceptance-map.v1.json"
+producer = "Rust integration test"
+consumer = "#3735/#2501 release evidence reconciliation"
+claimed_acceptance_row = "the ReleaseV2AcceptanceMapV1 mapping satisfies its row contract, closed vocabulary, binding and generated projection agrees"
+assertion_mechanism = "typed JSON validation, closed vocabulary, evidence-path existence, binding shape and byte regenerated Markdown projection"
+evidence_class = "TypedModelValidation"
+disposition = "bounded projection"
+required_stronger_owner = "#2501"
+may_satisfy_release_gate = false
+last_reconciled_commit = "main@current"
+claim_boundary = "The checker validates the mapping artifact's internal contract and projection; it does not implement missing V2 gates or establish release qualification."
+
+[[surfaces]]
 id = "cross-platform-semantic-determinism"
 owner_issue = 2276
 semantic_authority = "one normalized semantic determinism fixture for Linux, Windows, and macOS"
