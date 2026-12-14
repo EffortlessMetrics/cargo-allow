@@ -12,9 +12,9 @@ This is the checked writer denominator and drift guard for the cargo-allow produ
 
 - Crates scanned: cargo-allow, allow-core, allow-policy, allow-policy-legacy, allow-inventory, allow-files, allow-rust, allow-match, allow-report, allow-diff, effortless-repo-protocol, effortless-repo-snapshot, effortless-repo-edit
 - Excluded crates: cargo-intent, intent-*, cargo-proof, proof-*, effortless-rust-source-index (dev-dependency only)
-- Semantic denominator: Direct filesystem mutation calls (std::fs writes/removes/renames/copies/directory/link/permission mutations, File::create, File::options, OpenOptions::new, and .write_all on locally derived file handles), plus calls to the canonical effortless-repo-edit wrapper registry: apply_single_target, apply_single_target_with_target, apply_single_target_with_target_and_expected_digest, write_file, write_file_create_new_atomic, write_file_create_new_atomic_with_permissions, write_file_no_overwrite.
+- Semantic denominator: Direct filesystem mutation calls (std::fs writes/removes/renames/copies/directory/link/symlink/permission mutations, File::create, File::create_new, File::options, OpenOptions::new, File::write/Write::write/Write::write_all/Write::write_fmt, and .set_len on locally derived file handles), import-aliased direct primitives, plus calls to the canonical effortless-repo-edit wrapper registry: apply_single_target, apply_single_target_with_target, apply_single_target_with_target_and_expected_digest, write_file, write_file_create_new_atomic, write_file_create_new_atomic_with_permissions, write_file_no_overwrite.
 - Source files scanned: 1199
-- Source content digest: `sha256:55313783eb19db320f60e2364060212d3ff8745883f41a562caf8d8a6b4a6d89`
+- Source content digest: `sha256:b42ea897acd7feeeb80dcab67c51275fb63fae31a7a71c2a666e74b484fc3f41`
 
 Exclusions and attribution rules:
 
@@ -30,25 +30,25 @@ Exclusions and attribution rules:
 
 | Metric | Count |
 | --- | ---: |
-| Total rows scanned | 2948 |
-| Production rows | 157 |
-| Non-production rows | 2791 |
+| Total rows scanned | 2989 |
+| Production rows | 158 |
+| Non-production rows | 2831 |
 | Unclassified production rows | 0 |
 
 | Disposition | All rows | Production rows |
 | --- | ---: | ---: |
-| HeldMutationTarget | 12 | 12 |
+| HeldMutationTarget | 9 | 9 |
 | ContainedNoOverwriteTarget | 17 | 17 |
 | ReadOnlyInput | 2 | 2 |
 | ExplicitExternalLegacyBoundary | 1 | 1 |
-| NotShippedOrTestOnly | 2791 | 0 |
-| DeferredWithNamedLimitation | 125 | 125 |
+| NotShippedOrTestOnly | 2831 | 0 |
+| DeferredWithNamedLimitation | 129 | 129 |
 
 Production rows by follow-up owner:
 
 - #3720: 43
-- #3721: 82
-- none: 32
+- #3721: 86
+- none: 29
 
 Follow-on owners:
 
@@ -65,6 +65,7 @@ Follow-on owners:
 | `wsi1:9da9f8cc74eeb1839dfeec74` | `crates/allow-rust/src/scan_cache_store.rs:132` | `remove_bound_file` | `remove_file` | DeferredWithNamedLimitation | allow-rust.scan-cache | #3721 |
 | `wsi1:d01ab61e8eef43187513dec1` | `crates/allow-rust/src/scan_cache_store.rs:285` | `impl ScanCacheStore::flush_with_test_hooks` | `create_dir_all` | DeferredWithNamedLimitation | allow-rust.scan-cache | #3721 |
 | `wsi1:c32d44a1fe8388a58686324c` | `crates/allow-rust/src/scan_cache_store.rs:325` | `impl ScanCacheStore::flush_with_test_hooks` | `open_options` | DeferredWithNamedLimitation | allow-rust.scan-cache | #3721 |
+| `wsi1:ae87d24b05687c955da33d84` | `crates/allow-rust/src/scan_cache_store.rs:326` | `impl ScanCacheStore::flush_with_test_hooks` | `file_write` | DeferredWithNamedLimitation | allow-rust.scan-cache | #3721 |
 | `wsi1:194e921f5aedbeedbabf8869` | `crates/allow-rust/src/scan_cache_store.rs:344` | `impl ScanCacheStore::flush_with_test_hooks` | `file_write_all` | DeferredWithNamedLimitation | allow-rust.scan-cache | #3721 |
 | `wsi1:7da7a48ff7f9f77425465b23` | `crates/allow-rust/src/scan_cache_store.rs:500` | `impl WriterLock::acquire` | `open_options` | DeferredWithNamedLimitation | allow-rust.scan-cache | #3721 |
 | `wsi1:db9183134246d81fccf02291` | `crates/allow-rust/src/scan_cache_store.rs:592` | `move_bound_temp_into_place` | `rename` | DeferredWithNamedLimitation | allow-rust.scan-cache | #3721 |
@@ -170,8 +171,8 @@ Follow-on owners:
 | `wsi1:568bdfe0cdd48efd35de5c12` | `crates/cargo-allow/src/init.rs:139` | `cmd_init` | `wrapper_apply_single_target_with_target` | HeldMutationTarget | core/policy | - |
 | `wsi1:09d643cdbe52cea9b734f7f8` | `crates/cargo-allow/src/migrate.rs:144` | `cmd_migrate` | `wrapper_apply_single_target_with_target` | HeldMutationTarget | core/policy | - |
 | `wsi1:209079baa533fd04ec9c5680` | `crates/cargo-allow/src/migrate.rs:273` | `write_external_migrate_output_with_hook` | `wrapper_write_file_no_overwrite` | ExplicitExternalLegacyBoundary | core/migrate | - |
-| `wsi1:3ead66386bebb3e0800be5a8` | `crates/cargo-allow/src/mutation_apply.rs:18` | `apply_target` | `wrapper_apply_single_target` | HeldMutationTarget | core/policy | - |
-| `wsi1:408106cc87d3d15373e908df` | `crates/cargo-allow/src/propose.rs:361` | `cmd_propose` | `wrapper_apply_single_target` | HeldMutationTarget | core/policy | - |
+| `wsi1:3ead66386bebb3e0800be5a8` | `crates/cargo-allow/src/mutation_apply.rs:18` | `apply_target` | `wrapper_apply_single_target` | DeferredWithNamedLimitation | core/policy | #3721 |
+| `wsi1:408106cc87d3d15373e908df` | `crates/cargo-allow/src/propose.rs:361` | `cmd_propose` | `wrapper_apply_single_target` | DeferredWithNamedLimitation | core/policy | #3721 |
 | `wsi1:4e848268feec47ac6c163abe` | `crates/cargo-allow/src/prune.rs:209` | `cmd_prune` | `wrapper_apply_single_target_with_target_and_expected_digest` | HeldMutationTarget | core/policy | - |
 | `wsi1:bf78427dbc8601286fc5e321` | `crates/cargo-allow/src/refresh.rs:159` | `cmd_refresh` | `wrapper_apply_single_target_with_target_and_expected_digest` | HeldMutationTarget | core/policy | - |
 | `wsi1:c64fb675db83514ee78de3f3` | `crates/cargo-allow/src/spec_precommit.rs:239` | `emit_identity` | `wrapper_write_file` | DeferredWithNamedLimitation | core/spec-precommit | #3720 |
@@ -213,7 +214,7 @@ Follow-on owners:
 | `wsi1:0dd7d9c5f9fd67064685d42d` | `crates/effortless-repo-edit/src/mutation_lock.rs:51` | `impl MutationLock::acquire_at_path` | `create_dir_all` | DeferredWithNamedLimitation | core/repo-edit | #3721 |
 | `wsi1:1796e47fe849e8cb9fc63b92` | `crates/effortless-repo-edit/src/mutation_lock.rs:58` | `impl MutationLock::acquire_at_path` | `open_options` | DeferredWithNamedLimitation | core/repo-edit | #3721 |
 | `wsi1:69221925cf17029443b673ff` | `crates/effortless-repo-edit/src/mutation_lock.rs:112` | `impl Drop for MutationLock::drop` | `remove_file` | DeferredWithNamedLimitation | core/repo-edit | #3721 |
-| `wsi1:07769d7e143af0cde4525f46` | `crates/effortless-repo-edit/src/single_target_apply.rs:361` | `apply_single_target_inner` | `wrapper_write_file` | HeldMutationTarget | core/repo-edit | - |
+| `wsi1:07769d7e143af0cde4525f46` | `crates/effortless-repo-edit/src/single_target_apply.rs:361` | `apply_single_target_inner` | `wrapper_write_file` | DeferredWithNamedLimitation | core/repo-edit | #3721 |
 | `wsi1:c776cfafd555a1ac1a72c0ae` | `crates/effortless-repo-edit/src/single_target_apply.rs:363` | `apply_single_target_inner` | `wrapper_write_file_no_overwrite` | ContainedNoOverwriteTarget | core/repo-edit | - |
 | `wsi1:90cee49ae9600bd3c3f29375` | `crates/effortless-repo-edit/src/single_target_apply.rs:366` | `apply_single_target_inner` | `wrapper_write_file_no_overwrite` | DeferredWithNamedLimitation | core/repo-edit | #3721 |
 
@@ -236,7 +237,7 @@ Non-production rows remain in the machine denominator with explicit disposition.
 | `crates/allow-inventory/src/git.rs` | 6 | test | `create_dir`, `create_dir_all`, `fs_write`, `remove_dir_all` |
 | `crates/allow-inventory/src/root.rs` | 9 | test | `create_dir_all`, `fs_write`, `remove_dir_all` |
 | `crates/allow-inventory/src/tests.rs` | 75 | test | `create_dir_all`, `fs_write`, `remove_dir_all`, `remove_file`, `wrapper_write_file` |
-| `crates/allow-inventory/tests/fixture_parity.rs` | 25 | test | `create_dir_all`, `fs_write`, `remove_dir_all`, `wrapper_write_file` |
+| `crates/allow-inventory/tests/fixture_parity.rs` | 26 | test | `create_dir_all`, `fs_write`, `remove_dir_all`, `symlink`, `wrapper_write_file` |
 | `crates/allow-inventory/tests/unused_dependency_family_inventory.rs` | 3 | test | `create_dir_all`, `fs_write` |
 | `crates/allow-policy-legacy/src/advisory_drift_import_tests.rs` | 1 | test | `fs_write` |
 | `crates/allow-policy-legacy/src/evidence_matrix_tests.rs` | 1 | test | `fs_write` |
@@ -255,7 +256,7 @@ Non-production rows remain in the machine denominator with explicit disposition.
 | `crates/allow-policy-legacy/src/semantic_selector_import_tests.rs` | 2 | test | `fs_write` |
 | `crates/allow-policy-legacy/src/test_support.rs` | 19 | test | `create_dir_all`, `fs_write`, `remove_dir_all` |
 | `crates/allow-policy-legacy/src/workflow_dependency_tests.rs` | 2 | test | `fs_write` |
-| `crates/allow-policy/src/discovery/tests.rs` | 9 | test | `create_dir_all`, `fs_write`, `remove_dir_all` |
+| `crates/allow-policy/src/discovery/tests.rs` | 12 | test | `create_dir_all`, `fs_write`, `remove_dir_all`, `symlink` |
 | `crates/allow-policy/src/evidence_tests.rs` | 1 | test | `remove_dir_all` |
 | `crates/allow-policy/src/evidence_tests/diagnostics.rs` | 6 | test | `create_dir_all`, `fs_write` |
 | `crates/allow-policy/src/evidence_tests/local_rejections.rs` | 8 | test | `create_dir_all`, `fs_write` |
@@ -263,24 +264,24 @@ Non-production rows remain in the machine denominator with explicit disposition.
 | `crates/allow-policy/src/evidence_tests_drop_observer_tests.rs` | 1 | test | `create_dir_all` |
 | `crates/allow-policy/src/federation/divergence_policy_parse_tests.rs` | 7 | test | `copy`, `create_dir_all`, `fs_write`, `remove_dir_all` |
 | `crates/allow-policy/src/federation/evaluate.rs` | 14 | test | `create_dir_all`, `fs_write`, `remove_dir_all` |
-| `crates/allow-policy/src/federation/tests.rs` | 29 | test | `copy`, `create_dir_all`, `fs_write`, `remove_dir_all` |
+| `crates/allow-policy/src/federation/tests.rs` | 32 | test | `copy`, `create_dir_all`, `fs_write`, `remove_dir_all`, `symlink` |
 | `crates/allow-policy/src/import_roots/adapters/bespoke_ledger.rs` | 3 | test | `fs_write`, `remove_file` |
 | `crates/allow-policy/src/import_roots/tests.rs` | 4 | test | `create_dir_all`, `fs_write`, `remove_dir_all` |
 | `crates/allow-policy/src/product_move/tests.rs` | 15 | test | `create_dir_all`, `fs_write`, `remove_dir_all`, `remove_file` |
-| `crates/allow-policy/src/resolved_config/tests.rs` | 14 | test | `create_dir_all`, `fs_write`, `remove_dir_all` |
+| `crates/allow-policy/src/resolved_config/tests.rs` | 24 | test | `create_dir_all`, `fs_write`, `remove_dir_all`, `symlink` |
 | `crates/allow-policy/src/spec_system/profile_resolution/tests.rs` | 13 | test | `create_dir_all`, `fs_write`, `remove_dir_all`, `wrapper_write_file` |
 | `crates/allow-policy/src/spec_system/tests.rs` | 34 | test | `create_dir_all`, `fs_write`, `remove_dir_all`, `remove_file`, `wrapper_write_file` |
-| `crates/allow-policy/src/tests.rs` | 25 | test | `create_dir_all`, `fs_write`, `remove_dir_all` |
+| `crates/allow-policy/src/tests.rs` | 28 | test | `create_dir_all`, `fs_write`, `remove_dir_all`, `symlink` |
 | `crates/allow-report/examples/evaluate_final_registry_preflight.rs` | 2 | generated-tool | `create_dir_all`, `fs_write` |
 | `crates/allow-rust/src/scan_cache_process_tests.rs` | 9 | test | `create_dir_all`, `open_options`, `remove_dir_all` |
-| `crates/allow-rust/src/scan_cache_store.rs` | 38 | test | `create_dir_all`, `file_create`, `fs_write`, `open_options`, `remove_dir_all`, `remove_file` |
+| `crates/allow-rust/src/scan_cache_store.rs` | 39 | test | `create_dir_all`, `file_create`, `file_set_len`, `fs_write`, `open_options`, `remove_dir_all`, `remove_file` |
 | `crates/allow-rust/src/tests.rs` | 1 | test | `create_dir_all` |
-| `crates/allow-rust/src/tests/cache_root_alias.rs` | 31 | test | `create_dir_all`, `fs_write`, `remove_dir`, `remove_dir_all`, `rename` |
+| `crates/allow-rust/src/tests/cache_root_alias.rs` | 32 | test | `create_dir_all`, `fs_write`, `remove_dir`, `remove_dir_all`, `rename`, `symlink` |
 | `crates/allow-rust/src/tests/capped_read.rs` | 9 | test | `create_dir_all`, `fs_write`, `remove_dir_all` |
 | `crates/allow-rust/src/tests/package.rs` | 24 | test | `create_dir_all`, `fs_write`, `remove_dir_all` |
 | `crates/allow-rust/src/tests/parse_error.rs` | 7 | test | `create_dir_all`, `fs_write`, `remove_dir_all` |
 | `crates/allow-rust/src/tests/persistent_scan_cache.rs` | 20 | test | `create_dir_all`, `fs_write`, `open_options`, `remove_dir_all` |
-| `crates/cargo-allow/src/add_from_plan_tests.rs` | 13 | test | `create_dir_all`, `fs_write`, `remove_dir_all` |
+| `crates/cargo-allow/src/add_from_plan_tests.rs` | 14 | test | `create_dir_all`, `fs_write`, `remove_dir_all`, `symlink` |
 | `crates/cargo-allow/src/add_tests.rs` | 37 | test | `create_dir_all`, `fs_write`, `remove_dir_all` |
 | `crates/cargo-allow/src/adoption.rs` | 9 | test | `create_dir_all`, `fs_write`, `remove_dir_all`, `remove_file` |
 | `crates/cargo-allow/src/artifact_emit_tests.rs` | 12 | test | `create_dir_all`, `fs_write`, `remove_dir_all` |
@@ -394,13 +395,13 @@ Non-production rows remain in the machine denominator with explicit disposition.
 | `crates/cargo-allow/tests/e2e_refresh_write.rs` | 11 | test | `create_dir_all`, `file_options`, `fs_write` |
 | `crates/cargo-allow/tests/e2e_support/mod.rs` | 2 | test | `create_dir_all`, `fs_write` |
 | `crates/cargo-allow/tests/e2e_why_diagnostic.rs` | 14 | test | `create_dir_all`, `fs_write` |
-| `crates/cargo-allow/tests/e2e_workflow.rs` | 4 | test | `create_dir_all`, `fs_write`, `wrapper_write_file` |
+| `crates/cargo-allow/tests/e2e_workflow.rs` | 6 | test | `create_dir_all`, `fs_write`, `symlink`, `wrapper_write_file` |
 | `crates/cargo-allow/tests/exception_spelling_no_new_agreement.rs` | 6 | test | `create_dir_all`, `fs_write`, `remove_dir_all` |
 | `crates/cargo-allow/tests/exit_code_matrix.rs` | 12 | test | `create_dir_all`, `fs_write`, `remove_dir_all` |
 | `crates/cargo-allow/tests/federation_invalid_registry_gate.rs` | 5 | test | `create_dir_all`, `fs_write` |
 | `crates/cargo-allow/tests/first_hour_adoption.rs` | 10 | test | `create_dir_all`, `fs_write`, `remove_dir_all` |
 | `crates/cargo-allow/tests/hooks_apply.rs` | 22 | test | `create_dir_all`, `fs_write`, `remove_dir_all`, `remove_file` |
-| `crates/cargo-allow/tests/init_summary_backup_cli.rs` | 7 | test | `create_dir`, `create_dir_all`, `fs_write`, `remove_dir_all`, `remove_file` |
+| `crates/cargo-allow/tests/init_summary_backup_cli.rs` | 10 | test | `create_dir`, `create_dir_all`, `fs_write`, `remove_dir_all`, `remove_file`, `symlink` |
 | `crates/cargo-allow/tests/intent_spec_system_cutover.rs` | 6 | test | `create_dir_all`, `fs_write`, `remove_dir_all` |
 | `crates/cargo-allow/tests/intent_staged_precommit_delegate.rs` | 6 | test | `create_dir_all`, `fs_write`, `remove_dir_all` |
 | `crates/cargo-allow/tests/inventory_deleted_tracked.rs` | 6 | test | `create_dir_all`, `fs_write`, `remove_dir_all`, `remove_file` |
@@ -438,11 +439,11 @@ Non-production rows remain in the machine denominator with explicit disposition.
 | `crates/cargo-allow/tests/support/mod.rs` | 2 | test | `create_dir_all`, `remove_dir_all` |
 | `crates/cargo-allow/tests/support/repository_environment.rs` | 3 | test | `create_dir_all`, `fs_write`, `remove_dir_all` |
 | `crates/effortless-repo-edit/src/atomic_write.rs` | 3 | test | `create_dir_all`, `remove_dir_all` |
-| `crates/effortless-repo-edit/src/mutation_target_tests.rs` | 37 | test | `create_dir_all`, `fs_write`, `remove_dir_all`, `remove_file` |
-| `crates/effortless-repo-edit/src/single_target_apply.rs` | 42 | test | `create_dir_all`, `fs_write`, `remove_dir_all`, `wrapper_apply_single_target`, `wrapper_apply_single_target_with_target`, `wrapper_apply_single_target_with_target_and_expected_digest` |
-| `crates/effortless-repo-edit/src/tests.rs` | 28 | test | `create_dir_all`, `fs_write`, `remove_dir_all`, `wrapper_write_file`, `wrapper_write_file_create_new_atomic`, `wrapper_write_file_create_new_atomic_with_permissions`, `wrapper_write_file_no_overwrite` |
-| `crates/effortless-repo-snapshot/src/inventory.rs` | 17 | test | `create_dir_all`, `fs_write`, `remove_dir_all`, `remove_file` |
+| `crates/effortless-repo-edit/src/mutation_target_tests.rs` | 39 | test | `create_dir_all`, `fs_write`, `remove_dir_all`, `remove_file`, `symlink` |
+| `crates/effortless-repo-edit/src/single_target_apply.rs` | 46 | test | `create_dir_all`, `fs_write`, `remove_dir_all`, `symlink`, `wrapper_apply_single_target`, `wrapper_apply_single_target_with_target`, `wrapper_apply_single_target_with_target_and_expected_digest` |
+| `crates/effortless-repo-edit/src/tests.rs` | 32 | test | `create_dir_all`, `fs_write`, `remove_dir_all`, `symlink`, `wrapper_write_file`, `wrapper_write_file_create_new_atomic`, `wrapper_write_file_create_new_atomic_with_permissions`, `wrapper_write_file_no_overwrite` |
+| `crates/effortless-repo-snapshot/src/inventory.rs` | 18 | test | `create_dir_all`, `fs_write`, `remove_dir_all`, `remove_file`, `symlink` |
 | `crates/effortless-repo-snapshot/src/source_view_tests.rs` | 11 | test | `create_dir_all`, `fs_write`, `remove_dir_all` |
 | `crates/effortless-repo-snapshot/src/staged_index.rs` | 6 | test | `copy`, `create_dir_all`, `fs_write`, `remove_dir_all` |
-| `crates/effortless-repo-snapshot/src/tests.rs` | 24 | test | `create_dir_all`, `fs_write`, `remove_dir_all`, `wrapper_write_file` |
+| `crates/effortless-repo-snapshot/src/tests.rs` | 25 | test | `create_dir_all`, `fs_write`, `remove_dir_all`, `symlink`, `wrapper_write_file` |
 | `crates/effortless-repo-snapshot/src/util.rs` | 8 | test | `create_dir`, `fs_write`, `remove_dir`, `remove_file` |

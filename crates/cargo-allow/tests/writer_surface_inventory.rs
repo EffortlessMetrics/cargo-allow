@@ -10,10 +10,37 @@ use std::io;
 use std::path::PathBuf;
 use std::process::Command;
 
-fn repo_root() -> Result<PathBuf, Box<dyn Error>> {
-    Ok(PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../..")
-        .canonicalize()?)
+fn workspace_root() -> Result<Option<PathBuf>, Box<dyn Error>> {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    if !root.join("scripts/writer-surface-inventory.py").is_file()
+        || !root
+            .join("policy/writer-surface-dispositions.toml")
+            .is_file()
+        || !root
+            .join("docs/release/evidence/writer-surface-inventory.v1.json")
+            .is_file()
+        || !root
+            .join("docs/release/writer-surface-inventory.generated.md")
+            .is_file()
+    {
+        // Packaged crates do not carry the repository-only inventory surfaces.
+        return Ok(None);
+    }
+    Ok(Some(root.canonicalize()?))
+}
+
+fn python_command() -> Result<Command, Box<dyn Error>> {
+    for candidate in ["python3", "python"] {
+        let available = Command::new(candidate)
+            .arg("--version")
+            .output()
+            .map(|output| output.status.success())
+            .unwrap_or(false);
+        if available {
+            return Ok(Command::new(candidate));
+        }
+    }
+    Err(io::Error::other("python3/python interpreter is required").into())
 }
 
 fn require_python_success(
@@ -33,8 +60,10 @@ fn require_python_success(
 
 #[test]
 fn writer_inventory_check_matches_current_source() -> Result<(), Box<dyn Error>> {
-    let root = repo_root()?;
-    let output = Command::new("python")
+    let Some(root) = workspace_root()? else {
+        return Ok(());
+    };
+    let output = python_command()?
         .args(["-I", "-B", "-W", "error"])
         .arg(root.join("scripts/writer-surface-inventory.py"))
         .arg("--check")
@@ -244,13 +273,109 @@ with tempfile.TemporaryDirectory(prefix="writer-surface-sentinel-") as raw:
         "production wrapper row was not discovered",
     )
 
-print("writer surface inventory: 6 sentinel controls passed")
+    # 7. Additional writer primitives, UFCS and import aliases are discovered.
+    bypass_ledger, bypass_json, bypass_md, bypass_lib = make_root(base / "bypasses")
+    bypass_lib.write_text(
+        "use std::fs::write as wf;\n"
+        "use std::io::Write;\n"
+        "pub fn bypasses(p: &std::path::Path) {\n"
+        "    let _ = std::fs::File::create_new(p);\n"
+        "    let _ = std::os::unix::fs::symlink(p, p);\n"
+        "    let _ = wf(p, b\"x\");\n"
+        "    let mut f = std::fs::File::create(p).unwrap();\n"
+        "    let _ = f.write_all(b\"x\");\n"
+        "    let _ = f.write(b\"x\");\n"
+        "    let _ = f.set_len(0);\n"
+        "    let _ = Write::write_all(&mut f, b\"x\");\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    bypass_rows, _ = inventory.discover_rows(base / "bypasses")
+    bypass_families = {
+        row["primitive_family"]
+        for row in bypass_rows
+        if row["target_class"] == "production"
+    }
+    required_bypass_families = {
+        "file_create_new",
+        "symlink",
+        "fs_write",
+        "file_write_all",
+        "file_write",
+        "file_set_len",
+    }
+    require(
+        required_bypass_families <= bypass_families,
+        f"bypass primitives were not discovered: {bypass_families}",
+    )
+
+    # 8. Ledger validation rejects production NotShipped and non-production ledger rows.
+    rule_ledger, rule_json, rule_md, rule_lib = make_root(base / "ledger-rules")
+    rule_lib.write_text(ADDED_WRITER, encoding="utf-8")
+    rule_rows, _ = inventory.discover_rows(base / "ledger-rules")
+    rule_id = next(
+        row["id"]
+        for row in rule_rows
+        if row["target_class"] == "production"
+    )
+    rule_ledger.write_text(
+        f'schema = "{inventory.DISPOSITIONS_SCHEMA}"\n\n'
+        "[[disposition]]\n"
+        f'id = "{rule_id}"\n'
+        'disposition = "NotShippedOrTestOnly"\n'
+        'semantic_owner = "core/test"\n'
+        'reason = "invalid production NotShipped sentinel"\n',
+        encoding="utf-8",
+    )
+    _, errors = inventory.generate_inventory(
+        base / "ledger-rules", rule_ledger, rule_json, rule_md
+    )
+    require(
+        any(
+            "production writer cannot be classified NotShippedOrTestOnly" in error
+            for error in errors
+        ),
+        f"production NotShipped ledger row was accepted: {errors}",
+    )
+
+    nonprod_ledger, nonprod_json, nonprod_md, nonprod_lib = make_root(
+        base / "ledger-nonprod"
+    )
+    nonprod_lib.write_text(
+        "#[cfg(test)]\n"
+        "mod tests {\n"
+        "    fn fixture() { let _ = std::fs::write(\"x\", b\"y\"); }\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    nonprod_rows, _ = inventory.discover_rows(base / "ledger-nonprod")
+    nonprod_id = next(row["id"] for row in nonprod_rows if row["target_class"] != "production")
+    nonprod_ledger.write_text(
+        f'schema = "{inventory.DISPOSITIONS_SCHEMA}"\n\n'
+        "[[disposition]]\n"
+        f'id = "{nonprod_id}"\n'
+        'disposition = "HeldMutationTarget"\n'
+        'semantic_owner = "core/test"\n'
+        'reason = "invalid non-production ledger sentinel"\n',
+        encoding="utf-8",
+    )
+    _, errors = inventory.generate_inventory(
+        base / "ledger-nonprod", nonprod_ledger, nonprod_json, nonprod_md
+    )
+    require(
+        any("disposition ledger contains non-production row" in error for error in errors),
+        f"non-production ledger row was accepted: {errors}",
+    )
+
+print("writer surface inventory: 8 sentinel controls passed")
 "###;
 
 #[test]
 fn writer_inventory_drift_sentinels_fail_closed() -> Result<(), Box<dyn Error>> {
-    let root = repo_root()?;
-    let output = Command::new("python")
+    let Some(root) = workspace_root()? else {
+        return Ok(());
+    };
+    let output = python_command()?
         .args(["-I", "-B", "-W", "error"])
         .arg("-c")
         .arg(SENTINEL_HARNESS)

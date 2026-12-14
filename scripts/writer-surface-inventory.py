@@ -57,12 +57,17 @@ DISPOSITIONS = [
 PRIMITIVE_FAMILIES = [
     "fs_write",
     "file_create",
+    "file_create_new",
     "file_options",
     "open_options",
+    "file_write",
     "file_write_all",
+    "file_write_fmt",
+    "file_set_len",
     "create_dir",
     "create_dir_all",
     "hard_link",
+    "symlink",
     "set_permissions",
     "remove_file",
     "remove_dir",
@@ -91,6 +96,9 @@ FS_PRIMITIVES = {
     "create_dir": "create_dir",
     "create_dir_all": "create_dir_all",
     "hard_link": "hard_link",
+    "symlink": "symlink",
+    "symlink_file": "symlink",
+    "symlink_dir": "symlink",
     "set_permissions": "set_permissions",
 }
 
@@ -115,12 +123,16 @@ class ScannedFile:
     text: str
     tokens: list[Token]
     pairs: dict[int, int]
+    aliases: dict[str, str]
 
 
 RAW_STRING_RE = re.compile(r'(?:b|c)?r(#*)"')
 CHAR_RE = re.compile(r"'(?:\\(?:x[0-9a-fA-F]{2}|u\{[0-9a-fA-F]+\}|.)|[^'\\])'")
 OP_RE = re.compile(r"::|->|=>|\.\.=|\.\.|&&|\|\||!=|==|<=|>=|\+=|-=|\*=|/=|%=|&=|\|=|\^=|<<|>>")
 NUMBER_RE = re.compile(r"[0-9][A-Za-z0-9_]*")
+USE_ALIAS_RE = re.compile(
+    r"\buse\s+([A-Za-z_][A-Za-z0-9_:]*?)::([A-Za-z_][A-Za-z0-9_]*)\s+as\s+([A-Za-z_][A-Za-z0-9_]*)\s*;"
+)
 
 
 def tokenize(text: str) -> list[Token]:
@@ -265,7 +277,13 @@ def load_scanned_file(root: Path, rel: str, package: str) -> ScannedFile:
     path = root / rel
     text = path.read_text(encoding="utf-8")
     tokens = tokenize(text)
-    return ScannedFile(rel, package, text, tokens, bracket_pairs(tokens))
+    aliases: dict[str, str] = {}
+    for match in USE_ALIAS_RE.finditer(text):
+        original = match.group(2)
+        alias = match.group(3)
+        if original in FS_PRIMITIVES or original in CANONICAL_WRAPPERS:
+            aliases[alias] = original
+    return ScannedFile(rel, package, text, tokens, bracket_pairs(tokens), aliases)
 
 
 def cfg_predicate_posture(values: list[str]) -> str:
@@ -547,7 +565,7 @@ def handle_variables(tokens: list[Token], start: int, end: int, pairs: dict[int,
                     if (
                         rhs[index].value == "File"
                         and rhs[index + 1].value == "::"
-                        and rhs[index + 2].value in ("create", "options")
+                        and rhs[index + 2].value in ("create", "create_new", "options")
                     ):
                         is_handle = True
                         break
@@ -866,14 +884,15 @@ def scan_file(
                 add_row(i, FS_PRIMITIVES[token.value], i - 2, end, "direct_primitive")
         if (
             token.kind == "ident"
-            and token.value == "create"
+            and token.value in ("create", "create_new")
             and i >= 2
             and tokens[i - 1].value == "::"
             and tokens[i - 2].value == "File"
             and i + 1 < n
             and tokens[i + 1].value == "("
         ):
-            add_row(i, "file_create", i - 2, close_paren(i + 1), "direct_primitive")
+            family = "file_create_new" if token.value == "create_new" else "file_create"
+            add_row(i, family, i - 2, close_paren(i + 1), "direct_primitive")
         if (
             token.kind == "ident"
             and token.value == "options"
@@ -923,12 +942,59 @@ def scan_file(
                 add_row(i, family, i, close_paren(i + 1), call_kind)
         if (
             token.kind == "ident"
-            and token.value == "write_all"
+            and token.value in scanned.aliases
+            and i + 1 < n
+            and tokens[i + 1].value == "("
+        ):
+            prev = tokens[i - 1].value if i > 0 else ""
+            if prev not in ("fn", ".", "::", "struct", "enum", "trait", "mod"):
+                original = scanned.aliases[token.value]
+                if original in FS_PRIMITIVES:
+                    add_row(
+                        i,
+                        FS_PRIMITIVES[original],
+                        i,
+                        close_paren(i + 1),
+                        "aliased_primitive",
+                    )
+                else:
+                    family = CANONICAL_WRAPPERS[original]
+                    add_row(
+                        i,
+                        family,
+                        i,
+                        close_paren(i + 1),
+                        "aliased_canonical_wrapper_call",
+                    )
+        if (
+            token.kind == "ident"
+            and token.value in ("write", "write_all", "write_fmt")
+            and i >= 2
+            and tokens[i - 1].value == "::"
+            and tokens[i - 2].value == "Write"
+            and i + 1 < n
+            and tokens[i + 1].value == "("
+        ):
+            family = {
+                "write": "file_write",
+                "write_all": "file_write_all",
+                "write_fmt": "file_write_fmt",
+            }[token.value]
+            add_row(i, family, i - 2, close_paren(i + 1), "ufcs_write")
+        if (
+            token.kind == "ident"
+            and token.value in ("write", "write_all", "write_fmt", "set_len")
             and receiver_is_file_handle(i)
             and i + 1 < n
             and tokens[i + 1].value == "("
         ):
-            add_row(i, "file_write_all", i - 2, close_paren(i + 1), "direct_primitive")
+            family = {
+                "write": "file_write",
+                "write_all": "file_write_all",
+                "write_fmt": "file_write_fmt",
+                "set_len": "file_set_len",
+            }[token.value]
+            add_row(i, family, i - 2, close_paren(i + 1), "direct_primitive")
         i += 1
     return rows
 
@@ -1043,6 +1109,20 @@ def classify_rows(
         entry = ledger.get(row["id"])
         output = dict(row)
         if entry is not None:
+            if row["target_class"] != "production":
+                errors.append(
+                    "disposition ledger contains non-production row: "
+                    f"{row['id']} ({row['source_path']}:{row['source_line']} "
+                    f"target_class={row['target_class']})"
+                )
+            if (
+                row["target_class"] == "production"
+                and entry["disposition"] == "NotShippedOrTestOnly"
+            ):
+                errors.append(
+                    "production writer cannot be classified NotShippedOrTestOnly in ledger: "
+                    f"{row['id']} ({row['source_path']}:{row['source_line']})"
+                )
             output.update(
                 {
                     "disposition": entry["disposition"],
@@ -1126,9 +1206,11 @@ def build_artifact(
             "language": "Rust source under crates/<package>/**/*.rs for the cargo-allow product closure",
             "semantic_denominator": (
                 "Direct filesystem mutation calls (std::fs writes/removes/renames/copies/"
-                "directory/link/permission mutations, File::create, File::options, "
-                "OpenOptions::new, and .write_all on locally derived file handles), plus "
-                "calls to the canonical effortless-repo-edit wrapper registry: "
+                "directory/link/symlink/permission mutations, File::create, File::create_new, "
+                "File::options, OpenOptions::new, File::write/Write::write/Write::write_all/"
+                "Write::write_fmt, and .set_len on locally derived file handles), import-aliased "
+                "direct primitives, plus calls to the canonical effortless-repo-edit wrapper "
+                "registry: "
                 + ", ".join(sorted(CANONICAL_WRAPPERS))
                 + "."
             ),

@@ -34,9 +34,10 @@ reason = "Non-force write_file_no_overwrite opens with OpenOptions create_new(tr
 
 [[disposition]]
 id = "wsi1:07769d7e143af0cde4525f46"
-disposition = "HeldMutationTarget"
+disposition = "DeferredWithNamedLimitation"
 semantic_owner = "core/repo-edit"
-reason = "AtomicReplace branch of canonical apply_single_target writes only after containment, held-target/leaf identity, and optional preimage digest rechecks."
+reason = "AtomicReplace branch delegates to write_file; held_target is optional and unheld callers skip held-target identity rechecks, so unheld convergence remains under #3721."
+follow_up_issue = "#3721"
 
 [[disposition]]
 id = "wsi1:07c59de9b9b73d88507645eb"
@@ -263,9 +264,10 @@ follow_up_issue = "#3721"
 
 [[disposition]]
 id = "wsi1:3ead66386bebb3e0800be5a8"
-disposition = "HeldMutationTarget"
+disposition = "DeferredWithNamedLimitation"
 semantic_owner = "core/policy"
-reason = "Product-neutral adapter delegates to canonical effortless-repo-edit apply_single_target and retains the typed apply receipt."
+reason = "Product-neutral adapter delegates to unheld apply_single_target in the extraction-parity harness; held-target routing and harness scope closure are deferred to #3721."
+follow_up_issue = "#3721"
 
 [[disposition]]
 id = "wsi1:3f86016c9da2834fa19477ca"
@@ -276,9 +278,10 @@ follow_up_issue = "#3721"
 
 [[disposition]]
 id = "wsi1:408106cc87d3d15373e908df"
-disposition = "HeldMutationTarget"
+disposition = "DeferredWithNamedLimitation"
 semantic_owner = "core/policy"
-reason = "Calls canonical apply_single_target after resolving the mutation target and acquiring MutationLock; this is the canonical single-target wrapper call site."
+reason = "Calls unheld apply_single_target after MutationLock; MutationLock does not pass a held target to the wrapper, so force replacement still needs held-target routing under #3721."
+follow_up_issue = "#3721"
 
 [[disposition]]
 id = "wsi1:4081390904da353ef1d8f96d"
@@ -728,7 +731,7 @@ reason = "Calls canonical effortless-repo-edit held-target apply wrapper after r
 id = "wsi1:b48f6603e0673e3bb8e23700"
 disposition = "HeldMutationTarget"
 semantic_owner = "core/output"
-reason = "Calls canonical apply_single_target_with_target for --command-summary-output after resolve/lock; held target identity is rechecked before write."
+reason = "Calls canonical apply_single_target_with_target for --command-summary-output after target resolution; held target identity is rechecked before write."
 
 [[disposition]]
 id = "wsi1:b5ec53dd1077b41ad2ff02b3"
@@ -1070,4 +1073,11 @@ id = "wsi1:ff34b8bf444991eedc2ab2c1"
 disposition = "DeferredWithNamedLimitation"
 semantic_owner = "core/extraction-parity"
 reason = "Shipped extraction-parity diagnostic harness creates an ephemeral temp_dir fixture workspace with raw fs setup/cleanup and wrapper calls; it is not a user policy or receipt target, and fixture-workspace cleanup/Windows bounds remain owned by #3721."
+follow_up_issue = "#3721"
+
+[[disposition]]
+id = "wsi1:ae87d24b05687c955da33d84"
+disposition = "DeferredWithNamedLimitation"
+semantic_owner = "allow-rust.scan-cache"
+reason = "Root-bound scan cache store flush uses File::write on the cache handle; durable cache-writer convergence and temp/lock cleanup remain owned by #3721."
 follow_up_issue = "#3721"
