@@ -120,9 +120,25 @@ pub(crate) fn emit_text(output: Option<&Path>, contents: &str) -> CargoAllowResu
         write_file(path, contents)
             .map_err(crate::extraction_repo_edit_runtime::map_repo_edit_error)?;
     } else {
-        println!("{contents}");
+        write_to_stream(&mut std::io::stdout().lock(), contents)?;
     }
     Ok(())
+}
+
+/// Write report text without panicking when the reader closes the pipe
+/// (`check --format json | head`). A broken pipe means the consumer is
+/// done, so it is not an error; other I/O failures stay typed errors and
+/// keep the documented 0/1/2 exit contract instead of a 101 panic.
+fn write_to_stream(stream: &mut impl std::io::Write, contents: &str) -> CargoAllowResult<()> {
+    match stream
+        .write_all(contents.as_bytes())
+        .and_then(|()| stream.write_all(b"\n"))
+        .and_then(|()| stream.flush())
+    {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::BrokenPipe => Ok(()),
+        Err(error) => Err(allow_core::CargoAllowError::from(error)),
+    }
 }
 
 /// Reject a legacy per-command summary path that aliases a file the command
@@ -178,7 +194,7 @@ pub(crate) fn emit_stderr_text(output: Option<&Path>, contents: &str) -> CargoAl
         write_file(path, contents)
             .map_err(crate::extraction_repo_edit_runtime::map_repo_edit_error)?;
     } else {
-        eprintln!("{contents}");
+        write_to_stream(&mut std::io::stderr().lock(), contents)?;
     }
     Ok(())
 }
@@ -263,6 +279,26 @@ mod io_tests {
         use std::error::Error as _;
         assert!(error.source().is_some());
         Ok(())
+    }
+
+    #[test]
+    fn write_to_stream_treats_broken_pipe_as_done() {
+        struct BrokenPipeWriter;
+        impl std::io::Write for BrokenPipeWriter {
+            fn write(&mut self, _buf: &[u8]) -> std::io::Result<usize> {
+                Err(std::io::Error::new(
+                    std::io::ErrorKind::BrokenPipe,
+                    "reader closed",
+                ))
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        assert!(write_to_stream(&mut BrokenPipeWriter, "report").is_ok());
+        let mut sink: Vec<u8> = Vec::new();
+        assert!(write_to_stream(&mut sink, "report").is_ok());
+        assert_eq!(sink, b"report\n");
     }
 
     #[test]

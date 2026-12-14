@@ -12206,8 +12206,9 @@ kind = "panic"
 family = "assert"
 owner = "core"
 classification = "baseline_assert"
-reason = "Baseline assert! detections across the workspace (#2577). Individual files should narrow their occurrence_limit over time."
+reason = "Baseline assert! detections across the workspace (#2577), capped at the counted occurrence total so occurrences above the cap are new findings; replacing one occurrence with another at the same total is not reported. Individual files should narrow their occurrence_limit over time."
 evidence = ["issue:2577"]
+occurrence_limit = 7775
 created = "2026-08-13"
 review_after = "2027-02-01"
 
@@ -12222,8 +12223,9 @@ kind = "panic"
 family = "assert_eq"
 owner = "core"
 classification = "baseline_assert"
-reason = "Baseline assert_eq! detections across the workspace (#2577). Individual files should narrow their occurrence_limit over time."
+reason = "Baseline assert_eq! detections across the workspace (#2577), capped at the counted occurrence total so occurrences above the cap are new findings; replacing one occurrence with another at the same total is not reported. Individual files should narrow their occurrence_limit over time."
 evidence = ["issue:2577"]
+occurrence_limit = 7917
 created = "2026-08-13"
 review_after = "2027-02-01"
 
@@ -12238,8 +12240,9 @@ kind = "panic"
 family = "assert_ne"
 owner = "core"
 classification = "baseline_assert"
-reason = "Baseline assert_ne! detections across the workspace (#2577). Individual files should narrow their occurrence_limit over time."
+reason = "Baseline assert_ne! detections across the workspace (#2577), capped at the counted occurrence total so occurrences above the cap are new findings; replacing one occurrence with another at the same total is not reported. Individual files should narrow their occurrence_limit over time."
 evidence = ["issue:2577"]
+occurrence_limit = 135
 created = "2026-08-13"
 review_after = "2027-02-01"
 

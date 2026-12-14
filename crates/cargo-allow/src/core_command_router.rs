@@ -942,7 +942,21 @@ fn resolve_summary_output_target(
     path: &Path,
     config: &SummaryOutputConfig,
 ) -> CargoAllowResult<effortless_repo_edit::MutationTarget> {
-    crate::assert_path_within_root(root, path)?;
+    if let Err(error) = crate::assert_path_within_root(root, path) {
+        // A path that is lexically inside the root but resolves outside it
+        // through a symlinked ancestor is the escape the ownership check
+        // below used to report as Usage; keep that kind. A lexically
+        // outside path keeps the E0002 containment error.
+        let lexical_root = effortless_repo_edit::canonicalize_lexically(root);
+        let lexical_path = effortless_repo_edit::canonicalize_lexically(path);
+        if lexical_path.starts_with(&lexical_root) {
+            return Err(CargoAllowError::with_kind(
+                CargoAllowErrorKind::Usage,
+                "--command-summary-output must resolve inside the source-tree root",
+            ));
+        }
+        return Err(error);
+    }
     let summary_target = effortless_repo_edit::resolve_mutation_target(path, root)
         .map_err(crate::extraction_repo_edit_runtime::map_repo_edit_error)?;
     if summary_target.ownership() != effortless_repo_edit::MutationTargetOwnership::SourceTreeOwned
