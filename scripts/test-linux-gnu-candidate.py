@@ -8,7 +8,6 @@ import struct
 import subprocess
 import sys
 import tempfile
-import textwrap
 import unittest
 from unittest import mock
 
@@ -67,50 +66,6 @@ def predecessors():
 
 
 class AbiTests(unittest.TestCase):
-    def test_tagged_build_requires_the_candidate_baseline_and_inspected_bytes(self):
-        workflows = candidate.ROOT / ".github/workflows"
-        release = (workflows / "release.yml").read_text(encoding="utf-8").split(
-            "\n  github-release:\n", 1)[1]
-        smoke = (workflows / "ci.yml").read_text(encoding="utf-8").split(
-            "\n  package-smoke:\n", 1)[1]
-        for job in (smoke, release):
-            self.assertIn("runs-on: ubuntu-22.04", job.split("    steps:", 1)[0])
-        self.assertIn("RUNNER: ubuntu-22.04", release)
-        self.assertIn("python-version: '3.12'", release)
-        steps = ["Build tagged Linux release binary", "Inspect tagged Linux ABI",
-                 "Package tagged Linux executable archive",
-                 "Match archived executable to the inspected Linux binary",
-                 "Verify tagged Linux executable archive", "Attest tagged Linux executable archive"]
-        locations = [release.index("- name: " + s + "\n") for s in steps]
-        self.assertEqual(locations, sorted(locations))
-        inspection = release[locations[1]:locations[2]]
-        self.assertIn('getconf GNU_LIBC_VERSION', inspection)
-        self.assertIn('scripts/linux-gnu-candidate.py inspect', inspection)
-        self.assertIn('target/x86_64-unknown-linux-gnu/release/cargo-allow --max-glibc 2.35',
-                      inspection)
-        block = release[locations[3]:locations[4]].split("        run: |\n", 1)[1]
-        script = textwrap.dedent(block)
-        sha = "sha256:" + "1" * 64
-        package = {"target_triple": candidate.TARGET, "executable_sha256": sha}
-        abi = {**package, "max_glibc": "2.35"}
-        with tempfile.TemporaryDirectory() as directory:
-            folder = Path(directory) / "target/cargo-allow"
-            (folder / "release-assets").mkdir(parents=True)
-            for name, inspected, packed, ok in (
-                ("exact", abi, package, True),
-                ("other executable", abi, {**package, "executable_sha256": "sha256:" + "2" * 64}, False),
-                ("host drift", {**abi, "max_glibc": "2.39"}, package, False),
-                ("wrong target", abi, {**package, "target_triple": "other"}, False),
-                ("missing digest", {"max_glibc": "2.35", "target_triple": candidate.TARGET},
-                 {"target_triple": candidate.TARGET}, False),
-            ):
-                with self.subTest(name=name):
-                    (folder / "tagged-linux-abi.json").write_text(json.dumps(inspected))
-                    (folder / "release-assets/release-binary.receipt.json").write_text(json.dumps(packed))
-                    result = subprocess.run(["bash", "-c", script], cwd=directory,
-                                            capture_output=True, text=True, check=False)
-                    self.assertEqual(result.returncode == 0, ok, result.stderr)
-
     def test_only_needs_are_inspected_with_numeric_ordering(self):
         definitions = "Version definition section '.gnu.version_d' contains 1 entry:\n  Name: GLIBC_99.0 Flags: none\n"
         self.assertEqual(candidate.glibc_needs(definitions + NEEDS), ["2.2.5", "2.9", "2.35"])

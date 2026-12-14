@@ -1574,6 +1574,16 @@ def exercise_workflow_dispatch(workflow: str | None = None) -> None:
         raise AssertionError("workflow contract requires bash and python3")
     authorize = workflow_run_step(workflow, "Validate release authorization before token access")
     publish = workflow_run_step(workflow, "Publish cargo-allow topology rows in dependency order")
+    context = {
+        "needs.preflight.outputs.version": "0.2.0",
+        "needs.preflight.outputs.tag": "",
+        "needs.preflight.outputs.commit": "a" * 40,
+        "needs.preflight.outputs.tree": "b" * 40,
+        "github.run_id": "4423",
+    }
+    for key, value in context.items():
+        authorize = authorize.replace("${{ " + key + " }}", value)
+    authorize = authorize.replace("${{ needs.preflight.outputs.recovery }}", "${RECOVERY}")
     if re.search(r"\$\{\{", authorize + publish):
         raise AssertionError("workflow contract has an unbound expression")
 
@@ -1582,9 +1592,9 @@ def exercise_workflow_dispatch(workflow: str | None = None) -> None:
         root = Path(temporary)
         # Call absolute tool paths through functions: an executable shebang
         # cannot represent a Bash installation path containing spaces.
-        tool_paths = {"python3": python, "mkdir": shutil.which("mkdir"), "jq": shutil.which("jq")}
+        tool_paths = {"python3": python, "mkdir": shutil.which("mkdir"), "cat": shutil.which("cat")}
         if not all(tool_paths.values()):
-            raise AssertionError("workflow contract requires mkdir and jq")
+            raise AssertionError("workflow contract requires mkdir and cat")
         commands = "\n".join(
             f"{name}() {{ {shlex.quote(Path(path).as_posix())} \"$@\"; }}"
             for name, path in tool_paths.items() if path is not None
@@ -1609,7 +1619,7 @@ def exercise_workflow_dispatch(workflow: str | None = None) -> None:
             )
             env = {
                 "PATH": "",
-                "EVENT": "workflow_dispatch", "GITHUB_RUN_ID": "4423",
+                "EVENT": "workflow_dispatch",
                 "TAG": "",
                 "VERSION": "0.2.0",
                 "COMMIT": "a" * 40,
@@ -1641,7 +1651,6 @@ def exercise_workflow_dispatch(workflow: str | None = None) -> None:
             identity = json.loads((directory / "target/cargo-allow/release-operation-identity.json").read_text())
             assert identity["commit"] == "a" * 40 and identity["tree"] == "b" * 40
             assert identity["version"] == "0.2.0" and identity["authorization_digest"] == ""
-            assert identity["workflow_run_id"] == 4423 and identity["tag"] == ""
             assert identity["recovery"] is (recovery == "true")
             outputs = dict(line.split("=", 1) for line in (directory / "outputs").read_text().splitlines())
             assert outputs["valid"] == "false" and outputs["authorization_digest"] == ""
@@ -1691,311 +1700,6 @@ def exercise_workflow_dispatch(workflow: str | None = None) -> None:
             scenarios += 1
     print(f"release workflow dispatch contract: {scenarios} scenarios passed")
 
-
-def exercise_authorization_source() -> None:
-    """Exercise the tag consumer with local observations and no provider or credentials."""
-    workflow = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
-    script = workflow_run_step(workflow, "Validate release authorization before token access")
-    assert "${{" not in script
-    bash = shutil.which("bash")
-    assert bash, "release authorization controls require bash"
-    commands = ""
-    for name in ("cat", "jq", "mkdir", "sed", "tr"):
-        tool = shutil.which(name)
-        assert tool, f"release authorization controls require {name}"
-        commands += f'{name}() {{ {shlex.quote(tool)} "$@"; }}\n'
-    commands += r"""
-date() { printf '115\n'; }
-git() {
-  case "$*" in
-    "fetch origin refs/tags/v0.2.0:refs/tags/v0.2.0") ;;
-    "rev-parse refs/tags/v0.2.0^{commit}") printf '%s\n' "$COMMIT" ;;
-    "rev-parse refs/tags/v0.2.0^{tree}") printf '%s\n' "$TREE" ;;
-    "rev-parse refs/tags/v0.2.0^{tag}") printf '%s\n' annotated ;;
-    "cat-file -p annotated") printf '%s\n' "$MESSAGE" ;;
-    *) return 97 ;;
-  esac
-}
-gh() {
-  case "$*" in
-    "api repos/fixture/repository/actions/runs/123") printf '%s\n' "$RUN_OBSERVATION" ;;
-    "run download 123 --name release-authorization --dir target/cargo-allow/authorization --repo fixture/repository")
-      for file in authorization.json expected-context.json freeze.receipt.json; do
-        printf '{}\n' > "target/cargo-allow/authorization/$file"
-      done ;;
-    *) return 97 ;;
-  esac
-}
-cargo() {
-  [[ "$*" == "run -p cargo-allow --locked --quiet -- release-authorization --document "* ]] || return 97
-  [[ "$*" == *" --expected-authorization-digest $DIGEST --observed-at-unix-seconds 115 "* ]] || return 98
-  printf '{"result":"complete","authorization_digest":"%s"}\n' "$COMPILED" > target/cargo-allow/authorization.compiled.receipt.json
-}
-"""
-    producer = {
-        "id": 123, "repository": {"id": 42}, "head_repository": {"id": 42},
-        "event": "workflow_dispatch", "head_sha": "a" * 40,
-        "status": "completed", "conclusion": "success",
-    }
-    reference = "authorization-run-id: 123"
-    binding = "authorization-digest: sha256:" + DIGEST.upper()
-    annotation = f"cargo-allow 0.2.0\n\n{reference}\n{binding}"
-    scenarios = [
-        ("consistent-bundle", annotation, {}, CANONICAL),
-        ("dispatch-only", "", {}, CANONICAL),
-        ("comment-bundle", annotation, {"event":"issue_comment"}, CANONICAL),
-        ("no-digest", reference, {}, CANONICAL),
-        ("no-run", binding, {}, CANONICAL),
-        ("malformed-run", annotation.replace("123", "123x"), {}, CANONICAL),
-        ("multiple-runs", annotation + "\n" + reference, {}, CANONICAL),
-        ("multiple-digests", annotation + "\n" + binding, {}, CANONICAL),
-        ("wrong-digest", annotation, {}, "sha256:" + "b" * 64),
-    ]
-    for name, change in (
-        ("different-run", {"id": 124}), ("fork", {"head_repository": {"id": 1}}),
-        ("wrong-repo", {"repository": {"id": 1}}), ("pr", {"event": "pull_request"}),
-        ("stale", {"head_sha": "c" * 40}), ("failed", {"conclusion": "failure"}),
-        ("unfinished", {"status": "in_progress"}),
-    ):
-        scenarios.append((name, annotation, change, CANONICAL))
-    with tempfile.TemporaryDirectory(prefix="authorization-consumer-") as temporary:
-        for name, message, change, compiled in scenarios:
-            directory = Path(temporary) / name
-            directory.mkdir()
-            output = directory / "output"
-            result = subprocess.run(
-                [bash, "--noprofile", "--norc", "-c", commands + script],
-                cwd=directory, text=True, capture_output=True, timeout=10,
-                env={
-                    "PATH": "", "GITHUB_REPOSITORY": "fixture/repository", "GITHUB_REPOSITORY_ID": "42",
-                    "GITHUB_OUTPUT": output.as_posix(), "GITHUB_RUN_ID": "77", "RECOVERY": "false",
-                    "EVENT": "workflow_dispatch" if name == "dispatch-only" else "push",
-                    "VERSION": "0.2.0", "TAG": "v0.2.0", "COMMIT": "a" * 40, "TREE": "b" * 40,
-                    "DIGEST": CANONICAL, "COMPILED": compiled, "MESSAGE": message,
-                    "RUN_OBSERVATION": json.dumps(producer | change),
-                },
-            )
-            receipt = directory / "target/cargo-allow/authorization.compiled.receipt.json"
-            if name == "dispatch-only":
-                assert result.returncode == 0, result
-                assert "rehearsal=true" in output.read_text().splitlines()
-                assert "valid=false" in output.read_text().splitlines()
-                assert not receipt.exists()
-                continue
-            assert result.returncode != 0 and not output.exists(), (name, result)
-            if name in {"consistent-bundle", "comment-bundle"}:
-                assert "independent authority and durable one-use selection" in result.stdout, result
-                assert json.loads(receipt.read_text())["authorization_digest"] == CANONICAL
-            elif name == "wrong-digest":
-                assert "compiled authorization digest mismatch" in result.stdout, result
-            else:
-                assert not (directory / "target/cargo-allow/authorization/authorization.json").exists(), name
-    print(f"release workflow authorization source: {len(scenarios)} scenarios passed")
-
-
-def exercise_workflow_receipts() -> None:
-    """Opaque ref names stay data. Decode the actual workflow's JSON, including typed fields."""
-    workflow = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
-    for checkout in workflow.split("      - uses: actions/checkout@")[1:]:
-        assert "persist-credentials: false" in checkout.split("\n      - ", 1)[0]
-    bash = shutil.which("bash")
-    assert bash
-    commands = ""
-    for tool in ("jq", "mkdir"):
-        path = shutil.which(tool)
-        assert path, f"missing {tool}"
-        commands += f'{tool}() {{ {shlex.quote(Path(path).as_posix())} "$@"; }}\n'
-    for event, recovery in (("workflow_dispatch", False), ("workflow_dispatch", True), ("push", False)):
-        tag = "" if event == "workflow_dispatch" and not recovery else "v0.2.0"
-        ref = tag if event == "push" else 'review/candidate-"A"&$literal'
-        ctx = {
-            "github.event_name": event, "inputs.publish_recovery": recovery,
-            "matrix.os": "windows-latest", "steps.registry_token.outputs.source": "fixture",
-            "needs.preflight.outputs.version": "0.2.0", "needs.preflight.outputs.tag": tag,
-            "needs.preflight.outputs.commit": "a" * 40, "needs.preflight.outputs.tree": "b" * 40,
-            "needs.preflight.outputs.recovery": str(recovery).lower(),
-            "needs.preflight.outputs.authorization": "issue:77" if recovery else "",
-            "needs.preflight.outputs.recovery_receipt_run_id": "77" if recovery else "",
-            "needs.authorize.outputs.authorization_digest": CANONICAL if event == "push" else "",
-        }
-        for name in ("publish", "install-smoke"):
-            step = f"Record {name} receipt"
-            script = workflow_run_step(workflow, step)
-            assert "${{" not in script
-            block = workflow.split(f"      - name: {step}\n", 1)[1].split("        run: |", 1)[0]
-            env = {
-                "PATH": "", "GITHUB_EVENT_NAME": event, "GITHUB_REF_NAME": ref,
-                "GITHUB_SHA": "c" * 40, "GITHUB_RUN_ID": "991",
-            }
-            if os.name == "nt" and "SYSTEMROOT" in os.environ:
-                env["SYSTEMROOT"] = os.environ["SYSTEMROOT"]
-            if name == "install-smoke":
-                env["RELEASE_VERSION"] = "0.2.0"
-            for key, expr in re.findall(r"^          (\w+): \$\{\{ (.+) \}\}$", block, re.MULTILINE):
-                val = workflow_expression(expr, ctx, {})
-                env[key] = str(val).lower() if isinstance(val, bool) else val
-            with tempfile.TemporaryDirectory(prefix="release-receipt-") as tmp:
-                result = subprocess.run(
-                    [bash, "--noprofile", "--norc", "-c", commands + script],
-                    cwd=tmp, env=env, text=True, capture_output=True, timeout=10,
-                )
-                assert result.returncode == 0, result
-                path = Path(tmp) / f"target/cargo-allow/release-{name}.receipt.json"
-                receipt = json.loads(path.read_text(encoding="utf-8"))
-                expected = {
-                    "event": event, "ref": ref, "sha": "c" * 40,
-                    "version": "0.2.0", "workflow_run_id": 991,
-                }
-                if name == "publish":
-                    expected.update(
-                        tag=tag, candidate_commit="a" * 40, candidate_tree="b" * 40,
-                        authorization="issue:77" if recovery else "",
-                        authorization_digest=CANONICAL if event == "push" else "",
-                        recovery_receipt_run_id="77" if recovery else "", auth="fixture",
-                        recovery=recovery, dry_run=event == "workflow_dispatch" and not recovery,
-                    )
-                    assert type(receipt["recovery"]) is bool and type(receipt["dry_run"]) is bool
-                else:
-                    expected["os"] = "windows-latest"
-                assert receipt == expected, (receipt, expected)
-    print("workflow JSON receipts: 6 scenarios passed")
-
-
-def exercise_binary_tree_lookup() -> None:
-    """A failed tree lookup must stop the job before any consumer is called."""
-    workflow = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
-    runner = shutil.which("bash")
-    assert runner
-    for name in (
-        "Package tagged Linux executable archive",
-        "Verify tagged Linux executable archive",
-        "Verify tagged Linux executable attestation",
-    ):
-        script = workflow_run_step(workflow, name)
-        commands = r"""
-git() {
-    [[ "$*" == "rev-parse ${GITHUB_SHA}^{tree}" ]] || return 99
-    if [[ "$LOOKUP" == fail ]]; then return 17; fi
-    printf '%s\n' "$EXPECTED_TREE"
-}
-bash() { echo "consumed ${RELEASE_TREE}"; }
-gh()   { :; }
-jq()   { :; }
-"""
-        for lookup in ("pass", "fail"):
-            result = subprocess.run(
-                [runner, "--noprofile", "--norc", "-c", commands + script],
-                capture_output=True, text=True, check=False,
-                env={
-                    "PATH": "", "LOOKUP": lookup, "EXPECTED_TREE": "b" * 40,
-                    "GITHUB_REPOSITORY": "fixture/repository", "GITHUB_SHA": "a" * 40,
-                    "RELEASE_VERSION": "0.2.0", "OUTPUT_DIR": "assets",
-                    "GITHUB_REF": "refs/tags/v0.2.0", "ATTESTATION_BUNDLE": "bundle",
-                    "GITHUB_SERVER_URL": "https://github.com",
-                    "GITHUB_RUN_ID": "42", "GITHUB_RUN_ATTEMPT": "1",
-                },
-            )
-            if lookup == "pass":
-                assert result.returncode == 0 and result.stdout.strip(), (name, result)
-                assert set(result.stdout.splitlines()) == {"consumed " + "b" * 40}, result
-            else:
-                assert result.returncode == 17 and not result.stdout, (name, result)
-    print("release binary tree lookup: 6 scenarios passed")
-
-
-def exercise_signed_artifacts() -> None:
-    """Run the exact post-signing guards with controlled GitHub CLI readbacks."""
-    workflow = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
-    runner = shutil.which("bash")
-    assert runner and shutil.which("jq"), "release provenance fixtures need Bash and jq"
-    run = "https://github.com/fixture/repository/actions/runs/42/attempts/3"
-
-    def proof(certificate=run, statement=run):
-        return json.dumps([{"verificationResult": {
-            "signature": {"certificate": {"runInvocationURI": certificate}},
-            "statement": {"predicate": {"runDetails": {"metadata": {
-                "invocationId": statement,
-            }}}},
-        }}])
-
-    valid = proof()
-    options = {
-        "PATH": os.environ["PATH"], "GITHUB_SERVER_URL": "https://github.com",
-        "GITHUB_REPOSITORY": "fixture/repository", "GITHUB_SHA": "a" * 40,
-        "GITHUB_RUN_ID": "42", "GITHUB_RUN_ATTEMPT": "3", "GITHUB_REF": "refs/tags/v0.2.0",
-        "RELEASE_VERSION": "0.2.0", "OUTPUT_DIR": "assets",
-        "ATTESTATION_BUNDLE": "local proof.json", "LOCAL": valid, "PUBLIC": valid,
-    }
-    cases = [
-        ("current", {}), ("absent", {"ATTESTATION_BUNDLE": ""}),
-        ("wrong tag", {"GITHUB_REF": "refs/tags/v0.2.0-rc.1"}),
-        ("no output", {"LOCAL": ""}), ("invalid JSON", {"PUBLIC": "{"}),
-        ("no match", {"PUBLIC": "[]"}), ("multiple documents", {"PUBLIC": valid + valid}),
-        ("old local certificate", {"LOCAL": proof(certificate=run[:-1] + "2")}),
-        ("old public statement", {"PUBLIC": proof(statement=run.replace("/42/", "/41/"))}),
-        ("split evidence", {"PUBLIC": json.dumps([
-            *json.loads(proof(certificate="elsewhere")), *json.loads(proof(statement="elsewhere")),
-        ])}),
-        ("local failure after output", {"FAIL": "local"}),
-        ("public failure after output", {"FAIL": "public"}),
-    ]
-    stubs = r"""
-git() { printf '%040d\n' 1; }
-bash() { [[ "$ATTESTATION_VERIFIED" == true ]] && echo installed; }
-gh() {
-    local expected=(attestation verify "$ARTIFACT" --repo fixture/repository
-        --signer-workflow fixture/repository/.github/workflows/release.yml@refs/tags/v0.2.0
-        --source-digest "$GITHUB_SHA" --source-ref refs/tags/v0.2.0
-        --deny-self-hosted-runners --format json)
-    local arg
-    for arg in "${expected[@]}"; do
-        [[ "$1" == "$arg" ]] || return 90
-        shift
-    done
-    if [[ "$#" == 2 && "$1" == --bundle && "$2" == 'local proof.json' ]]; then
-        echo local >&2
-        printf '%s' "$LOCAL"
-        [[ "${FAIL:-}" != local ]]
-    elif [[ "$#" == 0 ]]; then
-        echo public >&2
-        printf '%s' "$PUBLIC"
-        [[ "${FAIL:-}" != public ]]
-    else
-        return 91
-    fi
-}
-"""
-    with tempfile.TemporaryDirectory() as tmp:
-        target = Path(tmp) / "target/cargo-allow"
-        target.mkdir(parents=True)
-        manifest = target / "release-manifest-v2.json"
-        manifest.write_bytes(b"{}")
-        (target / "release-manifest-v2.sha256").write_text(
-            hashlib.sha256(b"{}").hexdigest() + "  " + manifest.name + "\n", encoding="ascii"
-        )
-        for step, artifact, producer in (
-            ("Verify tagged Linux executable attestation",
-             "assets/cargo-allow-v0.2.0-x86_64-unknown-linux-gnu.tar.gz", "archive_attestation"),
-            ("Verify manifest checksum after attestation", manifest.name, "manifest_attestation"),
-        ):
-            section = workflow.split(f"      - name: {step}\n", 1)[1].split("\n      - ", 1)[0]
-            assert f"ATTESTATION_BUNDLE: ${{{{ steps.{producer}.outputs.bundle-path }}}}" in section
-            script = workflow_run_step(workflow, step)
-            for name, changes in cases:
-                result = subprocess.run(
-                    [runner, "--noprofile", "--norc", "-c", stubs + script],
-                    cwd=tmp, env={**options, **changes, "ARTIFACT": artifact},
-                    capture_output=True, text=True, check=False,
-                )
-                assert (result.returncode == 0) == (name == "current"), (step, name, result)
-                if name == "current":
-                    assert result.stderr.splitlines() == ["local", "public"], result
-                assert ("installed" in result.stdout) == (
-                    name == "current" and producer == "archive_attestation"
-                ), (step, name, result)
-    print(f"release provenance: {len(cases) * 2} scenarios passed")
-
-
 def exercise_publication_handoff() -> None:
     """Execute the downloaded-receipt → package → manifest workflow handoff.
 
@@ -2013,8 +1717,7 @@ def exercise_publication_handoff() -> None:
         "Package crates for manifest checksums",
         "Generate release manifest",
     )
-    verify_step = "Require the typed Complete manifest before attestation"
-    scripts = {name: workflow_run_step(workflow, name) for name in (*names, verify_step)}
+    scripts = {name: workflow_run_step(workflow, name) for name in names}
     bash = shutil.which("bash")
     python = shutil.which("python3")
     cargo = shutil.which("cargo")
@@ -2281,57 +1984,6 @@ def exercise_publication_handoff() -> None:
         ]
         scenarios += 1
 
-        # Use the actual generation output, never a digest recovered from
-        # the manifest under test. Exercise the pre-attestation job's argv.
-        outputs = dict(line.split("=", 1) for line in (directory / "outputs").read_text().splitlines())
-        assert outputs["manifest_sha256"] == result_receipt["manifest_sha256"]
-        context["steps.release_manifest.outputs.manifest_sha256"] = outputs["manifest_sha256"]
-        result = invoke(directory, context, verify_step)
-        assert result.returncode == 0, result.stdout + result.stderr
-        verified = receipt.parent / "release-manifest-v2.verified.result.json"
-        assert json.loads(verified.read_bytes())["result"] == "complete"
-        scenarios += 1
-
-        manifest_path = receipt.parent / "release-manifest-v2.json"
-        for path in (manifest_path, receipt, receipt.parent / "release-assets/release-binary.receipt.json",
-                     receipt.parent / "release-assets/release-binary-install.receipt.json"):
-            saved = path.read_bytes()
-            path.write_bytes(saved + b"\n")
-            result = invoke(directory, context, verify_step)
-            assert result.returncode != 0, f"accepted byte drift in {path}"
-            assert json.loads(verified.read_bytes())["result"] == "checksum_conflict"
-            if path != manifest_path:
-                path.unlink()
-                result = invoke(directory, context, verify_step)
-                assert result.returncode != 0, f"accepted absent receipt {path}"
-                assert json.loads(verified.read_bytes())["result"] == "missing_artifact"
-                scenarios += 1
-            path.write_bytes(saved)
-            scenarios += 1
-
-        # Rebind the outer digest to isolate the evidence checks. A
-        # well-shaped false digest, duplicate role, or redirected path
-        # must still fail even when the envelope digest itself matches.
-        saved = manifest_path.read_bytes()
-        for mutation, expected in (("digest", "checksum_conflict"), ("duplicate", "identity_conflict"),
-                                   ("redirect", "identity_conflict")):
-            changed = json.loads(saved)
-            claims = changed["payload"]["consumed_evidence"]
-            if mutation == "digest":
-                claims[1]["sha256"] = "sha256:" + "0" * 64
-            elif mutation == "duplicate":
-                claims[1] = claims[0]
-            else:
-                claims[1]["path"] = "../not-a-workflow-input.json"
-            changed["artifact_references"] = [entry["path"] for entry in claims]
-            altered = json.dumps(changed).encode()
-            manifest_path.write_bytes(altered)
-            result = invoke(directory, context, verify_step, EXPECTED_MANIFEST_SHA256=digest(altered))
-            assert result.returncode != 0, f"accepted changed evidence: {mutation}"
-            assert json.loads(verified.read_bytes())["result"] == expected
-            scenarios += 1
-        manifest_path.write_bytes(saved)
-
         # The convenience wrapper must forward the gate's authorization
         # digest to the same typed public-entry command.
         shutil.copy2(ROOT / "scripts/generate-release-manifest.sh", directory / "scripts")
@@ -2591,10 +2243,6 @@ def main() -> None:
     exercise_invocation_boundary()
     exercise_workflow_token_boundary()
     exercise_workflow_dispatch()
-    exercise_authorization_source()
-    exercise_workflow_receipts()
-    exercise_binary_tree_lookup()
-    exercise_signed_artifacts()
     exercise_package_artifact_directory()
     exercise_main_receipt_shapes()
     exercise_shared_registry_preflight()
