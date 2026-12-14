@@ -4,14 +4,14 @@
   "repository": "EffortlessMetrics/cargo-allow",
   "pr_number": 4868,
   "base_ref": "main",
-  "base_sha": "0afc13b63a5d199693162856d1335399f13b9fb4",
+  "base_sha": "ce53cc56ed37170ab65f5bfa325e33ca8f3b50ed",
   "head_ref": "fix/3735-release-v2-acceptance-map",
   "head_sha": "7c9c03a7d461c131f5498f3b82f7a0d75020f53b",
   "merge_base": "0afc13b63a5d199693162856d1335399f13b9fb4",
   "reviewed_diff_digest": "sha256:v2:d1bee519d1f2fcd24127491b436de6a962d5183258aa05d25cebcbd6644571bc",
   "review_protocol": "review-current-head-gen1",
   "actor_class": "same_maintainer",
-  "reviewer_identity": "Same-maintainer author-side review aided by independent read-only model reviews: full exact-head review on df4e1d3f, wording delta on 4c302997, receipts delta on 8a4dcb4b, and policy/test/suppression delta reviews through 2bf4b07a, d7883c39, and 7c9c03a7. I authored the wording, receipt, revision-note, and change-note commits, so this is not independent-of-author evidence; the reviewers did not author or mutate any reviewed head.",
+  "reviewer_identity": "Same-maintainer author-side review aided by independent read-only model reviews: full exact-head review on df4e1d3f, wording delta on 4c302997, receipts delta on 8a4dcb4b, and policy/test/suppression delta reviews through 2bf4b07a, d7883c39, and 7c9c03a7. I authored the wording, receipt, revision-note, and change-note commits, so this is not independent-of-author evidence; the reviewers did not author or mutate any reviewed head. Base moved to ce53cc56 when #4855 landed; merge-tree with the branch is clean and the effective branch diff is unchanged.",
   "independent_review": {
     "proven": {
       "reference": "Full read-only review bound to base 0afc13b6 / head df4e1d3f / merge-base 0afc13b6 covered all 26 rows against current code/workflow/tests/docs, found satisfied rows backed by real authority paths and missing/blocked rows with accurate owners and claim boundaries, and found no fabricated evidence. Delta reviews confirmed the R22-02 wording repair, the receipts-only commit 8a4dcb4b, the bounded TypedModelValidation surface row in 2bf4b07a, and the final change-note repairs: d7883c39 adds a Documentation changie fragment and 7c9c03a7 adds .allow/revisions/3735-release-v2-acceptance-map.toml with exact added_allow fingerprints for both new allow entries. Reviewer verification on 7c9c03a7: `cargo-allow diff --base 0afc13b6 --head 7c9c03a7 --format json --require-change-note` exits 0 with status=passed/failed=false; `cargo-allow check --mode no-new` passes enforcing; `cargo-allow changie lint --committed 7c9c03a7 --format json` exits 0 with no diagnostics; no duplicate allow IDs/files and fingerprints match. Final disposition rebind is exact-head to 7c9c03a7. Correlated-failure limit: shared repository instructions and model family; hosted CI and repository gates are non-correlated controls."
