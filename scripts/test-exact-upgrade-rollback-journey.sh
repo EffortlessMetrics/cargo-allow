@@ -282,6 +282,54 @@ class UpgradeRollbackValidatorTests(unittest.TestCase):
             VALIDATOR.validate_receipt(forged, self.schema, FIXTURE_PATH)
         self.assertIn("clean fixture must carry no", str(context.exception))
 
+    def test_worklist_projection_allows_only_additive_guidance(self):
+        source = (ROOT / "scripts/exact-upgrade-rollback-journey.sh").read_text(encoding="utf-8")
+        start = source.index("ADDITIVE_GUIDANCE_FIELDS")
+        end = source.index("\n\nwork_dir = Path", start)
+        namespace: dict[str, object] = {}
+
+        def fail(message: str) -> None:
+            raise SystemExit(message)
+
+        namespace["fail"] = fail
+        exec(source[start:end], namespace)
+        compare = namespace["compare_compatible_projection"]
+        old = {
+            "summary": {"work_items": 1, "item_kinds": {"review_due": 1}},
+            "work_items": [
+                {
+                    "id": "work-review-due-0002",
+                    "kind": "review_due",
+                    "status": "open",
+                    "proof_commands": ["explain allow-0003", "check --kind panic"],
+                    "suggested_actions": ["review the retained exception"],
+                }
+            ],
+        }
+        new = copy.deepcopy(old)
+        item = new["work_items"][0]
+        item["item_kind"] = "review_due"
+        item["line"] = 2
+        item["proof_commands"].insert(1, "refresh allow-0003 --dry-run")
+        item["suggested_actions"].append("run refresh to update last_seen")
+        compare("worklist", old, new)
+        dropped = copy.deepcopy(new)
+        dropped["work_items"][0]["proof_commands"].remove("check --kind panic")
+        with self.assertRaises(SystemExit):
+            compare("worklist", old, dropped)
+        reordered = copy.deepcopy(new)
+        reordered["work_items"][0]["proof_commands"] = [
+            "check --kind panic",
+            "explain allow-0003",
+            "refresh allow-0003 --dry-run",
+        ]
+        with self.assertRaises(SystemExit):
+            compare("worklist", old, reordered)
+        stable_changed = copy.deepcopy(new)
+        stable_changed["work_items"][0]["status"] = "closed"
+        with self.assertRaises(SystemExit):
+            compare("worklist", old, stable_changed)
+
     def test_rejects_version_and_binary_identity_forgeries(self):
         cases = {
             "candidate_rc_suffix_rejected": lambda r: r["candidate"].__setitem__("version", "cargo-allow 0.2.0-rc.1"),

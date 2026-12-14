@@ -281,18 +281,43 @@ def compatible_surface_projection(data: dict, keys: tuple[str, ...], label: str)
     return projection
 
 
+ADDITIVE_GUIDANCE_FIELDS = ("proof_commands", "suggested_actions")
+
+
+def compare_ordered_subsequence(label: str, expected: list, actual: list) -> None:
+    if not all(isinstance(value, str) and value for value in expected + actual):
+        fail(f"{label}: guidance entries must be non-empty strings")
+    if expected and not actual:
+        fail(f"{label}: candidate dropped all existing guidance")
+    position = 0
+    for entry in expected:
+        while position < len(actual) and actual[position] != entry:
+            position += 1
+        if position == len(actual):
+            fail(
+                f"{label}: candidate dropped or reordered existing guidance entry {entry!r}"
+            )
+        position += 1
+
+
 def compare_compatible_projection(label: str, expected: object, actual: object) -> None:
     """Compare semantic fields shared by old and candidate outputs.
 
     Version-additive object fields are ignored, but every shared scalar, list
-    length, and list element must agree. This makes the ReadWithCompatibleProjection
-    claim observable instead of accepting an empty object or a passed status alone.
+    length, and list element must agree. The only exception is the guidance
+    lists (proof_commands, suggested_actions): the candidate may insert
+    additional commands/actions while retaining every 0.1.11 entry in its
+    original order. This makes the ReadWithCompatibleProjection claim
+    observable instead of accepting an empty object or a passed status alone.
     """
     if isinstance(expected, dict) and isinstance(actual, dict):
         for key in sorted(set(expected) & set(actual)):
             compare_compatible_projection(f"{label}.{key}", expected[key], actual[key])
         return
     if isinstance(expected, list) and isinstance(actual, list):
+        if label.rsplit(".", 1)[-1] in ADDITIVE_GUIDANCE_FIELDS:
+            compare_ordered_subsequence(label, expected, actual)
+            return
         if len(expected) != len(actual):
             fail(f"{label}: list length differs ({len(expected)} vs {len(actual)})")
         for index, (left, right) in enumerate(zip(expected, actual)):
@@ -778,8 +803,9 @@ if not plan_path.is_file():
 plan_json = json.loads(plan_path.read_text(encoding="utf-8"))
 if plan_json.get("schema_id") != "cargo-allow.add-finding-plan.v1":
     fail(f"unexpected why --plan schema_id: {plan_json.get('schema_id')!r}")
-# Mutate source so the plan becomes stale.
-write_lf(probe_src_path, "// drifted line\npub fn probe(v: Option<u8>) -> u8 {\n    v.unwrap_or(0)\n}\n")
+# Shift the line while keeping the same panic finding, so the plan becomes
+# stale by binding/location rather than by the finding disappearing.
+write_lf(probe_src_path, "// drifted line\npub fn probe(v: Option<u8>) -> u8 {\n    v.unwrap()\n}\n")
 p_stale_add = run_cmd(
     [
         str(candidate_bin),
