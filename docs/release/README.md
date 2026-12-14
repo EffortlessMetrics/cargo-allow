@@ -152,9 +152,13 @@ found exactly twelve `0.1.0` namespace rows PublishedExact and unyanked:
 four shared, five cargo-intent, and three cargo-proof packages. Their
 immutable registry and downloaded archive SHA-256 values match the
 original run's local package checksums; the V2 topology pins those values.
-This supersedes the provisional #3733 checksum/time table, not the historic
-record. It establishes byte equality to the retained operation, not a new
-reproducible build, installed experience, or any `0.2.0` publication.
+This supersedes the provisional #3733 checksum/time table, which matched
+neither the live registry nor the retained final-attempt receipt rows.
+An independent read-only crates.io API v1 observation on 2026-12-14 confirmed
+the same twelve checksums with all rows unyanked; that observation is recorded
+in the tracked incident file alongside the retained receipts. These observations
+establish byte equality to the retained operation, not a new reproducible
+build, installed experience, or any `0.2.0` publication.
 
 Attempts 1–7 failed after partial publication; the original job logs report
 crates.io HTTP 429 from rate limiting. Attempt 8 completed by publishing

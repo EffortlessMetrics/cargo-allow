@@ -246,6 +246,101 @@
       "yanked": false
     }
   ],
+  "registry_observation_2026_12_14": {
+    "observed_at_utc": "2026-12-14",
+    "provider": "crates.io API v1 /crates/{name}/0.1.0",
+    "scope": "Independent read-only live registry observation for all twelve 0.1.0 namespace rows, recorded alongside the retained receipt strings without altering them.",
+    "previous_provisional_note": "The earlier provisional #3733 checksum/time table was superseded; it did not match the live registry or the retained final-attempt receipt local_checksum/registry_checksum rows.",
+    "rows": [
+      {
+        "name": "effortless-repo-protocol",
+        "version": "0.1.0",
+        "checksum": "7755a359aa0a21d0a3258510b64bb26af35e88fbc8b6061a18798d8384a20008",
+        "yanked": false,
+        "created_at_utc": "2026-08-24T00:20:58.346713Z"
+      },
+      {
+        "name": "effortless-repo-snapshot",
+        "version": "0.1.0",
+        "checksum": "e5988b678ce9abb5dc6ad920e497aa16d86e23f587bfcf05c52345717c997c4f",
+        "yanked": false,
+        "created_at_utc": "2026-08-24T00:21:03.927621Z"
+      },
+      {
+        "name": "effortless-repo-edit",
+        "version": "0.1.0",
+        "checksum": "c911da1ad15af64b3cd6c2d1a8ba7fd838a6da58c2e345d6f41ca8a349889728",
+        "yanked": false,
+        "created_at_utc": "2026-08-24T00:21:06.432752Z"
+      },
+      {
+        "name": "effortless-rust-source-index",
+        "version": "0.1.0",
+        "checksum": "2b374bb93b8591a75d1c2a5b5edacf25b5cd4c3e41483a87c8909e818dfcdb3e",
+        "yanked": false,
+        "created_at_utc": "2026-08-24T00:21:14.171631Z"
+      },
+      {
+        "name": "intent-model",
+        "version": "0.1.0",
+        "checksum": "6c316e75e4cd574851ca706add5fdf224ffaaf368342ec71499192dc3a9dfb46",
+        "yanked": false,
+        "created_at_utc": "2026-08-24T00:21:21.431341Z"
+      },
+      {
+        "name": "intent-protocol",
+        "version": "0.1.0",
+        "checksum": "108b82963ea1fab376032305212058cfed887d8e0a53f871cc4d43553d4bd2a6",
+        "yanked": false,
+        "created_at_utc": "2026-08-24T00:32:40.870906Z"
+      },
+      {
+        "name": "intent-compiler",
+        "version": "0.1.0",
+        "checksum": "aa6e82d1a8bccda22b8a6b24e3b8545b68f400ca263a547dc95be70da2a77fe2",
+        "yanked": false,
+        "created_at_utc": "2026-08-24T00:43:34.977840Z"
+      },
+      {
+        "name": "intent-edit",
+        "version": "0.1.0",
+        "checksum": "008c9717b3025b333827708b193ca0c7f2052b99ea1ecb79078593a0419073b7",
+        "yanked": false,
+        "created_at_utc": "2026-08-24T00:54:33.895825Z"
+      },
+      {
+        "name": "cargo-intent",
+        "version": "0.1.0",
+        "checksum": "68ff5b68d3a1421a1306f585652022d71338e998bdc75acee308a400d74b1c82",
+        "yanked": false,
+        "created_at_utc": "2026-08-24T01:04:36.418784Z"
+      },
+      {
+        "name": "proof-protocol",
+        "version": "0.1.0",
+        "checksum": "7049027bad5b7b306b04da6d8dcdd9014f55377207e94740852b5efdd2ec0d14",
+        "yanked": false,
+        "created_at_utc": "2026-08-24T01:14:32.118114Z"
+      },
+      {
+        "name": "proof-orchestrator",
+        "version": "0.1.0",
+        "checksum": "fbff7d8b9aec12417a910869c385bd7528232196af27f870fd3f441ce6d43e6e",
+        "yanked": false,
+        "created_at_utc": "2026-08-24T01:24:37.020487Z"
+      },
+      {
+        "name": "cargo-proof",
+        "version": "0.1.0",
+        "checksum": "820063409df14381587670dbc34fe4369f42b6e6379b8b4b5313d361ab4d908c",
+        "yanked": false,
+        "created_at_utc": "2026-08-24T01:34:40.906916Z"
+      }
+    ],
+    "exact_candidate_equality": true,
+    "rows_compared": 12,
+    "rows_equal": 12
+  },
   "custody_boundary": "Decode each receipt_utf8 field to UTF-8 bytes without a trailing newline append; verify it against receipt_sha256. Members match the original GitHub artifact ZIP contents. ZIP container digests are recorded separately; container bytes are not in this file.",
   "claim_boundary": "Byte equality for the original 0.1.0 namespace release only. No stable 0.2.0 publication, new authority, modern provider attestation, install experience, or credential state is implied."
 }
