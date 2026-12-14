@@ -145,7 +145,7 @@ pub(super) fn cmd_dependency_graph_delta(args: &DependencyGraphDeltaArgs) -> Car
             )
         })?;
     } else {
-        println!("{json}");
+        crate::emit_text(None, &json)?;
     }
     Ok(())
 }

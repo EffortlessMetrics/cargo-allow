@@ -161,10 +161,13 @@ pub(super) fn cmd_release_authorization(args: &ReleaseAuthorizationArgs) -> Carg
         })?;
         write_text(out_path, &rendered)?;
     }
-    println!(
-        "authorization {} compiled complete for {}",
-        compiled.authorization_digest, operation_name
-    );
+    crate::emit_text(
+        None,
+        &format!(
+            "authorization {} compiled complete for {}",
+            compiled.authorization_digest, operation_name
+        ),
+    )?;
     Ok(())
 }
 

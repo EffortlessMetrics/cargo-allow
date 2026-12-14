@@ -378,9 +378,12 @@ pub(crate) fn cmd_propose(args: &ProposeArgs) -> CargoAllowResult<()> {
         // users that the summary is on stderr so they don't miss it (#3191).
         use std::io::IsTerminal;
         if std::io::stdout().is_terminal() && args.summary_output.is_none() {
-            eprintln!("note: proposed policy written to stdout; summary follows below on stderr");
+            crate::emit_stderr_text(
+                None,
+                "note: proposed policy written to stdout; summary follows below on stderr",
+            )?;
         }
-        println!("{rendered}");
+        crate::emit_text(None, &rendered)?;
     }
     let source_context = SourceTreeReportContext::new(&root, inventory_facts);
     let context = ProposeContext {
