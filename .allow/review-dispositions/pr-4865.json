@@ -1,0 +1,96 @@
+{
+  "actor_class": "same_maintainer",
+  "base_ref": "main",
+  "base_sha": "0d7c1778b09bbdfeca9d5087acc69b46cbf83602",
+  "claimed_verdict": "review_clean",
+  "evidence_class": "current_observation",
+  "findings": [
+    {
+      "claim_boundary": "CodeRabbit Major #1 (6d241f54 containment.rs:67-69, consecutive unresolved ..) and Graphite inline patch corroborated the same shape; both targeted the pushed-counter. No live escape was demonstrated on Windows (canonicalize folds .. over missing segments and stops the walk early); the Unix realpath path is now exact. Pin tests rejects_double_dotdot_collapse_back_inside_root and rejects_dotdot_climb_above_root_from_deep_parent pass post-fix on all platforms and fail pre-fix on Unix semantics.",
+      "id": "4865-fold-counter-hardening",
+      "owned_seam": "effortless-repo-edit path containment",
+      "repair_route": "landed in ed12e019 (foldable counter); verified by 46-test suite green on ubuntu/windows/macos",
+      "severity": "advisory",
+      "source_line": 89,
+      "source_path": "crates/effortless-repo-edit/src/containment.rs"
+    },
+    {
+      "claim_boundary": "CodeRabbit Major #2 (6d241f54 containment.rs:106-107, dangling-link branch without re-resolve). Analysis shows the branch is reachable only on doomed-write (dangling) paths, so no live escape existed; the symmetry repair removes the hazard class. Pin tests rejects_dangling_symlink_dir_with_missing_suffix and rejects_chained_link_targets_outside_root pass on all platforms.",
+      "id": "4865-symlink-reresolve-symmetry",
+      "owned_seam": "effortless-repo-edit path containment",
+      "repair_route": "landed in ed12e019 (reresolve_once in dangling-link branch); verified by 46-test suite green on ubuntu/windows/macos",
+      "severity": "advisory",
+      "source_line": 162,
+      "source_path": "crates/effortless-repo-edit/src/containment.rs"
+    },
+    {
+      "claim_boundary": "Depth exhaustion previously fell back to the lexical spelling (fail-open on unresolvable chains). The 41-link chain pin test fails pre-fix and passes post-fix on all platforms. Residual: a pathological 40-plus live-link chain is rejected even though the OS could resolve it; this matches Unix ELOOP fail-closed behavior and is the accepted direction. Single-shot re-resolution also removes the ~40 wasted walks per benign missing-leaf check.",
+      "id": "4865-depth-fail-closed",
+      "owned_seam": "effortless-repo-edit path containment",
+      "repair_route": "landed in ed12e019 (DepthExceeded verdict + reresolve_once); chain pin test fails pre-fix, passes post-fix",
+      "severity": "advisory",
+      "source_line": 130,
+      "source_path": "crates/effortless-repo-edit/src/containment.rs"
+    },
+    {
+      "claim_boundary": "containment::lexical_normalize and target_identity::canonicalize_lexically are near-identical with divergent ..-above-root edges. No current exploit (both reject escapes via starts_with). Unify on one implementation per CLAUDE.md rather than adding a forwarding wrapper.",
+      "id": "4865-normalizer-duplication",
+      "owned_seam": "effortless-repo-edit path containment",
+      "repair_route": "bounded follow-up after this PR; no behavior change required for merge",
+      "severity": "advisory",
+      "source_line": 8,
+      "source_path": "crates/effortless-repo-edit/src/target_identity.rs"
+    },
+    {
+      "claim_boundary": "95 bare println!/eprintln! sites remain outside emit_text/emit_stderr_text and still panic 101 on EPIPE. The PR claims only report-emission coverage, which is accurate. Extend write_to_stream (or a shared helper) to the remaining sites as campaign work.",
+      "id": "4865-broken-pipe-coverage",
+      "owned_seam": "cargo-allow CLI output",
+      "repair_route": "bounded campaign follow-up; tracked for the release-readiness campaign, not this PR",
+      "severity": "advisory",
+      "source_line": 120,
+      "source_path": "crates/cargo-allow/src/command_support.rs"
+    },
+    {
+      "claim_boundary": "canonicalize_with_missing_leaf accretes strip-suffix/resolve/reglue/re-resolve cases. The coherent structure is incremental component-by-component resolution with fail-closed loop handling. Minimal repairs land here; the restructure is follow-up work.",
+      "id": "4865-component-resolution-restructure",
+      "owned_seam": "effortless-repo-edit path containment",
+      "repair_route": "bounded follow-up after this PR; reviewers judged the current structure sound for the fixed shapes",
+      "severity": "advisory",
+      "source_line": 122,
+      "source_path": "crates/effortless-repo-edit/src/containment.rs"
+    }
+  ],
+  "head_ref": "fix/release-ready-blockers",
+  "head_sha": "a4fe974c9396a6d9c8ed2966f29c8150e5e5c577",
+  "independent_review": {
+    "proven": {
+      "reference": "CodeRabbit exact-head review 2026-12-14T01:00:34Z on 855a840f (one Minor, refuted with the chained-fold pin test); Graphite exact-head inline on a4fe974c (stale-code quote, recommended repair already implemented); CodeRabbit/Graphite Majors on 6d241f54 (both repaired in ed12e019); five independent read-only subagent packets (diff review, test verification, CI audit, 4864 reconciliation, campaign inventory); hosted CI runs 49187747161 (855a840f, all green except review-readiness/review-readiness-publisher draft signals) and 49193352667 (a4fe974c, terminal green verified 2026-12-14: run 49198717073 test/conclusion success, all platform jobs pass, only review-readiness fails closed pending this disposition). Correlated-failure limit: same-model subagents share author blind spots; bot reviews and hosted CI are the non-correlated controls."
+    }
+  },
+  "merge_base": "0d7c1778b09bbdfeca9d5087acc69b46cbf83602",
+  "pr_number": 4865,
+  "repository": "EffortlessMetrics/cargo-allow",
+  "required_ci": {
+    "observation_ref": "",
+    "owner": "Delivery owner verifies all required GitHub checks for the exact published head."
+  },
+  "review_protocol": "review-current-head-gen1",
+  "reviewed_at_utc": "2026-12-14T03:03:22Z",
+  "reviewed_diff_digest": "sha256:v2:db9fa9a2a3b408b0bfc33e6fd5c8a45029d31185cbb2470cd7cd1d66537bcc72",
+  "reviewer_identity": "Same-maintainer author-side review. I authored the repair commits ed12e019, 1e34db58, 520228bb (and the receipt/note retentions), so this is not independent-of-author evidence. Fresh pass on the exact pair with live state reloaded: full diff, current files, callers (single_target_apply, core_command_router, policy_config), all PR threads, exact-pair hosted checks, retained receipts, and the sanctioned regen runs. Prior Muse lanes (interrupted at 1/5 tasks, no verdict) are inherited as evidence only, not as verdicts. Correlated-failure limit stated in independent_review.",
+  "schema_id": "cargo-allow.review-disposition.v1",
+  "schema_version": 1,
+  "scope_claim_boundary": "pull-request:4865",
+  "threads_inspected": [
+    "https://github.com/EffortlessMetrics/cargo-allow/pull/4865#discussion_r4906934339 (CodeRabbit Major, pushed-counter, 6d241f54: repaired in ed12e019)",
+    "https://github.com/EffortlessMetrics/cargo-allow/pull/4865#discussion_r4906934342 (CodeRabbit Major, dangling-link re-resolve, 6d241f54: repaired in ed12e019)",
+    "https://github.com/EffortlessMetrics/cargo-allow/pull/4865#discussion_r4906934347 (CodeRabbit Major, receipt digest stale, 1d33ae3a: superseded by regens 49180231188/49185921981/49191229950)",
+    "https://github.com/EffortlessMetrics/cargo-allow/pull/4865#discussion_r4906983265 (Graphite inline, pushed-counter, a4fe974c: quotes superseded code; recommended repair implemented as foldable counter)",
+    "https://github.com/EffortlessMetrics/cargo-allow/pull/4865#discussion_r4907267314 (CodeRabbit Minor, fixpoint re-resolution, a4fe974c: refuted with chained-fold pin test)",
+    "CodeRabbit review 2026-12-14T01:00:34Z on 855a840f (COMMENTED, one Minor)",
+    "graphite-app review 2026-12-13T23:58:16Z on e7c4fe50 (COMMENTED, superseded range)",
+    "EffortlessSteven dispositions 2026-12-13T23:17Z and 23:41Z (prior-head repairs; superseded by ed12e019 re-review)",
+    "gemini-code-assist quota-exhaustion notice (no substantive review)",
+    "coderabbitai rate-limit notice 2026-12-12T22:36Z (superseded range)"
+  ]
+}
