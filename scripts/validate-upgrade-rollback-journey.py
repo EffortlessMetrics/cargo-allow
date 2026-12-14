@@ -40,6 +40,13 @@ EXPECTED_CREATED_OWNED_FILES = [
     "target/cargo-allow/migrate-summary.json",
     "target/cargo-allow/stale-probe-plan.json",
 ]
+# Candidate source-tree checks may persist their root-bound scan cache under
+# the owned output root. Those two reviewed files are the only additional
+# entries a real journey receipt can carry; anything else is unowned drift.
+OPTIONAL_CREATED_OWNED_FILES = [
+    "target/cargo-allow/cache/scan-cache.v2.bin",
+    "target/cargo-allow/cache/scan-cache.v2.lock",
+]
 
 REQUIRED_SURFACE_DISPOSITIONS = {
     "policy/allow.toml",
@@ -180,23 +187,40 @@ def fixture_allow_shape(fixture_path: Path) -> tuple[list[str], list[str]]:
     entries: list[tuple[str, str]] = []
     current_id: str | None = None
     current_classification: str | None = None
-    for raw_line in fixture_text.splitlines() + ["[[allow]]"]:
+    in_allow = False
+    in_subtable = False
+
+    def flush_entry() -> None:
+        if not in_allow:
+            return
+        if not current_id:
+            fail("fixture [[allow]] entry missing id")
+        entries.append((current_id, current_classification or ""))
+
+    for raw_line in fixture_text.splitlines():
         line = raw_line.strip()
         if line == "[[allow]]":
-            if current_id is not None:
-                entries.append((current_id, current_classification or ""))
+            flush_entry()
+            in_allow = True
+            in_subtable = False
             current_id = None
             current_classification = None
             continue
-        if current_id is None:
-            match = re.fullmatch(r'id\s*=\s*"([^"]+)"', line)
-            if match:
-                current_id = match.group(1)
+        if not in_allow:
             continue
-        if current_classification is None:
-            match = re.fullmatch(r'classification\s*=\s*"([^"]+)"', line)
-            if match:
-                current_classification = match.group(1)
+        if line.startswith("["):
+            in_subtable = True
+            continue
+        if in_subtable:
+            continue
+        match = re.fullmatch(r'id\s*=\s*"([^"]+)"', line)
+        if match:
+            current_id = match.group(1)
+            continue
+        match = re.fullmatch(r'classification\s*=\s*"([^"]+)"', line)
+        if match:
+            current_classification = match.group(1)
+    flush_entry()
     ids = [entry_id for entry_id, _ in entries]
     if not ids:
         fail("fixture has no [[allow]] entries")
@@ -513,17 +537,25 @@ def validate_receipt(receipt: dict[str, Any], schema: dict[str, Any], fixture_pa
             f"{EXPECTED_MUTATION_MODIFIED_FILES}"
         )
     created_owned = write_set["created_owned_files"]
-    if len(created_owned) != len(set(created_owned)) or set(created_owned) != set(
-        EXPECTED_CREATED_OWNED_FILES
+    created_set = set(created_owned)
+    required_owned = set(EXPECTED_CREATED_OWNED_FILES)
+    allowed_owned = required_owned | set(OPTIONAL_CREATED_OWNED_FILES)
+    if len(created_owned) != len(created_set) or not (
+        required_owned <= created_set <= allowed_owned
     ):
         fail(
-            "owned_write_set.created_owned_files must exactly match the reviewed journey outputs "
-            f"{EXPECTED_CREATED_OWNED_FILES}"
+            "owned_write_set.created_owned_files must contain the reviewed journey outputs "
+            f"{EXPECTED_CREATED_OWNED_FILES} and only reviewed cache files "
+            f"{OPTIONAL_CREATED_OWNED_FILES}, got {created_owned!r}"
         )
     if migrate["output_path"] != "target/cargo-allow/migrated-allow.toml":
         fail("migrate.output_path is not the reviewed owned output path")
     if stale_plan["plan_path"] != "target/cargo-allow/stale-probe-plan.json":
         fail("stale_plan_rejection.plan_path is not the reviewed owned plan path")
+    if len(rollback["restored_modified_files"]) != len(set(rollback["restored_modified_files"])):
+        fail("rollback.restored_modified_files contains duplicates")
+    if len(rollback["removed_owned_files"]) != len(set(rollback["removed_owned_files"])):
+        fail("rollback.removed_owned_files contains duplicates")
     if rollback["restored_preimage"] is not True or rollback["owned_restore_only"] is not True:
         fail("rollback must use owned-state preimage restoration only")
     if rollback["semantic_parity_restored"] is not True:

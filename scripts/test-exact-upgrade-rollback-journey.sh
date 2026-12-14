@@ -74,6 +74,8 @@ def make_valid_receipt(fixture_path: Path) -> dict:
         "target/cargo-allow/migrated-allow.toml",
         "target/cargo-allow/migrate-summary.json",
         "target/cargo-allow/stale-probe-plan.json",
+        "target/cargo-allow/cache/scan-cache.v2.bin",
+        "target/cargo-allow/cache/scan-cache.v2.lock",
     ]
     return {
         "schema_version": 1,
@@ -261,6 +263,16 @@ class UpgradeRollbackValidatorTests(unittest.TestCase):
         )
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertIn("validated exact upgrade/rollback receipt", proc.stdout)
+        # A journey where no cache directory was created still validates with
+        # the required seven outputs alone; reviewed cache files are optional.
+        without_cache = copy.deepcopy(self.base)
+        for rel in (
+            "target/cargo-allow/cache/scan-cache.v2.bin",
+            "target/cargo-allow/cache/scan-cache.v2.lock",
+        ):
+            without_cache["mutation_journey"]["owned_write_set"]["created_owned_files"].remove(rel)
+            without_cache["rollback"]["removed_owned_files"].remove(rel)
+        VALIDATOR.validate_receipt(without_cache, self.schema, FIXTURE_PATH)
 
     def test_rejects_version_and_binary_identity_forgeries(self):
         cases = {
@@ -360,6 +372,23 @@ class UpgradeRollbackValidatorTests(unittest.TestCase):
                 r["rollback"]["removed_owned_files"].remove(
                     "target/cargo-allow/migrated-allow.toml"
                 ),
+            ),
+            "migrate_output_path_outside_owned": lambda r: r["mutation_journey"]["migrate"].__setitem__(
+                "output_path", "elsewhere/not-owned.toml"
+            ),
+            "stale_plan_path_outside_owned": lambda r: r["mutation_journey"]["stale_plan_rejection"].__setitem__(
+                "plan_path", "elsewhere/plan.json"
+            ),
+            "owned_write_set_unexpected_cache_file": lambda r: (
+                r["mutation_journey"]["owned_write_set"]["created_owned_files"].append(
+                    "target/cargo-allow/cache/unreviewed.bin"
+                ),
+                r["rollback"]["removed_owned_files"].append(
+                    "target/cargo-allow/cache/unreviewed.bin"
+                ),
+            ),
+            "rollback_duplicate_removed_owned": lambda r: r["rollback"]["removed_owned_files"].append(
+                "target/cargo-allow/cache/scan-cache.v2.bin"
             ),
             "migrate_preserved_overlaps_prune_removed": lambda r: r["mutation_journey"]["migrate"]["preserved_allow_ids"].append(
                 "allow-0004"
