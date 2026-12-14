@@ -6,42 +6,6 @@
   "evidence_class": "current_observation",
   "findings": [
     {
-      "claim_boundary": "CodeRabbit Major #1 (6d241f54 containment.rs:67-69, consecutive unresolved ..) and Graphite inline patch corroborated the same shape; both targeted the pushed-counter. No live escape was demonstrated on Windows (canonicalize folds .. over missing segments and stops the walk early); the Unix realpath path is now exact. Pin tests rejects_double_dotdot_collapse_back_inside_root and rejects_dotdot_climb_above_root_from_deep_parent pass post-fix on all platforms and fail pre-fix on Unix semantics.",
-      "id": "4865-fold-counter-hardening",
-      "owned_seam": "effortless-repo-edit path containment",
-      "repair_route": "landed in ed12e019 (foldable counter); verified by 46-test suite green on ubuntu/windows/macos",
-      "severity": "advisory",
-      "source_line": 89,
-      "source_path": "crates/effortless-repo-edit/src/containment.rs"
-    },
-    {
-      "claim_boundary": "CodeRabbit Major #2 (6d241f54 containment.rs:106-107, dangling-link branch without re-resolve). Analysis shows the branch is reachable only on doomed-write (dangling) paths, so no live escape existed; the symmetry repair removes the hazard class. Pin tests rejects_dangling_symlink_dir_with_missing_suffix and rejects_chained_link_targets_outside_root pass on all platforms.",
-      "id": "4865-symlink-reresolve-symmetry",
-      "owned_seam": "effortless-repo-edit path containment",
-      "repair_route": "landed in ed12e019 (reresolve_once in dangling-link branch); verified by 46-test suite green on ubuntu/windows/macos",
-      "severity": "advisory",
-      "source_line": 162,
-      "source_path": "crates/effortless-repo-edit/src/containment.rs"
-    },
-    {
-      "claim_boundary": "Depth exhaustion previously fell back to the lexical spelling (fail-open on unresolvable chains). The 41-link chain pin test fails pre-fix and passes post-fix on all platforms. Residual: a pathological 40-plus live-link chain is rejected even though the OS could resolve it; this matches Unix ELOOP fail-closed behavior and is the accepted direction. Single-shot re-resolution also removes the ~40 wasted walks per benign missing-leaf check.",
-      "id": "4865-depth-fail-closed",
-      "owned_seam": "effortless-repo-edit path containment",
-      "repair_route": "landed in ed12e019 (DepthExceeded verdict + reresolve_once); chain pin test fails pre-fix, passes post-fix",
-      "severity": "advisory",
-      "source_line": 130,
-      "source_path": "crates/effortless-repo-edit/src/containment.rs"
-    },
-    {
-      "claim_boundary": "containment::lexical_normalize and target_identity::canonicalize_lexically are near-identical with divergent ..-above-root edges. No current exploit (both reject escapes via starts_with). Unify on one implementation per CLAUDE.md rather than adding a forwarding wrapper.",
-      "id": "4865-normalizer-duplication",
-      "owned_seam": "effortless-repo-edit path containment",
-      "repair_route": "bounded follow-up after this PR; no behavior change required for merge",
-      "severity": "advisory",
-      "source_line": 8,
-      "source_path": "crates/effortless-repo-edit/src/target_identity.rs"
-    },
-    {
       "claim_boundary": "95 bare println!/eprintln! sites remain outside emit_text/emit_stderr_text and still panic 101 on EPIPE. The PR claims only report-emission coverage, which is accurate. Extend write_to_stream (or a shared helper) to the remaining sites as campaign work.",
       "id": "4865-broken-pipe-coverage",
       "owned_seam": "cargo-allow CLI output",
@@ -58,13 +22,58 @@
       "severity": "advisory",
       "source_line": 122,
       "source_path": "crates/effortless-repo-edit/src/containment.rs"
+    },
+    {
+      "claim_boundary": "Depth exhaustion previously fell back to the lexical spelling (fail-open on unresolvable chains). The 41-link chain pin test fails pre-fix and passes post-fix on all platforms. Residual: a pathological 40-plus live-link chain is rejected even though the OS could resolve it; this matches Unix ELOOP fail-closed behavior and is the accepted direction. Single-shot re-resolution also removes the ~40 wasted walks per benign missing-leaf check.",
+      "id": "4865-depth-fail-closed",
+      "owned_seam": "effortless-repo-edit path containment",
+      "repair_route": "landed in ed12e019 (DepthExceeded verdict + reresolve_once); chain pin test fails pre-fix, passes post-fix",
+      "severity": "advisory",
+      "source_line": 130,
+      "source_path": "crates/effortless-repo-edit/src/containment.rs"
+    },
+    {
+      "claim_boundary": "CodeRabbit Major #1 (6d241f54 containment.rs:67-69, consecutive unresolved ..) and Graphite inline patch corroborated the same shape; both targeted the pushed-counter. No live escape was demonstrated on Windows (canonicalize folds .. over missing segments and stops the walk early); the Unix realpath path is now exact. Pin tests rejects_double_dotdot_collapse_back_inside_root and rejects_dotdot_climb_above_root_from_deep_parent pass post-fix on all platforms and fail pre-fix on Unix semantics.",
+      "id": "4865-fold-counter-hardening",
+      "owned_seam": "effortless-repo-edit path containment",
+      "repair_route": "landed in ed12e019 (foldable counter); verified by 46-test suite green on ubuntu/windows/macos",
+      "severity": "advisory",
+      "source_line": 89,
+      "source_path": "crates/effortless-repo-edit/src/containment.rs"
+    },
+    {
+      "claim_boundary": "containment::lexical_normalize and target_identity::canonicalize_lexically are near-identical with divergent ..-above-root edges. No current exploit (both reject escapes via starts_with). Unify on one implementation per CLAUDE.md rather than adding a forwarding wrapper.",
+      "id": "4865-normalizer-duplication",
+      "owned_seam": "effortless-repo-edit path containment",
+      "repair_route": "bounded follow-up after this PR; no behavior change required for merge",
+      "severity": "advisory",
+      "source_line": 8,
+      "source_path": "crates/effortless-repo-edit/src/target_identity.rs"
+    },
+    {
+      "claim_boundary": "CodeRabbit Minor on a4fe974c: the caps compare occurrence totals, not identities, so a one-for-one replacement at the same total is not reported. The reason text claimed the stronger guarantee ('a new assert anywhere is new'). Corrected in policy/allow.toml and the revision note to state the real guarantee; the note was rebound to the corrected entry fingerprints and the --require-change-note gate passes.",
+      "id": "4865-occurrence-cap-claim-precision",
+      "owned_seam": "policy occurrence-limit documentation",
+      "repair_route": "landed in 8f6a5259 and rebound in 2c75b44e; diff gate with --require-change-note exits 0",
+      "severity": "advisory",
+      "source_line": 12209,
+      "source_path": "policy/allow.toml"
+    },
+    {
+      "claim_boundary": "CodeRabbit Major #2 (6d241f54 containment.rs:106-107, dangling-link branch without re-resolve). Analysis shows the branch is reachable only on doomed-write (dangling) paths, so no live escape existed; the symmetry repair removes the hazard class. Pin tests rejects_dangling_symlink_dir_with_missing_suffix, rejects_chained_link_targets_outside_root, and rejects_two_folded_link_targets_outside_root (the two folded link targets in one path that review requested) pass on all platforms.",
+      "id": "4865-symlink-reresolve-symmetry",
+      "owned_seam": "effortless-repo-edit path containment",
+      "repair_route": "landed in ed12e019 (reresolve_once in dangling-link branch); verified by 46-test suite green on ubuntu/windows/macos",
+      "severity": "advisory",
+      "source_line": 162,
+      "source_path": "crates/effortless-repo-edit/src/containment.rs"
     }
   ],
   "head_ref": "fix/release-ready-blockers",
-  "head_sha": "a4fe974c9396a6d9c8ed2966f29c8150e5e5c577",
+  "head_sha": "cd581f0809eb211b222a6fd95a8330808249ad4d",
   "independent_review": {
     "proven": {
-      "reference": "CodeRabbit exact-head review 2026-12-14T01:00:34Z on 855a840f (one Minor, refuted with the chained-fold pin test); Graphite exact-head inline on a4fe974c (stale-code quote, recommended repair already implemented); CodeRabbit/Graphite Majors on 6d241f54 (both repaired in ed12e019); five independent read-only subagent packets (diff review, test verification, CI audit, 4864 reconciliation, campaign inventory); hosted CI runs 49187747161 (855a840f, all green except review-readiness/review-readiness-publisher draft signals) and 49193352667 (a4fe974c, terminal green verified 2026-12-14: run 49198717073 test/conclusion success, all platform jobs pass, only review-readiness fails closed pending this disposition). Correlated-failure limit: same-model subagents share author blind spots; bot reviews and hosted CI are the non-correlated controls."
+      "reference": "CodeRabbit exact-head review 2026-12-14T01:00:34Z on 855a840f (one Minor, refuted with the chained-fold pin test); Graphite exact-head inline on a4fe974c (stale-code quote, recommended repair already implemented); CodeRabbit/Graphite Majors on 6d241f54 (both repaired in ed12e019); five independent read-only subagent packets (diff review, test verification, CI audit, 4864 reconciliation, campaign inventory); hosted CI runs 49187747161 (855a840f, all green except review-readiness/review-readiness-publisher draft signals) and 49193352667 (a4fe974c, terminal green verified 2026-12-14: run 49198717073 test/conclusion success, all platform jobs pass, only review-readiness fails closed pending this disposition). Correlated-failure limit: same-model subagents share author blind spots; bot reviews and hosted CI are the non-correlated controls.; final head cd581f08 carries the corrected cap wording, the two-fold pin, and receipts from regen run 49212520843"
     }
   },
   "merge_base": "0d7c1778b09bbdfeca9d5087acc69b46cbf83602",
@@ -75,8 +84,8 @@
     "owner": "Delivery owner verifies all required GitHub checks for the exact published head."
   },
   "review_protocol": "review-current-head-gen1",
-  "reviewed_at_utc": "2026-12-14T03:03:22Z",
-  "reviewed_diff_digest": "sha256:v2:db9fa9a2a3b408b0bfc33e6fd5c8a45029d31185cbb2470cd7cd1d66537bcc72",
+  "reviewed_at_utc": "2026-12-14T04:48:40Z",
+  "reviewed_diff_digest": "sha256:v2:66aa99038f39153ca9969ab1cc7f9942965ad501d06fbf8d20b38fe7b7b45253",
   "reviewer_identity": "Same-maintainer author-side review. I authored the repair commits ed12e019, 1e34db58, 520228bb (and the receipt/note retentions), so this is not independent-of-author evidence. Fresh pass on the exact pair with live state reloaded: full diff, current files, callers (single_target_apply, core_command_router, policy_config), all PR threads, exact-pair hosted checks, retained receipts, and the sanctioned regen runs. Prior Muse lanes (interrupted at 1/5 tasks, no verdict) are inherited as evidence only, not as verdicts. Correlated-failure limit stated in independent_review.",
   "schema_id": "cargo-allow.review-disposition.v1",
   "schema_version": 1,
