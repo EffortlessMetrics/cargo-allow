@@ -76,13 +76,13 @@
     "source_files_scanned": 1199
   },
   "summary": {
-    "total_rows": 2989,
-    "production_rows": 158,
+    "total_rows": 2988,
+    "production_rows": 157,
     "non_production_rows": 2831,
     "unclassified_production_rows": 0,
     "target_class_counts": {
       "generated-tool": 2,
-      "production": 158,
+      "production": 157,
       "test": 2829
     },
     "disposition_counts": {
@@ -91,7 +91,7 @@
       "ReadOnlyInput": 2,
       "ExplicitExternalLegacyBoundary": 1,
       "NotShippedOrTestOnly": 2831,
-      "DeferredWithNamedLimitation": 129
+      "DeferredWithNamedLimitation": 128
     },
     "production_disposition_counts": {
       "HeldMutationTarget": 9,
@@ -99,11 +99,11 @@
       "ReadOnlyInput": 2,
       "ExplicitExternalLegacyBoundary": 1,
       "NotShippedOrTestOnly": 0,
-      "DeferredWithNamedLimitation": 129
+      "DeferredWithNamedLimitation": 128
     },
     "production_follow_up_counts": {
       "#3720": 43,
-      "#3721": 86,
+      "#3721": 85,
       "none": 29
     }
   },
@@ -599,7 +599,6 @@
     {"id":"wsi1:9da9f8cc74eeb1839dfeec74","package":"allow-rust","source_path":"crates/allow-rust/src/scan_cache_store.rs","module_path":"","containing_item":"remove_bound_file","primitive_family":"remove_file","call_kind":"direct_primitive","target_class":"production","source_line":132,"normalized_call_sha256":"4e7d3daf6a12b95287f0457f24c9c69df00b9b3fe5f85f14521b335dbe0a697d","normalized_call_excerpt":"fs :: remove_file ( path )","occurrence":1,"disposition":"DeferredWithNamedLimitation","semantic_owner":"allow-rust.scan-cache","reason":"Persistent scan cache under target/cargo-allow/cache uses dedicated root-bound identity checks and its own temp/rename/removal rather than the canonical MutationTarget substrate; convergence and cleanup/Windows persistence bounds are owned by #3721.","follow_up_issue":"#3721","production":true},
     {"id":"wsi1:d01ab61e8eef43187513dec1","package":"allow-rust","source_path":"crates/allow-rust/src/scan_cache_store.rs","module_path":"","containing_item":"impl ScanCacheStore::flush_with_test_hooks","primitive_family":"create_dir_all","call_kind":"direct_primitive","target_class":"production","source_line":285,"normalized_call_sha256":"b6cc6a5bc91b4f2c02fabfc1b1c6bcad02407feeb480defd5e156d83c3af494c","normalized_call_excerpt":"fs :: create_dir_all ( & self . dir )","occurrence":1,"disposition":"DeferredWithNamedLimitation","semantic_owner":"allow-rust.scan-cache","reason":"Persistent scan cache under target/cargo-allow/cache uses dedicated root-bound identity checks and its own temp/rename/removal rather than the canonical MutationTarget substrate; convergence and cleanup/Windows persistence bounds are owned by #3721.","follow_up_issue":"#3721","production":true},
     {"id":"wsi1:c32d44a1fe8388a58686324c","package":"allow-rust","source_path":"crates/allow-rust/src/scan_cache_store.rs","module_path":"","containing_item":"impl ScanCacheStore::flush_with_test_hooks","primitive_family":"open_options","call_kind":"direct_primitive","target_class":"production","source_line":325,"normalized_call_sha256":"34e9d53d95bc6c38cb44fd042b82e1f35006015e75ae1e6ad28e71fa972b6510","normalized_call_excerpt":"OpenOptions :: new ( )","occurrence":1,"disposition":"DeferredWithNamedLimitation","semantic_owner":"allow-rust.scan-cache","reason":"Persistent scan cache under target/cargo-allow/cache uses dedicated root-bound identity checks and its own temp/rename/removal rather than the canonical MutationTarget substrate; convergence and cleanup/Windows persistence bounds are owned by #3721.","follow_up_issue":"#3721","production":true},
-    {"id":"wsi1:ae87d24b05687c955da33d84","package":"allow-rust","source_path":"crates/allow-rust/src/scan_cache_store.rs","module_path":"","containing_item":"impl ScanCacheStore::flush_with_test_hooks","primitive_family":"file_write","call_kind":"direct_primitive","target_class":"production","source_line":326,"normalized_call_sha256":"15622c5df36ccf088660e1bec51c9e22c6bc9077d517b95bfc4885a36c4926d2","normalized_call_excerpt":"temp_options . write ( true )","occurrence":1,"disposition":"DeferredWithNamedLimitation","semantic_owner":"allow-rust.scan-cache","reason":"Root-bound scan cache store flush uses File::write on the cache handle; durable cache-writer convergence and temp/lock cleanup remain owned by #3721.","follow_up_issue":"#3721","production":true},
     {"id":"wsi1:194e921f5aedbeedbabf8869","package":"allow-rust","source_path":"crates/allow-rust/src/scan_cache_store.rs","module_path":"","containing_item":"impl ScanCacheStore::flush_with_test_hooks","primitive_family":"file_write_all","call_kind":"direct_primitive","target_class":"production","source_line":344,"normalized_call_sha256":"a6b7163784380fe11523514098c3b686c38ce976d2ac24ad5fa8a7ee1316c406","normalized_call_excerpt":"temp_file . write_all ( & bytes )","occurrence":1,"disposition":"DeferredWithNamedLimitation","semantic_owner":"allow-rust.scan-cache","reason":"Persistent scan cache under target/cargo-allow/cache uses dedicated root-bound identity checks and its own temp/rename/removal rather than the canonical MutationTarget substrate; convergence and cleanup/Windows persistence bounds are owned by #3721.","follow_up_issue":"#3721","production":true},
     {"id":"wsi1:7da7a48ff7f9f77425465b23","package":"allow-rust","source_path":"crates/allow-rust/src/scan_cache_store.rs","module_path":"","containing_item":"impl WriterLock::acquire","primitive_family":"open_options","call_kind":"direct_primitive","target_class":"production","source_line":500,"normalized_call_sha256":"34e9d53d95bc6c38cb44fd042b82e1f35006015e75ae1e6ad28e71fa972b6510","normalized_call_excerpt":"OpenOptions :: new ( )","occurrence":1,"disposition":"DeferredWithNamedLimitation","semantic_owner":"allow-rust.scan-cache","reason":"Persistent scan cache under target/cargo-allow/cache uses dedicated root-bound identity checks and its own temp/rename/removal rather than the canonical MutationTarget substrate; convergence and cleanup/Windows persistence bounds are owned by #3721.","follow_up_issue":"#3721","production":true},
     {"id":"wsi1:db9183134246d81fccf02291","package":"allow-rust","source_path":"crates/allow-rust/src/scan_cache_store.rs","module_path":"","containing_item":"move_bound_temp_into_place","primitive_family":"rename","call_kind":"direct_primitive","target_class":"production","source_line":592,"normalized_call_sha256":"6f7ea6fbfbeb150bc0e9ea6dac4354a939a68343db2f2cb83cd2839a7b8554b7","normalized_call_excerpt":"fs :: rename ( tmp , dest )","occurrence":1,"disposition":"DeferredWithNamedLimitation","semantic_owner":"allow-rust.scan-cache","reason":"Persistent scan cache under target/cargo-allow/cache uses dedicated root-bound identity checks and its own temp/rename/removal rather than the canonical MutationTarget substrate; convergence and cleanup/Windows persistence bounds are owned by #3721.","follow_up_issue":"#3721","production":true},

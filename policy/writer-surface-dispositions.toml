@@ -1074,10 +1074,3 @@ disposition = "DeferredWithNamedLimitation"
 semantic_owner = "core/extraction-parity"
 reason = "Shipped extraction-parity diagnostic harness creates an ephemeral temp_dir fixture workspace with raw fs setup/cleanup and wrapper calls; it is not a user policy or receipt target, and fixture-workspace cleanup/Windows bounds remain owned by #3721."
 follow_up_issue = "#3721"
-
-[[disposition]]
-id = "wsi1:ae87d24b05687c955da33d84"
-disposition = "DeferredWithNamedLimitation"
-semantic_owner = "allow-rust.scan-cache"
-reason = "Root-bound scan cache store flush uses File::write on the cache handle; durable cache-writer convergence and temp/lock cleanup remain owned by #3721."
-follow_up_issue = "#3721"

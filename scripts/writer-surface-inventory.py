@@ -557,7 +557,7 @@ def handle_variables(tokens: list[Token], start: int, end: int, pairs: dict[int,
             rhs = tokens[rhs_start:j]
             is_handle = any(
                 token.kind == "ident"
-                and token.value in ("OpenOptions", "create_unique_temp", "create_temp", "tempfile")
+                and token.value in ("create_unique_temp", "create_temp", "tempfile")
                 for token in rhs
             )
             if not is_handle:

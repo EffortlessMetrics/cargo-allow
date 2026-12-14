@@ -30,8 +30,8 @@ Exclusions and attribution rules:
 
 | Metric | Count |
 | --- | ---: |
-| Total rows scanned | 2989 |
-| Production rows | 158 |
+| Total rows scanned | 2988 |
+| Production rows | 157 |
 | Non-production rows | 2831 |
 | Unclassified production rows | 0 |
 
@@ -42,12 +42,12 @@ Exclusions and attribution rules:
 | ReadOnlyInput | 2 | 2 |
 | ExplicitExternalLegacyBoundary | 1 | 1 |
 | NotShippedOrTestOnly | 2831 | 0 |
-| DeferredWithNamedLimitation | 129 | 129 |
+| DeferredWithNamedLimitation | 128 | 128 |
 
 Production rows by follow-up owner:
 
 - #3720: 43
-- #3721: 86
+- #3721: 85
 - none: 29
 
 Follow-on owners:
@@ -65,7 +65,6 @@ Follow-on owners:
 | `wsi1:9da9f8cc74eeb1839dfeec74` | `crates/allow-rust/src/scan_cache_store.rs:132` | `remove_bound_file` | `remove_file` | DeferredWithNamedLimitation | allow-rust.scan-cache | #3721 |
 | `wsi1:d01ab61e8eef43187513dec1` | `crates/allow-rust/src/scan_cache_store.rs:285` | `impl ScanCacheStore::flush_with_test_hooks` | `create_dir_all` | DeferredWithNamedLimitation | allow-rust.scan-cache | #3721 |
 | `wsi1:c32d44a1fe8388a58686324c` | `crates/allow-rust/src/scan_cache_store.rs:325` | `impl ScanCacheStore::flush_with_test_hooks` | `open_options` | DeferredWithNamedLimitation | allow-rust.scan-cache | #3721 |
-| `wsi1:ae87d24b05687c955da33d84` | `crates/allow-rust/src/scan_cache_store.rs:326` | `impl ScanCacheStore::flush_with_test_hooks` | `file_write` | DeferredWithNamedLimitation | allow-rust.scan-cache | #3721 |
 | `wsi1:194e921f5aedbeedbabf8869` | `crates/allow-rust/src/scan_cache_store.rs:344` | `impl ScanCacheStore::flush_with_test_hooks` | `file_write_all` | DeferredWithNamedLimitation | allow-rust.scan-cache | #3721 |
 | `wsi1:7da7a48ff7f9f77425465b23` | `crates/allow-rust/src/scan_cache_store.rs:500` | `impl WriterLock::acquire` | `open_options` | DeferredWithNamedLimitation | allow-rust.scan-cache | #3721 |
 | `wsi1:db9183134246d81fccf02291` | `crates/allow-rust/src/scan_cache_store.rs:592` | `move_bound_temp_into_place` | `rename` | DeferredWithNamedLimitation | allow-rust.scan-cache | #3721 |
