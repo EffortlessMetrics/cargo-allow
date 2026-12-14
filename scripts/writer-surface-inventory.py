@@ -1396,8 +1396,13 @@ def check_inventory(
     _, artifact, errors = classify_for_root(root, ledger_path)
     expected_json = json_bytes(artifact)
     expected_markdown = render_markdown(artifact).encode("utf-8")
+    # Generated artifacts are committed with LF, but a Windows checkout with
+    # autocrlf can convert them to CRLF without changing repository content.
+    def checkout_bytes(data: bytes) -> bytes:
+        return data.replace(b"\r\n", b"\n")
+
     try:
-        actual_json = json_path.read_bytes()
+        actual_json = checkout_bytes(json_path.read_bytes())
     except OSError as error:
         errors.append(f"generated JSON artifact unreadable: {error}")
     else:
@@ -1406,7 +1411,7 @@ def check_inventory(
                 f"generated JSON artifact drift: {json_path}; rerun {GENERATOR}"
             )
     try:
-        actual_markdown = markdown_path.read_bytes()
+        actual_markdown = checkout_bytes(markdown_path.read_bytes())
     except OSError as error:
         errors.append(f"generated Markdown artifact unreadable: {error}")
     else:
