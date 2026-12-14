@@ -6,9 +6,9 @@
   "base_ref": "main",
   "base_sha": "0afc13b63a5d199693162856d1335399f13b9fb4",
   "head_ref": "fix/3735-release-v2-acceptance-map",
-  "head_sha": "8a4dcb4b644c561c45e13fd9a62b7cea83f8e784",
+  "head_sha": "2bf4b07a3b23b947af65a797db4df044cc61692f",
   "merge_base": "0afc13b63a5d199693162856d1335399f13b9fb4",
-  "reviewed_diff_digest": "sha256:v2:10b9ad9e18a9516032cb798275b16a21441b4dce8f203aa30b072caf7ffae448",
+  "reviewed_diff_digest": "sha256:v2:fc0a69e459a9f5c1c0e215d2d8f619ca7f8c44d92bb1dd44e5a57dcc525fe167",
   "review_protocol": "review-current-head-gen1",
   "actor_class": "same_maintainer",
   "reviewer_identity": "Same-maintainer author-side review aided by two independent read-only model reviews: full exact-head review on df4e1d3f found no blocking findings and one Low accuracy note (R22-02 golden order wording); a delta review verified the wording fix in 4c302997; a receipts delta check covers 8a4dcb4b (sanctioned regenerated direct-floor receipts only). I authored the wording and receipt commits, so this is not independent-of-author evidence.",
@@ -45,6 +45,15 @@
       "source_line": 88,
       "repair_route": "bounded follow-up optional hardening; checker validates 40-hex binding/source issues and evidence paths but does not recompute basis_tree from basis_commit or pin row count; current values are correct",
       "claim_boundary": "No false evidence identified; optional invariant hardening only."
+    },
+    {
+      "id": "4868-evidence-surface-classification",
+      "severity": "advisory",
+      "owned_seam": "evidence-surface inventory policy",
+      "source_path": "policy/evidence-surface-inventory.toml",
+      "source_line": 895,
+      "repair_route": "landed in the next commit; added bounded TypedModelValidation surface row for release_v2_acceptance_map.rs so the release test inventory classifies it",
+      "claim_boundary": "Test classification only; does not satisfy a release gate or implement missing V2 producers."
     }
   ],
   "threads_inspected": [
