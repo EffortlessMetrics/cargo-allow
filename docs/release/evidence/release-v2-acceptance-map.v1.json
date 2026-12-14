@@ -3,11 +3,11 @@
   "schema_version": 1,
   "binding": {
     "repository": "EffortlessMetrics/cargo-allow",
-    "basis_commit": "7c30079cc45cebea572af9937263d32fec16adde",
-    "basis_tree": "ada05295204349b7d34cb65c3cb4be2eedca3eb5",
+    "basis_commit": "0afc13b63a5d199693162856d1335399f13b9fb4",
+    "basis_tree": "f9840fd84d455b6228348748da2e463b2328e2b4",
     "issue": 3735,
     "ledger_row": "R22",
-    "issue_snapshot_utc": "2026-12-14T11:27:13Z",
+    "issue_snapshot_utc": "2026-12-14T16:46:54Z",
     "source_issues": [
       2495,
       2496,

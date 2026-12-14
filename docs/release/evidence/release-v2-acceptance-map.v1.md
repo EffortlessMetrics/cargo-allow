@@ -12,11 +12,11 @@ is audit and spec reconciliation, not release authorization.
 | Field | Value |
 | --- | --- |
 | repository | EffortlessMetrics/cargo-allow |
-| basis commit | `7c30079cc45cebea572af9937263d32fec16adde` |
-| basis tree | `ada05295204349b7d34cb65c3cb4be2eedca3eb5` |
+| basis commit | `0afc13b63a5d199693162856d1335399f13b9fb4` |
+| basis tree | `f9840fd84d455b6228348748da2e463b2328e2b4` |
 | issue | #3735 |
 | ledger row | R22 |
-| issue snapshot (UTC) | 2026-12-14T11:27:13Z |
+| issue snapshot (UTC) | 2026-12-14T16:46:54Z |
 | source issues | #2495, #2496, #2497, #2472, #2499 |
 | schema | cargo-allow.release-v2-acceptance-map.v1 generation 1 |
 
