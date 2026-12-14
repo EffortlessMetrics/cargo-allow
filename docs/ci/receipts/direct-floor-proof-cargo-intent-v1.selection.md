@@ -7,15 +7,15 @@ they are local activation witnesses, not a complete cross-crate feature graph.
 - Product: cargo-intent
 - Package roots: cargo-intent
 - Selected closure: cargo-intent, effortless-repo-protocol, effortless-repo-snapshot, effortless-rust-source-index, intent-compiler, intent-model, intent-protocol
-- Starting source commit: 2b7da81593b07648a1914b3e9eefd557fb78ab0e
+- Starting source commit: 6293db3eda295f43868030093d34d94a645630ab
 - Workspace projection: cargo-allow.direct-floor-product-workspace.v1
 - Projected manifest digest: sha256:v1:a49e484f401abb31a0fb66c602225c488a5969cfd5e7d16df5eb37329aa6e6db
 - Certified member paths: crates/effortless-repo-protocol, crates/effortless-repo-snapshot, crates/effortless-rust-source-index, crates/intent-model, crates/intent-protocol, crates/intent-engine, crates/cargo-intent
 - Execution member paths: crates/effortless-repo-protocol, crates/effortless-repo-snapshot, crates/effortless-rust-source-index, crates/intent-model, crates/intent-protocol, crates/intent-engine, crates/cargo-intent
-- Executed floor commit: 9c19f7c90530d22fc9e5d8a02ac75ce39505c665
-- Executed floor tree: 4ce3cb815b7418b15dae2f569446fc23102a6c42
+- Executed floor commit: b51894386bbd7dca246dd51b32ca9893dab71d9b
+- Executed floor tree: e603a4b28bced5a3391af442d970c3074f06640e
 - Receipt: direct-floor-proof-cargo-intent-v1.json
-- Receipt SHA-256: sha256:v1:1e24facefd39261bef876257a113a36383ded6e0d69ce54a1aff5b7d0bf2f893
+- Receipt SHA-256: sha256:v1:fb2d1a12d353f4286fd03dd3f8f4d0ca3c2f9db375aa1b56c66d5b05c638ddaf
 - Manifest-set digest: 18db841f212518f4d9575251c764300c2962c7bbba0d96f72a68745a0698f8db
 - Starting lock digest: dc3ac229ab8277b7328ed82d72a67cebb926e3f07781cab1e799b11e15b3896a
 - Executed floor-lock digest: sha256:v1:86e69daf51a62d7e016be5174596deca1a76ff6c245c73b6d69e8ed407c3cfff
