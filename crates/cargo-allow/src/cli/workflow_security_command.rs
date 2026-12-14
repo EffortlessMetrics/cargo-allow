@@ -99,18 +99,18 @@ pub(super) fn cmd_workflow_security(args: &WorkflowSecurityArgs) -> CargoAllowRe
     let report = evaluate_workflow_security_run(&tool_run, &inventory, &exceptions, &today);
     match evaluate.format {
         WorkflowSecurityOutputFormat::Json => {
-            println!(
-                "{}",
-                render_workflow_security_json(&report).map_err(|error| {
+            crate::emit_text(
+                None,
+                &render_workflow_security_json(&report).map_err(|error| {
                     CargoAllowError::with_kind(
                         CargoAllowErrorKind::InstrumentFailure,
                         format!("report serialization: {error}"),
                     )
-                })?
-            );
+                })?,
+            )?;
         }
         WorkflowSecurityOutputFormat::Human => {
-            println!("{}", render_workflow_security_human(&report));
+            crate::emit_text(None, &render_workflow_security_human(&report))?;
         }
     }
 

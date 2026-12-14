@@ -125,16 +125,32 @@ pub(crate) fn emit_text(output: Option<&Path>, contents: &str) -> CargoAllowResu
     Ok(())
 }
 
+/// Single output funnel for user-visible report bodies, prose, and summary
+/// text.
+///
 /// Write report text without panicking when the reader closes the pipe
-/// (`check --format json | head`). A broken pipe means the consumer is
-/// done, so it is not an error; other I/O failures stay typed errors and
-/// keep the documented 0/1/2 exit contract instead of a 101 panic.
+/// (`check --format json | head`). A broken pipe means the consumer is done,
+/// so it is not an error; other I/O failures stay typed errors and keep the
+/// documented 0/1/2 exit contract instead of a 101 panic. Every stdout/stderr
+/// report or summary emitter in this binary (`emit_text`,
+/// `emit_stderr_text`, and the `write_bytes_to_stream` callers that already
+/// carry their own trailing newline) routes through this one policy so no
+/// report path can own a different pipe policy. Diagnostic lines that exist
+/// only to explain an imminent failure still write directly.
 fn write_to_stream(stream: &mut impl std::io::Write, contents: &str) -> CargoAllowResult<()> {
-    match stream
-        .write_all(contents.as_bytes())
-        .and_then(|()| stream.write_all(b"\n"))
-        .and_then(|()| stream.flush())
-    {
+    write_bytes_to_stream(stream, contents.as_bytes())?;
+    write_bytes_to_stream(stream, b"\n")
+}
+
+/// The same broken-pipe policy for callers that already own their exact
+/// bytes, including their trailing newline. It exists so a `print!` site can
+/// stop panicking on a closed pipe without gaining an extra newline; the
+/// policy itself is still owned in one place.
+pub(crate) fn write_bytes_to_stream(
+    stream: &mut impl std::io::Write,
+    bytes: &[u8],
+) -> CargoAllowResult<()> {
+    match stream.write_all(bytes).and_then(|()| stream.flush()) {
         Ok(()) => Ok(()),
         Err(error) if error.kind() == std::io::ErrorKind::BrokenPipe => Ok(()),
         Err(error) => Err(allow_core::CargoAllowError::from(error)),
@@ -281,24 +297,158 @@ mod io_tests {
         Ok(())
     }
 
-    #[test]
-    fn write_to_stream_treats_broken_pipe_as_done() {
-        struct BrokenPipeWriter;
-        impl std::io::Write for BrokenPipeWriter {
-            fn write(&mut self, _buf: &[u8]) -> std::io::Result<usize> {
-                Err(std::io::Error::new(
+    /// A writer that accepts `accepted_bytes` bytes and then reports a closed
+    /// reader, modelling a pipeline consumer that exits mid-report.
+    struct ClosedAfter {
+        remaining: usize,
+    }
+
+    impl std::io::Write for ClosedAfter {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            if self.remaining == 0 {
+                return Err(std::io::Error::new(
                     std::io::ErrorKind::BrokenPipe,
                     "reader closed",
-                ))
+                ));
             }
-            fn flush(&mut self) -> std::io::Result<()> {
-                Ok(())
-            }
+            let written = buf.len().min(self.remaining);
+            self.remaining -= written;
+            Ok(written)
         }
-        assert!(write_to_stream(&mut BrokenPipeWriter, "report").is_ok());
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    struct AlwaysBrokenPipe;
+
+    impl std::io::Write for AlwaysBrokenPipe {
+        fn write(&mut self, _buf: &[u8]) -> std::io::Result<usize> {
+            Err(std::io::Error::new(
+                std::io::ErrorKind::BrokenPipe,
+                "reader closed",
+            ))
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    /// Accepts the whole write and only reports the closed reader on flush,
+    /// which is how a buffered stdout sink reports an exited consumer.
+    struct BrokenPipeOnFlush {
+        bytes: Vec<u8>,
+    }
+
+    impl std::io::Write for BrokenPipeOnFlush {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            self.bytes.extend_from_slice(buf);
+            Ok(buf.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Err(std::io::Error::new(
+                std::io::ErrorKind::BrokenPipe,
+                "reader closed",
+            ))
+        }
+    }
+
+    struct FailingWriter;
+
+    impl std::io::Write for FailingWriter {
+        fn write(&mut self, _buf: &[u8]) -> std::io::Result<usize> {
+            Err(std::io::Error::other("disk quota exceeded"))
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn write_bytes_to_stream_writes_exactly_the_given_bytes() -> Result<(), String> {
+        // The byte funnel exists so summary sites that already own their
+        // trailing newline stop panicking without gaining another one. If a
+        // future refactor delegated this to `write_to_stream`, every converted
+        // summary would silently grow a blank line; this pins the contract.
         let mut sink: Vec<u8> = Vec::new();
-        assert!(write_to_stream(&mut sink, "report").is_ok());
-        assert_eq!(sink, b"report\n");
+        write_bytes_to_stream(&mut sink, b"summary line\n")
+            .map_err(|error| format!("exact bytes must write: {error}"))?;
+        if sink != b"summary line\n" {
+            return Err(format!(
+                "byte funnel altered the output: {:?}",
+                String::from_utf8_lossy(&sink)
+            ));
+        }
+        let mut writer = AlwaysBrokenPipe;
+        write_bytes_to_stream(&mut writer, b"summary line\n")
+            .map_err(|error| format!("a closed consumer must be consumer-done: {error}"))?;
+        Ok(())
+    }
+
+    #[test]
+    fn write_to_stream_treats_broken_pipe_as_done() -> Result<(), String> {
+        let writers: [(&str, Box<dyn std::io::Write>); 4] = [
+            ("closed before the first byte", Box::new(AlwaysBrokenPipe)),
+            ("closed mid-report", Box::new(ClosedAfter { remaining: 0 })),
+            (
+                "closed after a partial write",
+                Box::new(ClosedAfter { remaining: 7 }),
+            ),
+            (
+                "closed at flush",
+                Box::new(BrokenPipeOnFlush { bytes: Vec::new() }),
+            ),
+        ];
+        for (label, mut writer) in writers {
+            write_to_stream(&mut writer, "report").map_err(|error| {
+                format!("{label}: broken pipe must be consumer-done, got {error}")
+            })?;
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn write_to_stream_keeps_a_large_report_and_other_errors_typed() -> Result<(), String> {
+        // A large report (bigger than a typical pipe buffer) is written whole
+        // plus exactly one trailing newline when the consumer stays attached.
+        let report = "row\n".repeat(64 * 1024);
+        let mut sink: Vec<u8> = Vec::new();
+        write_to_stream(&mut sink, report.trim_end_matches('\n'))
+            .map_err(|error| format!("large report write failed: {error}"))?;
+        if sink.len() != report.len() {
+            return Err(format!(
+                "expected {} bytes including the trailing newline, wrote {}",
+                report.len(),
+                sink.len()
+            ));
+        }
+        if !sink.ends_with(b"\n") {
+            return Err("report write must end in exactly one newline".to_string());
+        }
+
+        // The same large report against a consumer that closes mid-stream is
+        // consumer-done, not an error: no 101 panic class reaches the caller.
+        let mut closing = ClosedAfter { remaining: 1024 };
+        write_to_stream(&mut closing, report.trim_end_matches('\n'))
+            .map_err(|error| format!("mid-stream close must stay Ok, got {error}"))?;
+
+        // A real write failure keeps its typed error and message.
+        let error = match write_to_stream(&mut FailingWriter, "report") {
+            Ok(()) => {
+                return Err("a non-pipe write failure must not be treated as done".to_string());
+            }
+            Err(error) => error,
+        };
+        if !error.to_string().contains("disk quota exceeded") {
+            return Err(format!("write failure lost its message: {error}"));
+        }
+        if error.kind() != allow_core::CargoAllowErrorKind::Unknown {
+            return Err(format!(
+                "write failure kind should stay the IO projection, got {:?}",
+                error.kind()
+            ));
+        }
+        Ok(())
     }
 
     #[test]

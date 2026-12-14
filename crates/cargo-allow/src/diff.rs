@@ -424,22 +424,25 @@ pub(crate) fn cmd_diff(args: &DiffArgs) -> CargoAllowResult<()> {
             report_revision_read_warnings("head", scan);
         }
         if result_class.is_blocking() {
-            eprintln!(
-                "diff result: {} (non-complete evidence is non-clean; repair the indicated revision input before relying on movement)",
-                result_class.as_str()
-            );
+            crate::emit_stderr_text(
+                None,
+                &format!(
+                    "diff result: {} (non-complete evidence is non-clean; repair the indicated revision input before relying on movement)",
+                    result_class.as_str()
+                ),
+            )?;
         }
         if !policy_changes.is_empty() {
-            eprintln!(
-                "{}",
-                render_policy_changes_human(&policy_changes, &head_cfg_for_diff)
-            );
+            crate::emit_stderr_text(
+                None,
+                &render_policy_changes_human(&policy_changes, &head_cfg_for_diff),
+            )?;
         }
         if !finding_changes.is_empty() {
-            eprintln!(
-                "{}",
-                render_finding_posture_changes_human(&finding_changes, &head_cfg_for_diff)
-            );
+            crate::emit_stderr_text(
+                None,
+                &render_finding_posture_changes_human(&finding_changes, &head_cfg_for_diff),
+            )?;
         }
     }
     // Surface missing change notes as a clear stderr diagnostic (#2075).

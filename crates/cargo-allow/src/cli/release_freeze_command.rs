@@ -585,7 +585,7 @@ fn compose_with_registry_context(
     };
     let rendered = serde_json::to_string_pretty(&summary)
         .map_err(|error| instrument(format!("summary serialization: {error}")))?;
-    println!("{rendered}");
+    crate::emit_text(None, &rendered)?;
 
     if complete && replayed.retained_bytes_verified {
         Ok(())
