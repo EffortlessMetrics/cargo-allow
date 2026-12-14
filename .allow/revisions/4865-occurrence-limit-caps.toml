@@ -1,0 +1,22 @@
+schema_version = 1
+
+[[records]]
+allow_ids = ["allow-9252"]
+change_kinds = ["reason_changed"]
+before_fingerprint = "sha256:v1:143e39523da2201b487b7d2d12e6fa5c380b2a7b055edfda413670b9a9be2d9c"
+after_fingerprint = "sha256:v1:1cbb6dc3a2c081457c42f2a0e29cbfef6009cc97c99e8a7937cb211a539ea505"
+reason = "PR #4865 documents the exact counted occurrence cap (7775) added to the workspace-wide baseline assert! entry in the same edit: a new assert! anywhere in crates/** is now a new finding instead of silently pre-approved baseline. Count verified against the scanner's own outcomes; no allow scope was broadened and no expiry was extended."
+
+[[records]]
+allow_ids = ["allow-9253"]
+change_kinds = ["reason_changed"]
+before_fingerprint = "sha256:v1:f4c7997f9e1c389e025c2901218dfc98e36ecad2e35b7e36a581ffd7fa7f3b20"
+after_fingerprint = "sha256:v1:b3a1fcbb2cd7ae7db5d9b37c3cf217083450ad01d477dbdb45a37276e6c4f571"
+reason = "PR #4865 documents the exact counted occurrence cap (7917) added to the workspace-wide baseline assert_eq! entry in the same edit: a new assert_eq! anywhere in crates/** is now a new finding instead of silently pre-approved baseline. Count verified against the scanner's own outcomes; no allow scope was broadened and no expiry was extended."
+
+[[records]]
+allow_ids = ["allow-9254"]
+change_kinds = ["reason_changed"]
+before_fingerprint = "sha256:v1:56dc0e10568b55a1aea25f02f7d3922ef1f53c475d8af11157f5883c57d58c7b"
+after_fingerprint = "sha256:v1:b511960f7700fe7062f34dc4c65ff6cd647b46d649f45e639f7be6a290fd5422"
+reason = "PR #4865 documents the exact counted occurrence cap (135) added to the workspace-wide baseline assert_ne! entry in the same edit: a new assert_ne! anywhere in crates/** is now a new finding instead of silently pre-approved baseline. Count verified against the scanner's own outcomes; no allow scope was broadened and no expiry was extended."
