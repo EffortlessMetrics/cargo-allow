@@ -27,7 +27,7 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
     --version) [[ $# -ge 2 ]] || fail "--version requires a value"; expected_version="$2"; shift 2 ;;
     --receipt) [[ $# -ge 2 ]] || fail "--receipt requires a value"; receipt="$2"; shift 2 ;;
-    --) shift; [[ $# -eq 1 ]] || fail "one archive is required"; archive="$1"; shift ;;
+    --) shift; [[ $# -eq 1 && -z "${archive}" ]] || fail "one archive is required"; archive="$1"; shift ;;
     -*) fail "unknown argument: $1" ;;
     *) [[ -z "${archive}" ]] || fail "one archive is required"; archive="$1"; shift ;;
   esac
@@ -35,7 +35,7 @@ done
 
 [[ -n "${archive}" ]] || fail "archive is required"
 [[ -f "${archive}" ]] || fail "archive does not exist: ${archive}"
-for command_name in tar gzip sha256sum python3 git; do
+for command_name in python3 git; do
   command -v "${command_name}" >/dev/null 2>&1 || fail "${command_name} is required"
 done
 
@@ -45,106 +45,128 @@ done
 # compared for exact equality.
 [[ -n "${expected_version}" ]] \
   || fail "--version with the exact projected release identity is required"
-archive="$(cd "$(dirname "${archive}")" && pwd)/$(basename "${archive}")"
-archive_name="$(basename "${archive}")"
+archive_name="${archive##*/}"
 version="${expected_version}"
 expected_archive_name="cargo-allow-v${version}-x86_64-unknown-linux-gnu.tar.gz"
 [[ "${archive_name}" == "${expected_archive_name}" ]] \
   || fail "archive name ${archive_name} is not the canonical archive for release ${version}: ${expected_archive_name}"
 
-sidecar="${archive}.sha256"
-[[ -f "${sidecar}" ]] || fail "missing archive checksum sidecar: ${sidecar}"
-mapfile -t sidecar_lines <"${sidecar}"
-[[ "${#sidecar_lines[@]}" -eq 1 ]] || fail "archive checksum sidecar must contain one record"
-read -r expected_archive_sha256 sidecar_name sidecar_extra <<<"${sidecar_lines[0]}"
-[[ -z "${sidecar_extra:-}" && "${sidecar_name}" == "${archive_name}" ]] \
-  || fail "archive checksum sidecar must name ${archive_name} exactly"
-[[ "${expected_archive_sha256}" =~ ^[0-9a-f]{64}$ ]] \
-  || fail "archive checksum sidecar has no valid digest"
-actual_archive_sha256="$(sha256sum "${archive}" | awk '{print $1}')"
-[[ "${actual_archive_sha256}" == "${expected_archive_sha256}" ]] \
-  || fail "archive checksum sidecar does not match"
-executable_sidecar="${archive}.executable.sha256"
-[[ -f "${executable_sidecar}" ]] || fail "missing executable checksum sidecar: ${executable_sidecar}"
-
-entries="$(tar -tzf "${archive}")" || fail "archive is not a readable gzip tar"
-archive_root="cargo-allow-v${version}-x86_64-unknown-linux-gnu"
-expected_entries=(
-  "${archive_root}/"
-  "${archive_root}/cargo-allow"
-  "${archive_root}/LICENSE-APACHE"
-  "${archive_root}/LICENSE-MIT"
-  "${archive_root}/README.md"
-  "${archive_root}/VERIFICATION.md"
-)
-declare -A entry_counts=()
-entry_count=0
-while IFS= read -r entry; do
-  [[ -n "${entry}" ]] || continue
-  [[ "${entry}" != /* && "${entry}" != *'\\'* && "${entry}" != *'../'* && "${entry}" != *'/..'* ]] \
-    || fail "archive contains an unsafe path: ${entry}"
-  allowed=false
-  for expected in "${expected_entries[@]}"; do
-    if [[ "${entry}" == "${expected}" ]]; then allowed=true; break; fi
-  done
-  [[ "${allowed}" == true ]] || fail "archive contains an unexpected entry: ${entry}"
-  entry_counts["${entry}"]=$(( ${entry_counts["${entry}"]:-0} + 1 ))
-  entry_count=$((entry_count + 1))
-done <<<"${entries}"
-[[ "${entry_count}" -eq "${#expected_entries[@]}" ]] \
-  || fail "archive must contain exactly ${#expected_entries[@]} entries, found ${entry_count}"
-for expected in "${expected_entries[@]}"; do
-  [[ "${entry_counts[${expected}]:-0}" -eq 1 ]] \
-    || fail "archive must contain exactly one ${expected} entry"
-done
-
-work="$(mktemp -d "${TMPDIR:-/tmp}/cargo-allow-release-verify.XXXXXX")"
-cleanup() { rm -rf "${work:-}"; }
-trap cleanup EXIT
-tar -xzf "${archive}" -C "${work}" --no-same-owner --no-same-permissions
-bin="${work}/${archive_root}/cargo-allow"
-[[ -x "${bin}" ]] || fail "extracted cargo-allow is not executable"
-
-reported_version="$("${bin}" --version)" || fail "extracted executable could not run --version"
-[[ "${reported_version}" == "cargo-allow ${version}" ]] \
-  || fail "executable reported ${reported_version}, expected cargo-allow ${version}"
-expected_executable_sha256="$(awk '$2 == "cargo-allow" { print $1; exit }' "${executable_sidecar}")"
-[[ "${expected_executable_sha256}" =~ ^[0-9a-f]{64}$ ]] \
-  || fail "executable checksum sidecar has no cargo-allow digest"
-actual_executable_sha256="$(sha256sum "${bin}" | awk '{print $1}')"
-[[ "${actual_executable_sha256}" == "${expected_executable_sha256}" ]] \
-  || fail "executable checksum sidecar does not match"
-
-clean_repo="${work}/clean-repository"
-mkdir -p "${clean_repo}"
-git -C "${clean_repo}" init -q
-printf '# clean cargo-allow binary verification\n' >"${clean_repo}/README.md"
-(
-  cd "${clean_repo}"
-  log "cargo-allow --version"; "${bin}" --version >/dev/null
-  log "cargo-allow doctor"; "${bin}" doctor >/dev/null
-  log "cargo-allow audit"; "${bin}" audit >/dev/null
-  log "cargo-allow init --root ."; "${bin}" init --root . >/dev/null
-  log "cargo-allow check --mode no-new"; "${bin}" check --mode no-new >/dev/null
-  log "cargo-allow --help"; "${bin}" --help >/dev/null
-)
-
-archive_sha256="$(sha256sum "${archive}" | awk '{print $1}')"
-executable_sha256="${actual_executable_sha256}"
 if [[ -z "${receipt}" ]]; then receipt="${archive%.tar.gz}.receipt.json"; fi
-mkdir -p "$(dirname "${receipt}")"
-python3 - "${receipt}" "${version}" "${archive_name}" "${archive_sha256}" \
-  "${executable_sha256}" "${release_tag}" "${release_commit}" "${release_tree}" \
-  "${attestation_verified}" <<'PY'
+python3 -I - "${archive}" "${receipt}" "${version}" \
+  "${release_tag}" "${release_commit}" "${release_tree}" "${attestation_verified}" <<'PY'
+import gzip
+import hashlib
 import json
-import pathlib
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
 import sys
+import tarfile
+import tempfile
 
-(
-    receipt, version, archive_name, archive_sha256, executable_sha256,
-    release_tag, release_commit, release_tree, attestation_verified,
-) = sys.argv[1:]
-attestation_verified = attestation_verified == "true"
+archive, receipt, version, release_tag, release_commit, release_tree, attested = sys.argv[1:]
+attestation_verified = attested == "true"
+archive, receipt = Path(archive), Path(receipt)
+archive_name = archive.name
+root = archive_name.removesuffix(".tar.gz")
+inputs = (archive, Path(f"{archive}.sha256"), Path(f"{archive}.executable.sha256"))
+
+
+def require(condition, message):
+    if not condition:
+        raise SystemExit(f"verify-release-binary: error: {message}")
+
+
+def digest(path):
+    with path.open("rb") as stream:
+        h = hashlib.sha256()
+        for block in iter(lambda: stream.read(1024 * 1024), b""):
+            h.update(block)
+        return h.hexdigest()
+
+
+def checksum(path, name):
+    record = re.fullmatch(
+        rb"([0-9a-f]{64})[ \t]+" + re.escape(os.fsencode(name)) + rb"(?:\r?\n)?",
+        path.read_bytes(),
+    )
+    require(record, f"{path} must contain one checksum for {name}")
+    return record[1].decode("ascii")
+
+
+def validate_paths():
+    # A missing parent can hide an alias until mkdir makes e.g.
+    # 'missing/../archive.tar.gz' traversable. Compare future destinations
+    # as well as the inodes of paths that already exist.
+    destination = receipt.resolve(strict=False)
+    for path in inputs:
+        require(path.is_file() and not path.is_symlink(), f"expected regular input file: {path}")
+        require(destination != path.resolve(strict=True), "receipt would replace a verification input")
+    require(not receipt.is_symlink(), "receipt cannot be a symlink")
+    if receipt.exists():
+        require(receipt.is_file() and receipt.stat().st_nlink == 1 and
+                not any(receipt.samefile(path) for path in inputs), "unsafe receipt destination")
+    return checksum(inputs[1], archive_name), checksum(inputs[2], "cargo-allow")
+
+
+def unpack(snapshot, executable):
+    # Never materialize paths or links from the tar in the filesystem.
+    expected = {root, *(f"{root}/{name}" for name in (
+        "cargo-allow", "LICENSE-APACHE", "LICENSE-MIT", "README.md", "VERIFICATION.md",
+    ))}
+    with gzip.open(snapshot, "rb") as stream, tarfile.open(fileobj=stream, mode="r:") as bundle:
+        for member in bundle:
+            require(member.name in expected, f"unexpected or duplicate entry: {member.name!r}")
+            expected.remove(member.name)
+            if member.name == root:
+                require(member.isdir() and member.size == 0, "invalid archive root")
+                continue
+            require(member.type in (tarfile.REGTYPE, tarfile.AREGTYPE) and
+                    member.sparse is None and member.size >= 0, f"invalid file: {member.name!r}")
+            if member.name == f"{root}/cargo-allow":
+                require(member.mode & 0o111, "cargo-allow is not executable")
+                with bundle.extractfile(member) as src, executable.open("xb") as dst:
+                    shutil.copyfileobj(src, dst)
+        require(not expected, f"missing archive entries: {sorted(expected)}")
+        # Check both tar end blocks, all padding and the gzip trailer.
+        stream.seek(bundle.offset)
+        require(stream.read(1024) == bytes(1024), "invalid tar terminator")
+        for block in iter(lambda: stream.read(65536), b""):
+            require(not any(block), "unexpected data after archive")
+
+
+with tempfile.TemporaryDirectory(prefix="cargo-allow-release-verify.") as tmp:
+    work = Path(tmp).resolve()
+    snapshot, executable, repo = work / "archive.tar.gz", work / "cargo-allow", work / "repo"
+    archive_sha256, executable_sha256 = validate_paths()
+    shutil.copyfile(archive, snapshot)
+    require(digest(snapshot) == archive_sha256, "archive checksum sidecar does not match")
+    unpack(snapshot, executable)
+    require(digest(executable) == executable_sha256, "executable checksum sidecar does not match")
+    executable.chmod(0o700)
+    repo.mkdir()
+    # Hooks can export repository-local variables that would redirect init
+    # and later Git discovery straight back into the source checkout.
+    local_vars = subprocess.check_output(["git", "rev-parse", "--local-env-vars"], text=True).splitlines()
+    environment = {key: value for key, value in os.environ.items() if key not in local_vars}
+    subprocess.run(["git", "init", "-q"], cwd=repo, check=True, env=environment)
+    (repo / "README.md").write_text("# clean cargo-allow binary verification\n", encoding="utf-8")
+    commands = [
+        ["--version"], ["doctor"], ["audit"], ["init", "--root", "."],
+        ["check", "--mode", "no-new"], ["--help"],
+    ]
+    for args in commands:
+        print("verify-release-binary: cargo-allow", *args, flush=True)
+        result = subprocess.run([executable, *args], cwd=repo, env=environment,
+                                check=True, stdout=subprocess.PIPE)
+        if args == ["--version"]:
+            require(result.stdout == f"cargo-allow {version}\n".encode(), "unexpected executable version")
+    require(validate_paths() == (archive_sha256, executable_sha256) and
+            digest(archive) == archive_sha256 and digest(executable) == executable_sha256,
+            "verification inputs changed during the smoke test")
+
 payload = {
     "schema_id": "cargo-allow.release-binary-install.v1",
     "schema_version": 1,
@@ -158,11 +180,7 @@ payload = {
     "tag": release_tag,
     "commit": release_commit,
     "tree": release_tree,
-    "clean_install_commands": [
-        "cargo-allow --version", "cargo-allow doctor", "cargo-allow audit",
-        "cargo-allow init --root .", "cargo-allow check --mode no-new",
-        "cargo-allow --help",
-    ],
+    "clean_install_commands": ["cargo-allow " + " ".join(args) for args in commands],
     "attestation_verified": attestation_verified,
     "claim_boundary": (
         "The archive checksum, envelope, executable version, and clean-repository "
@@ -172,7 +190,12 @@ payload = {
         "command surface passed; GitHub attestation and publication are not claimed."
     ),
 }
-pathlib.Path(receipt).write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+receipt.parent.mkdir(parents=True, exist_ok=True)
+with tempfile.TemporaryDirectory(dir=receipt.parent) as staging:
+    pending = Path(staging) / "receipt.json"
+    pending.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    require(validate_paths() == (archive_sha256, executable_sha256), "verification inputs changed")
+    pending.replace(receipt)
 PY
 
 log "verified ${archive_name}"
