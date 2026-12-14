@@ -83,7 +83,7 @@
       "integration_proof_owner": null,
       "supersession_reason": null,
       "rc_blocker_class": "NotABlocker",
-      "claim_boundary": "The topology publisher and manifest validators reject duplicate, out-of-order, or version-mismatched rows, and the golden pins the final ten-row order; shared 0.1.0 prerequisites remain separately reconciled."
+      "claim_boundary": "The topology publisher and manifest validators reject duplicate, out-of-order, or version-mismatched rows, and the golden pins the relative ten-row membership/sequence (its numeric release_order fixture values are not the topology authority's numeric values); shared 0.1.0 prerequisites remain separately reconciled."
     },
     {
       "id": "R22-03",

@@ -108,7 +108,7 @@ owner.
 - missing implementation owner: -
 - integration proof owner: -
 - supersession reason: -
-- claim boundary: The topology publisher and manifest validators reject duplicate, out-of-order, or version-mismatched rows, and the golden pins the final ten-row order; shared 0.1.0 prerequisites remain separately reconciled.
+- claim boundary: The topology publisher and manifest validators reject duplicate, out-of-order, or version-mismatched rows, and the golden pins the relative ten-row membership/sequence (its numeric release_order fixture values are not the topology authority's numeric values); shared 0.1.0 prerequisites remain separately reconciled.
 
 ### R22-03 - #2495 - SatisfiedByV2CurrentMain
 
