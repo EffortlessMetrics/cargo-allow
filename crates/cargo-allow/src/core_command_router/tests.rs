@@ -32,6 +32,7 @@ fn report_args<'a>(
         failed: false,
         output,
         root,
+        selection: crate::reporting::ReportSelection::default(),
         inventory_facts,
         inventory_source_identity: None,
         enforcement: None,
@@ -54,6 +55,7 @@ fn report_summary_declares_absolute_artifact_dir_writes() {
     let facts = crate::core_command_router::ReportSummaryFacts {
         command: "check",
         root: &root,
+        selection: crate::reporting::ReportSelection::default(),
         inventory_facts: crate::InventoryFacts::scanned(
             allow_inventory::InventorySource::GitTracked,
             7,
@@ -456,6 +458,49 @@ fn a_relative_summary_request_from_outside_the_root_fails_closed() -> Result<(),
     require(
         !cwd.join("sidecar.json").exists(),
         "the rejected sidecar must not be written to the working directory either",
+    )?;
+    fs::remove_dir_all(root).map_err(|error| error.to_string())
+}
+
+#[test]
+fn report_guidance_uses_only_commands_that_read_the_selected_inputs() -> Result<(), String> {
+    let root = temp_root("report-selection").map_err(|error| error.to_string())?;
+    let mut facts = crate::InventoryFacts::scanned(InventorySource::GitTracked, 1);
+    facts.completeness = InventoryCompleteness::Partial;
+    let mut args = report_args(&root, None, OutputFormat::Human, &[], &[], facts);
+    args.selection.config = Some(Path::new("ops/custom policy.toml"));
+    args.selection.include_untracked = true;
+    let primary = |report: &ReportRenderArgs<'_>| {
+        build_report_summary(report)
+            .map_err(|error| error.to_string())?
+            .primary_action
+            .ok_or_else(|| "expected review guidance".to_string())
+    };
+    let doctor = primary(&args)?;
+    require(
+        doctor.args.first().is_some_and(|arg| arg == "doctor")
+            && doctor
+                .args
+                .windows(2)
+                .any(|pair| pair == ["--config", "ops/custom policy.toml"])
+            && !doctor.args.iter().any(|arg| arg == "--include-untracked"),
+        format!("doctor must receive the policy and only supported flags: {doctor:?}"),
+    )?;
+    args.selection.policy = crate::reporting::ReportPolicy::Legacy;
+    let legacy = primary(&args)?;
+    require(
+        legacy.program.is_none() && legacy.title.contains("legacy policy"),
+        "doctor cannot inspect a legacy selection",
+    )?;
+    args.command = "check";
+    args.selection = Default::default();
+    args.inventory_source_identity = Some("index-snapshot");
+    args.inventory_facts = crate::InventoryFacts::scanned(InventorySource::GitTracked, 1);
+    args.failed = true;
+    let staged = primary(&args)?;
+    require(
+        staged.program.is_none() && staged.title.contains("git diff --cached"),
+        "worklist cannot inspect the staged snapshot",
     )?;
     fs::remove_dir_all(root).map_err(|error| error.to_string())
 }

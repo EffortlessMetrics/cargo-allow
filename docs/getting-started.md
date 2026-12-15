@@ -316,6 +316,23 @@ metadata or infer workspace membership. The complete source-exception,
 spec-system profile, and federation precedence contract is in
 [Configuration Discovery](source-exception-ledger.md#configuration-discovery).
 
+### Keep a custom policy in follow-up commands
+
+If your ledger lives at `review/team.toml`, pass that path explicitly.
+For example, from the repository root with the source candidate on your path, run
+
+```bash
+cargo-allow audit --config review/team.toml --include-untracked
+```
+
+Read `Next:` for the suggested review step. With complete coverage and
+a ledger, `Then:` shows the full no-new check. Without a ledger, a complete
+audit points you to `adopt` for a read-only preview. The worklist and check commands
+carry the selected root, policy override and `--include-untracked`, so
+you can run them from another directory. They read the files as they
+exist when you run them. For a staged failure, review `git diff --cached`
+in the selected repository. A working-tree worklist can show different files.
+
 ## 5. Run the no-new check
 
 Prerequisite: `policy/allow.toml` must exist from step 4's `init` or

@@ -2423,6 +2423,138 @@ fn summary_next_commands_carry_the_root_and_run_from_a_foreign_cwd() -> Result<(
     remove_temp_root(scratch)
 }
 
+#[test]
+fn audit_without_a_ledger_suggests_read_only_adoption_before_a_gate() -> Result<(), String> {
+    let root = temp_root("no-ledger-yet")?;
+    let scratch = temp_root("no-ledger-cwd")?;
+    write_source(&root, "pub fn clean() {}\n")?;
+    git_commit_fixture(&root)?;
+    let sidecar = root.join("target/summary.json");
+    for source in [
+        "pub fn clean() {}\n",
+        "pub fn value(v: Option<u8>) -> u8 { v.unwrap() }\n",
+    ] {
+        write_source(&root, source)?;
+        let result = run(
+            &root,
+            &[
+                "audit",
+                "--include-untracked",
+                "--command-summary-output",
+                &sidecar.to_string_lossy(),
+            ],
+        )?;
+        let summary = read_summary_json(&sidecar)?;
+        require(
+            result.status.success()
+                && stdout(&result)?.contains("Next: cargo-allow adopt")
+                && summary.get("next_proof").is_none(),
+            format!("unconfigured audit suggested a ledger-dependent action: {summary}"),
+        )?;
+        let argv = summary
+            .pointer("/primary_action/args")
+            .and_then(Value::as_array)
+            .ok_or("missing adoption action")?
+            .iter()
+            .map(|value| value.as_str().ok_or("non-string argument"))
+            .collect::<Result<Vec<_>, _>>()?;
+        require(
+            argv.first() == Some(&"adopt") && argv.contains(&"--include-untracked"),
+            format!("wrong adoption arguments: {argv:?}"),
+        )?;
+        let replay = run_from(&scratch, &argv)?;
+        require(
+            replay.status.success() && !root.join("policy/allow.toml").exists(),
+            format!("adoption preview failed or wrote a policy: {replay:?}"),
+        )?;
+    }
+    remove_temp_root(root)?;
+    remove_temp_root(scratch)
+}
+
+#[test]
+fn report_follow_ups_replay_the_selected_policy_and_inventory() -> Result<(), String> {
+    let root = temp_root("selected policy")?;
+    let scratch = temp_root("follow-up-cwd")?;
+    let policy = "review/custom policy.toml";
+    let sidecar = root.join("target/summary.json");
+    write_source(&root, "pub fn clean() {}\n")?;
+    fs::create_dir_all(root.join("review")).map_err(|error| error.to_string())?;
+    fs::write(
+        root.join(policy),
+        "schema_version = 1\n[workspace]\nignored = []\n",
+    )
+    .map_err(|error| error.to_string())?;
+    git_commit_fixture(&root)?;
+    fs::write(
+        root.join("src/new.rs"),
+        "pub fn new(v: Option<u8>) -> u8 { v.unwrap() }\n",
+    )
+    .map_err(|error| error.to_string())?;
+
+    for command in ["audit", "check"] {
+        let mut cli = fixture_command(env!("CARGO_BIN_EXE_cargo-allow"));
+        cli.current_dir(&scratch)
+            .arg("--command-summary-output")
+            .arg(&sidecar)
+            .arg(command)
+            .arg("--include-untracked")
+            .args(["--kind", "panic"])
+            .arg("--root")
+            .arg(&root);
+        if command == "check" {
+            cli.env("CARGO_ALLOW_CONFIG", policy);
+        } else {
+            cli.args(["--config", policy]);
+        }
+        let initial = cli.output().map_err(|error| error.to_string())?;
+        require(
+            initial.status.code() == Some(i32::from(command == "check")),
+            format!("unexpected {command} result: {initial:?}"),
+        )?;
+        let summary = read_summary_json(&sidecar)?;
+        let human = stdout(&initial)?;
+        for (key, label, target) in [
+            ("primary_action", "Next:", "worklist"),
+            ("next_proof", "Then:", "check"),
+        ] {
+            if command == "check" && key == "next_proof" {
+                continue;
+            }
+            let argv = field(&summary, &[key, "args"])
+                .and_then(Value::as_array)
+                .ok_or_else(|| format!("missing {key} for {command}"))?
+                .iter()
+                .map(|value| value.as_str().ok_or("non-string argument"))
+                .collect::<Result<Vec<_>, _>>()?;
+            require(
+                argv.first() == Some(&target)
+                    && argv.windows(2).any(|pair| pair == ["--config", policy])
+                    && argv.contains(&"--include-untracked")
+                    && (argv.windows(2).any(|pair| pair == ["--kind", "panic"])
+                        == (target == "worklist"))
+                    && human.lines().any(|line| {
+                        line.starts_with(label)
+                            && line.contains("--config")
+                            && line.contains(policy)
+                            && line.contains("--include-untracked")
+                    }),
+                format!("{command} lost its selection in {key}: {argv:?}"),
+            )?;
+            // run_from clears CARGO_ALLOW_CONFIG. Neither the parent process
+            // nor a default ledger can rescue a command that dropped the override.
+            let replay = run_from(&scratch, &argv)?;
+            require(
+                replay.status.code() == Some(i32::from(target == "check"))
+                    && stdout(&replay)?.contains("src/new.rs"),
+                format!("{command} -> {target} lost the untracked finding: {replay:?}"),
+            )?;
+        }
+    }
+    remove_temp_root(root)?;
+    remove_temp_root(scratch)
+}
+
 /// #4393: a summary-supported command that exits on a hard error still writes
 /// its configured sidecar, classified by the typed `E000x` code, so the
 /// failure direction is reachable without parsing stderr.

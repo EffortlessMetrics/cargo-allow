@@ -315,6 +315,7 @@ fn write_summary_artifact_with_config(
 pub(crate) struct ReportSummaryFacts<'a> {
     pub(crate) command: &'a str,
     pub(crate) root: &'a Path,
+    pub(crate) selection: crate::reporting::ReportSelection<'a>,
     pub(crate) inventory_facts: crate::InventoryFacts,
     pub(crate) failed: bool,
     pub(crate) advisory_count: usize,
@@ -329,6 +330,7 @@ fn build_report_summary(args: &ReportRenderArgs<'_>) -> CargoAllowResult<CoreCom
     build_report_summary_from_facts(ReportSummaryFacts {
         command: args.command,
         root: args.root,
+        selection: args.selection,
         inventory_facts: args.inventory_facts,
         failed: args.failed,
         advisory_count: report_advisory_count(args.outcomes, args.evidence),
@@ -383,69 +385,7 @@ pub(crate) fn build_report_summary_from_facts(
     };
 
     let root_path = allow_core::normalize_path(facts.root);
-    let primary_action = if completeness != CompletenessV1::Complete {
-        Some(
-            CoreCommandActionV1::command(
-                format!("{}.diagnose_coverage", facts.command),
-                "Diagnose coverage",
-                "cargo-allow",
-                crate::core_command_summary::rooted_command_args(
-                    &root_path,
-                    &["doctor".to_string()],
-                ),
-            )
-            .with_contract(
-                "coverage limitations must be diagnosed before a clean result is possible",
-                "the selected inventory, scanner, policy, and support limitations are explained",
-                "doctor remains read-only and does not repair or authorize exceptions",
-            ),
-        )
-    } else if advisory_count > 0 || facts.failed {
-        Some(
-            CoreCommandActionV1::command(
-                format!("{}.inspect_worklist", facts.command),
-                "Inspect the worklist",
-                "cargo-allow",
-                crate::core_command_summary::rooted_command_args(
-                    &root_path,
-                    &[
-                        "worklist".to_string(),
-                        "--format".to_string(),
-                        "json".to_string(),
-                    ],
-                ),
-            )
-            .with_contract(
-                "the report contains one or more exact maintenance or repair outcomes",
-                "the current typed work items and their detailed actions are emitted",
-                "the worklist is guidance and does not mutate source or policy",
-            ),
-        )
-    } else {
-        None
-    };
-
-    let next_proof =
-        (facts.command == "audit" && completeness == CompletenessV1::Complete).then(|| {
-            CoreCommandActionV1::command(
-                "audit.full_no_new_check",
-                "Run the enforcing no-new check",
-                "cargo-allow",
-                crate::core_command_summary::rooted_command_args(
-                    &root_path,
-                    &[
-                        "check".to_string(),
-                        "--mode".to_string(),
-                        "no-new".to_string(),
-                    ],
-                ),
-            )
-            .with_contract(
-                "audit is informational even when its source inputs are complete",
-                "the current repository is evaluated under the no-new gate",
-                "the source-syntax gate does not prove compiled or runtime correctness",
-            )
-        });
+    let (primary_action, next_proof) = report_follow_ups(&facts, completeness, &root_path);
 
     let subject = facts.subject;
     let mut limitations = vec![
@@ -527,6 +467,142 @@ pub(crate) fn build_report_summary_from_facts(
             format!("failed to build core command summary: {error}"),
         )
     })
+}
+
+fn report_follow_ups(
+    facts: &ReportSummaryFacts<'_>,
+    completeness: CompletenessV1,
+    root_path: &str,
+) -> (Option<CoreCommandActionV1>, Option<CoreCommandActionV1>) {
+    let selection = facts.selection;
+    let compat = selection.policy == crate::reporting::ReportPolicy::Legacy;
+    // Canonical policy overrides are relative to --root. A legacy override
+    // is relative to the caller's cwd, so pin that path before handing off.
+    let config = selection.config.and_then(|path| {
+        if compat {
+            std::path::absolute(path)
+                .ok()?
+                .into_os_string()
+                .into_string()
+                .ok()
+        } else {
+            path.to_str().map(str::to_owned)
+        }
+    });
+    let can_replay =
+        facts.root.to_str().is_some() && (selection.config.is_none() || config.is_some());
+    let action_args = |command: &str, options: &[&str]| {
+        let mut argv = vec![command.to_owned()];
+        argv.extend(options.iter().map(|value| (*value).to_owned()));
+        if let Some(path) = &config {
+            if path.starts_with('-') {
+                argv.push(format!("--config={path}"));
+            } else {
+                argv.extend(["--config".to_owned(), path.clone()]);
+            }
+        }
+        if command != "doctor" && selection.include_untracked {
+            argv.push("--include-untracked".to_owned());
+        }
+        // The canonical audit follow-up is deliberately a full check.
+        // In compatibility mode the kind selects the legacy policy dialect.
+        if compat {
+            argv.push("--compat".to_owned());
+        }
+        if (compat || command == "worklist")
+            && let Some(kind) = selection.kind
+        {
+            argv.extend(["--kind".to_owned(), kind.to_owned()]);
+        }
+        crate::core_command_summary::rooted_command_args(root_path, &argv)
+    };
+    let needs_review =
+        completeness != CompletenessV1::Complete || facts.advisory_count > 0 || facts.failed;
+    // Neither doctor nor worklist can read an index snapshot or a legacy
+    // policy. A working-tree command could send the user to a different ledger.
+    let review_title = if !can_replay {
+        Some("Review the report locally using the original root and policy paths")
+    } else if facts.subject.kind == CoreSourceSubjectKindV1::Index {
+        Some("Review the staged findings and git diff --cached in the selected repository")
+    } else if compat {
+        Some("Review the legacy policy and coverage in this report")
+    } else {
+        None
+    };
+    let primary_action = if let Some(title) = review_title.filter(|_| needs_review) {
+        Some(
+            CoreCommandActionV1::decision(format!("{}.review_selection", facts.command), title)
+                .with_contract(
+                    "the standard worklist or doctor command cannot reproduce this selection",
+                    "the operator reviews the original inputs and report",
+                    "review alone does not change policy or prove the gate",
+                ),
+        )
+    } else if completeness != CompletenessV1::Complete {
+        Some(
+            CoreCommandActionV1::command(
+                format!("{}.diagnose_coverage", facts.command),
+                "Diagnose coverage",
+                "cargo-allow",
+                action_args("doctor", &[]),
+            )
+            .with_contract(
+                "coverage limitations must be diagnosed before a clean result is possible",
+                "the selected inventory, scanner, policy, and support limitations are explained",
+                "doctor remains read-only and does not repair or authorize exceptions",
+            ),
+        )
+    } else if can_replay && selection.policy == crate::reporting::ReportPolicy::Missing {
+        Some(
+            CoreCommandActionV1::command(
+                "audit.preview_adoption",
+                "Preview adoption",
+                "cargo-allow",
+                action_args("adopt", &[]),
+            )
+            .with_contract(
+                "audit found no policy for worklist or check to read",
+                "preview a read-only adoption recommendation for this repository",
+                "the preview does not write or approve a ledger",
+            ),
+        )
+    } else if facts.advisory_count > 0 || facts.failed {
+        Some(
+            CoreCommandActionV1::command(
+                format!("{}.inspect_worklist", facts.command),
+                "Inspect the worklist",
+                "cargo-allow",
+                action_args("worklist", &["--format", "json"]),
+            )
+            .with_contract(
+                "the report contains one or more exact maintenance or repair outcomes",
+                "the current typed work items and their detailed actions are emitted",
+                "the worklist is guidance and does not mutate source or policy",
+            ),
+        )
+    } else {
+        None
+    };
+
+    let next_proof = (facts.command == "audit"
+        && completeness == CompletenessV1::Complete
+        && selection.policy != crate::reporting::ReportPolicy::Missing
+        && can_replay)
+        .then(|| {
+            CoreCommandActionV1::command(
+                "audit.full_no_new_check",
+                "Run the enforcing no-new check",
+                "cargo-allow",
+                action_args("check", &["--mode", "no-new"]),
+            )
+            .with_contract(
+                "audit is informational even when its source inputs are complete",
+                "the current repository is evaluated under the no-new gate",
+                "the source-syntax gate does not prove compiled or runtime correctness",
+            )
+        });
+
+    (primary_action, next_proof)
 }
 
 fn report_subject(args: &ReportRenderArgs<'_>) -> CargoAllowResult<CoreSourceSubjectV1> {

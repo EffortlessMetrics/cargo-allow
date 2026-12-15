@@ -1,0 +1,3 @@
+kind: Fixed
+body: Audit and check suggestions keep the selected policy and untracked files. A first audit can guide you to adoption, and staged failures point to the Git index.
+time: 2026-12-15T16:32:38.370665646-05:00

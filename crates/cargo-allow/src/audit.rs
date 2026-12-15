@@ -128,6 +128,18 @@ pub(crate) fn cmd_audit(args: &ReportArgs) -> CargoAllowResult<()> {
         failed: false,
         output: args.output.as_deref(),
         root: &root,
+        selection: crate::reporting::ReportSelection {
+            config: args.config.as_deref(),
+            include_untracked: args.include_untracked,
+            policy: if args.compat {
+                crate::reporting::ReportPolicy::Legacy
+            } else if protected_policy.is_none() {
+                crate::reporting::ReportPolicy::Missing
+            } else {
+                crate::reporting::ReportPolicy::Canonical
+            },
+            kind: args.kind.as_deref(),
+        },
         inventory_facts,
         inventory_source_identity: None,
         // `audit` never fails a run; its pass is advisory by definition.

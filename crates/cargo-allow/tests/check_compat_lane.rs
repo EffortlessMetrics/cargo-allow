@@ -168,6 +168,64 @@ fn git_init(root: &std::path::Path) {
 }
 
 #[test]
+fn compat_audit_follow_up_keeps_the_legacy_kind_and_path() -> Result<(), String> {
+    let root = write_compat_fixture("compat-audit-follow-up");
+    let config = "policy/custom.toml";
+    fs::write(
+        root.join(config),
+        r#"schema_version = 1
+policy = "unsafe-allowlist"
+owner = "team"
+status = "advisory"
+allow = []
+"#,
+    )
+    .map_err(|error| error.to_string())?;
+    git_init(&root);
+    let sidecar = root.join("summary.json");
+    let output = Command::new(env!("CARGO_BIN_EXE_cargo-allow"))
+        .current_dir(&root)
+        .args(["audit", "--compat", "--kind", "unsafe", "--config", config])
+        .arg("--root")
+        .arg(&root)
+        .arg("--command-summary-output")
+        .arg(&sidecar)
+        .output()
+        .map_err(|error| error.to_string())?;
+    assert!(output.status.success(), "{output:?}");
+    let summary: serde_json::Value =
+        serde_json::from_slice(&fs::read(&sidecar).map_err(|error| error.to_string())?)
+            .map_err(|error| error.to_string())?;
+    let argv = summary
+        .pointer("/next_proof/args")
+        .and_then(serde_json::Value::as_array)
+        .ok_or("missing legacy check command")?
+        .iter()
+        .map(|arg| arg.as_str().ok_or("non-string argument"))
+        .collect::<Result<Vec<_>, _>>()?;
+    assert_eq!(argv.first(), Some(&"check"));
+    assert!(argv.contains(&"--compat"));
+    assert!(argv.windows(2).any(|args| args == ["--kind", "unsafe"]));
+    // A compatibility override is relative to the caller's working directory.
+    let replay_policy = argv
+        .windows(2)
+        .find(|args| args.first() == Some(&"--config"))
+        .and_then(|args| args.last())
+        .ok_or("missing compat path")?;
+    assert_eq!(
+        fs::canonicalize(replay_policy).map_err(|error| error.to_string())?,
+        fs::canonicalize(root.join(config)).map_err(|error| error.to_string())?
+    );
+    let replay = Command::new(env!("CARGO_BIN_EXE_cargo-allow"))
+        .args(&argv)
+        .output()
+        .map_err(|error| error.to_string())?;
+    assert!(replay.status.success(), "{replay:?}");
+    remove_root(&root);
+    Ok(())
+}
+
+#[test]
 fn audit_compat_accepts_uppercase_kind_spellings() {
     // #4589: parse_kind_filter is case-insensitive, and load_compat_world
     // now normalizes the raw kind before dispatch, so `--kind UNSAFE` must

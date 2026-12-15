@@ -63,6 +63,24 @@ impl EvidenceReportSummary {
     }
 }
 
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum ReportPolicy {
+    #[default]
+    Canonical,
+    Legacy,
+    Missing,
+}
+
+/// Selection inherited by report follow-ups. For check, Clap has already
+/// resolved the precedence of --config and CARGO_ALLOW_CONFIG.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct ReportSelection<'a> {
+    pub(crate) policy: ReportPolicy,
+    pub(crate) config: Option<&'a Path>,
+    pub(crate) include_untracked: bool,
+    pub(crate) kind: Option<&'a str>,
+}
+
 pub(crate) struct ReportRenderArgs<'a> {
     pub(crate) command: &'a str,
     pub(crate) format: OutputFormat,
@@ -73,6 +91,7 @@ pub(crate) struct ReportRenderArgs<'a> {
     pub(crate) failed: bool,
     pub(crate) output: Option<&'a Path>,
     pub(crate) root: &'a Path,
+    pub(crate) selection: ReportSelection<'a>,
     pub(crate) inventory_facts: InventoryFacts,
     pub(crate) inventory_source_identity: Option<&'a str>,
     /// `"enforcing"` or `"advisory"`, so the rendered result line states the
@@ -464,6 +483,7 @@ mod tests {
                 output: Some(&output),
                 root: &root,
                 inventory_facts: InventoryFacts::scanned(InventorySource::GitTracked, 7),
+                selection: ReportSelection::default(),
                 inventory_source_identity: None,
                 denied_classes: None,
                 artifact_emission: None,

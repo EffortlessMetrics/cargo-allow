@@ -161,6 +161,16 @@ Consumers should rely on these properties:
 - `primary_action` is present only when one deterministic safe action exists.
   Where repository judgment is required, a `decision` action is emitted rather
   than a guessed command.
+- For an `audit` or `check` follow-up, use the structured `program` and
+  `args` together. A worklist preserves the policy override, kind filter and
+  inclusion of untracked files. Without a ledger, a complete audit suggests
+  `adopt` and omits `next_proof`. A complete audit with a canonical ledger suggests a full
+  no-new check across kinds with the same policy and inventory selection.
+  A compatibility audit keeps its legacy kind and resolves an explicit
+  relative policy against the original working directory. The coverage
+  diagnostic accepts the policy override but has no untracked-file switch.
+  When the Git index or a legacy ledger needs review, expect a `decision`
+  in place of any worklist or doctor command that would read other inputs.
 - `subject.repository_identity` is content-addressed and stable across
   relocated checkouts; it embeds no private absolute paths. Comparability is
   currently per command, not per repository, and is **design-pending**

@@ -361,6 +361,16 @@ fn cmd_check_source_tree(args: &CheckArgs, persistent_cache: bool) -> CargoAllow
         failed,
         output: args.output.as_deref(),
         root: &root,
+        selection: crate::reporting::ReportSelection {
+            config: args.config.as_deref(),
+            include_untracked: args.include_untracked,
+            policy: if args.compat {
+                crate::reporting::ReportPolicy::Legacy
+            } else {
+                crate::reporting::ReportPolicy::Canonical
+            },
+            kind: args.kind.as_deref(),
+        },
         inventory_facts,
         inventory_source_identity: None,
         enforcement: Some(if mode.is_advisory() {
@@ -711,6 +721,7 @@ fn cmd_check_staged_source_tree(args: &CheckArgs) -> CargoAllowResult<()> {
             failed,
             output: args.output.as_deref(),
             root: &staged.root,
+            selection: crate::reporting::ReportSelection::default(),
             inventory_facts: staged.inventory_facts,
             inventory_source_identity: Some(&staged.source_identity),
             enforcement: Some(if mode.is_advisory() {

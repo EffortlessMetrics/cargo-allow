@@ -623,6 +623,7 @@ fn human_receipt_artifacts(
         crate::core_command_router::ReportSummaryFacts {
             command: "check",
             root,
+            selection: crate::reporting::ReportSelection::default(),
             inventory_facts: facts,
             failed: false,
             advisory_count: crate::core_command_router::report_advisory_count(&outcomes, evidence),
