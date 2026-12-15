@@ -150,13 +150,16 @@ stderr for those two commands. The block's first line is
 labelled `Outcome` — not `Result` — so that a report tail which prints the
 enforcement gate verdict (for example `Result: passed (enforcing)`) can never
 be mistaken for a second, contradictory statement of the summary's `result_class`
-(#4393): one screen carries the `result_class` word exactly once.
+(#4393). Only the detailed report uses the `Result` label.
 
 On human stdout, an enforcing `check` leads with the gate verdict (#4477).
 For example, `Outcome: passed — advisory findings remain` accompanies a
 passing report whose summary still has `result_class: "findings"` and
 `posture: "advisory"`. Read the detailed report's `failed` field for the gate
-decision. Saved human reports (`--output`) keep the class-first opening.
+decision. A complete filesystem fallback can pass the check while the
+summary still marks coverage as partial. In that case the opening reads
+`Outcome: passed — review limited coverage`. Saved human reports
+(`--output`) keep the class-first opening.
 
 Consumers should rely on these properties:
 

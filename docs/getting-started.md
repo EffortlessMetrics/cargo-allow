@@ -123,11 +123,12 @@ cargo run -p cargo-allow -- capabilities --class not-included
 cargo run -p cargo-allow -- capabilities --root . --config policy/allow.toml --format json
 ```
 
-Run these `cargo run` examples from the cargo-allow source checkout. The first
-three need no policy. The fourth reads the policy ledger at
-`policy/allow.toml`, which §4's `init` creates — before that step it fails
-with `error[E0003_INVALID_POLICY]` (exit 1); the remedy is to continue with
-§4 and rerun it after adoption, not to repair a policy entry.
+Run these `cargo run` examples from the cargo-allow source checkout.
+The first three need no policy. The fourth reads this checkout's
+`policy/allow.toml`. To inspect your own repository, replace `--root .`
+with its absolute path. If it has no ledger yet, the fourth command exits
+1 with `error[E0003_INVALID_POLICY]`. Complete §4 in that repository and
+retry after adoption.
 
 This is a current source-candidate command; the published `0.1.11` binary
 predates this matrix and does not expose it yet.

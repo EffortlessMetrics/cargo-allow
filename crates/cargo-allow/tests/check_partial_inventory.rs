@@ -107,7 +107,8 @@ glob = "policy/allow.toml"
         "a partial-inventory no-new run must fail the gate: {stdout}"
     );
     assert!(
-        stdout.starts_with("Outcome: failed — incomplete coverage\n") && stdout.contains("partial"),
+        stdout.starts_with("Outcome: failed — review coverage and findings\n")
+            && stdout.contains("partial"),
         "the run must disclose the partial inventory: {stdout}"
     );
 }
@@ -467,4 +468,37 @@ fn complete_filesystem_fallback_with_no_findings_passes_every_mode() {
         );
     }
     let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn fallback_keeps_the_coverage_warning_alongside_the_actual_gate_decision()
+-> Result<(), Box<dyn std::error::Error>> {
+    let root = unique_root("check-fallback-verdict");
+    write_fixture_policy(&root);
+    for (source, exit, verdict) in [
+        ("fn probe() {}", 0, "passed — review limited coverage"),
+        (
+            "fn probe() { panic!() }",
+            1,
+            "failed — review coverage and findings",
+        ),
+    ] {
+        fs::write(root.join("lib.rs"), source)?;
+        let output = Command::new(env!("CARGO_BIN_EXE_cargo-allow"))
+            .args(["check", "--mode", "no-new", "--kind", "panic", "--root"])
+            .arg(&root)
+            .current_dir(&root)
+            .output()?;
+        let stdout = String::from_utf8(output.stdout)?;
+        if output.status.code() != Some(exit)
+            || !stdout.starts_with(&format!("Outcome: {verdict}\n"))
+            || !stdout.contains("Coverage: partial")
+            || !stdout.contains("fallback")
+            || stdout.matches("Result:").count() != 1
+        {
+            return Err(format!("expected {verdict} and fallback disclosure: {stdout}").into());
+        }
+    }
+    fs::remove_dir_all(root)?;
+    Ok(())
 }

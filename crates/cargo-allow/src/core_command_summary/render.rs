@@ -22,12 +22,13 @@ pub(crate) fn render_enforcing_check_summary_human(
     failed: bool,
 ) -> String {
     let outcome = match (failed, summary.result_class) {
-        (true, ResultClassV1::PartialData) => "failed — incomplete coverage",
+        // Fallback provenance can require coverage review even on a complete
+        // scan. Preserve that warning alongside the actual gate decision.
+        (false, ResultClassV1::PartialData) => "passed — review limited coverage",
+        (true, ResultClassV1::PartialData) => "failed — review coverage and findings",
         (true, ResultClassV1::Findings) => "failed — blocking findings",
         (false, ResultClassV1::Findings) => "passed — advisory findings remain",
         (false, ResultClassV1::Completed) => "passed (enforcing)",
-        // A supported filesystem fallback can pass the selected gate while
-        // the summary still requires coverage review. Keep that warning.
         _ => return render_core_command_summary_human(summary),
     };
     render_human_summary(summary, outcome)

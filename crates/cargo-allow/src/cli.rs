@@ -67,7 +67,7 @@ pub(crate) struct CargoAllowCli {
     #[arg(long, value_enum, default_value_t = ColorChoice::Auto, global = true)]
     pub(crate) color: ColorChoice,
     /// Shorten human reports. Keep the summary, result and counts while
-    /// hiding the claim boundary, matched file list and advisory details.
+    /// hiding the matched file list and advisory details.
     #[arg(short = 'q', long, global = true)]
     pub(crate) quiet: bool,
     /// Write the versioned common command summary to a separate JSON file.
