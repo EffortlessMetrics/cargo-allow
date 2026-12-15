@@ -32,6 +32,27 @@ class (which layer's observed behavior the rule encodes), the source
 location, related config-declaration locations where applicable, and a
 safe action descriptor.
 
+## Check fragments in an editor
+
+From the repository root, generate the fragment schema and its editor
+settings with the source candidate.
+
+```bash
+cargo-allow changie schema --fragments --output target/changie/fragment.schema.json
+cargo-allow changie schema --fragments --association
+```
+
+Associate the generated file with the paths in `fragment_path_patterns`.
+The association's `schema_digest` describes the same bytes whether you use
+`--output` or read stdout. Regenerate both after changing the configuration.
+Keep the official Changie schema for `.changie.yaml` itself.
+
+Changie 1.25 can write `time` even when the config omits `timeFormat`.
+With the default settings, the fragment schema accepts a timestamp string,
+`null`, or no `time` field. An explicit `timeFormat` makes the field
+required and enables the static RFC 3339 shape check. Use Changie itself
+to verify how a particular value loads and renders.
+
 ## What it does not check
 
 The sensor is static. It never executes Changie, renders templates,

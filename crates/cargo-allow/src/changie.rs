@@ -125,8 +125,16 @@ fn cmd_changie_schema(args: &ChangieArgs, schema: &ChangieSchemaArgs) -> CargoAl
     } else {
         projection.schema_text
     };
-    emit_text(schema.output.as_deref(), &text)?;
-    Ok(())
+    // Both documents already end with a newline. Preserve the exact schema
+    // bytes named by the association even when an editor reads a pipe.
+    if let Some(path) = schema.output.as_deref() {
+        emit_text(Some(path), &text)
+    } else {
+        crate::command_support::write_bytes_to_stream(
+            &mut std::io::stdout().lock(),
+            text.as_bytes(),
+        )
+    }
 }
 
 fn render_association(

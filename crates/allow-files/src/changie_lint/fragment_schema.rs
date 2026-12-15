@@ -159,15 +159,20 @@ pub fn fragment_json_schema(
     ));
     out.push_str("    },\n");
 
+    // Changie 1.25 writes time even without timeFormat. Keep the object
+    // closed, but let the compiled contract decide whether time is required
+    // and whether a timestamp rule applies.
+    out.push_str("    \"time\": {\n");
     if compiled.time_format.is_some() {
-        out.push_str("    \"time\": {\n");
         out.push_str("      \"type\": \"string\",\n");
         out.push_str("      \"format\": \"date-time\",\n");
         out.push_str(&format!(
             "      \"{CHANGIE_ANNOTATION_PREFIX}-rule\": \"changie.fragment.time_invalid\"\n"
         ));
-        out.push_str("    },\n");
+    } else {
+        out.push_str("      \"type\": [\"string\", \"null\"]\n");
     }
+    out.push_str("    },\n");
 
     // Custom mapping: global + kind-scoped choices are merged into the
     // custom properties; requiredness per kind is handled in the kind

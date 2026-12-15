@@ -415,10 +415,8 @@ fn validate_body(
     }
 }
 
-/// Time is expected only when the configuration declares `timeFormat`:
-/// upstream authors the fragment `time` field in that layout. Without
-/// it, persisted fragments carry no time and none is required — the
-/// static contract follows the configuration, not a house rule.
+/// Changie can persist `time` even without `timeFormat`. Only an explicit
+/// format enables the static timestamp requirement and shape check.
 fn validate_time(
     contract: &ChangieCompiledFragmentContractV1,
     entry: &ChangieCandidateEntry,

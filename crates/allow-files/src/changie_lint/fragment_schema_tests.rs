@@ -53,6 +53,33 @@ fn cargo_allow_flat_config_projects_kind_and_body_shape() {
 }
 
 #[test]
+fn fragment_time_is_optional_until_time_format_is_configured() -> Result<(), String> {
+    let time_rule = "changie.fragment.time_invalid";
+    let flat = fragment_json_schema(&compiled(CARGO_ALLOW_CONFIG));
+    if !flat.schema_text.contains("\"time\": {")
+        || !flat
+            .schema_text
+            .contains("\"required\": [\"kind\", \"body\"]")
+        || flat.expressible_rule_ids.contains(&time_rule)
+        || flat.schema_text.contains(time_rule)
+    {
+        return Err("Changie may persist time without enabling the timestamp rule".into());
+    }
+    let config = format!("{CARGO_ALLOW_CONFIG}timeFormat: RFC3339\n");
+    let configured = fragment_json_schema(&compiled(&config));
+    if !configured
+        .schema_text
+        .contains("\"required\": [\"kind\", \"body\", \"time\"]")
+        || !configured.schema_text.contains("\"format\": \"date-time\"")
+        || !configured.expressible_rule_ids.contains(&time_rule)
+        || !configured.schema_text.contains(time_rule)
+    {
+        return Err("a configured timeFormat must still require a timestamp".into());
+    }
+    Ok(())
+}
+
+#[test]
 fn perl_config_projects_components_and_custom_choices() {
     // Fixture 2/3: projects, components, optional and required choices.
     let schema = fragment_json_schema(&compiled(PERL_CONFIG));
