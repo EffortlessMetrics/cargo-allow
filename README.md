@@ -105,23 +105,30 @@ cargo-allow diff --base origin/main   # PR-oriented report with git changed file
 cargo-allow list                      # list allow entries
 cargo-allow explain <allow-id>        # explain one allow entry
 cargo-allow why --kind panic --path src/lib.rs --line 42  # diagnose an unreceipted finding
-cargo-allow add --kind panic --path src/lib.rs --line 42 --owner core --reason "reviewed invariant" --update
+cargo-allow add --kind panic --path src/lib.rs --line 42 --owner core --reason "reviewed invariant"  # preview
 cargo-allow worklist --format json    # actionable work items
-cargo-allow worklist --limit 10 --offset 20 --format json  # page a long queue
 ```
 
 The source candidate and the `0.2.0-rc.1` prerelease include `adopt`.
 Published `0.1.11` starts with `doctor` and `audit`.
 
-Lifecycle commands for policy maintenance. The `cadence` lifecycle review
-queue is also source-candidate-only; it is not part of the published `0.1.11`
-command surface yet:
+Preview policy maintenance on either channel. Review the changes before
+using `add --update`, `propose --write <path>`, `refresh --write` or
+`prune --write`. Migration writes by default. Choose a new file with
+`migrate --from <file> --out <new-file>` and review it separately.
 
 ```bash
-cargo-allow propose                   # generate temporary baseline_debt entries
-cargo-allow refresh --allow-id <id> --write  # update drifted last_seen location
-cargo-allow prune --stale             # preview stale entries; add --write to remove
-cargo-allow migrate --from <file>     # convert legacy policy files
+cargo-allow propose                  # preview temporary baseline_debt entries
+cargo-allow refresh --allow-id <id>  # preview a location update
+cargo-allow prune --stale            # preview stale entries
+```
+
+With the **source candidate**, you can also page long worklists and inspect
+the experimental lifecycle review queue. These examples require features
+absent from published `0.1.11`.
+
+```bash
+cargo-allow worklist --limit 10 --offset 20 --format json
 cargo-allow cadence --as-of 2026-10-19 --format markdown  # lifecycle review queue at one as-of date
 ```
 

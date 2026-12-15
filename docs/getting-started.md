@@ -282,13 +282,13 @@ debt. It is not generated debt and does not expire.
 
 ### `propose` — existing debt (preview, then write)
 
-Preview only (does not write):
+To preview the proposed policy without writing a ledger, run
 
 ```bash
 cargo-allow propose
 ```
 
-Persist a reviewed candidate:
+After reviewing the proposed entries, save the baseline with
 
 ```bash
 cargo-allow propose --write policy/allow.toml
@@ -336,8 +336,7 @@ Prerequisite: `policy/allow.toml` must exist from step 4's `init` or
 cargo-allow check --mode no-new
 ```
 
-Passing baseline (after `propose --write` or an empty `init` ledger with no new
-debt) includes:
+A passing check after `propose --write` or `init` on a clean tree includes
 
 ```text
 Result: passed (enforcing)

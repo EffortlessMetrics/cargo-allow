@@ -141,3 +141,23 @@ Use `support` for product-level channels and `commands` for the grammar of
 the binary that generated the file. A command's presence in a candidate
 reference does not establish availability in an earlier release. Regenerate
 the references and completions together after each upgrade.
+
+## Read the manpage on Unix
+
+Preview the generated file with `man ./cargo-allow.1` or
+`mandoc cargo-allow.1`. To keep a per-user copy, choose a directory on your
+manual search path. For example, if your system searches `~/.local/share/man`,
+first check for an existing page and install only if the path is free.
+
+```bash
+page="$HOME/.local/share/man/man1/cargo-allow.1"
+mkdir -p "$(dirname "$page")"
+if [ ! -e "$page" ] && [ ! -L "$page" ]; then
+  install -m 644 cargo-allow.1 "$page"
+fi
+man -M "$HOME/.local/share/man" cargo-allow
+```
+
+To uninstall, remove the copy you installed at
+`~/.local/share/man/man1/cargo-allow.1`. To upgrade, regenerate the page with
+the new binary, review it and replace your old copy.

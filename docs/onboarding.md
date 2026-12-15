@@ -14,16 +14,18 @@ Use `cargo-allow --help` for the task groups and
 
 ## Choose Your Path
 
-| I want to... | Start with | Then read |
-| --- | --- | --- |
-| get one bounded adoption recommendation (source candidate) | `cargo run -p cargo-allow -- adopt` | [Getting started](getting-started.md#2a-get-one-current-adoption-recommendation-source-candidate) |
-| audit source exceptions | `cargo-allow doctor` then `cargo-allow audit` | [Getting started](getting-started.md) |
-| manage one exception (Published `0.1.11`) | `cargo-allow list` / `cargo-allow explain` / `cargo-allow why` | [Manage an exception](how-to/manage-an-exception.md), [Explain why a finding](how-to/explain-why-a-finding.md) |
-| adopt no-new governance | `cargo-allow check --mode no-new` | [Adopt no-new-debt](how-to/adopt-no-new-debt.md) |
-| try spec-system | `cargo-allow init --profile spec-system --dry-run` | [Adopt the spec-system profile](how-to/adopt-spec-system-profile.md) |
-| add CI | `cargo-allow check --mode no-new` | [Run in CI](how-to/run-in-ci.md) |
-| move another repo | start with one repository and upload artifacts | [Adopt cargo-allow across repos](how-to/adopt-cargo-allow-across-repos.md) |
-| file adoption friction | use the adoption-friction issue template | [Cross-repo feedback loop](how-to/adopt-cargo-allow-across-repos.md#7-file-cargo-allow-issues-for-friction) and [issue template](../.github/ISSUE_TEMPLATE/cargo-allow-adoption-friction.yml) |
+| I want to… | Start with | Effect | Then read |
+| --- | --- | --- | --- |
+| Get one recommendation (source candidate) | `cargo-allow adopt` | Suggests one step without changing policy | [Getting started](getting-started.md#2a-get-one-current-adoption-recommendation-source-candidate) |
+| Audit source exceptions | `cargo-allow doctor` then `cargo-allow audit` | Reports setup and findings, even without a ledger | [Getting started](getting-started.md) |
+| Inspect one exception | `cargo-allow list` then `cargo-allow explain <id>` | Reads the existing policy | [Manage an exception](how-to/manage-an-exception.md), [Explain a finding](how-to/explain-why-a-finding.md) |
+| Start a policy | `cargo-allow init --dry-run` or `cargo-allow propose` | Previews a starter ledger or existing debt | [Choose a bootstrap path](#adopt-no-new-governance) |
+| Check changes or add CI | `cargo-allow check --mode no-new` | Checks against an existing policy without editing it | [Adopt no-new-debt](how-to/adopt-no-new-debt.md), [Run in CI](how-to/run-in-ci.md) |
+| Try the optional spec-system profile | `cargo-allow init --profile spec-system --dry-run` | Previews files before creation | [Adopt the spec-system profile](how-to/adopt-spec-system-profile.md) |
+
+For a wider rollout, [start with one repository](how-to/adopt-cargo-allow-across-repos.md).
+If you hit a problem, see the [feedback guide](how-to/adopt-cargo-allow-across-repos.md#7-file-cargo-allow-issues-for-friction)
+and [adoption issue template](../.github/ISSUE_TEMPLATE/cargo-allow-adoption-friction.yml).
 
 ## Audit Source Exceptions
 
@@ -91,7 +93,8 @@ cargo run -p cargo-allow -- why --kind panic --path src/lib.rs --line 42
 cargo run -p cargo-allow -- check --mode no-new
 ```
 
-`why --plan` is read-only. `add --from-plan --update` re-verifies the plan
+`why --plan` writes a plan file and leaves policy unchanged.
+`add --from-plan --update` re-verifies the plan
 against the live tree before one atomic write, and refuses if anything moved.
 The third command is a targeted recheck of that one finding; the fourth is the
 repository proof. A passing targeted recheck does not mean the repository
