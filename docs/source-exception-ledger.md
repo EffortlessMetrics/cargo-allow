@@ -858,6 +858,28 @@ working-tree path validation. This remains source-tree git-object reading only;
 cargo-allow does not execute repository code or ask Cargo to resolve project
 metadata.
 
+### Review a policy change with revision notes
+
+Use `--require-change-note` to check the exact allow IDs, change kinds and
+content fingerprints for changes that require review. An added entry has
+only an after fingerprint. A retained entry needs both fingerprints.
+
+```bash
+# While authoring, compare the working tree and its local notes to the base.
+cargo-allow diff --base origin/main --require-change-note
+
+# For a committed review, use the selected head's policy, sources and notes.
+cargo-allow diff --base origin/main --head HEAD --require-change-note
+```
+
+With `--head`, only regular `.toml` files directly inside the selected
+commit's `.allow/revisions` directory count. A local draft cannot satisfy a
+committed comparison. Commit the reviewed note and select that new commit
+to verify it. A custom `--revisions-dir` must point inside the selected
+repository and contain no `..` components. Without `--head`, the same
+option selects a local directory and uncommitted notes count. The list of
+changed Git paths still compares committed revisions.
+
 Saved `check` receipts may include a `source_inventory` object with the same
 kind and kind.family breakdown as JSON reports. This keeps the durable CI
 receipt useful for both gate status and source-exception inventory without

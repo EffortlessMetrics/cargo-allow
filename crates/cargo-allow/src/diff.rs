@@ -203,6 +203,7 @@ pub(crate) fn cmd_diff(args: &DiffArgs) -> CargoAllowResult<()> {
         check_change_notes(
             &root,
             &args.revisions_dir,
+            head_revision_scan.as_ref(),
             &base_cfg,
             &head_cfg_for_diff,
             &policy_changes,
@@ -1012,6 +1013,73 @@ struct MissingChangeNote {
     after_fingerprint: Option<String>,
 }
 
+/// Read only direct TOML children, from one source. Explicit comparisons
+/// use the scan's resolved commit even if a branch moves after the scan.
+fn visit_change_notes(
+    root: &Path,
+    revisions_dir: &Path,
+    head: Option<&allow_diff::RevisionScanResult>,
+    mut visit: impl FnMut(&Path, &str) -> CargoAllowResult<()>,
+) -> CargoAllowResult<()> {
+    use std::path::Component;
+
+    let is_note = |path: &Path| path.extension().is_some_and(|ext| ext == "toml");
+    if let Some(scan) = head {
+        // Lexical selection only. A directory present at the selected head
+        // need not exist (or even be a directory) in the caller's checkout.
+        let relative = revisions_dir.strip_prefix(root).unwrap_or(revisions_dir);
+        let mut directory = PathBuf::new();
+        for component in relative.components() {
+            match component {
+                Component::CurDir => {}
+                Component::Normal(name) => directory.push(name),
+                _ => {
+                    return Err(CargoAllowError::with_kind(
+                        CargoAllowErrorKind::Usage,
+                        "--revisions-dir with --head must be inside the repository and contain no parent components",
+                    )
+                    .with_next_step("use a repository-relative directory in the selected commit, such as .allow/revisions"));
+                }
+            }
+        }
+        return scan.visit_regular_files(
+            root,
+            |path| path.parent() == Some(directory.as_path()) && is_note(path),
+            visit,
+        );
+    }
+
+    let dir = root.join(revisions_dir);
+    if !dir.is_dir() {
+        return Ok(());
+    }
+    for entry in fs::read_dir(&dir).map_err(|error| {
+        CargoAllowError::with_kind(
+            CargoAllowErrorKind::Inventory,
+            format!("read revisions dir {}: {error}", dir.display()),
+        )
+    })? {
+        let path = entry
+            .map_err(|error| {
+                CargoAllowError::with_kind(
+                    CargoAllowErrorKind::Inventory,
+                    format!("read dir entry: {error}"),
+                )
+            })?
+            .path();
+        if is_note(&path) {
+            let text = read_text_file_capped(&path).map_err(|error| {
+                CargoAllowError::with_kind(
+                    CargoAllowErrorKind::Inventory,
+                    format!("read {}: {error}", path.display()),
+                )
+            })?;
+            visit(&path, &text)?;
+        }
+    }
+    Ok(())
+}
+
 /// Check whether every weakening policy edit (`severity == Fail` or `Review`)
 /// has a matching revision note in `revisions_dir`. Returns the list of missing
 /// notes (empty when all are covered or the flag is not set).
@@ -1027,83 +1095,15 @@ struct MissingChangeNote {
 /// Matching is structural on `(allow_id, change_kind, before_fingerprint,
 /// after_fingerprint)` for retained entries. A note covers a change if the
 /// change's identity and transition are both exact. Added entries have no
-/// before fingerprint and remain keyed by `(allow_id, change_kind)`.
+/// before fingerprint and still require the exact after fingerprint.
 fn check_change_notes(
     root: &std::path::Path,
     revisions_dir: &std::path::Path,
+    head: Option<&allow_diff::RevisionScanResult>,
     base_cfg: &AllowConfig,
     head_cfg: &AllowConfig,
     policy_changes: &[allow_diff::PolicyChange],
 ) -> CargoAllowResult<Vec<MissingChangeNote>> {
-    let dir = root.join(revisions_dir);
-    let mut covered: Vec<(String, String, Option<String>, Option<String>)> = Vec::new();
-    if dir.is_dir() {
-        for entry in fs::read_dir(&dir).map_err(|e| {
-            CargoAllowError::with_kind(
-                CargoAllowErrorKind::Inventory,
-                format!("read revisions dir {}: {e}", dir.display()),
-            )
-        })? {
-            let entry = entry.map_err(|e| {
-                CargoAllowError::with_kind(
-                    CargoAllowErrorKind::Inventory,
-                    format!("read dir entry: {e}"),
-                )
-            })?;
-            let path = entry.path();
-            if path.extension().and_then(|e| e.to_str()) != Some("toml") {
-                continue;
-            }
-            let text = read_text_file_capped(&path).map_err(|e| {
-                CargoAllowError::with_kind(
-                    CargoAllowErrorKind::Inventory,
-                    format!("read {}: {e}", path.display()),
-                )
-            })?;
-            let table: toml::Table = toml::from_str(&text).map_err(|error| {
-                CargoAllowError::with_kind(
-                    CargoAllowErrorKind::InvalidConfig,
-                    format!("parse revision note {}: {error}", path.display()),
-                )
-            })?;
-            if let Some(records) = table.get("records").and_then(|v| v.as_array()) {
-                for record in records {
-                    let allow_ids: Vec<String> = record
-                        .get("allow_ids")
-                        .and_then(|v| v.as_array())
-                        .into_iter()
-                        .flatten()
-                        .filter_map(|v| v.as_str().map(str::to_string))
-                        .collect();
-                    let change_kinds: Vec<String> = record
-                        .get("change_kinds")
-                        .and_then(|v| v.as_array())
-                        .into_iter()
-                        .flatten()
-                        .filter_map(|v| v.as_str().map(str::to_string))
-                        .collect();
-                    let before_fingerprint = record
-                        .get("before_fingerprint")
-                        .and_then(|v| v.as_str())
-                        .map(str::to_string);
-                    let after_fingerprint = record
-                        .get("after_fingerprint")
-                        .and_then(|v| v.as_str())
-                        .map(str::to_string);
-                    for aid in &allow_ids {
-                        for kind in &change_kinds {
-                            covered.push((
-                                aid.clone(),
-                                kind.clone(),
-                                before_fingerprint.clone(),
-                                after_fingerprint.clone(),
-                            ));
-                        }
-                    }
-                }
-            }
-        }
-    }
     let mut missing = Vec::new();
     for change in policy_changes {
         if !matches!(
@@ -1123,22 +1123,53 @@ fn check_change_notes(
             .iter()
             .find(|entry| entry.id == change.allow_id)
             .map(allow_core::allow_entry_content_fingerprint);
-        if !covered.iter().any(|(aid, kind, before, after)| {
-            aid == &change.allow_id
-                && kind == kind_str
-                && before == &before_fingerprint
-                && after == &after_fingerprint
-        }) {
-            missing.push(MissingChangeNote {
-                allow_id: change.allow_id.clone(),
-                change_kind: kind_str.to_string(),
-                severity: change.severity.as_str().to_string(),
-                before_fingerprint,
-                after_fingerprint,
-            });
-        }
+        missing.push(MissingChangeNote {
+            allow_id: change.allow_id.clone(),
+            change_kind: kind_str.to_string(),
+            severity: change.severity.as_str().to_string(),
+            before_fingerprint,
+            after_fingerprint,
+        });
     }
+    // Only retain outstanding obligations. Avoid expanding every note into
+    // a cross-product of IDs and kinds or retaining unrelated note content.
+    visit_change_notes(root, revisions_dir, head, |path, text| {
+        let table: toml::Table = toml::from_str(text).map_err(|error| {
+            let next = if head.is_some() {
+                "fix the revision note TOML, commit it and retry with that commit as --head"
+            } else {
+                "fix the revision note TOML and retry the comparison"
+            };
+            CargoAllowError::with_kind(
+                CargoAllowErrorKind::InvalidConfig,
+                format!("parse revision note {}: {error}", path.display()),
+            )
+            .with_next_step(next)
+        })?;
+        if let Some(records) = table.get("records").and_then(toml::Value::as_array) {
+            missing.retain(|note| !records.iter().any(|record| note_covers(record, note)));
+        }
+        Ok(())
+    })?;
     Ok(missing)
+}
+
+fn note_covers(record: &toml::Value, note: &MissingChangeNote) -> bool {
+    let contains = |field: &str, target: &str| {
+        record
+            .get(field)
+            .and_then(toml::Value::as_array)
+            .is_some_and(|items| items.iter().any(|item| item.as_str() == Some(target)))
+    };
+    let matches = |field: &str, expected: Option<&str>| match (record.get(field), expected) {
+        (None, None) => true,
+        (Some(actual), Some(expected)) => actual.as_str() == Some(expected),
+        _ => false,
+    };
+    contains("allow_ids", &note.allow_id)
+        && contains("change_kinds", &note.change_kind)
+        && matches("before_fingerprint", note.before_fingerprint.as_deref())
+        && matches("after_fingerprint", note.after_fingerprint.as_deref())
 }
 
 fn format_fingerprint_hint(before: Option<&str>, after: Option<&str>) -> String {

@@ -27,6 +27,83 @@ const AUDIT_ARGS: &[&str] = &["audit"];
 const CHECK_NO_NEW_ARGS: &[&str] = &["check", "--mode", "no-new"];
 const DIFF_ARGS: &[&str] = &["diff", "--base", "HEAD"];
 
+/// An explicit pair must give the same answer regardless of the caller's
+/// checkout, including a local note that would authorize the wrong pair.
+#[test]
+fn explicit_head_uses_only_its_own_revision_notes() -> Result<(), Box<dyn std::error::Error>> {
+    let root = create_policy_change_fixture("note-subject", "src/lib.rs");
+    let commit = |label: &str| -> Result<String, Box<dyn std::error::Error>> {
+        git(&root, &["add", "."]);
+        git(&root, &["commit", "--no-gpg-sign", "-m", label]);
+        let oid = Command::new("git")
+            .current_dir(&root)
+            .args(["rev-parse", "--verify", "HEAD"])
+            .output()?;
+        Ok(String::from_utf8(oid.stdout)?.trim().to_string())
+    };
+    let base_policy = policy_with_occurrence_limit(1);
+    let head_policy = policy_with_occurrence_limit(3);
+    let (before, after) = transition_fingerprints(&base_policy, &head_policy);
+    fs::write(root.join("policy/allow.toml"), base_policy)?;
+    let base = commit("base")?;
+    fs::write(root.join("policy/allow.toml"), head_policy)?;
+    let missing = commit("no note")?;
+    fs::create_dir_all(root.join(".allow/revisions"))?;
+    let note = root.join(".allow/revisions/transition.toml");
+    write_revision_note(&root, &before, &after);
+    let valid = commit("exact note")?;
+    fs::create_dir_all(root.join("custom notes"))?;
+    fs::rename(&note, root.join("custom notes/transition.toml"))?;
+    let custom = commit("custom note directory")?;
+    write_revision_note(&root, "sha256:v1:stale", &after);
+    let stale = commit("stale note")?;
+    fs::write(&note, "[[malformed")?;
+    let malformed = commit("invalid TOML")?;
+
+    let check = |head: &str, extra: &[&str]| {
+        cargo_allow_command()
+            .current_dir(&root)
+            .args(["diff", "--base", &base, "--head", head, "--kind", "panic"])
+            .args(["--format", "json", "--require-change-note"])
+            .args(extra)
+            .output()
+    };
+    // A clean caller with malformed TOML must not spoil the selected pair.
+    assert_status("selected valid note", &check(&valid, &[])?, true);
+    assert_status(
+        "custom directory from selected tree",
+        &check(&custom, &["--revisions-dir", "./custom notes"])?,
+        true,
+    );
+    // A locally valid note must not rescue a missing, stale or malformed one.
+    write_revision_note(&root, &before, &after);
+    for head in [&missing, &custom, &stale] {
+        let output = check(head, &[])?;
+        assert_status("missing selected note", &output, false);
+        assert_stderr_empty(
+            "missing selected note",
+            &output,
+            "JSON must keep stderr clean",
+        );
+        let report: Value = serde_json::from_slice(&output.stdout)?;
+        if report.get("failed") != Some(&Value::Bool(true)) {
+            return Err(format!("expected a failed diff for {head}: {report}").into());
+        }
+    }
+    let invalid = check(&malformed, &[])?;
+    assert_status("malformed selected note", &invalid, false);
+    if !String::from_utf8_lossy(&invalid.stderr).contains("parse revision note") {
+        return Err(format!("expected a note parse error: {invalid:?}").into());
+    }
+    let escaped = check(&valid, &["--revisions-dir", "../outside"])?;
+    assert_status("external explicit revision directory", &escaped, false);
+    if !String::from_utf8_lossy(&escaped.stderr).contains("--revisions-dir") {
+        return Err(format!("expected a directory selection error: {escaped:?}").into());
+    }
+    remove_temp_root(root);
+    Ok(())
+}
+
 #[test]
 fn policy_change_notes_pin_exact_transition_and_inverse_is_improvement() {
     let weakening_root = create_policy_change_fixture("policy-weakening", "src/lib.rs");

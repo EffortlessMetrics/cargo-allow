@@ -43,7 +43,9 @@ pub(crate) struct DiffArgs {
         allow_hyphen_values = true
     )]
     pub(super) base: Option<String>,
-    /// Optional head Git revision; defaults to committed HEAD and resolves first.
+    /// Compare the selected commit's sources, policy and revision notes.
+    /// Without --head, compare the working tree and local notes. The list
+    /// of changed Git paths still uses committed HEAD.
     #[arg(
         long,
         value_parser = parse_revision_arg,
@@ -55,10 +57,9 @@ pub(crate) struct DiffArgs {
     /// `review_required` lacks a matching note in --revisions-dir (#1475/#2075).
     #[arg(long)]
     pub(super) require_change_note: bool,
-    /// Directory containing revision-note TOML files. Defaults to
-    /// `.allow/revisions/`. Each file is an append-only note keyed on
-    /// `allow_id` + `change_kind` and, for retained entries, exact
-    /// before/after content fingerprints.
+    /// Directory of revision-note TOML files. With --head, use a directory
+    /// inside that commit, without parent components. Otherwise read local
+    /// files. Match each allow ID and change kind to its exact fingerprints.
     #[arg(long, default_value = ".allow/revisions")]
     pub(super) revisions_dir: PathBuf,
     /// Write a bounded starter revision-note template for missing weakening notes.
@@ -86,6 +87,26 @@ fn parse_revision_arg(value: &str) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn diff_help_describes_base_and_head_as_posture_revisions() -> Result<(), String> {
+        use clap::CommandFactory;
+        let mut cli = crate::cli::CargoAllowCli::command();
+        let diff = cli.find_subcommand_mut("diff").ok_or("missing diff")?;
+        for help in [diff.render_help(), diff.render_long_help()] {
+            let text = help.to_string();
+            for phrase in [
+                "Base Git revision; resolves to an exact commit before comparison",
+                "Without --head, compare the working tree and local notes",
+                "changed Git paths still uses committed HEAD",
+            ] {
+                if !text.contains(phrase) {
+                    return Err(format!("diff help lost {phrase:?}: {text}"));
+                }
+            }
+        }
+        Ok(())
+    }
 
     #[test]
     fn diff_args_accept_common_revision_forms() {
