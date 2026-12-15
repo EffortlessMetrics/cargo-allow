@@ -212,6 +212,7 @@ TEST_ONLY_SCRIPT_DECISIONS = frozenset(
         "scripts/test-generate-release-manifest.sh",
         "scripts/test-intent-candidate-smoke.sh",
         "scripts/test-package-candidate-smoke.sh",
+        "scripts/test-pre-push-meta-gate.py",
         "scripts/test-project-review-readiness.sh",
         "scripts/test-proof-direct-floors-protocol.sh",
         "scripts/test-proof-direct-floors.sh",

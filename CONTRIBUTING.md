@@ -45,6 +45,12 @@ cargo run -p cargo-allow -- audit --format human
 cargo run -p cargo-allow -- check --mode no-new
 ```
 
+Before pushing, run `bash scripts/pre-push-meta-gate.sh` or `just pre-push`
+with a warm Cargo cache. It stops at the first failing check, names the
+matching CI step and prints a command to reproduce the failure. See
+[Local pre-push checks](docs/ci.md#local-pre-push-checks) for setup,
+which files count and how to handle stale evidence.
+
 ## Changelog
 
 User-facing changes require a Changie fragment. The repository compatibility
