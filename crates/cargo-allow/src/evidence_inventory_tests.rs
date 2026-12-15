@@ -406,6 +406,30 @@ fn validate_evidence_references_for_source_tree_returns_err_for_missing_local_fi
 }
 
 #[test]
+fn invalid_evidence_paths_request_a_correction_without_suggesting_git_add() -> io::Result<()> {
+    let root = fixture_dir()?;
+    fs::create_dir_all(root.join("docs"))?;
+    for raw in ["doc:../outside.md", "doc:docs"] {
+        let mut cfg = AllowConfig::empty();
+        cfg.allow
+            .push(test_entry("allow-network", vec![raw], vec![]));
+        let result =
+            validate_evidence_references_for_source_tree(&root, &cfg, Some(&BTreeSet::new()));
+        let err = result
+            .err()
+            .ok_or_else(|| io::Error::other(format!("accepted {raw}")))?;
+        require_fixture(
+            err.to_string().contains(raw)
+                && err.next_step().is_some_and(|step| {
+                    step.contains("valid repository-relative file") && !step.contains("git add")
+                }),
+            "neither an escaping path nor a directory can be fixed by staging it",
+        )?;
+    }
+    fs::remove_dir_all(root)
+}
+
+#[test]
 fn validate_evidence_references_for_source_tree_returns_err_for_outside_inventory_evidence()
 -> io::Result<()> {
     let root = fixture_dir()?;

@@ -981,6 +981,16 @@ fn error_adapter_maps_typed_kind_without_parsing_message_text() -> Result<(), St
         summary.result_class == ResultClassV1::MalformedInput,
         "invalid policy should map to malformed input",
     )?;
+    // A policy error has no evaluated gate decision. Neither value of the
+    // enforcement flag should turn that error into a verdict on the source.
+    for failed in [false, true] {
+        let human = render_enforcing_check_summary_human(&summary, failed);
+        ensure(
+            human.starts_with("Outcome: malformed_input (")
+                && human == render_core_command_summary_human(&summary),
+            format!("enforcement hid the policy error: {human}"),
+        )?;
+    }
     ensure(
         summary.reason.code == "E0003_INVALID_POLICY",
         format!("typed code was not preserved: {}", summary.reason.code),
