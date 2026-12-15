@@ -50,9 +50,13 @@ cargo-allow check --mode no-new --format markdown \
   additional paths selected for that scan. When a hook uses a temporary Git
   index, both indexes protect their tracked files. Utilities such as
   `reference` protect tracked paths in the invoking checkout and the
-  destination checkout, including nested repositories.
-  Without Git, use a fresh path or
-  a directory excluded from filesystem inventory.
+  destination checkout, including nested repositories. A different
+  checkout uses its own index even when the caller sets `GIT_INDEX_FILE`.
+  Choose an output away from that file, its lock, and any separate Git
+  directory referenced by the checkout's `.git` file.
+  Without Git, use a fresh path or a directory excluded from filesystem
+  inventory for repository reports. Standalone exports such as
+  `capabilities --provider-contract` can refresh an existing file.
 - A successful run can replace a previous report or an unrelated untracked
   file at your chosen destination. Choose a new filename to retain old runs.
 - Read the process exit status first. If validation or saving fails, a

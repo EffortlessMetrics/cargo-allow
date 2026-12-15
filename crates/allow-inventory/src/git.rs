@@ -30,34 +30,127 @@ const REPOSITORY_OVERRIDES: &[&str] = &[
     "GIT_ALTERNATE_OBJECT_DIRECTORIES",
 ];
 
-/// Reserve the selected inventory and, when a caller selects an alternate
-/// index or repository, the checkout's own tracked files as well. This does
-/// not change which index the scanner or a pre-commit hook evaluates.
+/// A scanner can select a temporary index. An export into another
+/// checkout must consult only that checkout's own Git configuration.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum GitOutputScope {
+    Selected { include_untracked: bool },
+    Destination,
+}
+
+pub(super) fn checkout_git() -> Command {
+    let mut git = Command::new("git");
+    for key in REPOSITORY_OVERRIDES {
+        git.env_remove(key);
+    }
+    git
+}
+
+fn has_overrides() -> bool {
+    REPOSITORY_OVERRIDES
+        .iter()
+        .any(|key| std::env::var_os(key).is_some())
+}
+
+/// This does not change the scanner's or pre-commit hook's selected index.
 pub fn git_paths_for_output_guard(
     root: &Path,
-    include_untracked: bool,
+    scope: GitOutputScope,
 ) -> CargoAllowResult<Vec<PathBuf>> {
+    let GitOutputScope::Selected { include_untracked } = scope else {
+        return tracked_paths(root, true);
+    };
     let mut paths = if include_untracked {
         git_ls_files_include_untracked(root)?
     } else {
         git_ls_files(root)?
     };
-    if REPOSITORY_OVERRIDES
-        .iter()
-        .any(|name| std::env::var_os(name).is_some())
-    {
+    if has_overrides() {
         paths.extend(tracked_paths(root, true)?);
     }
     Ok(paths)
 }
 
-fn tracked_paths(root: &Path, checkout_index: bool) -> CargoAllowResult<Vec<PathBuf>> {
-    let mut git = Command::new("git");
-    if checkout_index {
-        for key in REPOSITORY_OVERRIDES {
-            git.env_remove(key);
+// One path per query: valid worktree and index names can contain newlines.
+// rev-parse can return a path relative to the directory selected by -C.
+fn metadata_path(root: &Path, mut git: Command, args: &[&str]) -> CargoAllowResult<PathBuf> {
+    let output = git
+        .arg("-C")
+        .arg(root)
+        .arg("rev-parse")
+        .args(args)
+        .output()
+        .map_err(|error| CargoAllowError::new(format!("git rev-parse: {error}")))?;
+    let bytes = output.stdout.strip_suffix(b"\n").unwrap_or(&output.stdout);
+    if !output.status.success() || bytes.is_empty() {
+        return Err(CargoAllowError::new(format!(
+            "cannot resolve Git metadata under {}",
+            root.display()
+        )));
+    }
+    #[cfg(unix)]
+    let path = bytes_to_path(bytes);
+    #[cfg(not(unix))]
+    let path = PathBuf::from(
+        std::str::from_utf8(bytes.strip_suffix(b"\r").unwrap_or(bytes))
+            .map_err(|_| CargoAllowError::new("Git returned a non-UTF-8 metadata path"))?,
+    );
+    Ok(root.join(path))
+}
+
+/// Reserve administrative paths outside literal .git components, including
+/// the lock next to an alternate index. Ordinary checkouts do not need any
+/// extra Git processes. No scan or project command is invoked.
+pub fn git_metadata_for_output_guard(
+    root: &Path,
+    scope: GitOutputScope,
+) -> CargoAllowResult<Vec<PathBuf>> {
+    let mut protected = Vec::new();
+    let marker = root
+        .ancestors()
+        .map(|p| p.join(".git"))
+        .find(|p| p.is_dir() || p.is_file());
+    let selected = matches!(scope, GitOutputScope::Selected { .. });
+    if selected {
+        // Reserve an explicit index even outside a worktree or before it
+        // exists. A relative override belongs to the Git invocation's -C.
+        if let Some(path) = std::env::var_os("GIT_INDEX_FILE").filter(|s| !s.is_empty()) {
+            let index = if marker.is_some() {
+                metadata_path(root, Command::new("git"), &["--git-path", "index"])?
+            } else {
+                root.join(path)
+            };
+            let mut lock = index.as_os_str().to_os_string();
+            lock.push(".lock");
+            protected.extend([index, PathBuf::from(lock)]);
+        }
+        for key in ["GIT_DIR", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY"] {
+            if let Some(path) = std::env::var_os(key).filter(|s| !s.is_empty()) {
+                protected.push(root.join(path));
+            }
+        }
+        if std::env::var_os("GIT_DIR").is_some() && marker.is_some() {
+            protected.push(metadata_path(root, Command::new("git"), &["--git-dir"])?);
+            protected.push(metadata_path(
+                root,
+                Command::new("git"),
+                &["--git-common-dir"],
+            )?);
         }
     }
+    if marker.is_some_and(|p| p.is_file() || p.is_symlink()) {
+        protected.push(metadata_path(root, checkout_git(), &["--git-dir"])?);
+        protected.push(metadata_path(root, checkout_git(), &["--git-common-dir"])?);
+    }
+    Ok(protected)
+}
+
+fn tracked_paths(root: &Path, checkout_index: bool) -> CargoAllowResult<Vec<PathBuf>> {
+    let mut git = if checkout_index {
+        checkout_git()
+    } else {
+        Command::new("git")
+    };
     let output = git
         .arg("-C")
         .arg(root)

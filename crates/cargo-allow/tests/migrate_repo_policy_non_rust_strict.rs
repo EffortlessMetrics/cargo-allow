@@ -9,7 +9,6 @@ mod writer_checks;
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 struct TempRoot(PathBuf);
 
@@ -30,19 +29,9 @@ impl Drop for TempRoot {
     }
 }
 
-fn isolated(program: &str) -> Command {
-    let mut cmd = Command::new(program);
-    for key in [
-        "GIT_DIR",
-        "GIT_COMMON_DIR",
-        "GIT_INDEX_FILE",
-        "GIT_WORK_TREE",
-        "CARGO_ALLOW_ROOT",
-    ] {
-        cmd.env_remove(key);
-    }
-    cmd
-}
+#[path = "support/isolated_command.rs"]
+mod isolated_command;
+use isolated_command::isolated;
 
 fn git_init(root: &Path) {
     let git_invocations: [&[&str]; 5] = [

@@ -218,6 +218,11 @@ impl BootstrapTarget {
                 "spec-system bootstrap target must resolve inside the source-tree root",
             ));
         }
+        crate::report_outputs::protect_git_metadata(
+            root,
+            held.normalized_absolute(),
+            "spec-system bootstrap target",
+        )?;
         let existed = path
             .try_exists()
             .map_err(|error| bootstrap_error(error.to_string()))?;

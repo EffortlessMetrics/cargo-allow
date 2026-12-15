@@ -304,7 +304,8 @@ pub(crate) fn run() -> CargoAllowResult<()> {
     {
         crate::report_outputs::configure(
             &matches,
-            cmd.get_arguments().any(|arg| arg.get_id() == "root"),
+            cmd.get_arguments().any(|arg| arg.get_id() == "root")
+                && !matches!(&command, CargoAllowCommand::Capabilities(args) if args.provider_contract),
         )?;
     }
     let mut error_summary = crate::core_command_router::ErrorSummaryDisposition::Required;

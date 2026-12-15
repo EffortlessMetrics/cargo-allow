@@ -18,8 +18,12 @@ use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
 
+#[path = "support/isolated_command.rs"]
+mod isolated_command;
+use isolated_command::isolated;
+
 fn cargo_allow_command() -> Command {
-    Command::new(env!("CARGO_BIN_EXE_cargo-allow"))
+    isolated(env!("CARGO_BIN_EXE_cargo-allow"))
 }
 
 fn temp_root(label: &str) -> PathBuf {
@@ -571,12 +575,9 @@ fn git_inputs_are_preserved_on_success_and_failure_paths() -> Result<(), Box<dyn
         &["add", "--", "src.rs", "missing.rs", "missing/lib.rs"],
     ] {
         writer_checks::require(
-            Command::new("git")
+            isolated("git")
                 .current_dir(&root)
                 .args(args)
-                .env_remove("GIT_DIR")
-                .env_remove("GIT_INDEX_FILE")
-                .env_remove("GIT_WORK_TREE")
                 .status()?
                 .success(),
             "could not prepare the Git fixture",
@@ -607,9 +608,6 @@ fn git_inputs_are_preserved_on_success_and_failure_paths() -> Result<(), Box<dyn
         let result = cargo_allow_command()
             .current_dir(&root)
             .args(&args)
-            .env_remove("GIT_DIR")
-            .env_remove("GIT_WORK_TREE")
-            .env_remove("GIT_INDEX_FILE")
             .output()?;
         writer_checks::equal(
             &result.status.code(),
@@ -639,10 +637,8 @@ fn git_inputs_are_preserved_on_success_and_failure_paths() -> Result<(), Box<dyn
     // in the alternate index must not expose either of them to a write.
     let index = root.join(".git/alternate-index");
     writer_checks::require(
-        Command::new("git")
+        isolated("git")
             .current_dir(&root)
-            .env_remove("GIT_DIR")
-            .env_remove("GIT_WORK_TREE")
             .env("GIT_INDEX_FILE", &index)
             .args(["add", "--", "local.rs"])
             .status()?
@@ -655,8 +651,6 @@ fn git_inputs_are_preserved_on_success_and_failure_paths() -> Result<(), Box<dyn
             let before = fs::read(&path)?;
             let result = cargo_allow_command()
                 .current_dir(&root)
-                .env_remove("GIT_DIR")
-                .env_remove("GIT_WORK_TREE")
                 .env("GIT_INDEX_FILE", &index)
                 .args(["check", flag, name])
                 .output()?;
@@ -672,6 +666,231 @@ fn git_inputs_are_preserved_on_success_and_failure_paths() -> Result<(), Box<dyn
     Ok(())
 }
 
+fn init_checkout(root: &std::path::Path, separate: bool) -> std::io::Result<()> {
+    fs::create_dir_all(root)?;
+    let mut init = isolated("git");
+    init.current_dir(root).args(["init", "-q"]);
+    if separate {
+        init.arg("--separate-git-dir=admin");
+    }
+    writer_checks::require(init.status()?.success(), "git init")?;
+    fs::write(root.join("tracked.rs"), "fn tracked() {}")?;
+    writer_checks::require(
+        isolated("git")
+            .current_dir(root)
+            .args(["add", "tracked.rs"])
+            .status()?
+            .success(),
+        "git add",
+    )
+}
+
+#[test]
+fn reports_and_error_receipts_leave_the_alternate_index_and_lock_intact() -> std::io::Result<()> {
+    let root = temp_root("alternate-index");
+    init_checkout(&root, false)?;
+    fs::create_dir(root.join("target"))?;
+    let index = root.join("target/review.index");
+    let lock = root.join("target/review.index.lock");
+    let bytes = fs::read(root.join(".git/index"))?;
+    fs::write(&index, &bytes)?;
+    for flag in ["--output", "--receipt", "--command-summary-output"] {
+        // A missing policy exercises the early error-receipt path as well.
+        let result = cargo_allow_command()
+            .current_dir(&root)
+            .env("GIT_INDEX_FILE", "target/review.index")
+            .args(["check", flag, "target/review.index"])
+            .output()?;
+        writer_checks::require(
+            result.status.code() == Some(2)
+                && String::from_utf8_lossy(&result.stderr).contains("Git metadata"),
+            format_args!("{flag}: {result:?}"),
+        )?;
+        writer_checks::equal(&fs::read(&index)?, &bytes, flag)?;
+    }
+    let export = |path: &std::path::Path| {
+        cargo_allow_command()
+            .current_dir(&root)
+            .env("GIT_INDEX_FILE", &index)
+            .args(["reference", "--output"])
+            .arg(path)
+            .output()
+    };
+    for path in [&index, &lock] {
+        let result = export(path)?;
+        writer_checks::require(
+            result.status.code() == Some(2)
+                && String::from_utf8_lossy(&result.stderr).contains("Git metadata"),
+            format_args!("{path:?}: {result:?}"),
+        )?;
+        writer_checks::equal(&fs::read(&index)?, &bytes, "alternate index")?;
+        writer_checks::require(!lock.try_exists()?, "created index lock")?;
+    }
+    let neighbor = index.with_extension("json");
+    let result = export(&neighbor)?;
+    writer_checks::require(
+        result.status.success() && neighbor.is_file(),
+        format_args!("neighbor: {result:?}"),
+    )?;
+    remove_temp_root(root);
+    Ok(())
+}
+
+#[test]
+fn separate_git_directory_is_reserved_for_reports_and_policies() -> std::io::Result<()> {
+    let root = temp_root("separate-git");
+    let checkout = root.join("checkout");
+    init_checkout(&checkout, true)?;
+    for name in ["index", "config", "HEAD"] {
+        let path = checkout.join("admin").join(name);
+        let before = fs::read(&path)?;
+        for dir in [&checkout, &root] {
+            let result = cargo_allow_command()
+                .current_dir(dir)
+                .args(["reference", "--output"])
+                .arg(&path)
+                .output()?;
+            writer_checks::require(
+                result.status.code() == Some(2)
+                    && String::from_utf8_lossy(&result.stderr).contains("Git metadata"),
+                format_args!("{dir:?} {name}: {result:?}"),
+            )?;
+            writer_checks::equal(&fs::read(&path)?, &before, name)?;
+        }
+        let result = cargo_allow_command()
+            .current_dir(&checkout)
+            .args(["init", "--force", "--config"])
+            .arg(&path)
+            .output()?;
+        writer_checks::require(
+            !result.status.success()
+                && String::from_utf8_lossy(&result.stderr).contains("Git metadata"),
+            format_args!("{name}: {result:?}"),
+        )?;
+        writer_checks::equal(&fs::read(&path)?, &before, name)?;
+    }
+    remove_temp_root(root);
+    Ok(())
+}
+
+#[test]
+fn foreign_checkout_uses_its_own_index_for_exports() -> std::io::Result<()> {
+    let root = temp_root("two-checkouts");
+    let caller = root.join("caller");
+    let foreign = root.join("foreign");
+    init_checkout(&caller, false)?;
+    init_checkout(&foreign, false)?;
+    // Only the destination tracks tracked.rs. Only the caller tracks report.json.
+    writer_checks::require(
+        isolated("git")
+            .current_dir(&caller)
+            .args(["rm", "--quiet", "--cached", "tracked.rs"])
+            .status()?
+            .success(),
+        "git rm --cached in caller",
+    )?;
+    fs::write(caller.join("report.json"), "caller file")?;
+    writer_checks::require(
+        isolated("git")
+            .current_dir(&caller)
+            .args(["add", "report.json"])
+            .status()?
+            .success(),
+        "git add caller report",
+    )?;
+    for (name, value) in [
+        ("GIT_DIR", caller.join(".git")),
+        ("GIT_INDEX_FILE", caller.join(".git/index")),
+    ] {
+        let export = |path: &std::path::Path| {
+            cargo_allow_command()
+                .current_dir(&caller)
+                .env(name, &value)
+                .args(["audit", "--format", "json", "--output"])
+                .arg(path)
+                .output()
+        };
+        let path = foreign.join("report.json");
+        let result = export(&path)?;
+        writer_checks::require(
+            result.status.success() && path.is_file(),
+            format_args!("{name}: {result:?}"),
+        )?;
+        fs::remove_file(path)?;
+        let tracked = foreign.join("tracked.rs");
+        let result = export(&tracked)?;
+        writer_checks::require(
+            result.status.code() == Some(2)
+                && String::from_utf8_lossy(&result.stderr).contains("Git inventory"),
+            format_args!("{name}: {result:?}"),
+        )?;
+        writer_checks::equal(&fs::read(&tracked)?, &b"fn tracked() {}", name)?;
+    }
+    remove_temp_root(root);
+    Ok(())
+}
+
+#[test]
+fn standalone_provider_contract_can_refresh_outside_git() -> std::io::Result<()> {
+    let root = temp_root("provider-export");
+    let path = root.join("contract.json");
+    fs::write(&path, "previous")?;
+    let result = cargo_allow_command()
+        .current_dir(&root)
+        .args([
+            "capabilities",
+            "--provider-contract",
+            "--format",
+            "json",
+            "--output",
+        ])
+        .arg(&path)
+        .output()?;
+    writer_checks::require(result.status.success(), format_args!("{result:?}"))?;
+    let contract: serde_json::Value = serde_json::from_slice(&fs::read(path)?)?;
+    writer_checks::equal(
+        &contract["provider_id"],
+        &"proof.cargo-allow.v1",
+        "provider refresh",
+    )?;
+    remove_temp_root(root);
+    Ok(())
+}
+
+#[test]
+fn first_proposal_cannot_use_the_future_backup_as_its_summary() -> std::io::Result<()> {
+    let root = temp_root("proposal-backup");
+    init_checkout(&root, false)?;
+    fs::write(root.join("candidate.toml"), "original")?;
+    let result = cargo_allow_command()
+        .current_dir(&root)
+        .args([
+            "propose",
+            "--write",
+            "candidate.toml",
+            "--force",
+            "--summary-output",
+            "candidate.toml.bak",
+        ])
+        .output()?;
+    writer_checks::require(
+        result.status.code() == Some(2)
+            && String::from_utf8_lossy(&result.stderr).contains("--summary-output"),
+        format_args!("{result:?}"),
+    )?;
+    writer_checks::equal(
+        &fs::read(root.join("candidate.toml"))?,
+        &b"original",
+        "original candidate",
+    )?;
+    writer_checks::require(
+        !root.join("candidate.toml.bak").try_exists()?,
+        "backup unexpectedly created",
+    )?;
+    remove_temp_root(root);
+    Ok(())
+}
+
 #[test]
 fn exports_reserve_the_destination_checkout_even_from_outside_git()
 -> Result<(), Box<dyn std::error::Error>> {
@@ -683,13 +902,7 @@ fn exports_reserve_the_destination_checkout_even_from_outside_git()
         write_minimal_policy(repo);
         fs::write(repo.join("source.rs"), "fn keep() {}")?;
         for args in [["init", "-q"].as_slice(), &["add", "--", "source.rs"]] {
-            let status = Command::new("git")
-                .env_remove("GIT_DIR")
-                .env_remove("GIT_WORK_TREE")
-                .env_remove("GIT_INDEX_FILE")
-                .current_dir(repo)
-                .args(args)
-                .status()?;
+            let status = isolated("git").current_dir(repo).args(args).status()?;
             writer_checks::require(status.success(), "could not prepare checkout")?;
         }
     }
@@ -704,9 +917,6 @@ fn exports_reserve_the_destination_checkout_even_from_outside_git()
             let old = fs::read(&path)?;
             let result = cargo_allow_command()
                 .current_dir(wd)
-                .env_remove("GIT_DIR")
-                .env_remove("GIT_WORK_TREE")
-                .env_remove("GIT_INDEX_FILE")
                 .args([command, "--output"])
                 .arg(&path)
                 .output()?;
@@ -880,16 +1090,8 @@ fn filesystem_and_caller_inputs_survive_reports_and_error_cleanup()
 fn untracked_federation_and_bootstrap_files_are_reserved() -> Result<(), Box<dyn std::error::Error>>
 {
     let root = temp_root("untracked-ledgers");
-    let mut git = Command::new("git");
+    let mut git = isolated("git");
     git.current_dir(&root).args(["init", "-q"]);
-    for key in [
-        "GIT_DIR",
-        "GIT_INDEX_FILE",
-        "GIT_WORK_TREE",
-        "GIT_COMMON_DIR",
-    ] {
-        git.env_remove(key);
-    }
     writer_checks::require(git.status()?.success(), "failed to prepare the test index")?;
     let init = cargo_allow_command()
         .current_dir(&root)
@@ -993,7 +1195,7 @@ fn reports_and_candidate_replacements_preserve_custom_recovery_files()
 -> Result<(), Box<dyn std::error::Error>> {
     let root = temp_root("custom-backup");
     writer_checks::require(
-        Command::new("git")
+        isolated("git")
             .current_dir(&root)
             .args(["init", "-q"])
             .status()?
@@ -1144,7 +1346,7 @@ fn executable_cannot_be_its_own_identity_report() -> Result<(), Box<dyn std::err
         &size,
         "copied executable length",
     )?;
-    let mut command = Command::new(&executable);
+    let mut command = isolated(&executable);
     command
         .current_dir(&root)
         .args(["tool", "identity", "--format", "json", "--output"])
@@ -1175,7 +1377,7 @@ fn executable_cannot_be_its_own_identity_report() -> Result<(), Box<dyn std::err
         "copied executable length",
     )?;
     writer_checks::require(
-        Command::new(&executable)
+        isolated(&executable)
             .current_dir(&root)
             .arg("--version")
             .output()?
@@ -1197,7 +1399,7 @@ fn aliased_candidates_and_discovered_ledgers_preserve_resolved_backups()
     fs::write(root.join("docs/test.md"), "fixture")?;
     for args in [vec!["init", "-q"], vec!["add", "--", "docs/test.md"]] {
         writer_checks::require(
-            Command::new("git")
+            isolated("git")
                 .current_dir(&root)
                 .args(args)
                 .status()?
@@ -1285,7 +1487,7 @@ fn policy_writes_require_usable_summary_paths_before_creating_backups()
     let source = ["pub fn f() { panic", "!(\"test\"); }\n"].concat();
     fs::write(root.join("src/lib.rs"), source)?;
     writer_checks::require(
-        Command::new("git")
+        isolated("git")
             .current_dir(&root)
             .args(["init", "-q"])
             .status()?
@@ -1293,7 +1495,7 @@ fn policy_writes_require_usable_summary_paths_before_creating_backups()
         "failed to initialize the Git fixture",
     )?;
     writer_checks::require(
-        Command::new("git")
+        isolated("git")
             .current_dir(&root)
             .args(["add", "src/lib.rs"])
             .status()?

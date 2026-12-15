@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
 use allow_core::{CargoAllowError, CargoAllowErrorKind, CargoAllowResult};
+use allow_inventory::GitOutputScope;
 use allow_report::{EvaluationArtifactSetV1, RendererFormatV1};
 use clap::ArgMatches;
 use effortless_repo_edit::{
@@ -207,14 +208,18 @@ pub(crate) fn configure(matches: &ArgMatches, has_root: bool) -> CargoAllowResul
     if repository_command || allow_inventory::git_worktree_metadata_present(&root) {
         let include_untracked =
             args.try_get_one::<bool>("include_untracked").ok().flatten() == Some(&true);
-        reject_inventory_inputs(&root, &outputs, include_untracked)?;
+        reject_inventory_inputs(
+            &root,
+            &outputs,
+            GitOutputScope::Selected { include_untracked },
+        )?;
         if distinct_caller
             && outputs.iter().any(|output| {
                 output.target.ownership() != MutationTargetOwnership::SourceTreeOwned
                     && output.target.normalized_absolute().starts_with(caller)
             })
         {
-            reject_inventory_inputs(caller, &outputs, false)?;
+            reject_inventory_inputs(caller, &outputs, GitOutputScope::Destination)?;
         }
     }
     protect_destination_checkouts(&root, &outputs)?;
@@ -241,7 +246,7 @@ fn protect_destination_checkouts(root: &Path, outputs: &[Destination]) -> CargoA
             continue;
         }
         if checked.insert(checkout) {
-            reject_inventory_inputs(checkout, outputs, false)?;
+            reject_inventory_inputs(checkout, outputs, GitOutputScope::Destination)?;
         }
         for input in policy_inputs(checkout) {
             reject_input_collision(checkout, dest.flag, path, &input)?;
@@ -253,7 +258,7 @@ fn protect_destination_checkouts(root: &Path, outputs: &[Destination]) -> CargoA
 fn reject_inventory_inputs(
     root: &Path,
     outputs: &[Destination],
-    include_untracked: bool,
+    scope: GitOutputScope,
 ) -> CargoAllowResult<()> {
     let canonical_root = root.canonicalize()?;
     // Canonical companion families and legacy adapters can read these
@@ -288,13 +293,12 @@ fn reject_inventory_inputs(
         }
         return Ok(());
     }
-    let files =
-        allow_inventory::git_paths_for_output_guard(root, include_untracked).map_err(|error| {
-            CargoAllowError::with_kind(
-                CargoAllowErrorKind::Inventory,
-                format!("cannot verify output against repository inputs: {error}"),
-            )
-        })?;
+    let files = allow_inventory::git_paths_for_output_guard(root, scope).map_err(|error| {
+        CargoAllowError::with_kind(
+            CargoAllowErrorKind::Inventory,
+            format!("cannot verify output against repository inputs: {error}"),
+        )
+    })?;
     for dest in outputs {
         if let Ok(relative) = dest
             .target
@@ -354,6 +358,40 @@ pub(crate) fn validate_destination_name(requested: &Path, flag: &str) -> CargoAl
         return Err(usage(format!(
             "{flag} may not replace the running executable"
         )));
+    }
+    Ok(())
+}
+
+/// Protect the selected repository and the actual destination checkout.
+/// A gitfile can redirect metadata to a directory with any name. Only
+/// the selected checkout inherits index and worktree overrides.
+pub(crate) fn protect_git_metadata(
+    root: &Path,
+    canonical: &Path,
+    flag: &str,
+) -> CargoAllowResult<()> {
+    let mut protected = allow_inventory::git_metadata_for_output_guard(
+        root,
+        GitOutputScope::Selected {
+            include_untracked: false,
+        },
+    )?;
+    if let Some(checkout) = canonical
+        .ancestors()
+        .skip(1)
+        .find(|p| p.join(".git").exists())
+        && !same_target(checkout, &best_effort_canonical(root))
+    {
+        protected.extend(allow_inventory::git_metadata_for_output_guard(
+            checkout,
+            GitOutputScope::Destination,
+        )?);
+    }
+    if protected
+        .iter()
+        .any(|p| overlaps(canonical, &best_effort_canonical(p)))
+    {
+        return Err(usage(format!("{flag} may not overwrite Git metadata")));
     }
     Ok(())
 }
@@ -605,6 +643,7 @@ impl Destination {
         if git_metadata_path(canonical) {
             return Err(usage(format!("{flag} may not overwrite Git metadata")));
         }
+        protect_git_metadata(root, canonical, flag)?;
         for input in inputs {
             reject_input_collision(root, flag, canonical, input)?;
         }
@@ -628,7 +667,13 @@ impl Destination {
         protected.extend(inputs.iter().map(|input| cwd.join(input)));
         check_parent_traversals(&cwd, path, "--receipt")?;
         let dest = Self::hold(root, "--receipt", cwd.join(path), true, &protected)?;
-        reject_inventory_inputs(root, std::slice::from_ref(&dest), false)?;
+        reject_inventory_inputs(
+            root,
+            std::slice::from_ref(&dest),
+            GitOutputScope::Selected {
+                include_untracked: false,
+            },
+        )?;
         protect_destination_checkouts(root, std::slice::from_ref(&dest))?;
         if matches!(
             *dest
@@ -986,9 +1031,11 @@ mod tests {
     -> Result<(), Box<dyn std::error::Error>> {
         let root = fixture("changed")?;
         let path = root.join("report");
-        fs::write(&path, "prior")?;
+        let report = "# cargo-allow check\n\n**Result:** passed (enforcing)\n\nFindings scanned: `0`\n\nInventory: `source_tree` / `source_syntax` via `git_tracked`\n";
+        let other = report.replace("passed", "failed");
+        fs::write(&path, report)?;
         let dest = Destination::hold(&root, "--output", path.clone(), true, &[])?;
-        fs::write(&path, "other")?;
+        fs::write(&path, &other)?;
         if dest
             .write("new", SingleTargetApplyMode::AtomicReplace)
             .is_ok()
@@ -996,16 +1043,21 @@ mod tests {
             return Err("replaced a changed destination".into());
         }
         dest.remove_stale();
-        if fs::read(&path)? != b"other" {
+        if fs::read(&path)? != other.as_bytes() {
             return Err("cleanup changed a concurrent writer's report".into());
         }
         let fresh = Destination::hold(&root, "--output", path.clone(), true, &[])?;
-        fresh.write("saved", SingleTargetApplyMode::AtomicReplace)?;
+        fresh.write(report, SingleTargetApplyMode::AtomicReplace)?;
         fs::rename(&path, root.join("moved"))?;
-        fs::write(&path, b"saved")?;
+        fs::write(&path, report)?;
         fresh.remove_stale();
-        if fs::read(&path)? != b"saved" {
+        if fs::read(&path)? != report.as_bytes() {
             return Err("cleanup removed a replacement with identical contents".into());
+        }
+        let unchanged = Destination::hold(&root, "--output", path.clone(), true, &[])?;
+        unchanged.remove_stale();
+        if path.try_exists()? {
+            return Err("cleanup failed to remove an unchanged check report".into());
         }
         fs::remove_dir_all(root)?;
         Ok(())

@@ -1,5 +1,4 @@
 use allow_core::{CargoAllowError, CargoAllowResult};
-use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -15,14 +14,11 @@ pub fn resolve_source_tree_root(
 
 pub fn discover_source_tree_root(start: impl AsRef<Path>) -> CargoAllowResult<PathBuf> {
     let start = canonical_start_dir(start.as_ref())?;
-    discover_source_tree_root_with_git_env(&start, &[])
+    discover_source_tree_root_with_git(&start, Command::new("git"))
 }
 
-fn discover_source_tree_root_with_git_env(
-    start: &Path,
-    extra_env: &[(OsString, OsString)],
-) -> CargoAllowResult<PathBuf> {
-    if let Some(root) = git_source_tree_root(start, extra_env)? {
+fn discover_source_tree_root_with_git(start: &Path, git: Command) -> CargoAllowResult<PathBuf> {
+    if let Some(root) = git_source_tree_root(start, git)? {
         return Ok(root);
     }
     discover_source_tree_root_by_marker(start)
@@ -41,19 +37,12 @@ fn discover_source_tree_root_by_marker(start: &Path) -> CargoAllowResult<PathBuf
     }
 }
 
-fn git_source_tree_root(
-    start: &Path,
-    extra_env: &[(OsString, OsString)],
-) -> CargoAllowResult<Option<PathBuf>> {
-    let mut command = Command::new("git");
+fn git_source_tree_root(start: &Path, mut command: Command) -> CargoAllowResult<Option<PathBuf>> {
     command
         .arg("-C")
         .arg(start)
         .arg("rev-parse")
         .arg("--show-toplevel");
-    for (key, value) in extra_env {
-        command.env(key, value);
-    }
     let Ok(output) = command.output() else {
         return Ok(None);
     };
@@ -116,6 +105,7 @@ mod tests {
     use std::fs;
 
     use super::*;
+    use crate::git::checkout_git;
 
     #[test]
     fn canonical_dir_accepts_existing_directory_and_rejects_files()
@@ -174,7 +164,7 @@ mod tests {
         let unrelated_start = root.join("runner").join("job");
         fs::create_dir_all(&work_tree)?;
         fs::create_dir_all(&unrelated_start)?;
-        let status = Command::new("git")
+        let status = checkout_git()
             .arg("-C")
             .arg(&root)
             .arg("init")
@@ -184,18 +174,10 @@ mod tests {
         if !status.success() {
             return Err(format!("git init --bare failed: {status}").into());
         }
-        let env = vec![
-            (
-                OsString::from("GIT_DIR"),
-                git_dir.as_os_str().to_os_string(),
-            ),
-            (
-                OsString::from("GIT_WORK_TREE"),
-                work_tree.as_os_str().to_os_string(),
-            ),
-        ];
-
-        let discovered = discover_source_tree_root_with_git_env(&unrelated_start, &env)?;
+        let mut git = checkout_git();
+        git.env("GIT_DIR", &git_dir)
+            .env("GIT_WORK_TREE", &work_tree);
+        let discovered = discover_source_tree_root_with_git(&unrelated_start, git)?;
 
         assert_eq!(discovered, work_tree.canonicalize()?);
         fs::remove_dir_all(root)?;
@@ -218,14 +200,11 @@ mod tests {
             b"repo\xff",
         ] {
             let actual = root.join(std::ffi::OsStr::from_bytes(name));
-            let status = Command::new("git")
-                .args(["init", "-q"])
-                .arg(&actual)
-                .status()?;
+            let status = checkout_git().args(["init", "-q"]).arg(&actual).status()?;
             if !status.success() {
                 return Err(format!("git init failed: {status}").into());
             }
-            if git_source_tree_root(&actual, &[])? != Some(actual.canonicalize()?) {
+            if git_source_tree_root(&actual, checkout_git())? != Some(actual.canonicalize()?) {
                 return Err(format!("git discovery changed root {actual:?}").into());
             }
         }

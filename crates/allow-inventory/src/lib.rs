@@ -30,8 +30,8 @@ pub use ci_cache_experiment::{
     untrusted_save_violations, validate_experiment, validate_run_record,
 };
 pub use git::{
-    git_ls_files, git_ls_files_include_untracked, git_paths_for_output_guard,
-    git_worktree_metadata_present,
+    GitOutputScope, git_ls_files, git_ls_files_include_untracked, git_metadata_for_output_guard,
+    git_paths_for_output_guard, git_worktree_metadata_present,
 };
 pub use options::{Inventory, InventoryCompleteness, InventoryOptions, InventorySource};
 pub use root::{discover_source_tree_root, resolve_source_tree_root};

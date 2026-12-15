@@ -26,6 +26,11 @@ pub(crate) fn policy_mutation_target(
         target.normalized_absolute(),
         "policy destination",
     )?;
+    crate::report_outputs::protect_git_metadata(
+        root,
+        target.normalized_absolute(),
+        "policy destination",
+    )?;
     Ok(target)
 }
 
