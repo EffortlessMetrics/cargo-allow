@@ -6,9 +6,9 @@
   "base_ref": "main",
   "base_sha": "b53faedb38682baca213eb8eb1f8e3af62cc1ae1",
   "head_ref": "docs/directed-review-3770",
-  "head_sha": "e1e8cdf93644f915c1b27f3eba8bfde4d79aeea8",
+  "head_sha": "4a669006c2ea1a6d62726c2da255b99d6694cade",
   "merge_base": "b53faedb38682baca213eb8eb1f8e3af62cc1ae1",
-  "reviewed_diff_digest": "sha256:v2:0f194a671b1046845d91bfbaa179267571d27b967b6104bd75c5981dd2cf9774",
+  "reviewed_diff_digest": "sha256:v2:4c1383d7f8dd49145ed345634546434a84595b215beb75958b371894b56d5eae",
   "review_protocol": "review-current-head-gen1",
   "actor_class": "same_maintainer",
   "reviewer_identity": "Codex, author-side directed review in the same active thread. Paused writing to inspect the current diff, consumers and counterexamples.",
@@ -16,13 +16,13 @@
   "claimed_verdict": "review_clean",
   "findings": [],
   "threads_inspected": [
-    "Inspected the 17-file effective change, live issue scope, parent commits, template, both skills and all routes to the shared question sequence. One author pauses editing for each question. Following a link cannot create reviewer independence.",
-    "Six routes resolve to the canonical procedure. Current contract tests passed. In disposable controls a missing destination and removal of the counterexample question each failed the test. Discovery through Gemini or Antigravity was not exercised.",
-    "Verified the disposition schema and pinned digest recipe against the readiness adapter. Live rules select the native squash queue and four admission checks. CI still responds to PRs, merge groups and main pushes. No settings, workflows, runtime, manifest or policy changes.",
-    "Validated the eight regenerated files from Actions run 49624740075 against its artifact SHA-256, starting commit c20309b1, derived source and tree identities and the local source digest. All 35 rows proven. Four live drift results current, no-new passed and no ledger movement.",
-    "No submitted reviews or inline threads. Two Conversation comments. CodeRabbit #issuecomment-7747217494 reports a usage limit and supplies no review. No separate reviewer requested. The initial missing-disposition failure requires this record and fresh checks.",
-    "GitGuardian #issuecomment-7747216512 names the historical namespace receipt imported by merge c20309b1. Blob 06ea39131ed3757c3895361779a6b1fa0272d95a is identical on main and head and absent from the effective diff. This PR introduces no such file or value. No alert dismissed or credentials inspected.",
-    "No blocking finding on this source. Recheck any new feedback, change of base or content. Inspect the disposition-only delta, required admission results, actual queue group and landing separately."
+    "Inspected the 18-file effective change and reviewed the repair since f840f17c. Six entry points lead to one question sequence. The author pauses editing and uses evidence from actual consumers. Following a skill link cannot establish independence.",
+    "Both tests now share SKILL_PATH and read(). The contract passes on LF and CRLF. In disposable controls it rejected a broken link in GEMINI.md, a missing question and swapped steps. All three repository skill tests and the agent context checks passed on the updated source. Discovery through Gemini and Antigravity remains unverified.",
+    "Cross-checked the PR template, typed disposition and digest adapter. Live rules select a protected squash queue with four admission contexts. Confirmed PR, merge group and main-push triggers. No settings, workflows, product runtime, manifest or policy changes.",
+    "Recomputed the artifact digest, selected Rust source and starting and derived identities for all eight files from run 49628893453 on source 94f8ce4b. All 35 rows proven, four live drift verdicts current and two drift tests passed. No-new passed. The only new file finding is this tracked disposition under the existing policy.",
+    "Inspected both submitted reviews including the reply, the only inline thread and both Conversation comments. Gemini #discussion_r4935520663 addressed in 94f8ce4b. Verified reply 4935782116 and resolution. CodeRabbit #issuecomment-7747217494 reports a review limit and supplies no review. No separate review requested.",
+    "GitGuardian #issuecomment-7747216512 names historical namespace evidence imported by merge c20309b1. Blob 06ea39131ed3757c3895361779a6b1fa0272d95a is identical on main and head and absent from the effective diff. This PR introduces no such value or file. No alert dismissed.",
+    "No blocking finding on this source. Inspect the disposition-only delta and any new feedback. Verify required results on the final head and queue composition separately, and read back the actual landing."
   ],
   "required_ci": {
     "owner": "Delivery lead checks required GitHub results on the exact admission head and the native merge group separately.",
@@ -30,5 +30,5 @@
   },
   "evidence_class": "current_observation",
   "scope_claim_boundary": "pull-request:4871",
-  "reviewed_at_utc": "2026-12-15T19:32:30Z"
+  "reviewed_at_utc": "2026-12-15T19:51:43Z"
 }
