@@ -2526,6 +2526,32 @@ def check_consumed_markdown() -> None:
     )
 
 
+def check_cli_guides() -> None:
+    """A guide edit must run the CLI test that follows the maturity table."""
+    route = load_router()
+    tiers = (ROOT / "docs/status/SUPPORT_TIERS.md").read_text(encoding="utf-8")
+    table = tiers.partition("## Command maturity")[2].split("\n## ", 1)[0]
+    guides = {
+        "docs/" + path
+        for path in re.findall(r"^\| `[^`]+` [^\n]*\]\(\.\./([^)]+\.md)\)", table, re.M)
+    }
+    already_covered = route.MACHINE_CONSUMED_MARKDOWN | route.HELPER_CONSUMED_MARKDOWN
+    extra = {
+        path for path in guides - already_covered
+        if not route.is_architecture_markdown(path)
+    }
+    for path in sorted(guides):
+        assert_plan(
+            f"CLI primary guide {path} runs the maturity check",
+            fixture("pull_request", None, f"M\t{path}\n"),
+            "source_bearing",
+            False,
+        )
+    problems = helper_reader_problems(set(route.CLI_GUIDE_MARKDOWN), extra)
+    if problems:
+        fail("CLI primary guides " + "; ".join(problems))
+
+
 def check_machine_docs() -> None:
     """Machine-read docs stay source. Markdown prose can still narrow."""
     route = load_router()
@@ -3012,6 +3038,7 @@ def main() -> None:
     check_skipped_lane_fixtures()
     check_machine_docs()
     check_consumed_markdown()
+    check_cli_guides()
     check_indirect_readers()
     check_helper_readers()
     check_comment_guard_fixture()
