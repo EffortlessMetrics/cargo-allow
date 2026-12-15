@@ -189,4 +189,6 @@ in-flight migration away from `CargoAllowError::new()`.
 behavior, report wording, or policy semantics. `docs/specs/` holds numbered
 normative specs, `docs/adr/` the architecture decisions, `docs/roadmap.md` the
 preferred PR-sized sequence, and `docs/architecture/` one page per crate.
-Reviews follow `.agents/skills/review-current-head/SKILL.md`.
+Use the [directed review](.agents/skills/review-current-head/SKILL.md#directed-review)
+questions in the same active thread. Pause editing during review, verify each
+answer and recheck affected questions after a repair.

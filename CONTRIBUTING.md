@@ -171,6 +171,12 @@ The source-exception posture guide in
 review input; it is not a substitute for correctness, architecture,
 integration, test-oracle, security, simplification, or release review.
 
+For [directed review](.agents/skills/review-current-head/SKILL.md#directed-review),
+stay in the same active thread. Pause editing, work through the questions
+one at a time, and follow the evidence into the relevant owners and tests.
+Record the reviewer's relationship to the change. An author can carry out
+this review without claiming independent approval.
+
 A substantive review must:
 
 - record the exact current head, base SHA/ref, and effective merge base;
@@ -197,8 +203,9 @@ substantive conversations are resolved with current-pair evidence, and all
 required checks are terminal and green or explicitly not applicable under
 repository policy. Pending, cancelled, stale, malformed, action-required, and
 silently skipped evidence are not green. Green CI alone is not merge readiness.
-Prefer a head-pinned merge and complete the post-merge main, issue, branch, and
-worktree reconciliation.
+Use the [native merge queue](docs/ci/merge-queue-cutover.md) with the reviewed
+head pinned. Check the actual merge group and reconcile the landing, main
+checks, issue, branch and worktree.
 
 ## Documentation
 
