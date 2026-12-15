@@ -4,7 +4,7 @@
   "repository": "EffortlessMetrics/cargo-allow",
   "pr_number": 4868,
   "base_ref": "main",
-  "base_sha": "ac2cf6951604b8b40a7d37b42bbc349bfa816028",
+  "base_sha": "9c2f7021a0516fb1c140be14cae672a133a5b84a",
   "head_ref": "fix/3735-release-v2-acceptance-map",
   "head_sha": "7c9c03a7d461c131f5498f3b82f7a0d75020f53b",
   "merge_base": "0afc13b63a5d199693162856d1335399f13b9fb4",
