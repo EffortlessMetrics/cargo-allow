@@ -123,7 +123,8 @@ cargo run -p cargo-allow -- capabilities --class not-included
 cargo run -p cargo-allow -- capabilities --root . --config policy/allow.toml --format json
 ```
 
-The first three run anywhere. The fourth reads the policy ledger at
+Run these `cargo run` examples from the cargo-allow source checkout. The first
+three need no policy. The fourth reads the policy ledger at
 `policy/allow.toml`, which §4's `init` creates — before that step it fails
 with `error[E0003_INVALID_POLICY]` (exit 1); the remedy is to continue with
 §4 and rerun it after adoption, not to repair a policy entry.
@@ -324,6 +325,12 @@ Prerequisite: `policy/allow.toml` must exist from step 4's `init` or
 ```bash
 cargo-allow check --mode no-new
 ```
+
+In the source candidate, read the first `Outcome:` line for the enforcing
+check's verdict. `Outcome: passed — advisory findings remain` means the
+gate passed and there is still work to review. Run `cargo-allow worklist`
+to see those items. If coverage is incomplete, read `Why:` and `Coverage:`
+before drawing conclusions about the rest of the repository.
 
 Passing baseline (after `propose --write` or an empty `init` ledger with no new
 debt) includes:

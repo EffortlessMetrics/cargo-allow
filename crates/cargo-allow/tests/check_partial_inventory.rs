@@ -83,6 +83,10 @@ glob = "policy/allow.toml"
         "a complete receipted fixture must pass: {}",
         String::from_utf8_lossy(&baseline.stderr)
     );
+    assert!(
+        String::from_utf8_lossy(&baseline.stdout).starts_with("Outcome: passed"),
+        "a complete receipted fixture must open with the gate verdict"
+    );
 
     // Delete a tracked source file: the git_tracked inventory can no longer
     // see it, so completeness drops to partial.
@@ -103,7 +107,7 @@ glob = "policy/allow.toml"
         "a partial-inventory no-new run must fail the gate: {stdout}"
     );
     assert!(
-        stdout.contains("partial"),
+        stdout.starts_with("Outcome: failed — incomplete coverage\n") && stdout.contains("partial"),
         "the run must disclose the partial inventory: {stdout}"
     );
 }

@@ -152,6 +152,12 @@ enforcement gate verdict (for example `Result: passed (enforcing)`) can never
 be mistaken for a second, contradictory statement of the summary's `result_class`
 (#4393): one screen carries the `result_class` word exactly once.
 
+On human stdout, an enforcing `check` leads with the gate verdict (#4477).
+For example, `Outcome: passed — advisory findings remain` accompanies a
+passing report whose summary still has `result_class: "findings"` and
+`posture: "advisory"`. Read the detailed report's `failed` field for the gate
+decision. Saved human reports (`--output`) keep the class-first opening.
+
 Consumers should rely on these properties:
 
 - `result_class` and `posture` are the load-bearing discriminators. Human text
