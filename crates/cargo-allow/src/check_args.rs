@@ -73,16 +73,17 @@ pub(crate) struct CheckArgs {
     /// Run with an invalid value to see the full list for your repository.
     #[arg(long = "deny", value_name = "STATUS")]
     pub(crate) deny: Vec<String>,
-    /// Evaluation phase for profile-specific checks.
+    /// Use --phase precommit --staged together to check the Git index.
     #[arg(long, value_enum)]
     pub(crate) phase: Option<CheckPhase>,
-    /// Evaluate the exact Git index candidate instead of the worktree.
+    /// Evaluate the exact Git index candidate. Requires --phase precommit.
     #[arg(long)]
     pub(crate) staged: bool,
-    /// Print only the canonical staged candidate identity.
+    /// Inspect the Git index identity without evaluating it. Omit --phase.
     #[arg(long)]
     pub(crate) staged_identity_only: bool,
-    /// Require this staged identity before evaluating or publishing a result.
+    /// Require this identity for --phase precommit --staged. Obtain it with
+    /// check --staged-identity-only --format json after reviewing the index.
     #[arg(long)]
     pub(crate) expect_staged_identity: Option<String>,
     /// Tool selection mode for self-hosted staged evaluation.

@@ -12,6 +12,25 @@ use allow_match::CheckMode;
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 #[test]
+fn staged_help_pairs_the_flags_and_shows_how_to_obtain_the_identity() -> TestResult {
+    for flag in ["-h", "--help"] {
+        let output = Command::new(env!("CARGO_BIN_EXE_cargo-allow"))
+            .args(["check", flag])
+            .output()?;
+        let help = String::from_utf8(output.stdout)?;
+        if !output.status.success()
+            || !help.contains("--phase precommit --staged")
+            || !help.contains("check --staged-identity-only --format json")
+        {
+            return Err(
+                format!("missing staged check instructions in check {flag}: {help}").into(),
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn no_new_help_documents_annotation_only_expiry() -> TestResult {
     // The mode table is the authority; assert its semantics directly so the
     // help-text assertions below cannot drift away from the behavior.

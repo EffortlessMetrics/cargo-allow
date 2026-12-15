@@ -355,6 +355,17 @@ A passing no-new check means no new unreceipted findings were found in scanned
 source-tree inventory. It does not mean the project is safe, buildable,
 type-checked, or free of all possible exceptions.
 
+### Check exactly what you staged
+
+The default check reads working-tree edits. In the source candidate, run
+`cargo-allow check --phase precommit --staged --mode no-new` to check
+the Git index, including the staged policy, without later unstaged edits.
+
+For a handoff, review `git diff --cached` and record the `staged_identity`
+from `cargo-allow check --staged-identity-only --format json`. Supply
+`--expect-staged-identity <reviewed-identity>` alongside both staged flags.
+If the identity changes, inspect the staged changes again before retrying.
+
 ## 6. Understand and repair
 
 When a check failure or audit finding needs a deliberate decision, follow the
