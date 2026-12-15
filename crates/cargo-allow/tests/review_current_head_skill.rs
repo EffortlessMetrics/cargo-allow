@@ -97,6 +97,7 @@ fn current_head_review_skill_contract_is_wired() -> Result<(), Box<dyn Error>> {
         "## Review readiness",
         "Final reviewed base and merge-base:",
         "Final reviewed head:",
+        "Directed review questions, decisive observations and remaining gaps:",
         "Final review source and independence posture:",
         "Required-check and unresolved-thread disposition:",
     ] {
@@ -122,6 +123,64 @@ fn current_head_review_skill_contract_is_wired() -> Result<(), Box<dyn Error>> {
         "PR posture guide",
     )?;
 
+    Ok(())
+}
+
+#[test]
+fn directed_review_routes_resolve_to_one_question_sequence() -> Result<(), Box<dyn Error>> {
+    let root = repository_root()?;
+    if !root.join(".git").exists() {
+        return Ok(());
+    }
+    let canonical = root.join(".agents/skills/review-current-head/SKILL.md");
+    let skill = fs::read_to_string(&canonical)?.replace("\r\n", "\n");
+    let (_, after_heading) = skill
+        .split_once("\n## Directed review\n")
+        .ok_or_else(|| io::Error::other("missing directed review section"))?;
+    let section = after_heading.split("\n## ").next().unwrap_or_default();
+    require_contains(section, "same active thread", "directed review")?;
+    require_contains(section, "one question at a time", "directed review")?;
+    for dimension in [
+        "Intent",
+        "Counterexample",
+        "Consumers",
+        "Risk",
+        "Scope",
+        "Decision",
+    ] {
+        let label = format!("**{dimension}.**");
+        require(
+            section
+                .split_once(&label)
+                .and_then(|(_, rest)| rest.split("**").next())
+                .is_some_and(|question| question.contains('?')),
+            &format!("missing directed question for {dimension}"),
+        )?;
+    }
+    for entry in [
+        "AGENTS.md",
+        "CLAUDE.md",
+        "GEMINI.md",
+        "CONTRIBUTING.md",
+        ".agents/skills/cargo-allow-0.2-campaign/SKILL.md",
+        "docs/source-of-truth/agent-operating-model.md",
+    ] {
+        let text = read(&root, entry)?;
+        let link = text
+            .split("](")
+            .skip(1)
+            .filter_map(|tail| tail.split_once(')').map(|(target, _)| target))
+            .find_map(|target| target.strip_suffix("#directed-review"))
+            .ok_or_else(|| io::Error::other(format!("missing directed review link in {entry}")))?;
+        let source = root.join(entry);
+        let parent = source
+            .parent()
+            .ok_or_else(|| io::Error::other("missing link parent"))?;
+        require(
+            parent.join(link).canonicalize()? == canonical.canonicalize()?,
+            &format!("{entry} points to a different review procedure"),
+        )?;
+    }
     Ok(())
 }
 
