@@ -1,0 +1,18 @@
+schema_version = 1
+
+# Revision note for #3734 namespace publication reconciliation.
+# Retires the legacy release-authorized namespace workflow and preserves the
+# retired #3729 marker as historical incident evidence only.
+
+[[records]]
+allow_ids = ["allow-0580"]
+change_kinds = ["classification_changed", "evidence_removed", "reason_changed"]
+before_fingerprint = "sha256:v1:a7e3d7bd7d7e4d502f66a2660a67495e717762bfaa9c8bfab0b2e8e99fe26676"
+after_fingerprint = "sha256:v1:b653de5456f368e8f7c397d8b9570dd39216b5d951bf571a75223b7130ccdb05"
+reason = "Retire the legacy #3729 release-authorization marker as authority while preserving its bytes as historical incident evidence; replace the old issue:3708 evidence with #3733/#3734 and the release README. No current workflow may consume this file as final stable authorization."
+
+[[records]]
+allow_ids = ["allow-3734-namespace-incident-evidence"]
+change_kinds = ["added_allow"]
+after_fingerprint = "sha256:v1:0408ee28080d2cc30de9ac07b09a25059b239c8ac0b389bbbc5b5c6ed9a42a80"
+reason = "Additive receipt for the checked namespace publication incident record retaining the eight byte-verified attempt receipts, candidate identity, and 2026-12-14 crates.io observation; it records historical evidence and grants no authorization."
