@@ -617,7 +617,7 @@ fn explain_entry_text_reports_evidence_reference_status() {
 }
 
 #[test]
-fn explain_entry_text_reports_local_evidence_outside_source_tree_inventory_as_missing() {
+fn explain_entry_text_distinguishes_existing_evidence_outside_the_inventory() {
     let root = migrate_fixture_dir();
     fs::create_dir_all(root.join("docs"))
         .unwrap_or_else(|err| std::panic::panic_any(format!("create docs dir: {err}")));
@@ -646,7 +646,11 @@ fn explain_entry_text_reports_local_evidence_outside_source_tree_inventory_as_mi
         allow_report::Style::PLAIN,
     );
 
-    assert!(text.contains("missing: doc:docs/untracked.md (status=local_file_missing"));
+    assert!(
+        text.contains(
+            "outside-inventory: doc:docs/untracked.md (status=local_file_not_inventoried"
+        )
+    );
     assert!(text.contains("not in the default source-tree inventory"));
     assert!(text.contains("action: commit the referenced evidence file"));
     assert!(text.contains("action: or rerun with --include-untracked"));

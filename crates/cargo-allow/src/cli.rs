@@ -61,7 +61,8 @@ pub(crate) struct CargoAllowCli {
     /// then CARGO_TERM_COLOR=never and finally terminal detection.
     #[arg(long, value_enum, default_value_t = ColorChoice::Auto, global = true)]
     pub(crate) color: ColorChoice,
-    /// Reduce report detail to results and counts.
+    /// Shorten human reports. Keep the summary, result and counts while
+    /// hiding the matched file list and advisory details.
     #[arg(short = 'q', long, global = true)]
     pub(crate) quiet: bool,
     /// Save a separate JSON command summary.
