@@ -672,6 +672,65 @@ fn git_inputs_are_preserved_on_success_and_failure_paths() -> Result<(), Box<dyn
     Ok(())
 }
 
+#[test]
+fn exports_reserve_the_destination_checkout_even_from_outside_git()
+-> Result<(), Box<dyn std::error::Error>> {
+    let root = temp_root("destination-checkout");
+    let caller = root.join("caller");
+    let nested = caller.join("nested");
+    let sibling = root.join("sibling");
+    for repo in [&caller, &nested, &sibling] {
+        write_minimal_policy(repo);
+        fs::write(repo.join("source.rs"), "fn keep() {}")?;
+        for args in [["init", "-q"].as_slice(), &["add", "--", "source.rs"]] {
+            let status = Command::new("git")
+                .env_remove("GIT_DIR")
+                .env_remove("GIT_WORK_TREE")
+                .env_remove("GIT_INDEX_FILE")
+                .current_dir(repo)
+                .args(args)
+                .status()?;
+            writer_checks::require(status.success(), "could not prepare checkout")?;
+        }
+    }
+    for (wd, dest, command) in [
+        (&root, &sibling, "reference"),
+        (&caller, &sibling, "audit"),
+        (&caller, &nested, "check"),
+        (&caller, &nested, "vocabulary"),
+    ] {
+        for name in ["source.rs", "policy/allow.toml"] {
+            let path = dest.join(name);
+            let old = fs::read(&path)?;
+            let result = cargo_allow_command()
+                .current_dir(wd)
+                .env_remove("GIT_DIR")
+                .env_remove("GIT_WORK_TREE")
+                .env_remove("GIT_INDEX_FILE")
+                .args([command, "--output"])
+                .arg(&path)
+                .output()?;
+            writer_checks::require(
+                !result.status.success(),
+                format_args!("{command} accepted {name}: {result:?}"),
+            )?;
+            writer_checks::equal(&fs::read(&path)?, &old, name)?;
+        }
+    }
+    let new_report = sibling.join("target/reference.md");
+    let result = cargo_allow_command()
+        .current_dir(&root)
+        .args(["reference", "--output"])
+        .arg(&new_report)
+        .output()?;
+    writer_checks::require(
+        result.status.success() && new_report.is_file(),
+        format_args!("fresh report failed: {result:?}"),
+    )?;
+    remove_temp_root(root);
+    Ok(())
+}
+
 #[cfg(any(windows, target_os = "macos"))]
 #[test]
 fn case_aliases_of_new_reports_are_refused_before_writes() -> Result<(), Box<dyn std::error::Error>>

@@ -217,9 +217,37 @@ pub(crate) fn configure(matches: &ArgMatches, has_root: bool) -> CargoAllowResul
             reject_inventory_inputs(caller, &outputs, false)?;
         }
     }
+    protect_destination_checkouts(&root, &outputs)?;
     OUTPUTS
         .set(outputs)
         .map_err(|_| artifact("report outputs already configured"))
+}
+
+// A nested checkout has its own index. A utility can also be run outside
+// Git with an absolute output in a different checkout. In both cases the
+// selected root's inventory says nothing about the destination's files.
+fn protect_destination_checkouts(root: &Path, outputs: &[Destination]) -> CargoAllowResult<()> {
+    let root = best_effort_canonical(root);
+    let mut checked = std::collections::BTreeSet::new();
+    for dest in outputs {
+        let path = dest.target.normalized_absolute();
+        let Some(checkout) = path.ancestors().skip(1).find(|dir| {
+            let marker = dir.join(".git");
+            marker.is_dir() || marker.is_file()
+        }) else {
+            continue;
+        };
+        if same_target(checkout, &root) {
+            continue;
+        }
+        if checked.insert(checkout) {
+            reject_inventory_inputs(checkout, outputs, false)?;
+        }
+        for input in policy_inputs(checkout) {
+            reject_input_collision(checkout, dest.flag, path, &input)?;
+        }
+    }
+    Ok(())
 }
 
 fn reject_inventory_inputs(
@@ -601,6 +629,7 @@ impl Destination {
         check_parent_traversals(&cwd, path, "--receipt")?;
         let dest = Self::hold(root, "--receipt", cwd.join(path), true, &protected)?;
         reject_inventory_inputs(root, std::slice::from_ref(&dest), false)?;
+        protect_destination_checkouts(root, std::slice::from_ref(&dest))?;
         if matches!(
             *dest
                 .state

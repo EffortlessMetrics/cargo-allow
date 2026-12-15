@@ -49,7 +49,8 @@ cargo-allow check --mode no-new --format markdown \
   A Git check protects tracked paths and, with `--include-untracked`, the
   additional paths selected for that scan. When a hook uses a temporary Git
   index, both indexes protect their tracked files. Utilities such as
-  `reference` also protect tracked paths in the invoking checkout.
+  `reference` protect tracked paths in the invoking checkout and the
+  destination checkout, including nested repositories.
   Without Git, use a fresh path or
   a directory excluded from filesystem inventory.
 - A successful run can replace a previous report or an unrelated untracked
