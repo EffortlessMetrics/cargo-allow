@@ -333,6 +333,24 @@ you can run them from another directory. They read the files as they
 exist when you run them. For a staged failure, review `git diff --cached`
 in the selected repository. A working-tree worklist can show different files.
 
+### Save the next step for CI
+
+For a working-tree check in the default human format, `--receipt <file>`
+without `--output` keeps stdout empty and sends a short status to stderr.
+Add `--command-summary-output <file>` to save the suggested action. Use
+separate, fresh paths for these files.
+
+```bash
+cargo-allow check --mode no-new --config review/team.toml \
+  --receipt target/cargo-allow/review.receipt.json \
+  --command-summary-output target/cargo-allow/review.summary.json
+```
+
+Use the process exit status for the gate. When the summary contains a
+command in `primary_action`, review its `program` and `args` together.
+Pass each argument separately so spaces in the repository and policy paths
+survive. To also stream the detailed report as JSON, add `--format json`.
+
 ## 5. Run the no-new check
 
 Prerequisite: `policy/allow.toml` must exist from step 4's `init` or
