@@ -472,7 +472,10 @@ fn propose_follow_up_checks_the_written_ledger_and_the_same_inventory() -> Resul
     git(&root, &["add", "--", config])?;
     let summary: Value = serde_json::from_slice(&fs::read(sidecar).map_err(|e| e.to_string())?)
         .map_err(|error| error.to_string())?;
-    let argv: Vec<String> = serde_json::from_value(summary["next_proof"]["args"].clone())
+    let args = summary
+        .pointer("/next_proof/args")
+        .ok_or("missing proposal check arguments")?;
+    let argv: Vec<String> = serde_json::from_value(args.clone())
         .map_err(|error| format!("missing proposal check: {error}"))?;
     let check = || {
         cargo_allow_command()

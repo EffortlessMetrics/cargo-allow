@@ -857,8 +857,14 @@ evidence = "test"
         let first = render_manpage(&reference);
         let second = render_manpage(&reference);
         assert_eq!(first, second);
-        assert!(first.starts_with(".TH CARGO-ALLOW 1 \""));
-        assert!(!first.starts_with(".TH CARGO-ALLOW 1 \"\""));
+        assert!(first.starts_with(".TH CARGO-ALLOW 1"));
+        let (date, _) = first
+            .strip_prefix(".TH CARGO-ALLOW 1 \"")
+            .and_then(|header| header.split_once('\"'))
+            .ok_or("missing manual revision")?;
+        if allow_core::SimpleDate::parse(date).is_none() {
+            return Err(format!("invalid manual revision date: {date}"));
+        }
         assert!(first.contains(".SH OPTIONS"));
         assert!(first.contains(".SH COMMANDS"));
         assert!(first.contains("cargo\\-allow check"));
