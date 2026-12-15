@@ -22,8 +22,9 @@ cargo-allow worklist --broken-evidence --format json
 cargo-allow worklist --allow-id allow-0042 --format json
 ```
 
-Page long queues so one agent session stays bounded: `--limit` caps the
-emitted slice and `--offset` skips ahead in the ranked queue.
+On the **source candidate**, use `--limit` to cap the number of items
+and `--offset` to skip ahead in the ranked queue. Published `0.1.11`
+has neither pagination flag.
 
 ```bash
 cargo-allow worklist --limit 10 --offset 20 --format json

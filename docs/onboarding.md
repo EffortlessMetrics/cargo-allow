@@ -73,32 +73,16 @@ Success looks like:
 
 ## Receipt One New Finding
 
-Once `check --mode no-new` is failing on a finding you have decided to accept,
-the supported route is plan-then-apply. Source candidate only (current
-`main`); these plan flags are not in the Published `0.1.11` surface.
+Use `cargo-allow why` to diagnose a new finding. If you decide to accept
+it, review the owner, reason and evidence. The **source candidate** adds
+[a plan and apply workflow](getting-started.md#receipt-one-finding-source-candidate-plan-then-apply).
+Track local evidence in Git before generating the plan.
 
-```bash
-cargo run -p cargo-allow -- why \
-  --kind panic --path src/lib.rs --line 42 \
-  --plan target/cargo-allow/add-plan.json
-
-cargo run -p cargo-allow -- add \
-  --from-plan target/cargo-allow/add-plan.json \
-  --update \
-  --owner core \
-  --reason "<why this exception is acceptable>" \
-  --evidence doc:docs/design.md
-
-cargo run -p cargo-allow -- why --kind panic --path src/lib.rs --line 42
-cargo run -p cargo-allow -- check --mode no-new
-```
-
-`why --plan` writes a plan file and leaves policy unchanged.
-`add --from-plan --update` re-verifies the plan
-against the live tree before one atomic write, and refuses if anything moved.
-The third command is a targeted recheck of that one finding; the fourth is the
-repository proof. A passing targeted recheck does not mean the repository
-check passes.
+1. `why --plan` writes a plan file and leaves policy unchanged.
+2. Review the file. `add --from-plan --update` checks the plan against the
+   live tree before one atomic write. A stale plan requires a fresh preview.
+3. Recheck the finding with `why`, then the repository with
+   `check --mode no-new`. The evidence file itself may need a ledger entry.
 
 Next:
 

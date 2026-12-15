@@ -282,7 +282,7 @@ debt. It is not generated debt and does not expire.
 
 ### `propose` — existing debt (preview, then write)
 
-To preview the proposed policy without writing a ledger, run
+Run `propose` on its own and omit `--write` to preview the proposed ledger.
 
 ```bash
 cargo-allow propose
@@ -364,12 +364,13 @@ issue-first lifecycle in [Manage an exception](how-to/manage-an-exception.md):
 
 | Intent | Command | Preview vs write |
 | --- | --- | --- |
-| create a strict starter policy | `init` | writes `policy/allow.toml` (use only when chosen in step 4) |
-| generate a reviewed baseline candidate | `propose` | omit `--write` to preview; `--write <path>` to persist |
-| receipt one deliberate finding | `why --plan` then `add --from-plan --update` | see the plan-then-apply route below; `--write <new-path>` emits a candidate policy file for inspection and is not the live-ledger apply path |
-| refresh drift for one selected ID | `refresh --allow-id <id>` | `--dry-run` preview; `--write` apply |
-| refresh every drifted entry in one pass | `refresh --all` | `--dry-run` preview; `--write` apply |
-| remove selected stale entries | `prune` | `--dry-run` preview; `--write` apply |
+| Create a starter policy | `init` | Preview with `--dry-run`. Plain `init` writes `policy/allow.toml`. Use `--strict` for strict defaults. |
+| Generate a baseline for review | `propose` | Preview by default. Save with `--write <path>`. |
+| Preview a manually selected entry | `add` | Save a separate policy with `--write <new-path>` or edit the ledger with `--update`. |
+| Receipt one new finding (source candidate) | `why --plan` then `add --from-plan --update` | Review the plan file before applying it. `--from-plan` requires `--update` and conflicts with `--write`. |
+| Refresh one location | `refresh --allow-id <id>` | Preview with `--dry-run`. Apply with `--write`. |
+| Refresh all drifted locations (source candidate) | `refresh --all` | Preview with `--dry-run`. Apply with `--write`. |
+| Remove stale entries | `prune --stale` | Preview with `--dry-run`. Apply with `--write`. |
 | repair the source instead of policy | edit code, then rerun `check` | no policy mutation |
 
 Published-channel diagnosis:
@@ -388,16 +389,24 @@ cargo-allow why --kind panic --path src/lib.rs --line 1
 
 ### Receipt one finding: source-candidate plan-then-apply
 
-Source candidate only (current `main`). The plan flags below are not part of
-the Published `0.1.11` surface; do not copy them into a Published install
-path.
+Use the **source candidate** binary in the repository you want to change.
+Published `0.1.11` lacks the plan flags. This example assumes an existing
+ledger and a new panic finding at `src/lib.rs:1`. Substitute the location
+reported by your check. Before planning, make sure `docs/design.md` exists,
+is tracked by Git and actually documents the exception, or choose relevant
+evidence for your finding.
 
 ```bash
-cargo run -p cargo-allow -- why \
+cargo-allow why \
   --kind panic --path src/lib.rs --line 1 \
   --plan target/cargo-allow/add-plan.json
+```
 
-cargo run -p cargo-allow -- add \
+Inspect the saved plan. To accept the finding, supply the real owner,
+reason and evidence and run
+
+```bash
+cargo-allow add \
   --from-plan target/cargo-allow/add-plan.json \
   --update \
   --owner core \
@@ -405,10 +414,14 @@ cargo run -p cargo-allow -- add \
   --evidence doc:docs/design.md \
   --summary-format json \
   --summary-output target/cargo-allow/add-application.json
+```
 
-cargo run -p cargo-allow -- why --kind panic --path src/lib.rs --line 1
+Recheck the individual finding and the whole repository.
 
-cargo run -p cargo-allow -- check --mode no-new \
+```bash
+cargo-allow why --kind panic --path src/lib.rs --line 1
+
+cargo-allow check --mode no-new \
   --format markdown \
   --receipt target/cargo-allow/check.receipt.json \
   --output target/cargo-allow/check.md
@@ -416,7 +429,7 @@ cargo run -p cargo-allow -- check --mode no-new \
 
 The boundary between those four commands is the point:
 
-- `why --plan` is read-only and `New`-only; it writes a plan, not policy.
+- `why --plan` is read-only and `New`-only for the ledger. It writes a plan file.
 - `add --from-plan --update` revalidates every plan binding against the live
   tree, then performs one atomic ledger write. If the tree moved since the
   plan was written it refuses and prints the exact regeneration command.
@@ -426,10 +439,10 @@ The boundary between those four commands is the point:
   `error[E0007_ARTIFACT]` (the file is missing, or present but untracked).
   If tracking the file stales the plan, `add` refuses and prints the exact
   regeneration command — run it, then apply the regenerated plan. The
-  evidence doc is itself a new source-tree finding: the final
+  evidence doc may itself be a new source-tree finding. If the final
   `check --mode no-new` reports `docs/design.md` as an unreceipted
-  `non_rust_file.documentation` finding. That is expected — receipt it (or
-  drop the evidence reference) in the same change.
+  `non_rust_file.documentation` finding, review and account for it in the
+  same change.
 - the third command is a **targeted recheck** proving that one finding now
   reports `status: matched`. It is not a repository proof.
 - the final `check --mode no-new` is the CI-grade repository proof.

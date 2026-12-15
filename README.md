@@ -277,33 +277,12 @@ without accepting existing debt. Use `init --strict` to set strict defaults.
 Generated baseline entries are intentionally uncomfortable. Review them, narrow
 them, add evidence, or remove them.
 
-To receipt one new finding after that, the supported route is plan-then-apply.
-Source candidate only (current `main`), not the Published `0.1.11` surface:
-
-```bash
-cargo run -p cargo-allow -- why \
-  --kind panic --path src/lib.rs --line 42 \
-  --plan target/cargo-allow/add-plan.json
-
-cargo run -p cargo-allow -- add \
-  --from-plan target/cargo-allow/add-plan.json \
-  --update \
-  --owner core --reason "<why this is acceptable>" \
-  --evidence doc:docs/design.md
-```
-
-`why --plan` is read-only; `add --from-plan --update` re-verifies the plan
-against the live tree before one atomic write and refuses a stale plan. Then
-recheck that finding with `why`, and prove the repository with
-`check --mode no-new`. See
-[Manage an exception](docs/how-to/manage-an-exception.md).
-
-Two prerequisites the `--evidence doc:docs/design.md` reference carries: the
-evidence file must exist **and** be git-tracked before `add --from-plan`
-runs (otherwise it refuses with `error[E0007_ARTIFACT]`; regenerate the plan
-with the printed `why --plan` command if tracking it stales the plan), and
-the evidence doc is itself a new finding that the follow-up
-`check --mode no-new` flags until it is receipted in the same change.
+For one new finding, follow [Manage an exception](docs/how-to/manage-an-exception.md).
+With the **source candidate**, [plan the change and review it before applying](docs/getting-started.md#receipt-one-finding-source-candidate-plan-then-apply).
+`why --plan` writes a plan file without changing policy. Track any local
+evidence in Git before planning. After review, `add --from-plan --update`
+rechecks the plan before writing the ledger. Repeat `why` for that finding
+and `check --mode no-new` for the repository.
 
 ## CI
 
