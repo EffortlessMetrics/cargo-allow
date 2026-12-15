@@ -2264,8 +2264,8 @@ fn adopt_projects_a_placeholder_next_step_as_a_decision() -> Result<(), String> 
 }
 
 /// #4393 gap 3: one human screen must never print two different words under
-/// the `Result:` label. The grammar block states the #3148 class word as
-/// `Outcome:`; the report tail keeps the single gate-verdict `Result:` line.
+/// the `Result:` label. The opening `Outcome:` includes the verdict for
+/// enforcing checks. The report tail keeps the single `Result:` line.
 #[test]
 fn one_human_screen_prints_the_result_word_once() -> Result<(), String> {
     let root = temp_root("summary-dual-result")?;
@@ -2297,7 +2297,7 @@ fn one_human_screen_prints_the_result_word_once() -> Result<(), String> {
         check
             .lines()
             .next()
-            .is_some_and(|line| line.starts_with("Outcome: findings (blocking)")),
+            .is_some_and(|line| line == "Outcome: failed — blocking findings"),
         format!("check summary must open with the Outcome class line: {check}"),
     )?;
     let check_result_lines = result_lines(&check);
@@ -2411,7 +2411,7 @@ fn summary_next_commands_carry_the_root_and_run_from_a_foreign_cwd() -> Result<(
         human
             .lines()
             .next()
-            .is_some_and(|line| line.starts_with("Outcome: findings (blocking)")),
+            .is_some_and(|line| line == "Outcome: failed — blocking findings"),
         format!("check must open with the blocking Outcome line: {human}"),
     )?;
     require(
