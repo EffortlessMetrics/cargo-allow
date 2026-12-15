@@ -80,6 +80,17 @@ fn packaged_help_preserves_the_first_step_and_write_boundary()
     if generated(&["allow", "--help"])? != help || generated(&["help"])? != help {
         return Err("Cargo-prefixed and standalone help disagree".into());
     }
+    for args in [
+        ["allow", "--"].as_slice(),
+        &["allow", "--quiet", "--"],
+        &["allow", "--version", "--"],
+        &["allow", "--help", "--"],
+    ] {
+        let (_, standalone) = args.split_first().ok_or("missing plugin prefix")?;
+        if generated(args)? != generated(standalone)? {
+            return Err(format!("Cargo prefix lost at option terminator: {args:?}").into());
+        }
+    }
     let check_help = generated(&["check", "--help"])?;
     for args in [
         ["allow", "help", "check"].as_slice(),

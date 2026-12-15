@@ -6,12 +6,6 @@ macro-expansion, or proof-level coverage.
 
 ## Reusable component contracts
 
-The [CLI reference](cargo-allow.cli-reference.v1.schema.json) describes
-`cargo-allow reference --format json`. The candidate's `command_groups` index
-lists public commands by purpose and maturity. Older v1 output can omit
-this index. Use the recursive `commands` tree for options and the separate
-`support` block for product channels.
-
 The [command-case evidence family](cargo-allow.command-case-evidence.v1.schema.json)
 contains the #3149 migration catalogue, caller-pinned expected context, retained
 first-family bundle, the #4724 read-only presentation invocations, and native
@@ -309,6 +303,12 @@ The current V2 shape is defined by
 | Tool identity | `cargo-allow.tool-identity.v1` | `cargo-allow tool identity --format json` |
 | [Provider descriptor](cargo-allow-provider-contract-v1.schema.json) | `proof.cargo-allow-provider-contract.v1` | `cargo-allow capabilities --provider-contract --format json` |
 | [Sensor capabilities](sensor-capabilities.schema.json) | `cargo-allow.sensor-capabilities.v1` | `cargo-allow capabilities --format json` |
+| [CLI reference](cargo-allow.cli-reference.v1.schema.json) | `cargo-allow.cli-reference.v1` | `cargo-allow reference --format json` |
+
+In the CLI reference, the candidate's `command_groups` index lists public
+commands by purpose and maturity. Older v1 output can omit this index. Use
+the recursive `commands` tree for options and the separate `support` block
+for product channels.
 
 The tool-identity contract carries `schema_id`/`schema_version` for
 self-description but is **not** a governed artifact: it omits

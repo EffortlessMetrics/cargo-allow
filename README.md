@@ -45,15 +45,16 @@ cargo-allow doctor
 cargo-allow audit
 ```
 
-**Source candidate**. Run `cargo-allow adopt` with the candidate binary for a
-read-only recommendation. This experimental command suggests one next step
-and describes what it would write. From the cargo-allow checkout, use
+With the **source candidate**, run `cargo-allow adopt` to get one next step. This
+experimental command has read-only access to policy and explains what the
+suggested step would write. The scan can cache results in `target/cargo-allow/`.
+From the cargo-allow checkout, use
 
 ```bash
 cargo run -p cargo-allow -- adopt --root /path/to/your/repo
 ```
 
-**Before writing policy**, review the findings. Preview an empty ledger with
+**Before writing policy**, review the findings. Preview a starter ledger with
 `cargo-allow init --dry-run` or preview existing debt with `cargo-allow propose`.
 Choose [one bootstrap path](docs/getting-started.md#4-choose-one-bootstrap-path).
 Once a policy is in place, run `cargo-allow check --mode no-new` and use
@@ -109,8 +110,8 @@ cargo-allow worklist --format json    # actionable work items
 cargo-allow worklist --limit 10 --offset 20 --format json  # page a long queue
 ```
 
-The source-candidate-only `adopt` command projects one current next step; it
-is not part of the published `0.1.11` command surface yet.
+The source candidate and the `0.2.0-rc.1` prerelease include `adopt`.
+Published `0.1.11` starts with `doctor` and `audit`.
 
 Lifecycle commands for policy maintenance. The `cadence` lifecycle review
 queue is also source-candidate-only; it is not part of the published `0.1.11`
@@ -207,16 +208,16 @@ Most users start from the surface they already own.
 | CI owner | Add `cargo-allow check --mode no-new` and upload the receipt. | [CI guide](docs/how-to/run-in-ci.md) |
 | Reviewer | Run `cargo-allow diff --base origin/main`. | [PR posture](docs/pr-posture.md) |
 | Auditor | Run `cargo-allow list`, `cargo-allow explain <id>`, and `cargo-allow why --kind <kind> --path <path> --line <line>` on Published `0.1.11`. | [Explain an allow](docs/how-to/explain-an-allow.md), [Explain why a finding](docs/how-to/explain-why-a-finding.md) |
-| Migrator | Run `cargo-allow migrate --repo-policy <dir>`. | [Migration](docs/how-to/migrate-from-xtask.md) |
+| Migrator | Save a draft with `migrate --from <old-file> --out <new-file>`. | [Migration](docs/how-to/migrate-from-xtask.md) |
 | Agent operator | Run `cargo-allow worklist --format json`. | [Agent worklists](docs/how-to/feed-agent-worklists.md) |
-| Shell user | Generate completions from the installed binary. | [Install shell completions](docs/how-to/install-shell-completions.md) |
+| Shell user | Generate experimental completions with the source candidate. | [Install shell completions](docs/how-to/install-shell-completions.md) |
 
 ## First Run
 
-Building or installing cargo-allow itself requires Rust 1.95 or newer and a
-C toolchain (GCC/Clang on Unix-like systems or MSVC on Windows). The
-tree-sitter parser dependency compiles native code. This is a prerequisite for
-the cargo-allow binary, not for the repository that cargo-allow scans.
+Building cargo-allow requires Rust 1.85+ for published `0.1.11` or Rust 1.95+
+for the source candidate. Both require a C toolchain (GCC/Clang on Unix-like
+systems or MSVC on Windows) for the tree-sitter parser. You can scan a
+repository without building it.
 
 Install:
 
@@ -247,22 +248,24 @@ cargo-allow audit
 
 Choose **one** bootstrap path:
 
-Start strict, for a small repo:
+For a clean tree, preview the starter policy with `cargo-allow init --dry-run`.
+To create it, run
 
 ```bash
 cargo-allow init --root .
 ```
 
-For an existing repo with retained findings, adopt no-new-debt instead:
+For an existing repo with retained findings, inspect `cargo-allow propose`.
+If the baseline looks right and you have no ledger yet, run
 
 ```bash
 cargo-allow propose --write policy/allow.toml
 cargo-allow check --mode no-new
 ```
 
-These are alternative starting points. `init` creates a strict starter
-ledger; `propose --write` generates a reviewed baseline candidate for an
-existing tree and writes to the same default policy path.
+Both examples write to the same policy path. `init` creates a starter ledger
+without accepting existing debt. Use `init --strict` to set strict defaults.
+`propose --write` saves the generated baseline for review.
 
 Generated baseline entries are intentionally uncomfortable. Review them, narrow
 them, add evidence, or remove them.

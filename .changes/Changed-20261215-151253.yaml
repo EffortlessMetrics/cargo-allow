@@ -1,3 +1,3 @@
 kind: Changed
-body: Start with a read-only adoption recommendation in root help. See which commands write policy by default, browse the grouped reference and find experimental tools without seeing internal commands in completions.
+body: Find a first step in root help, see which commands write policy by default and browse the grouped reference. Cargo-prefixed help handles global option values, and completions hide development commands.
 time: 2026-12-15T15:12:53.00359175-05:00

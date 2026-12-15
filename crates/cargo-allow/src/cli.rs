@@ -87,7 +87,7 @@ pub(crate) enum ColorChoice {
 pub(crate) enum CargoAllowCommand {
     /// Create policy/allow.toml by default. Preview with --dry-run.
     Init(init::InitArgs),
-    /// Recommend one bounded, read-only adoption step.
+    /// Recommend one next step without changing policy. Scans may cache results.
     Adopt(adoption::AdoptionArgs),
     /// Inventory exceptions and policy health.
     Audit(audit::ReportArgs),
@@ -532,7 +532,9 @@ where
             Some("--color" | "--command-summary-output") => {
                 tokens.next();
             }
-            Some("--") => return None,
+            // A terminator ends option parsing. Keep any prefix we already
+            // saw, but never look for a shim among the remaining operands.
+            Some("--") => return shim,
             Some("allow") if shim.is_none() && tokens.len() > 0 => shim = Some(index),
             // Clap generates "help" when it builds the command. Its derive
             // already knows every declared subcommand, including hidden ones.

@@ -25,14 +25,16 @@ fn root_help_product_boundary() -> TestResult {
         for text in [
             "without building or running your project",
             "cargo-allow adopt",
-            "read-only",
+            "read-only access to policy",
+            "cache results",
             "init --dry-run",
-            "migrate --output",
+            "migrate --from <old> --output <new>",
             "--write",
             "--update",
             "check --mode no-new",
             "hooks apply",
             "hooks remove",
+            "--accept",
             "cargo-allow <COMMAND> --help",
             "cargo-allow reference",
         ] {

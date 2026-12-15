@@ -9,6 +9,7 @@ use std::collections::BTreeSet;
 const REGISTRY: &str =
     include_str!("../../../docs/dogfood/fixtures/getting-started/published-command-registry.toml");
 const README: &str = include_str!("../../../README.md");
+const PACKAGE_README: &str = include_str!("../README.md");
 const GETTING_STARTED: &str = include_str!("../../../docs/getting-started.md");
 const ONBOARDING: &str = include_str!("../../../docs/onboarding.md");
 
@@ -103,6 +104,16 @@ fn parse_registry(body: &str) -> PublishedRegistry {
         candidate_only_subcommands: parse_string_list(body, "candidate_only_subcommands"),
         first_run_flags: parse_string_list(body, "first_run_flags"),
     }
+}
+
+/// Keep the 0.1.11 fixture frozen. The current candidate additionally teaches
+/// its generated guide, exercised by the binary tests in completions_output.
+fn first_run_registry() -> PublishedRegistry {
+    let mut registry = parse_registry(REGISTRY);
+    registry
+        .candidate_only_subcommands
+        .insert("reference".to_string());
+    registry
 }
 
 fn normalize_lf(text: &str) -> String {
@@ -374,9 +385,10 @@ fn published_registry_fixture_is_internally_consistent() {
 
 #[test]
 fn published_quick_start_docs_respect_command_registry() {
-    let registry = parse_registry(REGISTRY);
-    let surfaces: [(&'static str, &str); 3] = [
+    let registry = first_run_registry();
+    let surfaces = [
         ("README.md", README),
+        ("crates/cargo-allow/README.md", PACKAGE_README),
         ("docs/getting-started.md", GETTING_STARTED),
         ("docs/onboarding.md", ONBOARDING),
     ];
@@ -427,6 +439,28 @@ fn published_quick_start_docs_respect_command_registry() {
     };
     assert_eq!(result.schema_id, registry.schema_id);
     assert_eq!(result.published_version, "0.1.11");
+}
+
+#[test]
+fn candidate_commands_require_a_channel_label() -> Result<(), String> {
+    let registry = first_run_registry();
+    if !registry
+        .candidate_only_subcommands
+        .is_disjoint(&registry.subcommands)
+    {
+        return Err("a candidate-only guide is now published, review its channel label".into());
+    }
+    for name in &registry.candidate_only_subcommands {
+        let example = format!("\n\n```bash\ncargo-allow {name}\n```\n");
+        for (section, accepted) in [("## Published", false), ("## Source candidate", true)] {
+            let taught = extract_taught_commands("channel.md", &format!("{section}{example}"));
+            if taught.len() != 1 || evaluate_published_path(&registry, &taught).is_ok() != accepted
+            {
+                return Err(format!("wrong channel for {section}{example}"));
+            }
+        }
+    }
+    Ok(())
 }
 
 #[test]

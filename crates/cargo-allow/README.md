@@ -11,11 +11,12 @@ Source-tree exception ledger and policy scanner for Rust repositories.
 With published `0.1.11`, run `cargo-allow doctor` and `cargo-allow audit` in
 the repository to inspect its setup and findings without changing policy.
 
-With the **source candidate**, try `cargo-allow adopt` for one experimental,
-read-only recommendation. `cargo-allow --help` groups commands by task and
+With the **source candidate**, try the experimental `cargo-allow adopt` to
+get one next step. Policy access is read-only. The scanner may cache results
+under `target/cargo-allow/`. `cargo-allow --help` groups commands by task and
 `cargo-allow reference` shows the options and maturity of this binary's commands.
 
-Preview an empty ledger with `cargo-allow init --dry-run` or review existing
+Preview a starter ledger with `cargo-allow init --dry-run` or review existing
 debt with `cargo-allow propose`. Plain `init` and `migrate` write policy by
 default. After choosing [one bootstrap path](https://github.com/EffortlessMetrics/cargo-allow/blob/main/docs/getting-started.md#4-choose-one-bootstrap-path),
 run `cargo-allow check --mode no-new`. If it fails, use `cargo-allow worklist`

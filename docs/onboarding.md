@@ -7,8 +7,9 @@ checks syntax-visible findings against `policy/allow.toml`, and emits reports,
 receipts, diffs, explanations, and worklists.
 
 On published `0.1.11`, start with `cargo-allow doctor` and `cargo-allow audit`.
-With the **source candidate**, `cargo-allow adopt` gives you one read-only
-recommendation. Use `cargo-allow --help` for the task groups and
+With the **source candidate**, `cargo-allow adopt` recommends one next step.
+Policy access is read-only. The scan can cache results in `target/cargo-allow/`.
+Use `cargo-allow --help` for the task groups and
 `cargo-allow reference` for command details and experimental features.
 
 ## Choose Your Path
@@ -52,7 +53,7 @@ of exceptions outside the scanned source-tree/source-syntax surface.
 ## Adopt No-New Governance
 
 With no ledger yet, choose [one bootstrap path](getting-started.md#4-choose-one-bootstrap-path).
-Preview an empty ledger with `cargo-allow init --dry-run`. Plain `init` writes
+Preview a starter ledger with `cargo-allow init --dry-run`. Plain `init` writes
 that ledger and leaves existing findings for review. To start with a baseline
 instead, preview it with `cargo-allow propose`. Review the proposed debt before
 saving it and running the gate.

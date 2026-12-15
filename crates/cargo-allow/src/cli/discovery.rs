@@ -31,7 +31,7 @@ use Maturity::{Experimental, Stabilizing};
 
 pub(crate) const GROUPS: &[CommandGroup] = &[
     CommandGroup {
-        purpose: "Start (read-only)",
+        purpose: "Start here",
         commands: &["adopt"],
         maturity: Experimental,
     },
@@ -82,7 +82,8 @@ pub(super) fn root_help_template() -> String {
         "{about}\n\
          Scans source syntax without building or running your project.\n\n\
          {usage-heading} {usage}\n\n\
-         Run `cargo-allow adopt` for one read-only recommendation.\n\n",
+         Get one next step with `cargo-allow adopt` (read-only access to policy).\n\
+         Scans may cache results under target/cargo-allow/.\n\n",
     );
     for group in GROUPS {
         let note = match group.maturity {
@@ -96,9 +97,9 @@ pub(super) fn root_help_template() -> String {
         ));
     }
     help.push_str(
-        "\nTry `init --dry-run` first. Use `migrate --output <new-file>` for a draft.\n\
+        "\nTry `init --dry-run`. Save a draft with `migrate --from <old> --output <new>`.\n\
          Review before `--write` or `--update`. Recheck with `check --mode no-new`.\n\
-         `hooks apply` and `hooks remove` change local Git hooks.\n\n\
+         `hooks apply` and `hooks remove` change local Git hooks with `--accept`.\n\n\
          See `cargo-allow <COMMAND> --help` or browse `cargo-allow reference`.\n\n\
          Options:\n{options}",
     );

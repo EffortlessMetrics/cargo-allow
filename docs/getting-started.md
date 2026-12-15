@@ -62,8 +62,9 @@ cargo run -p cargo-allow -- doctor
 ### 2a. Get one current adoption recommendation (source candidate)
 
 With the source-candidate binary, run `cargo-allow adopt` in the target
-repository for one read-only recommendation. This experimental command
-does not execute the suggested step. Use `cargo-allow --help` to find the
+repository for one recommendation. This experimental command has read-only
+access to policy and never executes the suggested step. Scans may cache
+results under `target/cargo-allow/`. Use `cargo-allow --help` to find the
 commands that preview or write policy and `cargo-allow reference` to see
 the full command groups and options.
 
@@ -81,8 +82,8 @@ plan body, which carries `Repository state:` (the disposition of the scanned
 tree), exactly one `Recommended next step:`, a copyable `Run:` command, an
 explicit `Writes:` line for the plan's own target, and a rollback statement.
 The JSON artifact is `cargo-allow.core-adoption-plan.v1`; it is derived from
-the same plan and is portable across checkout paths. Published `0.1.11` does
-not expose `adopt` yet, so keep this command on the Source-candidate path.
+the same plan and is portable across checkout paths. The `0.2.0-rc.1`
+prerelease also has `adopt`. With published `0.1.11`, skip to `doctor`.
 
 The `0.2.0-rc.1` prerelease is published on crates.io; you can install it
 directly. Do not copy unreleased source-candidate crate versions into install
@@ -129,10 +130,11 @@ cargo run -p cargo-allow -- capabilities --root . --config policy/allow.toml --f
 ```
 
 Run these Cargo commands from the cargo-allow source checkout. The first
-three examples need no policy ledger. The fourth reads the ledger at
-`policy/allow.toml`, which §4's `init` creates — before that step it fails
-with `error[E0003_INVALID_POLICY]` (exit 1); the remedy is to continue with
-§4 and rerun it after adoption, not to repair a policy entry.
+three examples need no policy ledger. The fourth reads this checkout's
+`policy/allow.toml`. To inspect another repository, replace `--root .` with
+`--root /path/to/your/repo`. If that repository has no ledger, the fourth
+command reports `error[E0003_INVALID_POLICY]` (exit 1). Choose a bootstrap
+path in §4 and rerun it after creating the policy.
 
 This is a current source-candidate command; the published `0.1.11` binary
 predates this matrix and does not expose it yet.
@@ -228,7 +230,7 @@ CLI alias for interactive use.
 When the audit summary shows no findings (JSON markers including
 `"command": "audit"`, `"findings": 0`, and `"new": 0`), **do not manufacture baseline debt**.
 Wire CI later with `check --mode no-new` only after you deliberately create a
-policy (`init` for a strict empty ledger, or keep scanning advisory until you
+policy (`init` for a starter ledger, or keep scanning advisory until you
 need a gate).
 
 ### Branch B — retained findings
@@ -257,20 +259,20 @@ ready to create the ledger, run
 cargo-allow init --root .
 ```
 
-Creates `policy/allow.toml` with workspace defaults and no generated debt.
-Useful when the tree is clean or you want to receipt findings one-by-one with
-`add` later.
+This creates `policy/allow.toml` with workspace defaults and no generated
+debt. Use `init --strict` for strict defaults. Choose this path when the
+tree is clean or you want to receipt findings one by one with `add` later.
 
 **Set the first-run expectation before you choose.** On an ordinary existing
 repository, `init` followed by `check --mode no-new` is expected to be red:
-the strict ledger receipts nothing yet, so every retained finding reports as
+the starter ledger leaves existing findings for review, so they report as
 `new: unreceipted` and the check fails. That red is the tool working as
 designed, not a broken install — it is the list of decisions still to make.
 If you want the first gate green while you work through that list, choose
 `propose` (reviewed `baseline_debt`) instead; if you stay on `init`, expect
 to receipt findings deliberately until the check turns green.
 
-Both bootstrap paths seed one entry: the ledger's receipt for itself. The
+On the source candidate, both paths seed the ledger's receipt for itself. The
 policy file is a tracked non-Rust file, so once it is committed it appears in
 its own inventory; without that receipt the first `check --mode no-new` after
 adoption would fail on `policy/allow.toml` rather than on your code. It is

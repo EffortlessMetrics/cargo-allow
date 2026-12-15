@@ -11,12 +11,13 @@ no-new-debt enforcement path — the same path cargo-allow dogfoods on itself.
 
 From the target repository, use `cargo-allow doctor` and `cargo-allow audit`
 to inspect setup and findings. If you have the **source candidate**, the
-experimental `cargo-allow adopt` command offers one read-only recommendation.
-It never runs the step it suggests.
+experimental `cargo-allow adopt` command recommends one next step. It leaves
+policy unchanged and never runs the suggested step. The scan can cache
+results under `target/cargo-allow/`.
 
-If the repository has no policy, preview an empty ledger with
+If the repository has no policy, preview a starter ledger with
 `cargo-allow init --dry-run` or preview existing debt with `cargo-allow propose`.
-Plain `init` writes the empty ledger. Only use `propose --write` after reviewing
+Plain `init` creates a ledger with no generated debt. Use `propose --write` after reviewing
 the proposed entries. Choose [one bootstrap path](../getting-started.md#4-choose-one-bootstrap-path)
 before enabling `cargo-allow check --mode no-new`. You can skip the hook
 instructions and [go straight to the first check](#step-1-bootstrap-a-policy-first-hour).
@@ -127,9 +128,11 @@ adapters exist. The staged source-exception path does not invoke the separate
 `spec-system`/cargo-intent compatibility profile or self-hosted tool-selection
 flags.
 
-The pre-commit framework hooks above are distinct from cargo-allow's direct
-managed Git-hook planner. Before adopting a direct managed hook, preview its
-machine-readable contract from the installed binary:
+### Direct Git hooks (experimental, source candidate)
+
+Use the matching source candidate for the rest of this section. Published
+`0.1.11` has neither `hooks` nor `tool`. These direct Git hooks work
+independently of the pre-commit framework above. Preview a plan with
 
 ```bash
 cargo-allow hooks plan --stage pre-commit
@@ -148,16 +151,24 @@ capability and is not implied by the pre-commit framework hook.
 When evaluating a direct hook's binary choice, verify an explicitly selected
 executable rather than relying on ambient PATH. The verifier invokes only the
 selected binary's offline `tool identity` command, checks the expected digest,
-and checks the current capability generations. Published installs use the
-default `installed-pinned` mode; source-built candidates must be explicitly
-marked as preview evidence:
+and checks the current capability generations. The default `installed-pinned`
+mode rejects preview builds. For a source candidate, use
+`explicit-tool-under-test` and treat the result as preview evidence.
 
 ```bash
 cargo-allow tool identity --format json
+```
+
+Set `binary` to the absolute path of the candidate you reviewed. Set `digest`
+to its complete `executable_digest` value, including the `sha256:v1:` prefix.
+Keep both fixed for the following commands.
+
+```bash
+binary='/absolute/path/to/cargo-allow'
+digest='sha256:v1:replace-with-reviewed-digest'
 cargo-allow hooks verify \
-  --binary /absolute/path/to/cargo-allow \
-  --digest sha256:v1:<digest-from-tool-identity> \
-  --mode installed-pinned \
+  --binary "$binary" --digest "$digest" \
+  --mode explicit-tool-under-test \
   --format human
 ```
 
@@ -166,9 +177,8 @@ rewrite an existing plan. The closed runtime seam can be exercised explicitly:
 
 ```bash
 cargo-allow hooks run \
-  --binary /absolute/path/to/cargo-allow \
-  --digest sha256:v1:<digest-from-tool-identity> \
-  --mode installed-pinned \
+  --binary "$binary" --digest "$digest" \
+  --mode explicit-tool-under-test \
   -- check --mode no-new
 ```
 
@@ -184,10 +194,14 @@ argv in the plan identity:
 
 ```bash
 cargo-allow hooks plan --stage pre-commit --format json \
-  --binary /absolute/path/to/cargo-allow \
-  --digest sha256:v1:<digest-from-tool-identity> \
-  --mode installed-pinned \
+  --binary "$binary" --digest "$digest" \
+  --mode explicit-tool-under-test \
   --output target/cargo-allow/pre-commit-verified-hook-plan.json
+```
+
+Review the saved plan. To install that hook in this repository, run
+
+```bash
 cargo-allow hooks apply \
   --plan target/cargo-allow/pre-commit-verified-hook-plan.json \
   --accept
@@ -201,13 +215,18 @@ the binary before launch and after exit. This still observes tracked worktree
 bytes rather than the exact staged index; CI remains the authoritative merge
 backstop.
 
-For a repository that deliberately uses a direct Git hook, the checked JSON
-plan can be inspected and applied with an explicit acceptance step:
+For a hook that resolves the binary from `PATH`, choose this alternative
+plan before installing any hook. Review the plan and current status first.
 
 ```bash
 cargo-allow hooks plan --stage pre-commit --format json \
   --output target/cargo-allow/pre-commit-hook-plan.json
 cargo-allow hooks status --stage pre-commit
+```
+
+To accept the plan and install the hook, run
+
+```bash
 cargo-allow hooks apply --plan target/cargo-allow/pre-commit-hook-plan.json --accept
 ```
 
@@ -306,19 +325,18 @@ Action does not fetch or infer a revision on the consumer's behalf.
 
 ## Step 1: Bootstrap a policy (first hour)
 
-From your repository root:
+From the repository root, inspect the findings and preview a baseline.
 
 ```bash
-# See what cargo-allow finds (advisory, no policy yet):
 cargo-allow audit --kind panic
-
-# Review the proposed baseline before saving it.
 cargo-allow propose --kind panic
+```
 
-# After review, save the baseline if the repository has no policy yet.
+Review the proposed entries. If you choose this baseline and have no ledger
+yet, write it and run the gate.
+
+```bash
 cargo-allow propose --kind panic --write policy/allow.toml
-
-# Verify the generated policy passes its own check:
 cargo-allow check --mode no-new --config policy/allow.toml --kind panic
 ```
 

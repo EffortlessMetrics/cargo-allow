@@ -5,8 +5,8 @@ This is a core quick-reference, not an exhaustive command inventory. The
 is the canonical, complete list for the published `0.1.11` channel; consult it
 before treating a command as part of the supported install surface.
 
-With the **source candidate**, start with `cargo-allow adopt` for one read-only
-recommendation. This experimental command only suggests a step. Use
+With the **source candidate**, start with `cargo-allow adopt`. This experimental
+command recommends one step without changing policy. Scans may cache results. Use
 `cargo-allow --help` to browse by task, `cargo-allow <COMMAND> --help` for
 flags, or `cargo-allow reference` for the full [generated reference](../../how-to/install-shell-completions.md#source-checkouts-and-upgrades).
 See [command maturity](../../status/SUPPORT_TIERS.md#command-maturity) for
@@ -25,8 +25,8 @@ review/evidence helpers:
 | `worklist` | Emit actionable repair items. |
 | `propose`, `add` | Preview a baseline or a single entry. `--write <path>` saves a file. `add --update` changes the live policy. |
 | `refresh`, `prune` | Preview location updates or stale entry removals. `--write` applies them. |
-| `init` | Create an empty ledger by default. Preview with `init --dry-run`. |
-| `migrate` | Convert compatible legacy policy files and write the result. Check `migrate --help` for the output path flag in your version. |
+| `init` | Create a starter ledger with no generated debt. Preview with `init --dry-run`. |
+| `migrate` | Convert legacy policy and write the result. Choose a draft path with `--out <new-file>` on both channels or `--output <new-file>` on the source candidate. |
 
 Report commands such as `audit`, `check`, `diff`, `list`, `explain`, `why`, and
 `worklist` use `--format json` for machine-readable output. Mutation commands
