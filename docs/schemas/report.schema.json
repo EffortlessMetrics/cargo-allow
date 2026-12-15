@@ -28,6 +28,18 @@
           }
         }
       }
+    },
+    {
+      "if": {
+        "required": ["legacy_compatibility"]
+      },
+      "then": {
+        "properties": {
+          "command": {
+            "enum": ["audit", "check"]
+          }
+        }
+      }
     }
   ],
   "required": [
@@ -146,6 +158,33 @@
       "description": "Optional audit-only remediation roadmap emitted when audit reports have review or repair signals that can be routed to a follow-up cargo-allow command.",
       "items": {
         "$ref": "#/$defs/audit_remediation_item"
+      }
+    },
+    "legacy_compatibility": {
+      "type": "object",
+      "description": "Present when a non-Rust legacy read encountered unmapped entry fields. This disclosure does not affect matching or enforcement.",
+      "additionalProperties": false,
+      "required": ["affected_entries", "unmapped_fields"],
+      "properties": {
+        "affected_entries": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Number of distinct source entry IDs in unmapped_fields."
+        },
+        "unmapped_fields": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["entry_id", "field"],
+            "properties": {
+              "entry_id": { "type": "string" },
+              "field": { "type": "string" }
+            }
+          }
+        }
       }
     },
     "evidence_repair_queues": {

@@ -25,7 +25,8 @@ pub(crate) struct ProposeArgs {
     /// Write proposed policy to this path.
     #[arg(long)]
     pub(crate) write: Option<PathBuf>,
-    /// Overwrite an existing output policy file.
+    /// Replace an existing --write candidate after saving its .toml.bak
+    /// recovery copy. Move any previous backup to a safe place first.
     #[arg(long)]
     pub(super) force: bool,
     /// Summary output format. JSON requires --summary-output so it cannot be

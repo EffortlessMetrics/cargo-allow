@@ -255,7 +255,7 @@ fn explain_spec_system_profile_rejects_include_untracked() {
 }
 
 #[test]
-fn explain_spec_system_profile_rejects_unknown_artifact() {
+fn explain_spec_system_profile_rejects_unknown_artifact() -> Result<(), &'static str> {
     let root = spec_system_fixture_dir();
     write_spec_system_fixture(&root);
 
@@ -273,14 +273,19 @@ fn explain_spec_system_profile_rejects_unknown_artifact() {
 
     fs::remove_dir_all(&root)
         .unwrap_or_else(|err| std::panic::panic_any(format!("remove fixture dir: {err}")));
-    assert!(result.is_err());
-    let Err(err) = result else {
-        return;
-    };
-    assert!(
-        err.to_string()
-            .contains("no spec-system artifact `CARGO-ALLOW-SPEC-9999`")
-    );
+    let err = result.err().ok_or("unknown artifact was accepted")?;
+    if !err
+        .to_string()
+        .contains("no spec-system artifact `CARGO-ALLOW-SPEC-9999`")
+    {
+        return Err("diagnostic must identify the missing artifact");
+    }
+    if !err.next_step().is_some_and(|step| {
+        step.contains("cargo-allow worklist --profile spec-system --format json")
+    }) {
+        return Err("missing spec-system worklist remedy");
+    }
+    Ok(())
 }
 
 #[test]

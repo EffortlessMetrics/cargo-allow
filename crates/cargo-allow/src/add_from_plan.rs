@@ -366,8 +366,7 @@ pub(super) fn cmd_add_from_plan(args: &AddArgs, plan_path: &Path) -> CargoAllowR
         &[&policy_path],
     )?;
     let resolved_mutation_target =
-        effortless_repo_edit::resolve_mutation_target(&policy_path, &mutation_root)
-            .map_err(crate::extraction_repo_edit_runtime::map_repo_edit_error)?;
+        crate::policy_config::policy_mutation_target(&policy_path, &mutation_root)?;
     let _mutation_lock = MutationLock::acquire_for_target(&resolved_mutation_target)
         .map_err(crate::extraction_repo_edit_runtime::map_repo_edit_error)?;
     let (mut cfg, policy_before_digest) =

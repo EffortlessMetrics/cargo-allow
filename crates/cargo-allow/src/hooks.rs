@@ -20,11 +20,10 @@ use crate::{current_dir_with_prefix, emit_text};
 const PLAN_SCHEMA: &str = "cargo-allow.local-hook-plan.v1";
 const COMMAND: [&str; 4] = ["cargo-allow", "check", "--mode", "no-new"];
 
-/// Describe the checked local hook contract without changing the repository.
+/// Preview and verify local hook plans, inspect status, or run a checked hook.
 ///
-/// This command is deliberately preview-only. It makes the subject boundary
-/// and the current ambient binary-resolution route inspectable before a user
-/// copies the hook into a repository or adopts a future installer.
+/// Applying or removing a managed hook requires explicit --accept. Keep the
+/// selected plan and the apply receipt until removal.
 #[derive(Debug, Clone, Parser)]
 pub(crate) struct HooksArgs {
     #[command(subcommand)]
@@ -220,6 +219,14 @@ struct LocalHookPlanV1 {
     verified_runtime: Option<HookRuntimeV1>,
     #[serde(default)]
     plan_identity: String,
+}
+
+impl LocalHookPlanV1 {
+    fn runtime_binary(&self) -> Option<&Path> {
+        self.verified_runtime
+            .as_ref()
+            .map(|runtime| Path::new(&runtime.binary))
+    }
 }
 
 #[derive(Debug, Clone, Deserialize, Eq, PartialEq, Serialize)]
@@ -727,6 +734,12 @@ fn cmd_status(args: &HookStatusArgs) -> CargoAllowResult<()> {
         build_plan(args.stage)
     };
     let hook_path = hook_path(&root, args.stage)?;
+    if let Some(output) = &args.output {
+        crate::report_outputs::protect_plan_input(output, &hook_path)?;
+        if let Some(binary) = plan.runtime_binary() {
+            crate::report_outputs::protect_plan_input(output, binary)?;
+        }
+    }
     let disposition = hook_disposition(&hook_path, &plan)?;
     let status = HookStatusV1 {
         schema: HOOK_STATUS_SCHEMA,
@@ -772,13 +785,15 @@ fn apply_resolved(args: &HookApplyArgs, root: &Path) -> CargoAllowResult<()> {
         root.join("target/cargo-allow/hooks")
             .join(format!("{}.apply.receipt.json", plan.stage))
     });
-    assert_path_within_root(root, &receipt_path)
-        .map_err(crate::extraction_repo_edit_runtime::map_repo_edit_error)?;
+    let mut inputs = vec![args.plan.as_path(), hook_path.as_path()];
+    inputs.extend(plan.runtime_binary());
+    let receipt_target =
+        crate::report_outputs::Destination::hook_receipt(root, &receipt_path, &inputs)?;
 
     let disposition = hook_disposition(&hook_path, &plan)?;
     if matches!(disposition, "AlreadyPresent" | "Composed") {
         write_json_receipt(
-            &receipt_path,
+            &receipt_target,
             &HookApplyReceiptV1 {
                 schema: HOOK_APPLY_RECEIPT_SCHEMA,
                 stage: plan.stage.clone(),
@@ -802,7 +817,7 @@ fn apply_resolved(args: &HookApplyArgs, root: &Path) -> CargoAllowResult<()> {
     }
     if disposition != "Missing" {
         write_json_receipt(
-            &receipt_path,
+            &receipt_target,
             &HookApplyReceiptV1 {
                 schema: HOOK_APPLY_RECEIPT_SCHEMA,
                 stage: plan.stage.clone(),
@@ -829,25 +844,7 @@ fn apply_resolved(args: &HookApplyArgs, root: &Path) -> CargoAllowResult<()> {
     let contents = render_managed_hook(&plan);
     write_file_create_new_atomic_with_permissions(&hook_path, &contents, hook_permissions())
         .map_err(crate::extraction_repo_edit_runtime::map_repo_edit_error)?;
-    let receipt = HookApplyReceiptV1 {
-        schema: HOOK_APPLY_RECEIPT_SCHEMA,
-        stage: plan.stage.clone(),
-        plan_identity: plan.plan_identity.clone(),
-        hook_path: portable_path(root, &hook_path),
-        disposition: "Missing",
-        operation: "create",
-        applied: true,
-        rollback: "run `cargo-allow hooks remove --receipt <this receipt> --accept`; verified plans also require `--plan <same plan>`",
-    };
-    write_json_receipt(&receipt_path, &receipt).map_err(|error| {
-        CargoAllowError::with_kind(
-            CargoAllowErrorKind::Artifact,
-            format!(
-                "created managed hook {} but failed to write the apply receipt: {error}",
-                hook_path.display()
-            ),
-        )
-    })?;
+    write_created_hook_receipt(root, &plan, &hook_path, &receipt_target)?;
     crate::emit_text(
         None,
         &format!(
@@ -857,6 +854,33 @@ fn apply_resolved(args: &HookApplyArgs, root: &Path) -> CargoAllowResult<()> {
         ),
     )?;
     Ok(())
+}
+
+fn write_created_hook_receipt(
+    root: &Path,
+    plan: &LocalHookPlanV1,
+    hook_path: &Path,
+    receipt_target: &crate::report_outputs::Destination,
+) -> CargoAllowResult<()> {
+    let receipt = HookApplyReceiptV1 {
+        schema: HOOK_APPLY_RECEIPT_SCHEMA,
+        stage: plan.stage.clone(),
+        plan_identity: plan.plan_identity.clone(),
+        hook_path: portable_path(root, hook_path),
+        disposition: "Missing",
+        operation: "create",
+        applied: true,
+        rollback: "run `cargo-allow hooks remove --receipt <this receipt> --accept`; verified plans also require `--plan <same plan>`",
+    };
+    write_json_receipt(receipt_target, &receipt).map_err(|error| {
+        CargoAllowError::with_kind(
+            CargoAllowErrorKind::Artifact,
+            format!(
+                "created managed hook {} but failed to write the apply receipt: {error}",
+                hook_path.display()
+            ),
+        )
+    })
 }
 
 fn cmd_remove(args: &HookRemoveArgs) -> CargoAllowResult<()> {
@@ -911,8 +935,11 @@ fn remove_resolved(args: &HookRemoveArgs, root: &Path) -> CargoAllowResult<()> {
         root.join("target/cargo-allow/hooks")
             .join(format!("{}.remove.receipt.json", plan.stage))
     });
-    assert_path_within_root(root, &result_receipt)
-        .map_err(crate::extraction_repo_edit_runtime::map_repo_edit_error)?;
+    let mut inputs = vec![args.receipt.as_path(), hook_path.as_path()];
+    inputs.extend(args.plan.as_deref());
+    inputs.extend(plan.runtime_binary());
+    let result_target =
+        crate::report_outputs::Destination::hook_receipt(root, &result_receipt, &inputs)?;
 
     let metadata = match fs::symlink_metadata(&hook_path) {
         Ok(metadata) => metadata,
@@ -927,7 +954,7 @@ fn remove_resolved(args: &HookRemoveArgs, root: &Path) -> CargoAllowResult<()> {
                 removed: false,
                 rollback: "no mutation; re-run hooks apply with a matching plan if the hook should be restored",
             };
-            write_json_receipt(&result_receipt, &receipt)?;
+            write_json_receipt(&result_target, &receipt)?;
             crate::emit_text(
                 None,
                 &format!(
@@ -984,7 +1011,7 @@ fn remove_resolved(args: &HookRemoveArgs, root: &Path) -> CargoAllowResult<()> {
             removed: true,
             rollback: "re-run hooks plan for this stage and hooks apply with --accept to recreate the managed hook",
         };
-        write_json_receipt(&result_receipt, &receipt)?;
+        write_json_receipt(&result_target, &receipt)?;
         crate::emit_text(
             None,
             &format!(
@@ -1021,7 +1048,7 @@ fn remove_resolved(args: &HookRemoveArgs, root: &Path) -> CargoAllowResult<()> {
                             result_receipt.display()
                         ),
                     )?;
-                    write_json_receipt(&result_receipt, &receipt)
+                    write_json_receipt(&result_target, &receipt)
                 }
                 None => {
                     // Nothing user-authored remains around the managed
@@ -1055,12 +1082,13 @@ fn remove_resolved(args: &HookRemoveArgs, root: &Path) -> CargoAllowResult<()> {
                             result_receipt.display()
                         ),
                     )?;
-                    write_json_receipt(&result_receipt, &receipt)
+                    write_json_receipt(&result_target, &receipt)
                 }
             }
         }
         ManagedBlockPosture::Missing => remove_conflict_receipt(
             &result_receipt,
+            &result_target,
             &plan,
             expected_hook_path,
             "Changed",
@@ -1068,6 +1096,7 @@ fn remove_resolved(args: &HookRemoveArgs, root: &Path) -> CargoAllowResult<()> {
         ),
         ManagedBlockPosture::Malformed => remove_conflict_receipt(
             &result_receipt,
+            &result_target,
             &plan,
             expected_hook_path,
             "Conflict",
@@ -1078,6 +1107,7 @@ fn remove_resolved(args: &HookRemoveArgs, root: &Path) -> CargoAllowResult<()> {
 
 fn remove_conflict_receipt(
     result_receipt: &Path,
+    result_target: &crate::report_outputs::Destination,
     plan: &LocalHookPlanV1,
     hook_path: String,
     disposition: &'static str,
@@ -1093,7 +1123,7 @@ fn remove_conflict_receipt(
         removed: false,
         rollback: "no mutation; restore the exact managed identity or remove it manually after review",
     };
-    write_json_receipt(result_receipt, &receipt)?;
+    write_json_receipt(result_target, &receipt)?;
     Err(CargoAllowError::with_kind(
         CargoAllowErrorKind::Artifact,
         format!(
@@ -1486,15 +1516,20 @@ fn portable_path(root: &Path, path: &Path) -> String {
         .unwrap_or_else(|_| path.to_string_lossy().replace('\\', "/"))
 }
 
-fn write_json_receipt<T: Serialize>(path: &Path, receipt: &T) -> CargoAllowResult<()> {
+fn write_json_receipt<T: Serialize>(
+    path: &crate::report_outputs::Destination,
+    receipt: &T,
+) -> CargoAllowResult<()> {
     let rendered = serde_json::to_string_pretty(receipt).map_err(|error| {
         CargoAllowError::with_kind(
             CargoAllowErrorKind::Artifact,
             format!("failed to render hook receipt: {error}"),
         )
     })?;
-    write_file(path, &format!("{rendered}\n"))
-        .map_err(crate::extraction_repo_edit_runtime::map_repo_edit_error)
+    path.write(
+        &format!("{rendered}\n"),
+        effortless_repo_edit::SingleTargetApplyMode::AtomicReplace,
+    )
 }
 
 fn render_status(status: &HookStatusV1) -> String {
@@ -1591,6 +1626,28 @@ mod tests {
             "cargo-allow-hook-plan-{format}-{}",
             std::process::id()
         ))
+    }
+
+    #[test]
+    fn receipt_race_after_hook_creation_names_the_partial_result()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let root = output_path("late-receipt");
+        fs::create_dir(&root)?;
+        let hook = root.join("pre-commit");
+        let path = root.join("apply.json");
+        let dest = crate::report_outputs::Destination::hook_receipt(&root, &path, &[&hook])?;
+        let plan = build_plan(HookStage::PreCommit);
+        fs::write(&hook, render_managed_hook(&plan))?;
+        fs::write(&path, b"other writer")?;
+        let result = write_created_hook_receipt(&root, &plan, &hook, &dest);
+        if !result.is_err_and(|e| e.to_string().contains("created managed hook")) {
+            return Err("receipt race must report the hook was already created".into());
+        }
+        if !hook.is_file() || fs::read(&path)? != b"other writer" {
+            return Err("receipt race changed the hook or another writer's file".into());
+        }
+        fs::remove_dir_all(root)?;
+        Ok(())
     }
 
     fn render_to_file(stage: HookStage, format: HookPlanFormat) -> Result<String, String> {
