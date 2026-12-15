@@ -1008,11 +1008,24 @@ missing-evidence entries.
 Worklist JSON items for broken or weak evidence/link diagnostics may include an
 optional `evidence_reference` object with the original evidence string,
 normalized prefix/target metadata, diagnostic status, optional diagnostic
-category, and diagnostic message. The stable `status` field preserves the
-machine compatibility vocabulary; the optional `category` field exposes the
-human-facing repair bucket (`present`, `missing`, `invalid_local_path`,
-`not_local`, `unknown_prefix`, or `untyped`) without requiring consumers to
-parse diagnostic text.
+category, and diagnostic message. Read `status` and the optional `category`
+to choose a repair without parsing the message. The same values appear in
+`explain` under `evidence_references` and `link_references`.
+
+| Local file status | Category | Action |
+| --- | --- | --- |
+| `local_file_present` | `present` | No path repair needed. Review what the file proves separately. |
+| `local_file_missing` | `missing` | Restore the file or correct the reference. |
+| `local_file_not_inventoried` | `outside_inventory` | The file exists locally. Track it if it belongs in the repository, or cite a tracked file. |
+| `invalid_local_path` | `invalid_local_path` | Use a valid file path relative to the repository root. |
+
+**Migration for v1 readers (#4345).** The source candidate adds
+`local_file_not_inventoried` and `outside_inventory`. Extend exhaustive
+matches and update pinned schemas before consuming these reports. Older
+reports used `local_file_missing` for both absent and uninventoried files.
+Both cases still count as broken links and block `check`. The other
+categories remain `not_local`, `unknown_prefix`, and `untyped`.
+
 This object is evidence metadata; `work_items[].path` remains the source-tree
 path for source-backed work or a local evidence path for broken local evidence
 links.

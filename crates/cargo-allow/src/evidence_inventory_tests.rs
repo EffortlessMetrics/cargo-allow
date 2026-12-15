@@ -211,8 +211,14 @@ fn evidence_reference_diagnostics_for_source_tree_downgrades_present_file_outsid
         .first()
         .unwrap_or_else(|| std::panic::panic_any("expected one evidence diagnostic"));
     assert_eq!(diagnostic.raw, "doc:docs/untracked.md");
-    assert_eq!(diagnostic.status, EvidenceReferenceStatus::LocalFileMissing);
-    assert_eq!(diagnostic.category, EvidenceReferenceCategory::Missing);
+    assert_eq!(
+        diagnostic.status,
+        EvidenceReferenceStatus::LocalFileNotInventoried
+    );
+    assert_eq!(
+        diagnostic.category,
+        EvidenceReferenceCategory::OutsideInventory
+    );
     assert_eq!(
         diagnostic.message,
         DEFAULT_SOURCE_TREE_INVENTORY_EVIDENCE_MESSAGE
@@ -331,7 +337,7 @@ fn policy_reference_diagnostics_for_source_tree_applies_inventory_to_links() -> 
     assert_eq!(reference.source, ReferenceSource::Link);
     assert_eq!(
         reference.diagnostic.status,
-        EvidenceReferenceStatus::LocalFileMissing
+        EvidenceReferenceStatus::LocalFileNotInventoried
     );
     assert_eq!(
         reference.diagnostic.message,
@@ -389,6 +395,11 @@ fn validate_evidence_references_for_source_tree_returns_err_for_missing_local_fi
     assert!(message.contains("allow-network"));
     assert!(message.contains("doc:docs/missing.md"));
     assert!(message.contains("local evidence file is missing"));
+    require_fixture(
+        err.next_step()
+            .is_some_and(|step| step.contains("create the referenced evidence file")),
+        "a missing file needs a creation step",
+    )?;
     fs::remove_dir_all(&root)
         .unwrap_or_else(|err| std::panic::panic_any(format!("remove fixture dir: {err}")));
     Ok(())
@@ -417,6 +428,11 @@ fn validate_evidence_references_for_source_tree_returns_err_for_outside_inventor
     assert!(message.contains("allow-network"));
     assert!(message.contains("doc:docs/untracked.md"));
     assert!(message.contains(DEFAULT_SOURCE_TREE_INVENTORY_EVIDENCE_MESSAGE));
+    require_fixture(
+        err.next_step()
+            .is_some_and(|step| step.contains("track the existing file")),
+        "existing evidence needs a tracking step",
+    )?;
     fs::remove_dir_all(&root)
         .unwrap_or_else(|err| std::panic::panic_any(format!("remove fixture dir: {err}")));
     Ok(())

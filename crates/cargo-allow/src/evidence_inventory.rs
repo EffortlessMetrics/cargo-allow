@@ -56,24 +56,36 @@ pub(crate) fn validate_evidence_references_for_source_tree(
         for reference in
             policy_reference_diagnostics_for_source_tree(root, entry, source_tree_files)
         {
-            if reference.diagnostic.status.is_broken_local_link() {
-                return Err(CargoAllowError::with_kind(
-                    CargoAllowErrorKind::Artifact,
-                    format!(
-                        "{} {} `{}`: {}",
-                        entry.id,
-                        reference.source.label(),
-                        reference.diagnostic.raw,
-                        reference.source.message(&reference.diagnostic.message)
-                    ),
-                )
-                // The failure is about the evidence reference, not the
-                // output path; name the evidence remedy so the operator is
-                // not sent checking writability (#4503).
-                .with_next_step(
-                    "create the referenced evidence file and track it in Git (`git add <path>`), then retry; when applying a `--from-plan`, regenerate the plan first as the printed `cargo-allow why --plan` command shows.",
-                ));
-            }
+            let remedy = match reference.diagnostic.status {
+                EvidenceReferenceStatus::LocalFileNotInventoried => {
+                    "track the existing file in Git (`git add -- <path>`) if it belongs in the repository, or point the reference at a tracked file."
+                }
+                EvidenceReferenceStatus::InvalidLocalPath => {
+                    "correct the reference to name a valid repository-relative file."
+                }
+                EvidenceReferenceStatus::LocalFileMissing => {
+                    "create the referenced evidence file and track it in Git (`git add -- <path>`)."
+                }
+                EvidenceReferenceStatus::LocalFilePresent
+                | EvidenceReferenceStatus::TraceabilityOnly
+                | EvidenceReferenceStatus::Unstructured => continue,
+            };
+            // Point at the reference rather than output writability (#4503).
+            let message = format!(
+                "{} {} `{}`: {}",
+                entry.id,
+                reference.source.label(),
+                reference.diagnostic.raw,
+                reference.source.message(&reference.diagnostic.message)
+            );
+            let next = format!(
+                "{remedy} If using `--from-plan`, regenerate the plan with \
+                 `cargo-allow why --plan <path>` and the original finding selectors before retrying."
+            );
+            return Err(
+                CargoAllowError::with_kind(CargoAllowErrorKind::Artifact, message)
+                    .with_next_step(next),
+            );
         }
     }
     Ok(())
@@ -112,8 +124,8 @@ fn apply_source_tree_inventory_to_diagnostic(
     if source_tree_files.contains(&normalize_path(target)) {
         return;
     }
-    diagnostic.status = EvidenceReferenceStatus::LocalFileMissing;
-    diagnostic.category = EvidenceReferenceCategory::Missing;
+    diagnostic.status = EvidenceReferenceStatus::LocalFileNotInventoried;
+    diagnostic.category = EvidenceReferenceCategory::OutsideInventory;
     diagnostic.message = DEFAULT_SOURCE_TREE_INVENTORY_EVIDENCE_MESSAGE.to_string();
 }
 

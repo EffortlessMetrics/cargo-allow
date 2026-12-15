@@ -47,7 +47,7 @@ pub(crate) fn commit_fixture_base(root: &Path) {
     git(root, &["commit", "-m", "base"]);
 }
 
-fn git(root: &Path, args: &[&str]) {
+pub(super) fn git(root: &Path, args: &[&str]) {
     let mut command = Command::new("git");
     command.arg("-C").arg(root).args(args);
     let output = isolate_repository(&mut command)

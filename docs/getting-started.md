@@ -421,6 +421,12 @@ The boundary between those four commands is the point:
   default source-tree inventory: **create the evidence file and `git add` it
   before generating the plan**, or `add` refuses with
   `error[E0007_ARTIFACT]` (the file is missing, or present but untracked).
+  For existing ledger entries, use `cargo-allow worklist --broken-evidence`
+  to locate the reference. In the source candidate, `local_file_missing`
+  means the file is absent. `local_file_not_inventoried` means it exists
+  outside the default inventory. Inspect it locally with
+  `cargo-allow explain <allow-id> --include-untracked` before deciding
+  whether to track it.
   If tracking the file stales the plan, `add` refuses and prints the exact
   regeneration command — run it, then apply the regenerated plan. The
   evidence doc is itself a new source-tree finding: the final
