@@ -163,19 +163,21 @@ pub fn fragment_json_schema(
     }
     out.push_str(",\n");
 
-    // Changie 1.25 writes time even without timeFormat. Keep the object
-    // closed, but let the compiled contract decide whether time is required
-    // and whether a timestamp rule applies.
+    // Changie 1.25 can write time even when the config omits timeFormat.
     out.push_str("    \"time\": {\n");
     if compiled.time_format.is_some() {
         out.push_str("      \"type\": \"string\",\n");
         out.push_str("      \"format\": \"date-time\",\n");
-        out.push_str(&format!(
-            "      \"{CHANGIE_ANNOTATION_PREFIX}-rule\": \"changie.fragment.time_invalid\"\n"
-        ));
     } else {
-        out.push_str("      \"type\": [\"string\", \"null\"]\n");
+        out.push_str("      \"type\": [\"string\", \"null\"],\n");
+        out.push_str(&format!(
+            "      \"pattern\": {},\n",
+            quoted(super::fragment_rules::OPTIONAL_TIME_PATTERN)
+        ));
     }
+    out.push_str(&format!(
+        "      \"{CHANGIE_ANNOTATION_PREFIX}-rule\": \"changie.fragment.time_invalid\"\n"
+    ));
     out.push_str("    },\n");
 
     out.push_str("    \"custom\": ");
@@ -376,6 +378,7 @@ fn expressible_rules(compiled: &ChangieCompiledFragmentContractV1) -> Vec<&'stat
         "changie.fragment.custom_missing",
         "changie.fragment.custom_unknown_value",
         "changie.fragment.custom_out_of_range",
+        "changie.fragment.time_invalid",
     ];
     if !compiled.projects.is_empty() {
         rules.push("changie.fragment.project_not_canonical");
@@ -383,9 +386,6 @@ fn expressible_rules(compiled: &ChangieCompiledFragmentContractV1) -> Vec<&'stat
     }
     if !compiled.components.is_empty() {
         rules.push("changie.fragment.component_unknown");
-    }
-    if compiled.time_format.is_some() {
-        rules.push("changie.fragment.time_invalid");
     }
     rules
 }

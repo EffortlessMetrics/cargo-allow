@@ -27,6 +27,7 @@ cargo run -q -p cargo-allow --locked -- changie schema --fragments --association
 
 python3 - "${work}/fragment.schema.json" "${work}/association.json" <<'PY'
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -42,6 +43,9 @@ assert "properties" in schema
 assert "kind" in schema["properties"]
 assert set(schema["properties"]["time"]["type"]) == {"string", "null"}
 assert "time" not in schema["required"]
+time_shape = re.compile(schema["properties"]["time"]["pattern"])
+assert time_shape.fullmatch("2026-12-15T17:18:45.558435324-05:00")
+assert not time_shape.fullmatch("yesterday")
 # Independent validation when jsonschema is present.
 try:
     import jsonschema
@@ -54,6 +58,8 @@ try:
     generated = dict(valid, time="2026-12-15T17:18:45.558435324-05:00")
     assert validator.is_valid(generated), list(validator.iter_errors(generated))
     assert validator.is_valid(dict(valid, time=None))
+    assert validator.is_valid(dict(valid, time="2026-12-15"))
+    assert not validator.is_valid(dict(valid, time="yesterday"))
     assert not validator.is_valid(dict(valid, time={}))
     assert not validator.is_valid(dict(valid, tiem=generated["time"]))
 except ImportError:

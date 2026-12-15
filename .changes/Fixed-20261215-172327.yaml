@@ -1,3 +1,3 @@
 kind: Fixed
-body: The editor schema accepts the optional timestamp written by Changie and still requires it when timeFormat is configured. Redirecting the schema now preserves the exact bytes identified by the editor association.
+body: Generated Changie editor schemas now accept default timestamps, follow each kind's custom and body requirements, and match the advertised digest on stdout. The linter flags invalid timestamps even when the field is optional.
 time: 2026-12-15T17:23:27.606162631-05:00

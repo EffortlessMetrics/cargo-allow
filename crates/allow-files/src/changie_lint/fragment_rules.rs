@@ -415,20 +415,20 @@ fn validate_body(
     }
 }
 
-/// Changie can persist `time` even without `timeFormat`. Only an explicit
-/// format enables the static timestamp requirement and shape check.
+/// An explicit format requires a timestamp. In either mode validate any
+/// supplied value instead of dropping the field from the analysis.
 fn validate_time(
     contract: &ChangieCompiledFragmentContractV1,
     entry: &ChangieCandidateEntry,
     root: &ChangieMapping,
     diagnostics: &mut Vec<ChangieDiagnostic>,
 ) {
-    let Some(time_format) = &contract.time_format else {
-        return;
-    };
     let time = root.first("time");
     let authored = match time.map(|n| &n.value) {
         None | Some(ChangieValue::Null) => {
+            let Some(time_format) = &contract.time_format else {
+                return;
+            };
             diagnostics.push(ChangieDiagnostic {
                 rule: ChangieRule::FragmentTimeMissing,
                 result_class: ChangieResultClass::Finding,
@@ -463,7 +463,13 @@ fn validate_time(
             return;
         }
     };
-    if !rfc3339_shaped(authored) {
+    let configured = contract.time_format.is_some();
+    if !timestamp_shaped(authored, configured) {
+        let expected = if configured {
+            "RFC3339-shaped timestamp"
+        } else {
+            "Changie timestamp or YAML date"
+        };
         diagnostics.push(ChangieDiagnostic {
             rule: ChangieRule::FragmentTimeInvalid,
             result_class: ChangieResultClass::Finding,
@@ -472,88 +478,108 @@ fn validate_time(
             range: time.map(|n| n.range),
             related_config_ranges: Vec::new(),
             expected_actual: Some(ChangieExpectedActual {
-                expected: "RFC3339-shaped timestamp".into(),
+                expected: expected.into(),
                 actual: authored.clone(),
             }),
             message: format!(
-                "fragment `time` is not parseable as a timestamp (modeled layout: RFC3339; configured `{time_format}`)"
+                "expected {expected} for fragment `time`, for example 2026-12-15T12:00:00Z"
             ),
             actions: vec![ChangieAction::InsertMissingField],
         });
     }
 }
 
-/// Bounded RFC3339 shape check: date `YYYY-MM-DD`, `T`/space separator,
-/// `HH:MM:SS`, optional fraction, and `Z` or `±HH:MM` offset. Component
-/// ranges are validated; no host timezone or locale is consulted.
-fn rfc3339_shaped(text: &str) -> bool {
-    let bytes = text.as_bytes();
-    if bytes.len() < 20 {
-        return false;
-    }
-    let at = |index: usize| bytes.get(index).copied();
-    let digits = |range: std::ops::Range<usize>| {
-        bytes
-            .get(range)
-            .map(|slice| slice.iter().all(|b| b.is_ascii_digit()))
-            .unwrap_or(false)
-    };
-    if !digits(0..4)
-        || at(4) != Some(b'-')
-        || !digits(5..7)
-        || at(7) != Some(b'-')
-        || !digits(8..10)
+/// Lexical subset for schema clients. Component ranges and leap years
+/// stay with the sensor. Plain YAML dates and local date/times are also
+/// loadable without a configured format in the pinned Changie generation.
+pub(super) const OPTIONAL_TIME_PATTERN: &str = concat!(
+    "^[0-9]{4}-[0-9]{1,2}-[0-9]{1,2}(",
+    "[Tt][0-9]{1,2}:[0-9]{1,2}:[0-9]{1,2}([.,][0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})",
+    "| [0-9]{1,2}:[0-9]{1,2}:[0-9]{1,2}([.,][0-9]+)?)?$"
+);
+
+fn component(text: &str, padded: bool) -> Option<u32> {
+    if (text.len() == 2 || (!padded && text.len() == 1)) && text.bytes().all(|b| b.is_ascii_digit())
     {
+        text.parse().ok()
+    } else {
+        None
+    }
+}
+
+fn valid_date(date: &str, padded: bool) -> bool {
+    let Some((year, tail)) = date.split_once('-') else {
+        return false;
+    };
+    let Some((month, day)) = tail.split_once('-') else {
+        return false;
+    };
+    if year.len() != 4 || !year.bytes().all(|b| b.is_ascii_digit()) {
         return false;
     }
-    match at(10) {
-        Some(b'T') | Some(b't') | Some(b' ') => {}
+    let Ok(year) = year.parse::<u32>() else {
+        return false;
+    };
+    let leap = year.is_multiple_of(4) && (!year.is_multiple_of(100) || year.is_multiple_of(400));
+    let last = match component(month, padded) {
+        Some(2) if leap => 29,
+        Some(2) => 28,
+        Some(4 | 6 | 9 | 11) => 30,
+        Some(1..=12) => 31,
         _ => return false,
-    }
-    if !digits(11..13)
-        || at(13) != Some(b':')
-        || !digits(14..16)
-        || at(16) != Some(b':')
-        || !digits(17..19)
-    {
-        return false;
-    }
-    let number = |range: std::ops::Range<usize>| {
-        bytes
-            .get(range)
-            .and_then(|slice| std::str::from_utf8(slice).ok())
-            .and_then(|value| value.parse::<u32>().ok())
     };
-    let (Some(month), Some(day), Some(hour), Some(minute), Some(second)) = (
-        number(5..7),
-        number(8..10),
-        number(11..13),
-        number(14..16),
-        number(17..19),
-    ) else {
+    component(day, padded).is_some_and(|day| (1..=last).contains(&day))
+}
+
+fn without_zone(value: &str, configured: bool) -> Option<&str> {
+    if let Some(clock) = value.strip_suffix('Z') {
+        return Some(clock);
+    }
+    if configured && let Some(clock) = value.strip_suffix('z') {
+        return Some(clock);
+    }
+    let (clock, offset) = value.split_once(['+', '-'])?;
+    let (hour, minute) = offset.split_once(':')?;
+    (component(hour, true)? <= 23 && component(minute, true)? <= 59).then_some(clock)
+}
+
+/// Static shapes only. No host clock, locale, time-zone conversion, or
+/// evaluation of Go layouts. Retain the existing configured RFC3339
+/// profile, including a space separator and leap seconds.
+fn timestamp_shaped(text: &str, configured: bool) -> bool {
+    let Some((date, value)) = text.split_once(['T', 't', ' ']) else {
+        return !configured && valid_date(text, false);
+    };
+    if !valid_date(date, configured) {
+        return false;
+    }
+    let clock = if !configured && text.as_bytes().get(date.len()) == Some(&b' ') {
+        value
+    } else if let Some(clock) = without_zone(value, configured) {
+        clock
+    } else {
         return false;
     };
-    if !(1..=12).contains(&month) || day == 0 || day > 31 || hour > 23 || minute > 59 || second > 60
-    {
+    let whole = if let Some((whole, fraction)) = clock.split_once(['.', ',']) {
+        if (configured && clock.contains(','))
+            || fraction.is_empty()
+            || !fraction.bytes().all(|b| b.is_ascii_digit())
+        {
+            return false;
+        }
+        whole
+    } else {
+        clock
+    };
+    let Some((hour, tail)) = whole.split_once(':') else {
         return false;
-    }
-    let mut cursor = 19;
-    if at(cursor) == Some(b'.') {
-        cursor += 1;
-        while bytes.get(cursor).is_some_and(|b| b.is_ascii_digit()) {
-            cursor += 1;
-        }
-    }
-    match at(cursor) {
-        Some(b'Z') | Some(b'z') => bytes.len() == cursor + 1,
-        Some(b'+') | Some(b'-') => {
-            bytes.len() == cursor + 6
-                && at(cursor + 3) == Some(b':')
-                && digits(cursor + 1..cursor + 3)
-                && digits(cursor + 4..cursor + 6)
-        }
-        _ => false,
-    }
+    };
+    let Some((minute, second)) = tail.split_once(':') else {
+        return false;
+    };
+    component(hour, configured).is_some_and(|n| n < 24)
+        && component(minute, configured).is_some_and(|n| n < 60)
+        && component(second, configured).is_some_and(|n| n < 60 || (configured && n == 60))
 }
 
 fn validate_custom_values(

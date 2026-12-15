@@ -73,10 +73,19 @@ association's `schema_digest` covers the same bytes whether you use
 it once to pick up the new portable `urn:cargo-allow:` identifier.
 
 Changie 1.25 can write `time` even when the config omits `timeFormat`.
-With the default settings, the fragment schema accepts a timestamp string,
-`null`, or no `time` field. An explicit `timeFormat` makes the field
-required and enables the static RFC 3339 shape check. Use Changie itself
-to verify how a particular value loads and renders.
+Keep the timestamp it generates, for example
+`time: 2026-12-15T17:18:45.558435324-05:00`. With the default settings,
+you can also omit the field or use `null`. The sensor recognizes plain
+YAML dates and space-separated local date and time values in this mode.
+An explicit `timeFormat` makes the field required and selects the static
+RFC 3339 shape check.
+
+The editor checks the spelling of a supplied timestamp. Run
+`cargo-allow changie lint` to check calendar dates and offset ranges.
+Use a scalar for `time`. The sensor rejects mappings, even if Changie
+loads them without an error. It does not distinguish a quoted date from
+a plain YAML date or evaluate Go time layouts. Use Changie itself to
+verify how a value loads and renders.
 
 ## What it does not check
 

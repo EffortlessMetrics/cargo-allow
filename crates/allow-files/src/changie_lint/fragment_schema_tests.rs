@@ -60,10 +60,10 @@ fn fragment_time_is_optional_until_time_format_is_configured() -> Result<(), Str
         || !flat
             .schema_text
             .contains("\"required\": [\"kind\", \"body\"]")
-        || flat.expressible_rule_ids.contains(&time_rule)
-        || flat.schema_text.contains(time_rule)
+        || !flat.expressible_rule_ids.contains(&time_rule)
+        || !flat.schema_text.contains(time_rule)
     {
-        return Err("Changie may persist time without enabling the timestamp rule".into());
+        return Err("Check a supplied timestamp without requiring the field".into());
     }
     let config = format!("{CARGO_ALLOW_CONFIG}timeFormat: RFC3339\n");
     let configured = fragment_json_schema(&compiled(&config));
@@ -219,7 +219,7 @@ kinds:
     let strip_identity_lines = |text: &str| -> Vec<String> {
         text.lines()
             .filter(|line| {
-                !line.contains("contract=")
+                !line.trim_start().starts_with("\"$id\":")
                     && !line.contains("contract digest")
                     && !line.contains("(contract ")
                     && !line.contains("x-changie-contract-digest")
@@ -297,9 +297,8 @@ fn expressible_rules_map_to_canonical_sensor_identities() {
 }
 
 #[test]
-fn schema_is_valid_json() {
-    // Independent-parse fixture (fixture 10's Rust half; the CI smoke
-    // runs the independent validator).
+fn schema_declares_the_draft_and_object_properties() {
+    // The CLI's editor tests parse and compile the complete schema.
     let schema = fragment_json_schema(&compiled(PERL_CONFIG));
     // Parse without a JSON dependency: structural checks over the text.
     assert!(schema.schema_text.starts_with('{'));
