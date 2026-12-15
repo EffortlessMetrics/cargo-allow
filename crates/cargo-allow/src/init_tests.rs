@@ -347,6 +347,15 @@ fn cmd_init_dry_run_does_not_write_default_policy() {
     remove_init_fixture_dir(root);
 }
 
+fn fixture_next_steps(strict: bool, in_git: bool) -> String {
+    let scope = super::CommandScope {
+        root: Path::new("/fixture"),
+        config: Some(Path::new("policy/allow.toml")),
+        include_untracked: false,
+    };
+    super::next_steps_block(scope, strict, in_git)
+}
+
 #[test]
 fn dry_run_announcement_includes_preview_and_next_steps() {
     // #2596: dry-run should preview the starter policy shape and show the
@@ -356,7 +365,7 @@ fn dry_run_announcement_includes_preview_and_next_steps() {
         "policy/allow.toml",
         false,
         allow_report::Style::PLAIN,
-        None,
+        &fixture_next_steps(false, false),
     );
 
     assert!(
@@ -399,7 +408,7 @@ fn dry_run_announcement_strict_preview_promotes_mode_and_stale_failure() {
         "policy/allow.toml",
         true,
         allow_report::Style::PLAIN,
-        None,
+        &fixture_next_steps(true, false),
     );
 
     assert!(
@@ -419,14 +428,14 @@ fn dry_run_announcement_keep_and_overwrite_use_action_word() {
         "policy/allow.toml",
         false,
         allow_report::Style::PLAIN,
-        None,
+        &fixture_next_steps(false, false),
     );
     let overwrite = super::dry_run_announcement_styled(
         "overwrite",
         "policy/allow.toml",
         false,
         allow_report::Style::PLAIN,
-        None,
+        &fixture_next_steps(false, false),
     );
 
     assert!(
@@ -447,14 +456,14 @@ fn post_write_announcement_shares_next_steps_with_dry_run() {
         "created",
         "policy/allow.toml",
         allow_report::Style::PLAIN,
-        None,
+        &fixture_next_steps(false, false),
     );
     let dry = super::dry_run_announcement_styled(
         "create",
         "policy/allow.toml",
         false,
         allow_report::Style::PLAIN,
-        None,
+        &fixture_next_steps(false, false),
     );
 
     assert!(created.starts_with("created policy/allow.toml\n"));
@@ -468,14 +477,13 @@ fn post_write_announcement_shares_next_steps_with_dry_run() {
 
 #[test]
 fn announcements_name_commit_step_only_in_git_worktree() {
-    // #4479: inside a Git worktree the next steps name the commit that makes
-    // git-tracked inventory see the starter policy; outside one the text is
-    // byte-identical to the historical guidance.
+    // #4479: only a Git worktree needs the staging step that makes
+    // git-tracked inventory see the starter policy.
     let with_git = super::post_write_announcement_styled(
         "created",
         "policy/allow.toml",
         allow_report::Style::PLAIN,
-        Some("policy/allow.toml"),
+        &fixture_next_steps(false, true),
     );
     assert!(
         with_git.contains("git add policy/allow.toml"),
@@ -490,7 +498,7 @@ fn announcements_name_commit_step_only_in_git_worktree() {
         "created",
         "policy/allow.toml",
         allow_report::Style::PLAIN,
-        None,
+        &fixture_next_steps(false, false),
     );
     assert!(
         !without_git.contains("git add"),
@@ -502,7 +510,7 @@ fn announcements_name_commit_step_only_in_git_worktree() {
         "policy/allow.toml",
         false,
         allow_report::Style::PLAIN,
-        Some("policy/allow.toml"),
+        &fixture_next_steps(false, true),
     );
     let created_steps = with_git.split("next steps:\n").nth(1).unwrap_or("");
     let dry_steps = dry_with_git.split("next steps:\n").nth(1).unwrap_or("");
@@ -519,7 +527,7 @@ fn init_human_summary_styles_fixed_action_markers_only() {
         "policy/allow.toml",
         false,
         allow_report::Style::ANSI,
-        None,
+        &fixture_next_steps(false, false),
     );
     assert!(dry.contains("would \u{1b}[33mcreate\u{1b}[0m policy/allow.toml"));
     assert!(!dry.contains("policy/allow.toml\u{1b}"));
@@ -528,7 +536,7 @@ fn init_human_summary_styles_fixed_action_markers_only() {
         "created",
         "policy/allow.toml",
         allow_report::Style::ANSI,
-        None,
+        &fixture_next_steps(false, false),
     );
     assert!(written.starts_with("\u{1b}[32mcreated\u{1b}[0m policy/allow.toml\n"));
     assert!(!written.contains("policy/allow.toml\u{1b}"));

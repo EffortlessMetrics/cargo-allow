@@ -324,7 +324,7 @@ fn action(kind: AdoptionActionKind, facts: &AdoptionFacts) -> AdoptionAction {
             "an advisory report is produced and repository bytes remain unchanged".into(),
         ),
         AdoptionActionKind::PreviewInit => (
-            vec!["cargo-allow".into(), "init".into(), "--dry-run".into()],
+            vec!["cargo-allow".into(), "init".into(), "--dry-run".into(), "--strict".into()],
             "inventory is clean and a strict empty gate was explicitly requested".into(),
             WritePosture::PreviewOnly,
             "the empty-policy preview is reviewable without creating a policy".into(),

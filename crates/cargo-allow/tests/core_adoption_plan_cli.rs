@@ -138,8 +138,15 @@ fn adopt_supports_clean_no_git_repositories_and_human_json_parity() -> Result<()
         strict_artifact
             .pointer("/plan/primary_action/kind")
             .and_then(Value::as_str)
-            == Some("PreviewInit"),
-        "strict clean adoption should preview init",
+            == Some("PreviewInit")
+            && strict_artifact.pointer("/plan/primary_action/argv")
+                == Some(&serde_json::json!([
+                    "cargo-allow",
+                    "init",
+                    "--dry-run",
+                    "--strict"
+                ])),
+        "strict clean adoption must preview the requested mode",
     )?;
 
     let output_name = format!("adoption-plan-{}.json", std::process::id());
@@ -167,6 +174,182 @@ fn adopt_supports_clean_no_git_repositories_and_human_json_parity() -> Result<()
 
     remove_temp_root(root)?;
     Ok(())
+}
+
+#[test]
+fn strict_bootstrap_keeps_the_previewed_mode_and_target() -> Result<(), String> {
+    let scratch = temp_root("adopt-strict")?;
+    let root = scratch.join("selected project");
+    write_source(&root, "pub fn value() -> u8 { 1 }\n")?;
+    git(&root, &["init"])?;
+    git(&root, &["add", "src/lib.rs"])?;
+    let sidecar = root.join("target/cargo-allow/next.json");
+    let step = |args: &[String]| -> Result<(String, Value), String> {
+        let output = cargo_allow_command()
+            .current_dir(&scratch)
+            .arg("--command-summary-output")
+            .arg(&sidecar)
+            .args(args)
+            .output()
+            .map_err(|error| error.to_string())?;
+        if !output.status.success() {
+            return Err(format!(
+                "{args:?}: {}",
+                String::from_utf8_lossy(&output.stderr)
+            ));
+        }
+        let summary = serde_json::from_slice(&fs::read(&sidecar).map_err(|e| e.to_string())?)
+            .map_err(|error| error.to_string())?;
+        Ok((
+            String::from_utf8(output.stdout).map_err(|e| e.to_string())?,
+            summary,
+        ))
+    };
+    let (_, plan) = step(&[
+        "adopt".into(),
+        "--strict".into(),
+        "--root".into(),
+        root.to_string_lossy().into_owned(),
+    ])?;
+    let preview_args = primary_args(&plan)?;
+    let (preview, apply) = step(&preview_args)?;
+    let default = root.join("policy/allow.toml");
+    require(
+        preview.contains("default_mode       = strict")
+            && preview.contains("stale_entries_fail = true")
+            && primary_args(&apply)?.iter().any(|arg| arg == "--strict")
+            && !default.exists(),
+        "a strict recommendation must lead to a strict, read-only preview and a strict apply",
+    )?;
+    let config = "policy/my rules & ledger.toml";
+    let mut custom = preview_args;
+    custom.extend(["--config".into(), config.into()]);
+    let (_, apply) = step(&custom)?;
+    let (written, check) = step(&primary_args(&apply)?)?;
+    let policy = root.join(config);
+    let bytes = fs::read_to_string(&policy).map_err(|e| e.to_string())?;
+    let gate = primary_args(&check)?;
+    require(
+        !default.exists()
+            && bytes.contains("default_mode = \"strict\"")
+            && gate.iter().any(|arg| arg == "strict")
+            && gate.iter().any(|arg| arg == config)
+            && !written.contains("git add policy/my rules & ledger.toml")
+            && !written.contains("cargo-allow add --update"),
+        "applying the preview should select the same policy and strict check",
+    )?;
+    git(&root, &["add", "--", config])?;
+    step(&gate)?;
+    let (kept, keep) = step(&custom)?;
+    require(
+        kept.contains("would keep")
+            && keep.pointer("/primary_action/kind").and_then(Value::as_str) == Some("decision")
+            && keep.pointer("/primary_action/args").is_none()
+            && fs::read_to_string(&policy).map_err(|e| e.to_string())? == bytes,
+        "an existing policy without explicit --force must not suggest an inapplicable write",
+    )?;
+    let outside = cargo_allow_command()
+        .current_dir(&scratch)
+        .args([
+            "init",
+            "--dry-run",
+            "--strict",
+            "--config",
+            "../outside.toml",
+            "--root",
+        ])
+        .arg(&root)
+        .output()
+        .map_err(|error| error.to_string())?;
+    require(
+        !outside.status.success()
+            && !String::from_utf8_lossy(&outside.stdout).contains("would create")
+            && !scratch.join("outside.toml").exists(),
+        "a preview must not offer to create a policy outside the selected root",
+    )?;
+    remove_temp_root(scratch)
+}
+
+#[test]
+fn init_checks_the_starter_receipt_before_offering_or_writing_it() -> Result<(), String> {
+    let root = temp_root("init-receipt")?;
+    // Legal literal filename, but unsupported in the ledger's selector glob.
+    let path = root.join("rules [draft].toml");
+    let invoke = |flags: &[&str]| {
+        cargo_allow_command()
+            .current_dir(&root)
+            .arg("init")
+            .args(flags)
+            .arg("--config")
+            .arg(&path)
+            .output()
+            .map_err(|error| error.to_string())
+    };
+    for args in [vec!["--dry-run"], vec![]] {
+        let rejected = invoke(&args)?;
+        require_exit_code(&rejected, 2, "invalid starter policy filename")?;
+        require(
+            String::from_utf8_lossy(&rejected.stderr).contains("--config")
+                && !String::from_utf8_lossy(&rejected.stdout).contains("would create")
+                && !path.exists(),
+            "reject an unrepresentable self-receipt before suggesting or writing a policy",
+        )?;
+    }
+    fs::write(&path, "keep me").map_err(|error| error.to_string())?;
+    let kept = invoke(&["--dry-run"])?;
+    require(
+        kept.status.success() && String::from_utf8_lossy(&kept.stdout).contains("would keep"),
+        "keeping existing bytes does not create a starter receipt",
+    )?;
+    require_exit_code(&invoke(&["--force"])?, 2, "invalid forced starter policy")?;
+    require(
+        fs::read_to_string(&path).map_err(|error| error.to_string())? == "keep me",
+        "a bad starter receipt must leave an existing file intact",
+    )?;
+    remove_temp_root(root)
+}
+
+#[test]
+fn profile_init_points_to_the_same_profile_and_config() -> Result<(), String> {
+    let scratch = temp_root("profile-init")?;
+    let root = scratch.join("selected project");
+    fs::create_dir(&root).map_err(|error| error.to_string())?;
+    let config = "policy/custom profile.toml";
+    let run = |args: &[&str]| {
+        cargo_allow_command()
+            .current_dir(&scratch)
+            .args(args)
+            .args(["--profile", "spec-system", "--config", config, "--root"])
+            .arg(&root)
+            .output()
+            .map_err(|error| error.to_string())
+    };
+    let init = run(&["init"])?;
+    let text = String::from_utf8_lossy(&init.stdout);
+    require(
+        init.status.success()
+            && text.contains("cargo-allow doctor --profile spec-system --config ")
+            && text.contains(config)
+            && text.contains("--root ")
+            && !text.contains("cargo-allow propose")
+            && !root.join("policy/allow.toml").exists(),
+        "a profile bootstrap must point to the selected profile's own doctor",
+    )?;
+    let doctor = run(&["doctor", "--format", "json"])?;
+    require(
+        doctor.status.success()
+            && parse_stdout(&doctor)?.get("status").and_then(Value::as_str) == Some("passed"),
+        "the scoped profile setup check must pass",
+    )?;
+    remove_temp_root(scratch)
+}
+
+fn primary_args(summary: &Value) -> Result<Vec<String>, String> {
+    let args = summary
+        .pointer("/primary_action/args")
+        .ok_or("missing primary command arguments")?;
+    serde_json::from_value(args.clone())
+        .map_err(|error| format!("invalid command arguments: {error}"))
 }
 
 #[test]
@@ -198,11 +381,7 @@ fn adopt_follow_up_can_run_verbatim_outside_the_selected_repository() -> Result<
     let human = String::from_utf8(output.stdout).map_err(|error| error.to_string())?;
     let summary: Value = serde_json::from_slice(&fs::read(sidecar).map_err(|e| e.to_string())?)
         .map_err(|error| error.to_string())?;
-    let args = summary
-        .pointer("/primary_action/args")
-        .ok_or("missing primary command arguments")?;
-    let argv: Vec<String> = serde_json::from_value(args.clone())
-        .map_err(|error| format!("missing adoption command: {error}"))?;
+    let argv = primary_args(&summary)?;
     let line = |prefix| human.lines().find_map(|line| line.strip_prefix(prefix));
     let run = line("Run: ").ok_or("missing executable adoption follow-up")?;
     require(

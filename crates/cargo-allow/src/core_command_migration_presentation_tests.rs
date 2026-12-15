@@ -385,7 +385,7 @@ fn adoption_observation(
     if plan.selected_root != "<repository-root>" || plan.schema_version != 1 {
         return Err("adoption plan left the portable root or generation".to_string());
     }
-    let scope = crate::core_command_summary::AdoptionScope {
+    let scope = crate::core_command_summary::CommandScope {
         root,
         config: None,
         include_untracked: false,

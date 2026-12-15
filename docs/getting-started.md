@@ -99,6 +99,17 @@ new finding, that runs `cargo-allow worklist --status new` against the
 same repository. Choose a location for
 [`why`](#receipt-one-finding-source-candidate-plan-then-apply).
 
+For strict defaults on a clean tree without a policy, run
+`cargo-allow adopt --strict`. On the source candidate, the suggested
+`init --dry-run --strict` previews the starter policy. Review the target
+and defaults, then follow `Next:` to write it. The write keeps `--strict`
+and the selected target. In Git, stage the reviewed file before running
+`check --mode strict` so the scan can see the policy's own receipt.
+If the preview says `would keep`, the existing file stays unchanged.
+For a custom `--config`, choose a path inside the repository, such as
+`policy/team.toml`. The starter records its own filename in a rule.
+Avoid pattern characters such as `*`, `?` and brackets in that path.
+
 The JSON artifact `cargo-allow.core-adoption-plan.v1` is portable across
 checkout paths. Its action templates can contain placeholders. For local
 execution, use a `command` action in the

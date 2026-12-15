@@ -8,27 +8,84 @@ use super::{
     CoreSourceSubjectKindV1, CoreSourceSubjectV1, build_core_command_summary,
 };
 
+/// Local suggestions use the inspected root and the selected policy target.
+/// Adoption leaves a discovered policy implicit so it keeps its precedence.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CommandScope<'a> {
+    pub root: &'a Path,
+    pub config: Option<&'a Path>,
+    pub include_untracked: bool,
+}
+
+impl CommandScope<'_> {
+    fn action(
+        self,
+        id: impl Into<String>,
+        title: impl Into<String>,
+        program: &str,
+        args: Vec<String>,
+    ) -> CoreCommandActionV1 {
+        match self.command_args(args) {
+            Some(args) => CoreCommandActionV1::command(id, title, program, args),
+            None => CoreCommandActionV1::decision(
+                id,
+                "Select the same repository and policy manually (non-UTF-8 path)",
+            ),
+        }
+    }
+
+    pub(crate) fn display_command(self, args: Vec<String>) -> Option<String> {
+        let args = self.command_args(args)?;
+        super::try_render_argv_for_display("cargo-allow", &args).ok()
+    }
+
+    pub(super) fn command_args(self, mut args: Vec<String>) -> Option<Vec<String>> {
+        // A lossy path, or normalizing a literal backslash on Unix, can
+        // select a different checkout. Keep the native spelling there.
+        let root = self.root.to_str()?;
+        let root = if cfg!(windows) {
+            allow_report::source_tree_path_text(self.root)
+        } else {
+            root.to_string()
+        };
+        if let Some(config) = self.config {
+            let config = config.to_str()?;
+            if config.starts_with('-') {
+                args.push(format!("--config={config}"));
+            } else {
+                args.extend(["--config".to_string(), config.to_string()]);
+            }
+        }
+        if self.include_untracked
+            && !matches!(args.first().map(String::as_str), Some("init" | "doctor"))
+        {
+            args.push("--include-untracked".to_string());
+        }
+        Some(super::rooted_command_args(&root, &args))
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct InitSummaryFactsV1 {
+pub struct InitSummaryFactsV1<'a> {
     pub repository_identity: String,
     pub portable_identity: String,
-    /// Source-tree root in portable display form, so suggested argv can name
-    /// `--root` and stay executable from any working directory (#4393).
-    pub root_path: String,
+    pub scope: CommandScope<'a>,
     pub config_path: String,
+    pub strict: bool,
     pub dry_run: bool,
     pub force: bool,
     pub path_existed: bool,
 }
 
 pub fn core_command_summary_from_init(
-    facts: InitSummaryFactsV1,
+    facts: InitSummaryFactsV1<'_>,
 ) -> Result<CoreCommandSummaryV1, String> {
     let InitSummaryFactsV1 {
         repository_identity,
         portable_identity,
-        root_path,
+        scope,
         config_path,
+        strict,
         dry_run,
         force,
         path_existed,
@@ -46,30 +103,26 @@ pub fn core_command_summary_from_init(
     } else {
         "created"
     };
-    let mut apply_args = vec![
-        "init".to_string(),
-        "--config".to_string(),
-        config_path.clone(),
-    ];
-    if force {
-        apply_args.push("--force".to_string());
-    }
-    let apply_args = super::rooted_command_args(&root_path, &apply_args);
     let (result_class, posture, effects, primary_action) = if dry_run {
-        (
-            ResultClassV1::Completed,
-            CoreCommandPostureV1::Advisory,
-            CoreCommandEffectsV1::read_only(vec![
-                "does not create, overwrite, or modify the policy file".to_string(),
-                "does not execute repository code or external evidence tools".to_string(),
-            ]),
-            Some(
-                CoreCommandActionV1::command(
-                    "init.apply",
-                    "Apply the starter policy plan",
-                    "cargo-allow",
-                    apply_args,
-                )
+        let next = if path_existed && !force {
+            CoreCommandActionV1::decision(
+                "init.keep",
+                "Review the existing policy or choose a new --config path",
+            )
+            .with_contract(
+                "the selected policy already exists and no overwrite was requested",
+                "the existing file stays unchanged",
+                "this preview does not validate the existing policy",
+            )
+        } else {
+            let mut args = vec!["init".to_string()];
+            if strict {
+                args.push("--strict".to_string());
+            }
+            if force {
+                args.push("--force".to_string());
+            }
+            scope.action("init.apply", "Apply the starter policy plan", "cargo-allow", args)
                 .with_write_posture(
                     CoreCommandWritePostureV1::LiveMutation,
                     vec![config_path.clone()],
@@ -78,10 +131,23 @@ pub fn core_command_summary_from_init(
                     "the dry run is only a preview of the selected policy target",
                     "the starter source-exception policy is written to the named target",
                     "writing a starter policy does not approve any exception or prove the repository clean",
-                ),
-            ),
+                )
+        };
+        (
+            ResultClassV1::Completed,
+            CoreCommandPostureV1::Advisory,
+            CoreCommandEffectsV1::read_only(vec![
+                "does not create, overwrite, or modify the policy file".to_string(),
+                "does not execute repository code or external evidence tools".to_string(),
+            ]),
+            Some(next),
         )
     } else {
+        let (check_id, mode) = if strict {
+            ("init.full_strict_check", "strict")
+        } else {
+            ("init.full_no_new_check", "no-new")
+        };
         (
             ResultClassV1::Completed,
             CoreCommandPostureV1::Satisfied,
@@ -97,22 +163,15 @@ pub fn core_command_summary_from_init(
                 ],
             },
             Some(
-                CoreCommandActionV1::command(
-                    "init.full_no_new_check",
-                    "Run the enforcing no-new check",
+                scope.action(
+                    check_id,
+                    format!("Run the enforcing {mode} check"),
                     "cargo-allow",
-                    super::rooted_command_args(
-                        &root_path,
-                        &[
-                            "check".to_string(),
-                            "--mode".to_string(),
-                            "no-new".to_string(),
-                        ],
-                    ),
+                    vec!["check".to_string(), "--mode".to_string(), mode.to_string()],
                 )
                 .with_contract(
                     "initialization changes policy bytes but does not establish repository posture",
-                    "the current source tree is evaluated under the no-new gate",
+                    format!("the current source tree is evaluated under the {mode} gate"),
                     "source-syntax evaluation does not prove compiled or runtime correctness",
                 ),
             ),
@@ -1440,46 +1499,9 @@ fn exact_diff_args(base: &str, head: Option<&str>) -> Vec<String> {
     args
 }
 
-/// The plan deliberately uses a portable root. Only the local suggestions
-/// carry the actual invocation's selection, including an explicit override
-/// (never turn a discovered policy into a CLI override).
-#[derive(Clone, Copy)]
-pub(crate) struct AdoptionScope<'a> {
-    pub root: &'a Path,
-    pub config: Option<&'a Path>,
-    pub include_untracked: bool,
-}
-
-impl AdoptionScope<'_> {
-    pub(crate) fn command_args(self, mut args: Vec<String>) -> Option<Vec<String>> {
-        // A lossy path, or normalizing a literal backslash on Unix, can
-        // select a different checkout. Keep the native spelling there.
-        let root = self.root.to_str()?;
-        let root = if cfg!(windows) {
-            allow_report::source_tree_path_text(self.root)
-        } else {
-            root.to_string()
-        };
-        if let Some(config) = self.config {
-            let config = config.to_str()?;
-            if config.starts_with('-') {
-                args.push(format!("--config={config}"));
-            } else {
-                args.extend(["--config".to_string(), config.to_string()]);
-            }
-        }
-        if self.include_untracked
-            && !matches!(args.first().map(String::as_str), Some("init" | "doctor"))
-        {
-            args.push("--include-untracked".to_string());
-        }
-        Some(super::rooted_command_args(&root, &args))
-    }
-}
-
-pub(crate) fn core_command_summary_from_adoption_plan(
+pub fn core_command_summary_from_adoption_plan(
     plan: &allow_report::CoreAdoptionPlanV1,
-    scope: AdoptionScope<'_>,
+    scope: CommandScope<'_>,
 ) -> Result<CoreCommandSummaryV1, String> {
     let (result_class, posture) = adoption_result(plan.bootstrap_disposition);
     let completeness = match plan.inventory.completeness {
@@ -1612,7 +1634,7 @@ fn bootstrap_disposition_code(disposition: allow_report::BootstrapDisposition) -
 fn action_from_adoption(
     action: &allow_report::AdoptionAction,
     may_write_paths: &[String],
-    scope: AdoptionScope<'_>,
+    scope: CommandScope<'_>,
 ) -> Result<CoreCommandActionV1, String> {
     let mut argv = action.argv.iter();
     let Some(program) = argv.next() else {
@@ -1665,22 +1687,10 @@ fn action_from_adoption(
         ));
     }
 
-    let Some(args) = scope.command_args(args) else {
-        return Ok(CoreCommandActionV1::decision(
-            format!("adoption.{}", action.kind.as_str()),
-            "Select the same repository and policy manually (non-UTF-8 path)",
-        )
-        .with_write_posture(write_posture, write_paths)
-        .with_contract(
-            action.reason.clone(),
-            action.expected_result.clone(),
-            "The selected path cannot be represented exactly in JSON argv.",
-        ));
-    };
-    Ok(CoreCommandActionV1::command(
+    Ok(scope.action(
         format!("adoption.{}", action.kind.as_str()),
         format!("Run {}", action.kind.as_str()),
-        program.clone(),
+        program,
         args,
     )
     .with_write_posture(write_posture, write_paths)

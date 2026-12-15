@@ -489,7 +489,7 @@ fn adoption(
     )?;
     // The accepted collector supplies each fixture policy explicitly. The
     // retained selection, not the portable plan's placeholder, scopes argv.
-    let scope = crate::core_command_summary::AdoptionScope {
+    let scope = crate::core_command_summary::CommandScope {
         root: Path::new(&context.root),
         config: context.config_path.as_deref().map(Path::new),
         include_untracked: context.argv.iter().any(|arg| arg == "--include-untracked"),

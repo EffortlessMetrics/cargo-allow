@@ -111,10 +111,16 @@ fn completed_summary_rejects_partial_coverage() -> Result<(), String> {
 
 #[test]
 fn core_command_summary_init_distinguishes_preview_and_live_write() -> Result<(), String> {
+    let scope = CommandScope {
+        root: std::path::Path::new("F:/fixture-root"),
+        config: Some(std::path::Path::new("policy/allow.toml")),
+        include_untracked: false,
+    };
     let preview = core_command_summary_from_init(InitSummaryFactsV1 {
         repository_identity: "local-repository:test".to_string(),
         portable_identity: "worktree:init:policy/allow.toml".to_string(),
-        root_path: "F:/fixture-root".to_string(),
+        scope,
+        strict: false,
         config_path: "policy/allow.toml".to_string(),
         dry_run: true,
         force: true,
@@ -129,9 +135,9 @@ fn core_command_summary_init_distinguishes_preview_and_live_write() -> Result<()
                     && action.args
                         == vec![
                             "init",
+                            "--force",
                             "--config",
                             "policy/allow.toml",
-                            "--force",
                             "--root",
                             "F:/fixture-root",
                         ]
@@ -142,7 +148,8 @@ fn core_command_summary_init_distinguishes_preview_and_live_write() -> Result<()
     let applied = core_command_summary_from_init(InitSummaryFactsV1 {
         repository_identity: "local-repository:test".to_string(),
         portable_identity: "worktree:init:policy/allow.toml".to_string(),
-        root_path: "F:/fixture-root".to_string(),
+        scope,
+        strict: false,
         config_path: "policy/allow.toml".to_string(),
         dry_run: false,
         force: false,
@@ -152,7 +159,16 @@ fn core_command_summary_init_distinguishes_preview_and_live_write() -> Result<()
         applied.operation_effects.writes_repository
             && applied.operation_effects.write_paths == vec!["policy/allow.toml"]
             && applied.primary_action.as_ref().is_some_and(|action| {
-                action.args == vec!["check", "--mode", "no-new", "--root", "F:/fixture-root"]
+                action.args
+                    == vec![
+                        "check",
+                        "--mode",
+                        "no-new",
+                        "--config",
+                        "policy/allow.toml",
+                        "--root",
+                        "F:/fixture-root",
+                    ]
             }),
         "init apply must name the written path and enforcing follow-up",
     )
@@ -750,8 +766,8 @@ fn mutation_summary_names_live_target_and_full_check() -> Result<(), String> {
     )
 }
 
-fn adoption_scope() -> AdoptionScope<'static> {
-    AdoptionScope {
+fn adoption_scope() -> CommandScope<'static> {
+    CommandScope {
         root: std::path::Path::new("/repo"),
         config: None,
         include_untracked: false,
@@ -760,7 +776,7 @@ fn adoption_scope() -> AdoptionScope<'static> {
 
 #[test]
 fn adoption_scope_preserves_explicit_selection_for_supported_commands() -> Result<(), String> {
-    let scope = AdoptionScope {
+    let scope = CommandScope {
         config: Some(std::path::Path::new("-custom.toml")),
         include_untracked: true,
         ..adoption_scope()
@@ -801,11 +817,11 @@ fn adoption_scope_never_retargets_non_utf8_paths() -> Result<(), String> {
     use std::os::unix::ffi::OsStrExt;
     let path = std::path::Path::new(std::ffi::OsStr::from_bytes(b"/bad-\xff"));
     for scope in [
-        AdoptionScope {
+        CommandScope {
             root: path,
             ..adoption_scope()
         },
-        AdoptionScope {
+        CommandScope {
             config: Some(path),
             ..adoption_scope()
         },

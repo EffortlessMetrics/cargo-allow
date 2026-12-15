@@ -16,7 +16,7 @@ mod adoption_args;
 pub(crate) use adoption_args::AdoptionArgs;
 
 use crate::core_command_summary::{
-    AdoptionScope, CoreCommandSummaryV1, core_command_summary_from_adoption_plan,
+    CommandScope, CoreCommandSummaryV1, core_command_summary_from_adoption_plan,
     try_render_argv_for_display,
 };
 use crate::policy_config::discover_config_path;
@@ -93,7 +93,7 @@ pub(crate) fn cmd_adopt_with_summary_disposition(
     // Common operator grammar (#3149). The adoption plan remains authoritative
     // for its full semantics; this projection is additive and derived from the
     // same in-memory plan without re-inspecting the repository.
-    let scope = AdoptionScope {
+    let scope = CommandScope {
         root: &inspection.root,
         config: args.config.as_deref(),
         include_untracked: args.include_untracked,
@@ -863,7 +863,7 @@ fn disposition_text(disposition: allow_report::BootstrapDisposition) -> &'static
 fn action_instruction(
     kind: allow_report::AdoptionActionKind,
     summary: &CoreCommandSummaryV1,
-    scope: AdoptionScope<'_>,
+    scope: CommandScope<'_>,
 ) -> (&'static str, String) {
     use crate::core_command_summary::CoreCommandActionKindV1;
     use allow_report::AdoptionActionKind;
@@ -903,9 +903,7 @@ fn action_instruction(
             );
         }
     };
-    let lookup = scope
-        .command_args(lookup)
-        .and_then(|args| try_render_argv_for_display("cargo-allow", &args).ok());
+    let lookup = scope.display_command(lookup);
     let instruction = match lookup {
         Some(command) => format!("{guidance}\nInspect: {command}"),
         None => format!("{guidance} Select the same repository and policy manually."),
@@ -916,7 +914,7 @@ fn action_instruction(
 fn render_human(
     plan: &allow_report::CoreAdoptionPlanV1,
     summary: &CoreCommandSummaryV1,
-    scope: AdoptionScope<'_>,
+    scope: CommandScope<'_>,
     style: allow_report::Style,
 ) -> String {
     let primary = &plan.primary_action;
@@ -1258,7 +1256,7 @@ mod tests {
 
     #[test]
     fn adoption_suppresses_unpasteable_paths_without_corrupting_argv() -> Result<(), String> {
-        let scope = AdoptionScope {
+        let scope = CommandScope {
             root: Path::new("/project\nmisleading"),
             config: None,
             include_untracked: false,
@@ -1288,7 +1286,7 @@ mod tests {
     fn human_rendering_covers_write_then_and_ready_ci_variants() -> Result<(), String> {
         let mut plan = sample_plan();
         plan.follow_up_actions.clear();
-        let scope = AdoptionScope {
+        let scope = CommandScope {
             root: Path::new("/fixture"),
             config: None,
             include_untracked: false,

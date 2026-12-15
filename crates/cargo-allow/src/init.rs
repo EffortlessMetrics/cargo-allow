@@ -1,4 +1,4 @@
-use allow_core::{CargoAllowError, CargoAllowErrorKind, CargoAllowResult, normalize_path};
+use allow_core::{CargoAllowError, CargoAllowErrorKind, CargoAllowResult};
 use allow_inventory::resolve_source_tree_root;
 use allow_policy::starter_policy;
 #[cfg(test)]
@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 mod init_args;
 pub(crate) use init_args::InitArgs;
 
+use crate::core_command_summary::{CommandScope, try_render_argv_for_display};
 use crate::{MutationLock, ProfileArg, current_dir, root_relative_path, spec_system};
 
 const DEFAULT_SOURCE_EXCEPTION_CONFIG: &str = "policy/allow.toml";
@@ -68,16 +69,27 @@ pub(crate) fn cmd_init(args: &InitArgs) -> CargoAllowResult<()> {
     let cwd = current_dir()?;
     let root = resolve_source_tree_root(args.root.root.as_deref(), cwd)?;
     let path = root_relative_path(&root, &args.config);
+    let scope = CommandScope {
+        root: &root,
+        config: Some(&args.config),
+        include_untracked: false,
+    };
     if args.dry_run {
+        // The preview must not advertise a target the actual writer rejects.
+        crate::policy_config::assert_path_within_root(&root, &path)?;
         let display = created_path_display(&root, &path);
-        let action = if path.exists() && !args.force {
+        let path_existed = path.exists();
+        if !path_existed || args.force {
+            checked_starter_policy(&root, &path, args.strict)?;
+        }
+        let action = if path_existed && !args.force {
             "keep"
-        } else if path.exists() {
+        } else if path_existed {
             "overwrite"
         } else {
             "create"
         };
-        let summary = init_summary(&root, &display, args, path.exists())?;
+        let summary = init_summary(scope, &display, args, path_existed)?;
         crate::core_command_router::write_summary_artifact(&root, &summary)?;
         let text = format!(
             "{}{}",
@@ -87,7 +99,7 @@ pub(crate) fn cmd_init(args: &InitArgs) -> CargoAllowResult<()> {
                 &display,
                 args.strict,
                 crate::reporting::output_style(),
-                git_add_step(&root, &display),
+                &next_steps_block(scope, args.strict, in_git_worktree(&root)),
             )
         );
         crate::command_support::write_bytes_to_stream(
@@ -124,11 +136,7 @@ pub(crate) fn cmd_init(args: &InitArgs) -> CargoAllowResult<()> {
         &[&path],
         "--command-summary-output must differ from the initialized policy",
     )?;
-    // Derive the receipt path from the validated write target, not the raw
-    // `--config` spelling: an absolute in-root path would otherwise be stored
-    // verbatim, and the tracked-file inventory reports the repo-relative path,
-    // so the self-receipt would never match its own ledger (#3032).
-    let policy_contents = starter_policy(args.strict, &policy_rel_display(&root, &path)?);
+    let policy_contents = checked_starter_policy(&root, &path, args.strict)?;
     // `--force` over an existing ledger keeps its line-ending envelope; a new
     // file keeps the canonical LF default (#4279).
     let policy_contents = if path_existed {
@@ -153,7 +161,7 @@ pub(crate) fn cmd_init(args: &InitArgs) -> CargoAllowResult<()> {
     // an existing file, "created" for a new file.
     let action = if path_existed { "overwrote" } else { "created" };
     let display = created_path_display(&root, &path);
-    let summary = init_summary(&root, &display, args, path_existed)?;
+    let summary = init_summary(scope, &display, args, path_existed)?;
     crate::core_command_router::write_summary_artifact(&root, &summary)?;
     let text = format!(
         "{}{}",
@@ -162,7 +170,7 @@ pub(crate) fn cmd_init(args: &InitArgs) -> CargoAllowResult<()> {
             action,
             &display,
             crate::reporting::output_style(),
-            git_add_step(&root, &display),
+            &next_steps_block(scope, args.strict, in_git_worktree(&root)),
         )
     );
     crate::command_support::write_bytes_to_stream(&mut std::io::stdout().lock(), text.as_bytes())?;
@@ -170,7 +178,7 @@ pub(crate) fn cmd_init(args: &InitArgs) -> CargoAllowResult<()> {
 }
 
 fn init_summary(
-    root: &Path,
+    scope: CommandScope<'_>,
     config_path: &str,
     args: &InitArgs,
     path_existed: bool,
@@ -179,8 +187,9 @@ fn init_summary(
         crate::core_command_summary::InitSummaryFactsV1 {
             repository_identity: "local-repository:current".to_string(),
             portable_identity: format!("worktree:init:{config_path}"),
-            root_path: normalize_path(root),
+            scope,
             config_path: config_path.to_string(),
+            strict: args.strict,
             dry_run: args.dry_run,
             force: args.force,
             path_existed,
@@ -194,15 +203,13 @@ fn init_summary(
     })
 }
 
-/// The `git add <policy>` next step, present only inside a Git worktree
-/// where git-tracked inventory cannot see the new policy file until it is
-/// committed (#4479). An explicit `--root` may name a directory nested
+/// Offer the `git add <policy>` step only in a Git worktree (#4479).
+/// An explicit `--root` may name a directory nested
 /// inside the worktree, so `.git` (file or directory) is probed at the
 /// root and every ancestor, mirroring Git's own discovery.
-fn git_add_step<'a>(root: &Path, display: &'a str) -> Option<&'a str> {
+fn in_git_worktree(root: &Path) -> bool {
     root.ancestors()
         .any(|ancestor| ancestor.join(".git").exists())
-        .then_some(display)
 }
 
 fn spec_system_config_arg(config: &Path) -> Option<PathBuf> {
@@ -255,17 +262,30 @@ fn starter_policy_preview(strict: bool) -> String {
     )
 }
 
-/// Repo-relative, forward-slashed form of the resolved policy path, for the
-/// ledger's own receipt.
-///
-/// `--config` may be relative, absolute-in-root, or carry `.` segments, while
-/// the tracked-file inventory always reports the canonical repo-relative path.
-/// Resolving against the root here keeps the receipt's scope matching the
-/// finding it exists to cover (#3032).
-fn policy_rel_display(root: &Path, resolved: &Path) -> CargoAllowResult<String> {
-    Ok(crate::portable_relative_under_root(root, resolved)?
-        .to_string_lossy()
-        .replace('\\', "/"))
+/// The starter receipts its own repo-relative path (#3032). A legal filename
+/// can be invalid in an exact path or a selector glob. Check the actual TOML
+/// with the policy reader before either offering or applying the write.
+fn checked_starter_policy(root: &Path, path: &Path, strict: bool) -> CargoAllowResult<String> {
+    let relative = crate::portable_relative_under_root(root, path)?;
+    let path = relative
+        .to_str()
+        .filter(|value| cfg!(windows) || !value.contains('\\'))
+        .ok_or_else(|| {
+            CargoAllowError::with_kind(
+                CargoAllowErrorKind::Usage,
+                "choose a UTF-8 --config path with portable separators so the policy can record its own filename",
+            )
+        })?;
+    let contents = starter_policy(strict, path);
+    allow_policy::parse_policy(&contents).map_err(|error| {
+        CargoAllowError::with_kind(
+            CargoAllowErrorKind::Usage,
+            format!(
+                "the starter policy cannot record this --config path. Choose a simple filename such as policy/allow.toml. Policy validation failed: {error}"
+            ),
+        )
+    })?;
+    Ok(contents)
 }
 
 /// Render the full `init --dry-run` announcement: the would-{keep,overwrite,
@@ -277,18 +297,25 @@ fn dry_run_announcement_styled(
     display: &str,
     strict: bool,
     style: allow_report::Style,
-    git_add_step: Option<&str>,
+    next_steps: &str,
 ) -> String {
+    let display = allow_report::sanitize_terminal_text(display);
     let mut out = String::new();
     out.push_str(&format!(
         "would {} {display}\n",
         style_init_action(style, action)
     ));
+    if action == "keep" {
+        out.push_str(
+            "The existing policy stays in place. This preview does not validate its contents.\n",
+        );
+        return out;
+    }
     out.push('\n');
     out.push_str("starter policy shape:\n");
     out.push_str(&starter_policy_preview(strict));
     out.push('\n');
-    out.push_str(&next_steps_block(git_add_step));
+    out.push_str(next_steps);
     out
 }
 
@@ -299,12 +326,13 @@ fn post_write_announcement_styled(
     action: &str,
     display: &str,
     style: allow_report::Style,
-    git_add_step: Option<&str>,
+    next_steps: &str,
 ) -> String {
+    let display = allow_report::sanitize_terminal_text(display);
     let mut out = String::new();
     out.push_str(&format!("{} {display}\n", style_init_action(style, action)));
     out.push('\n');
-    out.push_str(&next_steps_block(git_add_step));
+    out.push_str(next_steps);
     out
 }
 
@@ -316,28 +344,56 @@ fn style_init_action(style: allow_report::Style, action: &str) -> String {
     }
 }
 
-pub(crate) fn next_steps_block(git_add_step: Option<&str>) -> String {
-    // The starter policy inventories git-tracked files, so until the new
-    // policy file itself is committed its seeded self-receipt reads stale
+fn next_steps_block(scope: CommandScope<'_>, strict: bool, in_git: bool) -> String {
+    // The starter policy inventories git-tracked files, so until Git tracks
+    // the policy file itself its seeded self-receipt reads stale
     // and the first check confuses a brand-new user (#4479). Naming the
     // commit step is guidance only; nothing is staged or committed here.
-    let git_step = match git_add_step {
-        Some(display) => format!(
-            "  git add {display}               # commit the starter policy so git-tracked inventory sees it (its self-receipt reads stale until then)\n"
+    let mut out = String::from(
+        "next steps:\n  After writing and reviewing the policy, run from the selected repository root.\n",
+    );
+    if in_git {
+        let config = scope.root.to_str().and(scope.config).and_then(Path::to_str);
+        // A custom path can start with a dash or contain Git pathspec
+        // metacharacters. Shell quoting alone does not make it literal to Git.
+        let git = config.and_then(|path| {
+            let args = if path == DEFAULT_SOURCE_EXCEPTION_CONFIG {
+                vec!["add".into(), path.into()]
+            } else {
+                vec![
+                    "--literal-pathspecs".into(),
+                    "add".into(),
+                    "--".into(),
+                    path.into(),
+                ]
+            };
+            try_render_argv_for_display("git", &args).ok()
+        });
+        if let Some(command) = git {
+            out.push_str(&format!("  {command}\n"));
+        }
+        out.push_str(
+            "  Stage the policy so Git tracks it. Its self-receipt reads stale until then. Commit it after review.\n",
+        );
+    }
+    let mode = if strict { "strict" } else { "no-new" };
+    for (args, purpose) in [
+        (vec!["audit".into()], "inventory current exceptions"),
+        (vec!["propose".into()], "preview existing debt for review"),
+        (
+            vec!["check".into(), "--mode".into(), mode.into()],
+            "check the selected policy",
         ),
-        None => String::new(),
-    };
-    format!(
-        "next steps:\n{git_step}  \
-         cargo-allow audit                  # inventory current exceptions\n  \
-         cargo-allow propose                # preview baseline_debt for exceptions this tree already carries\n  \
-         cargo-allow check --mode no-new    # enforce no-new-debt (after the tree is receipted or baselined)\n  \
-         cargo-allow capabilities           # inspect sensor claims and exclusions\n  \
-         cargo-allow vocabulary             # list finding kinds, evidence prefixes, statuses\n  \
-         cargo-allow why --kind <kind> --path <path> --line <line>  # diagnose a finding\n  \
-         cargo-allow add --update           # receipt a reviewed exception\n  \
-         cargo-allow worklist               # see review-due and stale entries\n"
-    )
+    ] {
+        let Some(command) = scope.display_command(args) else {
+            out.push_str(
+                "  Select the same root and policy manually. The path is unsafe to paste.\n",
+            );
+            break;
+        };
+        out.push_str(&format!("  {command}  # {purpose}\n"));
+    }
+    out
 }
 
 #[cfg(test)]
