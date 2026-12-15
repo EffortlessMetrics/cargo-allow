@@ -365,19 +365,53 @@ parses.
 
 ## Persistent scan facts (#2571)
 
-`check` persists parsed Rust scan facts under
-`target/cargo-allow/cache/`, keyed by the SHA-256 of the exact text the
-scanner evaluated. A warm invocation skips the tree-sitter parse for
-unchanged files; invalidation is content-exact, so preserved mtimes cannot
-mask changed content and mtime churn alone never changes results. Entries
-are bound to a scanner generation (crate version plus scanner semantic epoch);
-an accidentally corrupted or truncated store fails open to an ordinary cold
-scan, and skipped files are never persisted. The checksum detects corruption
-and truncation; it is not an authenticity or anti-tamper mechanism.
+Ordinary source-tree checks can reuse Rust syntax facts from
+`target/cargo-allow/cache/`. Run `cargo-allow check --persistent-cache off`
+to skip both reading and writing that store. This option applies to the
+working tree. Staged checks and the spec-system profile reject it.
 
-Claim boundary: the cache is trusted-local *performance state*, not authority.
-Every durable entry is re-validated against the current file digest before
-use; failed validation or decode falls back to ordinary scanning. The
-checksum detects accidental corruption and truncation but is not an
-authenticity mechanism. It lives under `target/`, is never part of the
-source-tree inventory, and every failure path degrades to ordinary scanning.
+Keep this directory local, disposable and untracked. The CLI excludes it
+from inventory and falls back to memory if Git owns a path there or the
+checkout's index cannot be verified. The warning goes to stderr. A broken
+store or a failed write costs a cold scan. The checksum detects accidental
+corruption. Only use a cache whose writers you trust.
+
+The library's `ScanCache::scan_file` keeps facts in the current process.
+`scan_file_with_store` can also reuse them across processes. Both read each
+file within the scanner's size limit and hash the UTF-8 text after removing
+a leading BOM. Reuse requires the same path, text digest and identity
+redaction mode. A skipped input evicts old facts. The CLI still evaluates
+inventory, evidence, lifecycle, selectors and occurrence limits on each run.
+
+**Changing the scanner.** The author of a change to findings, identity or
+parse status must bump the semantic epoch in
+[`scan_cache_generation`](../crates/allow-rust/src/lib.rs), even between
+releases. The generation also records the crate version, syntax feature,
+grammar metadata and ABI, and the source read limit in bytes. Bump the epoch
+when a grammar's behavior changes under unchanged metadata. Update the
+previous-epoch fixture in `scanner_generation_change_invalidates_every_entry`.
+
+### How to check reuse
+
+| Question | Reproducible check | Scope |
+|---|---|---|
+| Was parsing actually skipped? | `persistent_store_round_trips_findings_across_instances` | Test counters distinguish a parse, a reopened-store hit and a memory hit. They do not measure elapsed time. |
+| Can a timestamp hide an edit? | `memory_scans_revalidate_equal_length_edits_even_after_a_durable_scan`, `preserved_mtime_cannot_mask_changed_content`, `mtime_churn_without_content_change_keeps_facts_valid` | Equal-size edit, timestamp-only change and unreadable replacement. |
+| Can stale identities leak? | `redaction_cache_cli`, `scanner_generation_change_invalidates_every_entry` | Both redaction directions and a changed epoch at the same crate version. |
+| Does the gate agree across processes? | `persistent_cache_cli` | Compare exit status, ordered findings, inventory, outcomes and receipt fields except run ID and start time across cold, warm, removed and off runs. Change only the occurrence limit and verify both gate transitions. |
+| Will the CLI touch a tracked cache? | `tracked_scan_cache_is_neither_replaced_nor_restored` | Staged store, alternate index and a tracked file deleted from the working tree. |
+| What happens on failure? | `persistent_scan_cache`, `scan_cache_store`, `world::tests` | Skips, corrupt and oversized stores, stale temporary files, contending writers and admission fallback. Platform-specific alias coverage is tracked in #3915. |
+| Does this improve latency? | `PROFILE=release bash scripts/perf-budget-smoke.sh` | Separate cold, warm, disabled and one-file-edit observations. The host and filesystem cache matter. The two-second aspiration remains under #2514. |
+
+Run the focused tests from the workspace root.
+
+```sh
+cargo test --locked -p allow-rust --lib
+cargo test --locked -p cargo-allow --bins world::tests
+cargo test --locked -p cargo-allow --test persistent_cache_cli --test redaction_cache_cli
+```
+
+The table describes repeatable checks. Additional cases for #2571 include
+changes to evidence alone, renamed and removed sources, process termination
+during flush, and replay with an installed binary on each supported platform.
+Retain the exact run and platform before claiming coverage for those cases.

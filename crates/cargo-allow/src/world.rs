@@ -39,6 +39,47 @@ pub(crate) fn inventory_options_with_tool_cache_ignore(
     options
 }
 
+/// The inventory intentionally omits the cache. Check Git's unfiltered
+/// ownership before opening it, including paths deleted from the worktree.
+/// An ambiguous index can cost a cold scan, never a changed source file.
+fn local_scan_cache_available(root: &Path) -> bool {
+    let dir = allow_rust::ScanCacheStore::default_dir(Path::new(""));
+    if dir
+        .ancestors()
+        .filter(|p| !p.as_os_str().is_empty())
+        .any(|part| root.join(part).join(".git").try_exists().unwrap_or(true))
+    {
+        return false;
+    }
+    // An alternate Git index may omit a path owned by the checkout.
+    if [
+        "GIT_DIR",
+        "GIT_WORK_TREE",
+        "GIT_COMMON_DIR",
+        "GIT_INDEX_FILE",
+        "GIT_OBJECT_DIRECTORY",
+        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    ]
+    .iter()
+    .any(|name| std::env::var_os(name).is_some())
+    {
+        return false;
+    }
+    if !allow_inventory::git_worktree_metadata_present(root) {
+        return true;
+    }
+    let Ok(tracked) = allow_inventory::git_ls_files(root) else {
+        return false;
+    };
+    // Reserve both descendants and tracked ancestors (including gitlinks).
+    // Component boundaries keep a sibling such as cache-fixtures independent.
+    !tracked.iter().any(|path| {
+        path.components()
+            .zip(dir.components())
+            .all(|(a, b)| a.as_os_str().eq_ignore_ascii_case(b.as_os_str()))
+    })
+}
+
 fn scan_rust_files_with_cache_mode(
     root: &Path,
     files: &[PathBuf],
@@ -46,7 +87,11 @@ fn scan_rust_files_with_cache_mode(
 ) -> CargoAllowResult<allow_rust::RustScanResult> {
     SCAN_CACHE.with(|cache| {
         let mut cache = cache.borrow_mut();
-        if persistent_cache {
+        if persistent_cache && !local_scan_cache_available(root) {
+            eprintln!(
+                "warning: scanning Rust in memory because target/cargo-allow/cache is tracked or its Git ownership could not be verified"
+            );
+        } else if persistent_cache {
             match allow_rust::RootBoundScanCacheStore::open(
                 root,
                 allow_rust::scan_cache_generation(),

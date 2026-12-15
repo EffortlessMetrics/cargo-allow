@@ -297,17 +297,38 @@ pub fn scan_rust_files_cached(
 #[cfg(all(test, feature = "syntax"))]
 mod tests;
 
-/// Scanner generation binding persisted scan-fact stores (#2571): bumping the
-/// crate version invalidates every durable entry rather than mixing findings
-/// across scanner semantics.
+/// Generation for durable scan facts (#2571).
+///
+/// The author of a scanner change must advance the semantic epoch when the
+/// same input can produce different findings, identities or parse status.
+/// This includes unreleased changes and grammar changes with identical
+/// metadata. Policy matching and presentation run after this cache.
 pub fn scan_cache_generation() -> String {
-    // epoch v5 (#4671): the scanner now recognizes a trailing turbofish on a
-    // method receiver (`v.unwrap::<u8>()`), which previously produced no
-    // finding. Durable facts persisted under a previous generation predate
-    // those findings and must not be served without a re-parse.
+    // v6 retires the old fixed grammar and read-cap labels. The cap is the
+    // same constant used by read_text_file_capped before parsing.
+    #[cfg(feature = "syntax")]
+    let syntax = {
+        let language: tree_sitter::Language = tree_sitter_rust::LANGUAGE.into();
+        let version = language.metadata().map_or_else(
+            || "unknown".to_string(),
+            |m| {
+                format!(
+                    "{}.{}.{}",
+                    m.major_version, m.minor_version, m.patch_version
+                )
+            },
+        );
+        format!(
+            "syntax:enabled;grammar:tree-sitter-rust:{version};grammar-abi:{}",
+            language.abi_version()
+        )
+    };
+    #[cfg(not(feature = "syntax"))]
+    let syntax = "syntax:disabled";
     format!(
-        "allow-rust:{};epoch:scanner-contract-v5;syntax:v1;grammar:tree-sitter-rust:v1;read-cap:16MiB",
-        env!("CARGO_PKG_VERSION")
+        "allow-rust:{};epoch:scanner-contract-v6;{syntax};read-cap-bytes:{}",
+        env!("CARGO_PKG_VERSION"),
+        allow_core::SOURCE_FILE_READ_MAX_BYTES,
     )
 }
 

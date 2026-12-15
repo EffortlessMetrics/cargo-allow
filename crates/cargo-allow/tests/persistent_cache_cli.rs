@@ -72,8 +72,7 @@ impl Drop for TempGuard {
     }
 }
 
-#[test]
-fn check_persistent_cache_off_reports_finding_without_cache_io() -> Result<(), String> {
+fn cache_fixture() -> Result<TempGuard, String> {
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_err(|error| error.to_string())?
@@ -103,40 +102,206 @@ fn check_persistent_cache_off_reports_finding_without_cache_io() -> Result<(), S
     git(&cleanup.0, &["config", "user.name", "cargo-allow test"])?;
     git(&cleanup.0, &["add", "--all"])?;
     git(&cleanup.0, &["commit", "-m", "cache off fixture"])?;
+    Ok(cleanup)
+}
 
-    let run = |mode: &str, receipt: &Path| -> Result<(Value, Value), String> {
-        let output = Command::new(env!("CARGO_BIN_EXE_cargo-allow"))
+#[test]
+fn tracked_scan_cache_is_neither_replaced_nor_restored() -> Result<(), String> {
+    let cleanup = cache_fixture()?;
+    let root = &cleanup.0;
+    let dir = allow_rust::ScanCacheStore::default_dir(root);
+    let file = dir.join("scan-cache.v2.bin");
+    let lock = dir.join("scan-cache.v2.lock");
+    let sentinel = b"tracked fixture";
+    fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
+    fs::write(&file, sentinel).map_err(|error| error.to_string())?;
+    git(
+        root,
+        &[
+            "add",
+            "-f",
+            "--",
+            "target/cargo-allow/cache/scan-cache.v2.bin",
+        ],
+    )?;
+
+    let run = |alternate: bool| -> Result<(), String> {
+        let mut cli = Command::new(env!("CARGO_BIN_EXE_cargo-allow"));
+        cli.current_dir(root)
             .args([
                 "check",
-                "--root",
-                cleanup
-                    .0
-                    .to_str()
-                    .ok_or_else(|| "root is not UTF-8".to_string())?,
                 "--config",
                 "policy/allow.toml",
-                "--persistent-cache",
-                mode,
+                "--kind",
+                "panic",
                 "--format",
                 "json",
-                "--receipt",
-                receipt
-                    .to_str()
-                    .ok_or_else(|| "receipt is not UTF-8".to_string())?,
             ])
-            .output()
-            .map_err(|error| error.to_string())?;
-        if output.status.success() {
-            return Err("known unwrap finding unexpectedly passed".to_string());
+            .arg("--root")
+            .arg(root);
+        if alternate {
+            // The selected index has only HEAD's source and policy. The
+            // checkout's own index also owns the staged cache fixture.
+            let index = root.join(".git/other-index");
+            let status = Command::new("git")
+                .current_dir(root)
+                .env("GIT_INDEX_FILE", &index)
+                .args(["read-tree", "HEAD"])
+                .status()
+                .map_err(|error| error.to_string())?;
+            if !status.success() {
+                return Err("failed to prepare alternate index".into());
+            }
+            cli.env("GIT_INDEX_FILE", index);
         }
-        let stdout = String::from_utf8(output.stdout).map_err(|error| error.to_string())?;
-        let report = serde_json::from_str(&stdout)
-            .map_err(|error| format!("report JSON: {error}: {stdout}"))?;
-        let receipt_bytes = fs::read(receipt).map_err(|error| format!("receipt: {error}"))?;
-        let receipt = serde_json::from_slice(&receipt_bytes)
-            .map_err(|error| format!("receipt JSON: {error}"))?;
-        Ok((report, receipt))
+        let out = cli.output().map_err(|error| error.to_string())?;
+        let report: Value = serde_json::from_slice(&out.stdout).map_err(|error| {
+            format!(
+                "check did not return JSON: {error}: {}",
+                String::from_utf8_lossy(&out.stderr)
+            )
+        })?;
+        if out.status.code() != Some(1) || !has_expected_finding(&report) {
+            return Err("bypassing the cache must preserve the enforcing finding".into());
+        }
+        if !String::from_utf8_lossy(&out.stderr).contains("scanning Rust in memory") {
+            return Err("expected the reason for bypassing the persistent cache on stderr".into());
+        }
+        Ok(())
     };
+    for alternate in [false, true] {
+        run(alternate)?;
+        if fs::read(&file).map_err(|error| error.to_string())? != sentinel || lock.exists() {
+            return Err(format!(
+                "changed a tracked cache directory (alternate={alternate})"
+            ));
+        }
+    }
+    git(root, &["commit", "-m", "track a cache fixture"])?;
+    fs::remove_file(&file).map_err(|error| error.to_string())?;
+    run(false)?;
+    if file.exists() || lock.exists() {
+        return Err("a scan must not recreate a tracked file deleted from the working tree".into());
+    }
+    Ok(())
+}
+
+fn check_with_receipt(
+    root: &Path,
+    mode: &str,
+    receipt: &Path,
+    options: &[&str],
+    exit_code: i32,
+) -> Result<(Value, Value), String> {
+    let output = Command::new(env!("CARGO_BIN_EXE_cargo-allow"))
+        .current_dir(std::env::temp_dir())
+        .args(["check", "--root"])
+        .arg(root)
+        .args([
+            "--config",
+            "policy/allow.toml",
+            "--mode",
+            "no-new",
+            "--persistent-cache",
+            mode,
+            "--format",
+            "json",
+            "--receipt",
+        ])
+        .arg(receipt)
+        .args(options)
+        .output()
+        .map_err(|error| error.to_string())?;
+    if output.status.code() != Some(exit_code) {
+        return Err(format!(
+            "expected exit {exit_code} with cache {mode}, got {}: {}",
+            output.status,
+            String::from_utf8_lossy(&output.stderr)
+        ));
+    }
+    let stdout = String::from_utf8(output.stdout).map_err(|error| error.to_string())?;
+    let report =
+        serde_json::from_str(&stdout).map_err(|error| format!("report JSON: {error}: {stdout}"))?;
+    let receipt_bytes = fs::read(receipt).map_err(|error| format!("receipt: {error}"))?;
+    let receipt =
+        serde_json::from_slice(&receipt_bytes).map_err(|error| format!("receipt JSON: {error}"))?;
+    Ok((report, semantic_receipt(receipt)))
+}
+
+#[test]
+fn warm_facts_use_the_current_occurrence_limit() -> Result<(), String> {
+    let cleanup = cache_fixture()?;
+    let root = &cleanup.0;
+    fs::write(
+        root.join("src/lib.rs"),
+        "fn f(x: Option<u8>, y: Option<u8>) -> u8 { x.unwrap() + y.unwrap() }\n",
+    )
+    .map_err(|e| e.to_string())?;
+    let store = allow_rust::ScanCacheStore::default_dir(root).join("scan-cache.v2.bin");
+    // Only policy changes between invocations. Tighten and then restore the
+    // cap to catch both stale approvals and stale failures.
+    for (limit, exit, last) in [(2, 0, "matched"), (1, 1, "new"), (2, 0, "matched")] {
+        let policy = format!(
+            r#"schema_version = 1
+[workspace]
+ignored = []
+generated = []
+
+[[allow]]
+id = "allow-unwrap-fixture"
+kind = "panic"
+family = "unwrap"
+glob = "src/*.rs"
+owner = "platform"
+classification = "test"
+reason = "Exercise the occurrence limit on two calls in one file."
+occurrence_limit = {limit}
+review_after = "2099-01-01"
+evidence = ["test:warm_facts_use_the_current_occurrence_limit"]
+
+[allow.selector]
+ast_kind = "method_call"
+glob = "src/*.rs"
+callee = "unwrap"
+"#
+        );
+        fs::write(root.join("policy/allow.toml"), policy).map_err(|e| e.to_string())?;
+        let run = |mode: &str| {
+            check_with_receipt(
+                root,
+                mode,
+                &root.join(format!("{mode}.json")),
+                &["--kind", "panic"],
+                exit,
+            )
+        };
+        let on = run("on")?;
+        if !store.is_file() || on != run("off")? {
+            return Err(format!(
+                "cache did not preserve the gate with occurrence_limit = {limit}"
+            ));
+        }
+        let outcomes =
+            on.0.get("outcomes")
+                .and_then(Value::as_array)
+                .ok_or("missing outcomes")?;
+        let statuses: Vec<_> = outcomes
+            .iter()
+            .filter_map(|row| row.get("status").and_then(Value::as_str))
+            .collect();
+        if statuses != ["matched", last] {
+            return Err(format!(
+                "unexpected statuses at limit {limit}: {statuses:?}"
+            ));
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn check_persistent_cache_off_reports_finding_without_cache_io() -> Result<(), String> {
+    let cleanup = cache_fixture()?;
+    let run = |mode: &str, receipt: &Path| check_with_receipt(&cleanup.0, mode, receipt, &[], 1);
     let on_receipt = cleanup.0.join("receipt-on.json");
     let off_receipt = cleanup.0.join("receipt-off.json");
     let (on_report, on_receipt_json) = run("on", &on_receipt)?;
@@ -150,11 +315,24 @@ fn check_persistent_cache_off_reports_finding_without_cache_io() -> Result<(), S
             "persistent-cache on identity mismatch: identity={on_identity} kind={on_kind} family={on_family} count={on_count} files={on_files}"
         ));
     }
-    if !allow_rust::ScanCacheStore::default_dir(&cleanup.0).exists() {
-        return Err("persistent-cache on did not create a cache root".to_string());
+    let dir = allow_rust::ScanCacheStore::default_dir(&cleanup.0);
+    if !dir.join("scan-cache.v2.bin").is_file() {
+        return Err("persistent-cache on did not write a store".to_string());
     }
-    fs::remove_dir_all(allow_rust::ScanCacheStore::default_dir(&cleanup.0))
-        .map_err(|error| format!("remove enabled cache: {error}"))?;
+    // Each invocation starts a fresh process. Compare all ordered findings,
+    // policy results and coverage, dropping only run and clock identifiers.
+    for scenario in ["warm", "removed"] {
+        if scenario == "removed" {
+            fs::remove_dir_all(&dir).map_err(|error| format!("remove cache: {error}"))?;
+        }
+        let (report, receipt) = run("on", &cleanup.0.join(format!("receipt-{scenario}.json")))?;
+        if report != on_report || receipt != on_receipt_json {
+            return Err(format!(
+                "cold and {scenario} reports or semantic receipts differ"
+            ));
+        }
+    }
+    fs::remove_dir_all(&dir).map_err(|error| format!("remove enabled cache: {error}"))?;
     let (off_report, off_receipt_json) = run("off", &off_receipt)?;
     if !has_expected_finding(&off_report)
         || !has_inventory_row(&off_report, "by_kind", "kind", "panic")
@@ -169,7 +347,7 @@ fn check_persistent_cache_off_reports_finding_without_cache_io() -> Result<(), S
     if on_report != off_report {
         return Err("persistent-cache on/off reports differ".to_string());
     }
-    if semantic_receipt(on_receipt_json) != semantic_receipt(off_receipt_json) {
+    if on_receipt_json != off_receipt_json {
         return Err("persistent-cache on/off semantic receipts differ".to_string());
     }
     if allow_rust::ScanCacheStore::default_dir(&cleanup.0).exists() {

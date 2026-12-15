@@ -1,0 +1,3 @@
+kind: Fixed
+body: Recheck Rust content even when size and modification time are unchanged. Skip disk caching when the cache directory contains tracked paths, preserving staged files and local deletions.
+time: 2026-12-15T16:58:29.645035319-05:00

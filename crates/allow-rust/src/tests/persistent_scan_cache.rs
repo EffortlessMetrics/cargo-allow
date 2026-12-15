@@ -40,7 +40,7 @@ const CLEAN_SOURCE: &str = "fn f(value: Result<(), ()>) { let _ = value;      }\
 const UNWRAP_SOURCE: &str = "fn f(value: Result<(), ()>) {     value.unwrap(); }\n";
 
 #[test]
-fn persistent_store_round_trips_findings_across_instances() {
+fn persistent_store_round_trips_findings_across_instances() -> Result<(), String> {
     let root = temp_root("round-trip");
     let source_path = root.join("src/lib.rs");
     fs::write(&source_path, UNWRAP_SOURCE)
@@ -61,6 +61,9 @@ fn persistent_store_round_trips_findings_across_instances() {
         "cold scan must find the unwrap"
     );
     assert!(store.flush(), "first flush should persist");
+    if (cache.reuse.parsed, cache.reuse.durable) != (1, 0) {
+        return Err("cold store must parse the source exactly once".into());
+    }
 
     // A brand-new process equivalent: fresh cache, freshly opened store.
     let mut cache2 = ScanCache::new();
@@ -70,8 +73,16 @@ fn persistent_store_round_trips_findings_across_instances() {
         .unwrap_or_else(|err| std::panic::panic_any(format!("warm scan: {err}")));
     assert_eq!(first.findings, second.findings);
     assert_eq!(first.file_statuses, second.file_statuses);
+    if (cache2.reuse.parsed, cache2.reuse.durable) != (0, 1) {
+        return Err("reopened store must supply the facts without reparsing".into());
+    }
+    let memory = scan_rust_files_cached(&root, &files, &mut cache2)
+        .map_err(|err| format!("memory scan: {err}"))?;
+    if memory.findings != first.findings || (cache2.reuse.parsed, cache2.reuse.memory) != (0, 1) {
+        return Err("memory scan must reuse the same findings without reparsing".into());
+    }
 
-    let _ = fs::remove_dir_all(&root);
+    fs::remove_dir_all(root).map_err(|e| e.to_string())
 }
 
 /// #4645: raw-spelling findings must agree between uncached, cold-cached, and
@@ -126,6 +137,54 @@ fn raw_spelling_findings_agree_across_cached_and_uncached_scans() {
     assert_eq!(cold.findings, warm.findings);
 
     let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn memory_scans_revalidate_equal_length_edits_even_after_a_durable_scan() -> Result<(), String> {
+    let root = temp_root("in-memory-invalidation");
+    let rel = Path::new("src/lib.rs");
+    let path = root.join(rel);
+    if CLEAN_SOURCE.len() != UNWRAP_SOURCE.len() {
+        return Err("fixture must preserve file length".into());
+    }
+    for durable_first in [false, true] {
+        fs::write(&path, CLEAN_SOURCE).map_err(|e| e.to_string())?;
+        let mut cache = ScanCache::new();
+        let cold = if durable_first {
+            let mut store =
+                ScanCacheStore::open(&ScanCacheStore::default_dir(&root), scan_cache_generation());
+            cache.scan_file_with_store(&root, rel, &mut store)
+        } else {
+            cache.scan_file(&root, rel)
+        }
+        .map_err(|e| e.to_string())?;
+        if !cold.0.is_empty() || cold.1 || cold.2 {
+            return Err("first scan must read the clean file without a parse error".into());
+        }
+        let mtime = fs::metadata(&path)
+            .and_then(|m| m.modified())
+            .map_err(|e| e.to_string())?;
+        fs::write(&path, UNWRAP_SOURCE).map_err(|e| e.to_string())?;
+        set_mtime(&path, mtime);
+        let (findings, parse_error, skipped) =
+            cache.scan_file(&root, rel).map_err(|e| e.to_string())?;
+        if parse_error
+            || skipped
+            || findings != scan_rust_source(rel, UNWRAP_SOURCE)
+            || !findings.iter().any(|f| f.kind == FindingKind::Panic)
+        {
+            return Err(format!(
+                "equal-length edit hid or changed a finding (durable_first={durable_first})"
+            ));
+        }
+
+        fs::write(&path, [0xff]).map_err(|e| e.to_string())?;
+        let (findings, _, skipped) = cache.scan_file(&root, rel).map_err(|e| e.to_string())?;
+        if !skipped || !cache.is_empty() || !findings.is_empty() {
+            return Err("invalid UTF-8 must evict old facts and mark the scan incomplete".into());
+        }
+    }
+    fs::remove_dir_all(root).map_err(|e| e.to_string())
 }
 
 #[test]
@@ -217,7 +276,7 @@ fn mtime_churn_without_content_change_keeps_facts_valid() {
 }
 
 #[test]
-fn scanner_generation_change_invalidates_every_entry() {
+fn scanner_generation_change_invalidates_every_entry() -> Result<(), String> {
     let root = temp_root("generation");
     fs::write(root.join("src/lib.rs"), UNWRAP_SOURCE)
         .unwrap_or_else(|err| std::panic::panic_any(format!("write: {err}")));
@@ -225,18 +284,35 @@ fn scanner_generation_change_invalidates_every_entry() {
     let files = vec![PathBuf::from("src/lib.rs")];
 
     let mut cache = ScanCache::new();
-    let mut store = ScanCacheStore::open(&dir, "allow-rust:test-gen-a");
+    let current = scan_cache_generation();
+    let language: tree_sitter::Language = tree_sitter_rust::LANGUAGE.into();
+    if !current.ends_with(&format!(
+        "read-cap-bytes:{}",
+        allow_core::SOURCE_FILE_READ_MAX_BYTES
+    )) || !current.contains(&format!("grammar-abi:{};", language.abi_version()))
+    {
+        return Err(format!("incorrect scanner generation labels: {current}"));
+    }
+    // Change only the scanner epoch. The crate, source and grammar stay fixed.
+    let previous = current.replace("epoch:scanner-contract-v6;", "epoch:scanner-contract-v5;");
+    if previous == current {
+        return Err("update the scanner epoch fixture to exercise a generation change".into());
+    }
+    let mut store = ScanCacheStore::open(&dir, &previous);
     let _ = scan_rust_files_cached_with_store(&root, &files, &mut cache, &mut store)
         .unwrap_or_else(|err| std::panic::panic_any(format!("gen-a scan: {err}")));
     assert!(store.flush());
 
-    let reopened = ScanCacheStore::open(&dir, "allow-rust:test-gen-b");
+    if ScanCacheStore::open(&dir, &previous).is_empty() {
+        return Err("the old scanner must be able to read its own facts".into());
+    }
+    let reopened = ScanCacheStore::open(&dir, &current);
     assert!(
         reopened.is_empty(),
         "a different scanner generation must discard all durable entries"
     );
 
-    let _ = fs::remove_dir_all(&root);
+    fs::remove_dir_all(root).map_err(|e| e.to_string())
 }
 
 #[test]
