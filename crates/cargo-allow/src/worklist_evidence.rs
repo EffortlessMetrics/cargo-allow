@@ -4,14 +4,11 @@ use super::worklist_priority::DIFFICULTY_SMALL;
 use super::worklist_scoring::work_item_risk;
 use super::worklist_types::WorkItemLedger;
 use super::{WorkItem, WorkItemEvidenceReference, proof_commands};
-use crate::evidence_inventory::{
-    DEFAULT_SOURCE_TREE_INVENTORY_EVIDENCE_MESSAGE, ReferenceSource,
-    policy_reference_diagnostics_for_source_tree,
-};
+use crate::evidence_inventory::{ReferenceSource, policy_reference_diagnostics_for_source_tree};
 use crate::evidence_render::evidence_reference_target_text;
 use allow_core::{AllowConfig, AllowEntry, MatchStatus};
 use allow_diff::selector_precision_score;
-use allow_policy::EvidenceReferenceDiagnostic;
+use allow_policy::{EvidenceReferenceDiagnostic, EvidenceReferenceStatus};
 use std::collections::BTreeSet;
 use std::path::Path;
 
@@ -124,7 +121,7 @@ fn evidence_suggested_actions(
     diagnostic: &EvidenceReferenceDiagnostic,
     source: ReferenceSource,
 ) -> Vec<String> {
-    if evidence_exists_outside_default_inventory(diagnostic) {
+    if diagnostic.status == EvidenceReferenceStatus::LocalFileNotInventoried {
         return outside_inventory_actions(source);
     }
     if source == ReferenceSource::Link {
@@ -142,7 +139,7 @@ fn evidence_proof_commands(
     entry: &AllowEntry,
     diagnostic: &EvidenceReferenceDiagnostic,
 ) -> Vec<String> {
-    if !evidence_exists_outside_default_inventory(diagnostic) {
+    if diagnostic.status != EvidenceReferenceStatus::LocalFileNotInventoried {
         return proof_commands(kind, None, Some(entry));
     }
 
@@ -158,12 +155,6 @@ fn evidence_proof_commands(
         }
     }
     commands
-}
-
-fn evidence_exists_outside_default_inventory(diagnostic: &EvidenceReferenceDiagnostic) -> bool {
-    diagnostic.message == DEFAULT_SOURCE_TREE_INVENTORY_EVIDENCE_MESSAGE
-        || diagnostic.message
-            == ReferenceSource::Link.message(DEFAULT_SOURCE_TREE_INVENTORY_EVIDENCE_MESSAGE)
 }
 
 fn outside_inventory_actions(source: ReferenceSource) -> Vec<String> {
@@ -187,7 +178,7 @@ fn outside_inventory_actions(source: ReferenceSource) -> Vec<String> {
 mod tests {
     use super::*;
     use allow_core::{FindingKind, Lifecycle, Selector};
-    use allow_policy::{EvidenceReferenceCategory, EvidenceReferenceStatus};
+    use allow_policy::EvidenceReferenceCategory;
     use std::path::PathBuf;
 
     fn entry(id: &str, kind: FindingKind) -> AllowEntry {
@@ -383,9 +374,9 @@ mod tests {
             "doc:docs/untracked.md",
             Some("doc"),
             Some("docs/untracked.md"),
-            EvidenceReferenceStatus::LocalFileMissing,
-            EvidenceReferenceCategory::Missing,
-            DEFAULT_SOURCE_TREE_INVENTORY_EVIDENCE_MESSAGE,
+            EvidenceReferenceStatus::LocalFileNotInventoried,
+            EvidenceReferenceCategory::OutsideInventory,
+            "custom wording must not change the repair route",
         );
 
         let item =

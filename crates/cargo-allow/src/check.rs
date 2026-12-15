@@ -59,13 +59,19 @@ pub(crate) fn cmd_check_with_persistent_cache(
     args: &CheckArgs,
     persistent_cache: bool,
 ) -> CargoAllowResult<()> {
-    if !persistent_cache && (args.staged || args.phase.is_some() || args.staged_identity_only) {
+    // An expected identity is a constraint on Git index bytes. Never let it
+    // fall through to a successful check of an unrelated working tree.
+    let staged_request = args.staged
+        || args.phase.is_some()
+        || args.staged_identity_only
+        || args.expect_staged_identity.is_some();
+    if !persistent_cache && staged_request {
         return Err(CargoAllowError::with_kind(
             allow_core::CargoAllowErrorKind::Usage,
             "--persistent-cache off is supported only for source-tree checks",
         ));
     }
-    if args.staged || args.phase.is_some() || args.staged_identity_only {
+    if staged_request {
         if args.staged_identity_only {
             reject_unwired_artifact_emission(
                 args.emit.is_some() || args.artifact_dir.is_some(),
@@ -76,7 +82,9 @@ pub(crate) fn cmd_check_with_persistent_cache(
         if !args.staged || !matches!(args.phase, Some(CheckPhase::Precommit)) {
             return Err(CargoAllowError::with_kind(
                 allow_core::CargoAllowErrorKind::Usage,
-                "--phase precommit requires --staged, and staged evaluation requires --phase precommit",
+                "checking a staged candidate or enforcing --expect-staged-identity requires both --phase precommit and --staged",
+            ).with_next_step(
+                "use `--phase precommit --staged` together to check the Git index, or omit the staged options to check the working tree.",
             ));
         }
         if matches!(args.profile, Some(ProfileArg::SpecSystem)) {
@@ -596,13 +604,32 @@ fn cmd_check_staged_source_tree(args: &CheckArgs) -> CargoAllowResult<()> {
     if let Some(expected) = args.expect_staged_identity.as_deref()
         && expected != staged.source_identity
     {
+        let inspect = staged.root.to_str().map(|root| {
+            crate::core_command_summary::render_argv_for_display(
+                "cargo-allow",
+                &[
+                    "check".into(),
+                    "--staged-identity-only".into(),
+                    "--format".into(),
+                    "json".into(),
+                    "--root".into(),
+                    root.into(),
+                ],
+            )
+        });
+        let inspect = inspect
+            .as_deref()
+            .filter(|command| command.starts_with("cargo-allow "))
+            .unwrap_or("cargo-allow check --staged-identity-only --format json");
         return Err(CargoAllowError::with_kind(
             CargoAllowErrorKind::Artifact,
             format!(
                 "staged identity did not match --expect-staged-identity: expected {expected}, observed {}",
                 staged.source_identity
             ),
-        ));
+        ).with_next_step(format!(
+            "review `git diff --cached` in the selected repository and inspect the index with `{inspect}`. Retry only with the identity of the changes you reviewed."
+        )));
     }
     let report_cfg = report_config(&staged.cfg, args.kind.as_deref())?;
     // #4628: the staged scan applies the same identity redaction (same

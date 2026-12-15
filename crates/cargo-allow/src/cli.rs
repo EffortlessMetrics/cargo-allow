@@ -66,8 +66,8 @@ pub(crate) struct CargoAllowCli {
     /// logs, not for this tool's reports.
     #[arg(long, value_enum, default_value_t = ColorChoice::Auto, global = true)]
     pub(crate) color: ColorChoice,
-    /// Suppress non-essential output (claim boundary, matched inventory,
-    /// non-matched advisory outcomes). Show only result + counts.
+    /// Shorten human reports. Keep the summary, result and counts while
+    /// hiding the matched file list and advisory details.
     #[arg(short = 'q', long, global = true)]
     pub(crate) quiet: bool,
     /// Write the versioned common command summary to a separate JSON file.
