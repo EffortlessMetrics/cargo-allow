@@ -26,6 +26,17 @@ guard = "crates/cargo-allow/src/release_identity_denominator_tests.rs"
 scan_roots = ["scripts", ".github/workflows", "action.yml", ".changie.yaml"]
 
 [[consumers]]
+id = "pre-push-test-result-count"
+path = "scripts/pre-push-meta-gate.sh"
+role = "reject a successful Cargo filter that ran no passing Rust tests"
+disposition = "non-semantic-formatting"
+owner = "#4338"
+marker_classes = ["version-regex"]
+exact_counts = [{ class = "version-regex", count = 1 }]
+sites = ['^test result: ok\. [1-9][0-9]* passed']
+claim_boundary = "The pattern checks a positive test count in libtest output. It reads no version, tag, release channel or package identity."
+
+[[consumers]]
 id = "linux-gnu-candidate-abi-version"
 path = "scripts/linux-gnu-candidate.py"
 role = "numeric GNU libc ABI requirement comparison for the unpublished installed candidate"
