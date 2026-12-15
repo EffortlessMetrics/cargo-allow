@@ -227,12 +227,11 @@ pub fn core_command_summary_from_init(
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ProposeSummaryFactsV1 {
+pub struct ProposeSummaryFactsV1<'a> {
     pub repository_identity: String,
     pub portable_identity: String,
-    /// Source-tree root in portable display form, so suggested argv can name
-    /// `--root` and stay executable from any working directory (#4393).
-    pub root_path: String,
+    pub root: &'a Path,
+    pub include_untracked: bool,
     pub write_path: Option<String>,
     pub force: bool,
     pub completeness: CompletenessV1,
@@ -243,12 +242,13 @@ pub struct ProposeSummaryFactsV1 {
 }
 
 pub fn core_command_summary_from_propose(
-    facts: ProposeSummaryFactsV1,
+    facts: ProposeSummaryFactsV1<'_>,
 ) -> Result<CoreCommandSummaryV1, String> {
     let ProposeSummaryFactsV1 {
         repository_identity,
         portable_identity,
-        root_path,
+        root,
+        include_untracked,
         write_path,
         force,
         completeness,
@@ -258,7 +258,6 @@ pub fn core_command_summary_from_propose(
         unreceiptable_new_findings,
     } = facts;
     let complete = completeness == CompletenessV1::Complete;
-    let write_path_for_action = write_path.clone();
     let primary_action = Some(
         CoreCommandActionV1::decision(
             "propose.review_candidate",
@@ -270,21 +269,19 @@ pub fn core_command_summary_from_propose(
             "the summary does not establish that any generated exception is justified",
         ),
     );
-    let next_proof = write_path_for_action.map(|path| {
-        CoreCommandActionV1::command(
+    let next_proof = write_path.as_deref().map(|path| {
+        // Prove the output candidate, even when --config selected a
+        // different input policy. Keep the full inventory for the gate.
+        CommandScope {
+            root,
+            config: Some(Path::new(path)),
+            include_untracked,
+        }
+        .action(
             "propose.targeted_no_new_check",
             "Run the no-new check against the candidate policy",
             "cargo-allow",
-            super::rooted_command_args(
-                &root_path,
-                &[
-                    "check".to_string(),
-                    "--mode".to_string(),
-                    "no-new".to_string(),
-                    "--config".to_string(),
-                    path,
-                ],
-            ),
+            vec!["check".to_string(), "--mode".to_string(), "no-new".to_string()],
         )
         .with_contract(
             "proposal generation and candidate review do not prove policy posture",

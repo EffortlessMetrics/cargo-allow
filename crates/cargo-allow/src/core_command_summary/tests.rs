@@ -179,7 +179,8 @@ fn core_command_summary_propose_distinguishes_candidate_output_and_write() -> Re
     let stdout_candidate = core_command_summary_from_propose(ProposeSummaryFactsV1 {
         repository_identity: "local-repository:test".to_string(),
         portable_identity: "worktree:propose:stdout".to_string(),
-        root_path: "F:/fixture-root".to_string(),
+        root: std::path::Path::new("F:/fixture-root"),
+        include_untracked: false,
         write_path: None,
         force: false,
         completeness: CompletenessV1::Complete,
@@ -205,7 +206,8 @@ fn core_command_summary_propose_distinguishes_candidate_output_and_write() -> Re
     let written_candidate = core_command_summary_from_propose(ProposeSummaryFactsV1 {
         repository_identity: "local-repository:test".to_string(),
         portable_identity: "worktree:propose:policy/allow.proposed.toml".to_string(),
-        root_path: "F:/fixture-root".to_string(),
+        root: std::path::Path::new("F:/fixture-root"),
+        include_untracked: false,
         write_path: Some("policy/allow.proposed.toml".to_string()),
         force: true,
         completeness: CompletenessV1::Complete,

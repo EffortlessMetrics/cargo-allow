@@ -340,6 +340,13 @@ write too. In Git, stage the reviewed ledger before checking it. On the
 source candidate both `init` and `propose --write` require a filename
 they can record exactly. Use UTF-8 and avoid literal backslashes on Unix.
 
+Run the examples from your target repository. If you run the source
+candidate from another directory, `--write` resolves relative to that
+directory. Use an absolute path inside the selected `--root`. After a
+write, review the candidate first. The `Then:` check uses the written
+policy and keeps `--include-untracked` if you supplied it. A kind filter
+limits the proposal only. The gate checks all kinds.
+
 For automation, write the machine-readable summary separately from the policy
 candidate:
 

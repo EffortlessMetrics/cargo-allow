@@ -5,7 +5,7 @@ use crate::{
     load_world_without_policy_after_selection, portable_relative_under_root,
     require_json_summary_output,
 };
-use allow_core::{CargoAllowError, CargoAllowResult, FindingKind, MatchStatus, normalize_path};
+use allow_core::{CargoAllowError, CargoAllowResult, FindingKind, MatchStatus};
 use allow_match::{CheckMode, evaluate};
 use allow_policy::{
     generated_entry_rejection, ledger_self_receipt, receipts_ledger_at, render_policy,
@@ -165,10 +165,7 @@ pub(crate) fn cmd_propose(args: &ProposeArgs) -> CargoAllowResult<()> {
         CheckMode::Audit,
         allow_core::SimpleDate::today_utc_approx(),
     );
-    let new_findings_total = outcomes
-        .iter()
-        .filter(|o| o.status == MatchStatus::New)
-        .count();
+    let mut truncated_new_findings = 0;
     let mut proposed = cfg.clone();
     // Compute the starting ID suffix from the highest existing numeric
     // allow-NNNN id, not the entry count. Using len()+1 collides when the
@@ -190,37 +187,32 @@ pub(crate) fn cmd_propose(args: &ProposeArgs) -> CargoAllowResult<()> {
     let expires = args.expires.clone().unwrap_or_else(default_baseline_expiry);
     // The ledger about to be written gets a durable receipt below, so it must
     // never also be proposed as expiring debt (#3032).
-    let ledger_rel = match (&args.write, &write_target) {
-        (Some(write_path), target) => {
-            let absolute = target.clone().unwrap_or_else(|| root.join(write_path));
-            Some(crate::policy_config::ledger_receipt_path(
-                &root, &absolute, "--write",
-            )?)
-        }
-        _ => None,
-    };
+    let ledger_rel = write_target
+        .as_deref()
+        .map(|target| crate::policy_config::ledger_receipt_path(&root, target, "--write"))
+        .transpose()?;
     for (n, outcome) in outcomes
         .iter()
         .filter(|o| o.status == MatchStatus::New)
         .enumerate()
     {
-        // --max limits the number of proposed entries to avoid overwhelming
-        // first-hour adopters on noisy codebases (#1815). --max 0 means
-        // unlimited.
-        if args.max > 0 && n >= args.max {
-            break;
-        }
         if let Some(finding) = outcome.finding_index.and_then(|idx| findings.get(idx)) {
-            let entry = entry_from_finding(finding, start + n, &expires);
-            // An already-tracked ledger shows up as its own finding. Leave it
-            // to the durable self-receipt below instead of stamping expiring
-            // `baseline_debt` on the file that records the policy (#3032).
-            if ledger_rel
-                .as_deref()
-                .is_some_and(|ledger| receipts_ledger_at(&entry, ledger))
+            // A tracked ledger gets a durable self-receipt (#3032). It is
+            // neither expiring debt nor a reason to rerun with --max 0.
+            if finding.kind == FindingKind::NonRustFile
+                && ledger_rel
+                    .as_deref()
+                    .is_some_and(|ledger| finding.path == std::path::Path::new(ledger))
             {
                 continue;
             }
+            // Keep the same positions and cap as the preview. Skipping the
+            // ledger on write must not pull in a new, unreviewed finding.
+            if args.max > 0 && n >= args.max {
+                truncated_new_findings += 1;
+                continue;
+            }
+            let entry = entry_from_finding(finding, start + n, &expires);
             // Never propose an entry this policy's own requirements forbid.
             // Doing so made `validate_policy` below fail on a generated id the
             // operator cannot find in their file, so `init` followed by
@@ -297,14 +289,7 @@ pub(crate) fn cmd_propose(args: &ProposeArgs) -> CargoAllowResult<()> {
         .map(|path| crate::policy_config::git_relative_selected_config_path(&root, path))
         .transpose()?
         .map(|path| path.display().to_string());
-    let write_path = write_target
-        .as_ref()
-        .map(|path| portable_relative_under_root(&root, path))
-        .transpose()?
-        .map(|path| {
-            path.to_string_lossy()
-                .replace(std::path::MAIN_SEPARATOR, "/")
-        });
+    let write_path = ledger_rel;
     let mutation_receipt = MutationReceipt {
         operation: "propose",
         tool_version: env!("CARGO_PKG_VERSION"),
@@ -395,11 +380,6 @@ pub(crate) fn cmd_propose(args: &ProposeArgs) -> CargoAllowResult<()> {
         kind_filter: args.kind.as_deref(),
         mutation_receipt,
     };
-    // Skipped-because-forbidden findings are not truncation: `--max 0` will
-    // never propose them, so they must not be folded into that count (#3023).
-    let truncated_new_findings = new_findings_total
-        .saturating_sub(proposed_entries)
-        .saturating_sub(unreceiptable_new_findings);
     let counts = propose_render::ProposeCounts {
         findings_scanned: findings.len(),
         proposed_entries,
@@ -415,7 +395,8 @@ pub(crate) fn cmd_propose(args: &ProposeArgs) -> CargoAllowResult<()> {
                 "worktree:propose:{}",
                 write_path.as_deref().unwrap_or("stdout")
             ),
-            root_path: normalize_path(&root),
+            root: &root,
+            include_untracked: args.include_untracked,
             write_path,
             force: args.force,
             completeness: crate::core_command_router::summary_completeness(&inventory_facts),

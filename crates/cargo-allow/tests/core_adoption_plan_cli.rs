@@ -450,6 +450,77 @@ fn primary_args(summary: &Value) -> Result<Vec<String>, String> {
 }
 
 #[test]
+fn propose_follow_up_checks_the_written_ledger_and_the_same_inventory() -> Result<(), String> {
+    let scratch = temp_root("propose-elsewhere")?;
+    let root = scratch.join("selected repository");
+    write_source(&root, "pub fn value() -> u8 { 1 }\n")?;
+    git(&root, &["init"])?;
+    git(&root, &["add", "--", "src/lib.rs"])?;
+    let sidecar = root.join("target/cargo-allow/summary.json");
+    let config = "-candidate.toml";
+    let output = cargo_allow_command()
+        .current_dir(&scratch)
+        .arg("--command-summary-output")
+        .arg(&sidecar)
+        .args(["propose", "--include-untracked", "--root"])
+        .arg(&root)
+        .arg("--write")
+        .arg(root.join(config))
+        .output()
+        .map_err(|error| error.to_string())?;
+    require_exit_code(&output, 0, "write proposal from a foreign cwd")?;
+    git(&root, &["add", "--", config])?;
+    let summary: Value = serde_json::from_slice(&fs::read(sidecar).map_err(|e| e.to_string())?)
+        .map_err(|error| error.to_string())?;
+    let argv: Vec<String> = serde_json::from_value(summary["next_proof"]["args"].clone())
+        .map_err(|error| format!("missing proposal check: {error}"))?;
+    let check = || {
+        cargo_allow_command()
+            .current_dir(&scratch)
+            .args(&argv)
+            .output()
+            .map_err(|error| error.to_string())
+    };
+    require_exit_code(&check()?, 0, "check the dash-prefixed ledger")?;
+    fs::write(
+        root.join("src/new.rs"),
+        "pub fn new(v: Option<u8>) -> u8 { v.unwrap() }\n",
+    )
+    .map_err(|error| error.to_string())?;
+    let rejected = check()?;
+    require_exit_code(&rejected, 1, "reject new untracked debt")?;
+    require(
+        String::from_utf8_lossy(&rejected.stdout).contains("src/new.rs"),
+        "the suggested gate must keep the untracked inventory",
+    )?;
+    remove_temp_root(scratch)
+}
+
+#[test]
+fn propose_does_not_count_the_tracked_ledger_as_truncated_debt() -> Result<(), String> {
+    let root = temp_root("propose-tracked-ledger")?;
+    let config = "allow.toml";
+    write_source(&root, "pub fn value() -> u8 { 1 }\n")?;
+    fs::write(root.join(config), "schema_version = 1\n").map_err(|error| error.to_string())?;
+    git(&root, &["init"])?;
+    git(&root, &["add", "--", config, "src/lib.rs"])?;
+    let output = cargo_allow_command()
+        .current_dir(&root)
+        .args(["propose", "--write", config, "--force", "--max", "0"])
+        .output()
+        .map_err(|error| error.to_string())?;
+    require_exit_code(&output, 0, "receipt the tracked ledger")?;
+    require(
+        !String::from_utf8_lossy(&output.stderr).contains("truncated:")
+            && fs::read_to_string(root.join(config))
+                .map_err(|error| error.to_string())?
+                .contains("source_exception_policy"),
+        "the durable self-receipt must not trigger a rerun with --max 0",
+    )?;
+    remove_temp_root(root)
+}
+
+#[test]
 fn adopt_follow_up_can_run_verbatim_outside_the_selected_repository() -> Result<(), String> {
     let scratch = temp_root("adopt-elsewhere")?;
     let root = scratch.join("project & tests");

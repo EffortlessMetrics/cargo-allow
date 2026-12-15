@@ -206,6 +206,12 @@ Consumers should rely on these properties:
   write action retains the requested mode, root and policy path. If the
   preview would keep an existing file, the action is a `decision`.
   After a write, the suggested check selects the same policy and mode.
+- On the source candidate, `propose --write` asks for review first. Its
+  common summary's `next_proof` checks the written candidate under the
+  inspected root, retaining `--include-untracked` when requested. If the
+  root cannot be expressed as UTF-8, select it manually. The separate
+  proposal summary's worklist examples assume you are in the repository
+  and the ledger is discoverable. Supply `--root` and `--config` as needed.
 - A summary-supported command that exits on a hard error still writes the
   configured sidecar, classified by its typed error code (`result_class`
   `malformed_input`, `unsupported`, or `instrument_failure`, posture
