@@ -51,8 +51,7 @@ pub(crate) struct CheckArgs {
     /// Requires --artifact-dir; the pairing is refused at argument parsing (#4548).
     #[arg(long, value_name = "FORMATS", requires = "artifact_dir")]
     pub(crate) emit: Option<String>,
-    /// Choose which findings fail the check. Defaults to workspace.default_mode.
-    ///
+    /// Choose which findings fail the check. Defaults to the policy mode.
     /// no-new   Fail on new, ambiguous, invalid_selector,
     ///          missing_required_field and evidence_missing.
     ///          By default, expired is annotation-only for exact,
@@ -61,11 +60,10 @@ pub(crate) struct CheckArgs {
     ///          requirements.calendar_expiry_blocks_no_new = true
     ///          to also block expired matches.
     /// audit    Report match statuses without failing on them.
-    /// strict   Only matched and location_drift pass. This blocks
-    ///          stale/review_due/baseline_debt/expired as well.
-    /// release  Apply the same rules as strict.
-    ///
-    /// Use --deny to block specific advisory classes, even in audit.
+    /// strict   Fail on every non-match except location_drift.
+    ///          This includes stale/review_due/baseline_debt/expired.
+    /// release  Currently equivalent to strict.
+    /// Advisory escalation is driven by --deny, even in audit.
     #[arg(long, verbatim_doc_comment, value_parser = allow_match::ACCEPTED_MODE_STRINGS, env = "CARGO_ALLOW_MODE")]
     pub(crate) mode: Option<String>,
     /// Promote one receipt `advisory` count class to a blocking failure.
