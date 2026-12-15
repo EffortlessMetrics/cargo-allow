@@ -6,7 +6,7 @@
   "base_ref": "main",
   "base_sha": "9c2f7021a0516fb1c140be14cae672a133a5b84a",
   "head_ref": "fix/3719-writer-surface-inventory",
-  "head_sha": "0b3c664e03f5d2d99d16798c990c5d02dbacf987",
+  "head_sha": "d11c0fa50a86dee893ac7306603701277d62e876",
   "merge_base": "0afc13b63a5d199693162856d1335399f13b9fb4",
   "reviewed_diff_digest": "sha256:v2:fa427a7b1a08a142a47e4f355385e9b2bd02b93a06f1e4bde094b7a81bdafb82",
   "review_protocol": "review-current-head-gen1",
