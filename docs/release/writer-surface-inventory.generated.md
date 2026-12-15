@@ -14,7 +14,7 @@ This is the checked writer denominator and drift guard for the cargo-allow produ
 - Excluded crates: cargo-intent, intent-*, cargo-proof, proof-*, effortless-rust-source-index (dev-dependency only)
 - Semantic denominator: Direct filesystem mutation calls (std::fs writes/removes/renames/copies/directory/link/symlink/permission mutations, File::create, File::create_new, File::options, OpenOptions::new, File::write/Write::write/Write::write_all/Write::write_fmt, and .set_len on locally derived file handles), import-aliased direct primitives, plus calls to the canonical effortless-repo-edit wrapper registry: apply_single_target, apply_single_target_with_target, apply_single_target_with_target_and_expected_digest, write_file, write_file_create_new_atomic, write_file_create_new_atomic_with_permissions, write_file_no_overwrite.
 - Source files scanned: 1199
-- Source content digest: `sha256:8cf5b6521719d11a3e5cd053f61762c138fa2dfd2b3c1648d8c4240b03aff52d`
+- Source content digest: `sha256:225a2c25ba7c227e7aa2b8ccf8956ed8579ed6e721592a9a38108c480560ac86`
 
 Exclusions and attribution rules:
 
