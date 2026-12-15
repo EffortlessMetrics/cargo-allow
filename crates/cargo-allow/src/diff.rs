@@ -4,6 +4,7 @@ use allow_core::{
 };
 use allow_inventory::{InventorySource, resolve_source_tree_root};
 use allow_match::{CheckMode, evaluate};
+use allow_report::MissingChangeNote;
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -220,10 +221,12 @@ pub(crate) fn cmd_diff(args: &DiffArgs) -> CargoAllowResult<()> {
             ));
         }
         write_change_note_template(&root, template_path, &missing_change_notes)?;
-        eprintln!(
-            "change note template written: {}",
-            root.join(template_path).display()
-        );
+        if args.format != OutputFormat::Json {
+            eprintln!(
+                "change note template written: {}",
+                root.join(template_path).display()
+            );
+        }
     }
     let evidence = evidence_summary_for_diff(
         &root,
@@ -320,6 +323,7 @@ pub(crate) fn cmd_diff(args: &DiffArgs) -> CargoAllowResult<()> {
             report_context,
             current_failures,
             &ledger,
+            args.require_change_note.then_some(&missing_change_notes),
         ),
         OutputFormat::Html => allow_report::render_html_with_context(
             "diff",
@@ -1002,15 +1006,6 @@ fn local_evidence_reference(reference: &str) -> Option<LocalEvidenceReference> {
     Some(LocalEvidenceReference::SourceTreePath(normalize_path(
         target,
     )))
-}
-
-/// A weakening policy edit that lacks a matching revision note (#2075).
-struct MissingChangeNote {
-    allow_id: String,
-    change_kind: String,
-    severity: String,
-    before_fingerprint: Option<String>,
-    after_fingerprint: Option<String>,
 }
 
 /// Read only direct TOML children, from one source. Explicit comparisons

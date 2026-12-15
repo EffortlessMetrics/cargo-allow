@@ -880,6 +880,25 @@ repository and contain no `..` components. Without `--head`, the same
 option selects a local directory and uncommitted notes count. The list of
 changed Git paths still compares committed revisions.
 
+For a failed comparison, look for `change note required` on stderr in human
+or Markdown mode. For automation, save the JSON report and inspect the
+outstanding transitions without parsing terminal text.
+
+```bash
+cargo-allow diff --base origin/main --head HEAD --require-change-note \
+  --format json --output target/cargo-allow/diff.json
+# The command exits 1 on a missing note and still writes the report.
+jq '.diff.missing_change_notes[]' target/cargo-allow/diff.json
+```
+
+To start a local draft, add
+`--write-change-note-template .allow/revisions/my-change.toml` to the
+comparison. Review the proposed fingerprints and record the reason for
+each policy change. Generating the template does not change the result of
+that run.
+
+### Read saved receipts and diff reports
+
 Saved `check` receipts may include a `source_inventory` object with the same
 kind and kind.family breakdown as JSON reports. This keeps the durable CI
 receipt useful for both gate status and source-exception inventory without

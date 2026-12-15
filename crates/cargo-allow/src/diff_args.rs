@@ -52,9 +52,9 @@ pub(crate) struct DiffArgs {
         allow_hyphen_values = true
     )]
     pub(super) head: Option<String>,
-    /// Require a revision note for weakening policy edits. When set, the diff
-    /// fails if any policy change with posture_delta `worsened` or
-    /// `review_required` lacks a matching note in --revisions-dir (#1475/#2075).
+    /// Require matching revision notes for worsening or review-required policy
+    /// changes. With --format json, inspect diff.missing_change_notes for the
+    /// exact allow IDs, change kinds and fingerprints still needed.
     #[arg(long)]
     pub(super) require_change_note: bool,
     /// Directory of revision-note TOML files. With --head, use a directory

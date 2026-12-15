@@ -69,7 +69,23 @@ fn explicit_head_uses_only_its_own_revision_notes() -> Result<(), Box<dyn std::e
             .output()
     };
     // A clean caller with malformed TOML must not spoil the selected pair.
-    assert_status("selected valid note", &check(&valid, &[])?, true);
+    let schema: Value =
+        serde_json::from_str(include_str!("../../../docs/schemas/report.schema.json"))?;
+    let validator = jsonschema::validator_for(&schema)?;
+    let covered = check(&valid, &[])?;
+    assert_status("selected valid note", &covered, true);
+    assert_stderr_empty(
+        "selected valid note",
+        &covered,
+        "JSON must keep stderr clean",
+    );
+    let report: Value = serde_json::from_slice(&covered.stdout)?;
+    validator
+        .validate(&report)
+        .map_err(|error| error.to_string())?;
+    if report.pointer("/diff/missing_change_notes") != Some(&json!([])) {
+        return Err("checked and covered changes must report zero missing notes".into());
+    }
     assert_status(
         "custom directory from selected tree",
         &check(&custom, &["--revisions-dir", "./custom notes"])?,
@@ -86,9 +102,35 @@ fn explicit_head_uses_only_its_own_revision_notes() -> Result<(), Box<dyn std::e
             "JSON must keep stderr clean",
         );
         let report: Value = serde_json::from_slice(&output.stdout)?;
-        if report.get("failed") != Some(&Value::Bool(true)) {
-            return Err(format!("expected a failed diff for {head}: {report}").into());
+        validator
+            .validate(&report)
+            .map_err(|error| error.to_string())?;
+        let expected = json!([{
+            "allow_id": "allow-transition",
+            "change_kind": "occurrence_limit_loosened",
+            "severity": "fail",
+            "before_fingerprint": before,
+            "after_fingerprint": after,
+        }]);
+        if report.get("failed") != Some(&Value::Bool(true))
+            || report.pointer("/diff/missing_change_notes") != Some(&expected)
+        {
+            return Err(format!(
+                "missing or stale note must identify {expected} at {head}: {report}"
+            )
+            .into());
         }
+    }
+    let ungated = cargo_allow_command()
+        .current_dir(&root)
+        .args([
+            "diff", "--base", &base, "--head", &missing, "--kind", "panic", "--format", "json",
+        ])
+        .output()?;
+    assert_status("ordinary policy failure", &ungated, false);
+    let report: Value = serde_json::from_slice(&ungated.stdout)?;
+    if report.pointer("/diff/missing_change_notes").is_some() {
+        return Err("ordinary policy failure must not invent a note check".into());
     }
     let invalid = check(&malformed, &[])?;
     assert_status("malformed selected note", &invalid, false);
@@ -99,6 +141,61 @@ fn explicit_head_uses_only_its_own_revision_notes() -> Result<(), Box<dyn std::e
     assert_status("external explicit revision directory", &escaped, false);
     if !String::from_utf8_lossy(&escaped.stderr).contains("--revisions-dir") {
         return Err(format!("expected a directory selection error: {escaped:?}").into());
+    }
+    remove_temp_root(root);
+    Ok(())
+}
+
+#[test]
+fn added_entry_names_the_only_blocker_in_json() -> Result<(), Box<dyn std::error::Error>> {
+    let root = create_policy_change_fixture("new-entry-note", "src/lib.rs");
+    let head = policy_with_scope("src/lib.rs");
+    let (base, _) = head
+        .split_once("[[allow]]")
+        .ok_or("missing fixture entry")?;
+    let policy = root.join("policy/allow.toml");
+    fs::write(&policy, base)?;
+    git(&root, &["commit", "--no-gpg-sign", "-am", "empty policy"]);
+    fs::write(&policy, &head)?;
+    git(
+        &root,
+        &["commit", "--no-gpg-sign", "-am", "reviewable addition"],
+    );
+    let config = allow_policy::parse_policy(&head)?;
+    let after = allow_entry_content_fingerprint(config.allow.first().ok_or("missing entry")?);
+    let output = cargo_allow_command()
+        .current_dir(&root)
+        .args([
+            "diff",
+            "--base",
+            "HEAD^",
+            "--head",
+            "HEAD",
+            "--kind",
+            "panic",
+            "--format",
+            "json",
+            "--require-change-note",
+        ])
+        .output()?;
+    assert_stderr_empty("unreceipted addition", &output, "read the JSON diagnostic");
+    let report: Value = serde_json::from_slice(&output.stdout)?;
+    let summary = report.pointer("/diff/summary").ok_or("missing summary")?;
+    let expected = json!([{
+        "allow_id": "allow-transition",
+        "change_kind": "added_allow",
+        "severity": "review",
+        "before_fingerprint": null,
+        "after_fingerprint": after,
+    }]);
+    if output.status.code() != Some(1)
+        || report.get("failed") != Some(&Value::Bool(true))
+        || summary.get("current_failures") != Some(&json!(0))
+        || summary.get("policy_failures") != Some(&json!(0))
+        || summary.get("policy_review_items") != Some(&json!(1))
+        || report.pointer("/diff/missing_change_notes") != Some(&expected)
+    {
+        return Err(format!("a missing note alone should block this addition: {report}").into());
     }
     remove_temp_root(root);
     Ok(())
@@ -128,7 +225,7 @@ fn policy_change_notes_pin_exact_transition_and_inverse_is_improvement() {
         &missing_output,
     );
     assert_status("weakening without note", &missing, false);
-    assert_saved_json_artifact(
+    let saved = assert_saved_json_artifact(
         &missing_output,
         "weakening without note",
         "cargo-allow.report.v1",
@@ -150,20 +247,29 @@ fn policy_change_notes_pin_exact_transition_and_inverse_is_improvement() {
     );
     let (before_fingerprint, after_fingerprint) =
         transition_fingerprints(&weakening_base, &weakening_head);
-    // #3218 keeps stderr clean in JSON mode so pipelines are not disturbed, so
-    // the #2075 change-note diagnostic is asserted on the human render instead.
-    // The JSON run above still pins the machine-readable transition rows.
-    let missing_rendered = run_diff_rendered(&weakening_root, "human", true);
-    assert_status("weakening without note (human)", &missing_rendered, false);
-    let missing_stderr = String::from_utf8_lossy(&missing_rendered.stderr);
-    assert!(
-        missing_stderr.contains("change note required: allow-transition occurrence_limit_loosened"),
-        "missing-note diagnostic should identify the transition: {missing_stderr}"
+    // #3218 keeps stderr clean for JSON. Human and Markdown report the same
+    // fingerprints there that JSON carries in diff.missing_change_notes.
+    assert_eq!(
+        saved.pointer("/diff/missing_change_notes"),
+        Some(&json!([{
+            "allow_id": "allow-transition",
+            "change_kind": "occurrence_limit_loosened",
+            "severity": "fail",
+            "before_fingerprint": before_fingerprint,
+            "after_fingerprint": after_fingerprint,
+        }]))
     );
-    assert!(
-        missing_stderr.contains(&before_fingerprint) && missing_stderr.contains(&after_fingerprint),
-        "missing-note diagnostic should provide the exact fingerprint route: {missing_stderr}"
-    );
+    for format in ["human", "markdown"] {
+        let rendered = run_diff_rendered(&weakening_root, format, true);
+        assert_status("weakening without note", &rendered, false);
+        let stderr = String::from_utf8_lossy(&rendered.stderr);
+        assert!(
+            stderr.contains("change note required: allow-transition occurrence_limit_loosened")
+                && stderr.contains(&before_fingerprint)
+                && stderr.contains(&after_fingerprint),
+            "{format} must identify the same obligation as the saved JSON: {stderr}"
+        );
+    }
 
     let template_path = weakening_root.join(".allow/revisions/generated.toml");
     let template_output = weakening_root.join("target/cargo-allow/weakening-template.json");
@@ -180,6 +286,11 @@ fn policy_change_notes_pin_exact_transition_and_inverse_is_improvement() {
     assert!(template_text.contains("allow_ids = [\"allow-transition\"]"));
     assert!(template_text.contains(&before_fingerprint));
     assert!(template_text.contains(&after_fingerprint));
+    assert_stderr_empty(
+        "weakening template generation",
+        &template,
+        "JSON must keep stderr clean",
+    );
 
     let dogfood_receipt =
         weakening_root.join("target/cargo-allow/change-control-dogfood.receipt.json");

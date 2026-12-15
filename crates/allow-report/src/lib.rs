@@ -568,9 +568,9 @@ pub use contracts::{
     EXPLAIN_SCHEMA_VERSION, INVENTORY_SCANNER_POLICY_MIGRATION, INVENTORY_SCANNER_SOURCE_SYNTAX,
     INVENTORY_SCANNER_SOURCE_TREE_GRAPH, INVENTORY_SCOPE_SOURCE_TREE, INVENTORY_SOURCE_UNKNOWN,
     InventoryContext, LIST_SCHEMA_ID, LIST_SCHEMA_VERSION, MIGRATE_SCHEMA_ID,
-    MIGRATE_SCHEMA_VERSION, PROPOSE_SCHEMA_ID, PROPOSE_SCHEMA_VERSION, PRUNE_SCHEMA_ID,
-    PRUNE_SCHEMA_VERSION, RECEIPT_COMMAND_CHECK, RECEIPT_COMMAND_DIFF, RECEIPT_COMMANDS,
-    RECEIPT_ENFORCEMENT_ADVISORY, RECEIPT_ENFORCEMENT_ENFORCING,
+    MIGRATE_SCHEMA_VERSION, MissingChangeNote, PROPOSE_SCHEMA_ID, PROPOSE_SCHEMA_VERSION,
+    PRUNE_SCHEMA_ID, PRUNE_SCHEMA_VERSION, RECEIPT_COMMAND_CHECK, RECEIPT_COMMAND_DIFF,
+    RECEIPT_COMMANDS, RECEIPT_ENFORCEMENT_ADVISORY, RECEIPT_ENFORCEMENT_ENFORCING,
     RECEIPT_LIFECYCLE_POSTURE_CALENDAR_EXPIRY_BLOCKING, RECEIPT_LIFECYCLE_POSTURE_CANDIDATE_MODE,
     RECEIPT_SCHEMA_ID, RECEIPT_SCHEMA_VERSION, RECEIPT_STATUSES, REFRESH_SCHEMA_ID,
     REFRESH_SCHEMA_VERSION, REPORT_COMMAND_AUDIT, REPORT_COMMAND_CHECK, REPORT_COMMAND_DIFF,
@@ -639,7 +639,10 @@ pub use receipt::{
     render_receipt_with_context_and_inventory,
 };
 pub use refresh::{render_refresh_human, render_refresh_human_styled, render_refresh_json};
-pub use report_json::{render_json, render_json_with_context, render_json_with_context_and_diff};
+pub use report_json::{
+    render_diff_json_with_notes, render_json, render_json_with_context,
+    render_json_with_context_and_diff,
+};
 pub use report_text::{
     render_human, render_human_with_context, render_markdown, render_markdown_with_context,
 };

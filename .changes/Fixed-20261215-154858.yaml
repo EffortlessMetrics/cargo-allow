@@ -1,0 +1,3 @@
+kind: Fixed
+body: Explain missing revision notes in diff JSON with the exact allow ID, change kind, severity and before and after fingerprints. The check reports an empty list when all required notes match.
+time: 2026-12-15T15:48:58.335123383-05:00

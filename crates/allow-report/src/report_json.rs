@@ -7,8 +7,8 @@ use crate::json::{
     push_json_status_fields, render_match_outcome_json_compact,
 };
 use crate::{
-    DiffReport, REPORT_COMMAND_DIFF, REPORT_COMMANDS, ReportContext, ReviewSignals, Summary,
-    render_advisory_count_fields, render_count_fields_with_policy_context,
+    DiffReport, MissingChangeNote, REPORT_COMMAND_DIFF, REPORT_COMMANDS, ReportContext,
+    ReviewSignals, Summary, render_advisory_count_fields, render_count_fields_with_policy_context,
 };
 use allow_core::{Finding, MatchOutcome, MatchStatus, json_escape, normalize_path};
 
@@ -49,7 +49,27 @@ pub fn render_json_with_context_and_diff(
         command, REPORT_COMMAND_DIFF,
         "diff report artifacts support only diff command"
     );
-    render_json_report(command, findings, outcomes, failed, context, Some(diff))
+    render_diff_json_with_notes(findings, outcomes, failed, context, diff, None)
+}
+
+/// Render a detailed diff. Pass `None` when note checking was disabled,
+/// or `Some(&[])` when every required note matched the transition.
+pub fn render_diff_json_with_notes(
+    findings: &[Finding],
+    outcomes: &[MatchOutcome],
+    failed: bool,
+    context: ReportContext<'_>,
+    diff: DiffReport<'_>,
+    missing_notes: Option<&[MissingChangeNote]>,
+) -> String {
+    render_json_report(
+        REPORT_COMMAND_DIFF,
+        findings,
+        outcomes,
+        failed,
+        context,
+        Some((diff, missing_notes)),
+    )
 }
 
 fn render_json_report(
@@ -58,7 +78,7 @@ fn render_json_report(
     outcomes: &[MatchOutcome],
     failed: bool,
     context: ReportContext<'_>,
-    diff: Option<DiffReport<'_>>,
+    diff: Option<(DiffReport<'_>, Option<&[MissingChangeNote]>)>,
 ) -> String {
     assert!(
         REPORT_COMMANDS.contains(&command),
@@ -156,7 +176,7 @@ fn render_json_report(
         out.push('}');
     }
     match diff {
-        Some(diff) => {
+        Some((diff, missing_notes)) => {
             out.push_str("\n  ],\n");
             out.push_str("  \"diff\": ");
             out.push_str(
@@ -169,6 +189,7 @@ fn render_json_report(
                         .max(summary.count(MatchStatus::EvidenceMissing)),
                     context.weak_evidence_references.unwrap_or(0),
                     context,
+                    missing_notes,
                 ),
             );
             out.push_str("\n}\n");
