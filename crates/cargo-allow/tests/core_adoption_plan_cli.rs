@@ -240,6 +240,17 @@ fn strict_bootstrap_keeps_the_previewed_mode_and_target() -> Result<(), String> 
     )?;
     git(&root, &["add", "--", config])?;
     step(&gate)?;
+    // Interactive zsh and cmd.exe can interpret a trailing shell comment as
+    // extra arguments. The explanatory prose belongs outside the command.
+    let commands: Vec<_> = written
+        .lines()
+        .map(str::trim)
+        .filter(|line| line.starts_with("cargo-allow "))
+        .collect();
+    require(
+        commands.len() == 3 && commands.iter().all(|line| !line.contains("  # ")),
+        "audit, propose and check lines must be copyable without editing out prose",
+    )?;
     let (kept, keep) = step(&custom)?;
     require(
         kept.contains("would keep")
@@ -273,15 +284,97 @@ fn strict_bootstrap_keeps_the_previewed_mode_and_target() -> Result<(), String> 
 #[test]
 fn init_checks_the_starter_receipt_before_offering_or_writing_it() -> Result<(), String> {
     let root = temp_root("init-receipt")?;
-    // Legal literal filename, but unsupported in the ledger's selector glob.
-    let path = root.join("rules [draft].toml");
+    for name in [
+        "rules [draft].toml", // not a literal selector
+        "lib.rs",             // Rust syntax, not a tracked configuration file
+        "rustfmt.toml",       // exempt from the non-Rust scanner
+        "target/allow.toml",  // ignored by the starter policy
+    ] {
+        let path = root.join(name);
+        reject_unusable_starter(&root, &path).map_err(|error| format!("{name}: {error}"))?;
+    }
+    remove_temp_root(root)
+}
+
+#[cfg(unix)]
+#[test]
+fn bootstrap_never_records_a_different_filename() -> Result<(), String> {
+    use std::os::unix::ffi::OsStrExt;
+
+    let root = temp_root("ledger-path-spelling")?;
+    write_source(&root, "pub fn value() -> u8 { 1 }\n")?;
+    git(&root, &["init"])?;
+    git(&root, &["add", "--", "src/lib.rs"])?;
+    // These would collapse into a real directory separator or U+FFFD.
+    for name in [b"custom\\ledger.toml".as_slice(), b"ledger-\xff.toml"] {
+        let path = root.join(std::ffi::OsStr::from_bytes(name));
+        for (bootstrap, flag) in [("init", "--config"), ("propose", "--write")] {
+            let output = cargo_allow_command()
+                .current_dir(&root)
+                .args([bootstrap, flag])
+                .arg(&path)
+                .output()
+                .map_err(|error| error.to_string())?;
+            require_exit_code(&output, 2, "unrepresentable ledger name")?;
+            require(
+                !path.exists() && String::from_utf8_lossy(&output.stderr).contains(flag),
+                "reject the path before writing and name the affected option",
+            )?;
+        }
+    }
+    remove_temp_root(root)
+}
+
+#[test]
+fn bootstrap_receipts_match_the_actual_tracked_file_family() -> Result<(), String> {
+    for (bootstrap, flag) in [("init", "--config"), ("propose", "--write")] {
+        for (config, neighbor) in [
+            ("custom/ledger.data", "custom/other.data"),
+            ("docs/team.toml", "docs/other.toml"),
+        ] {
+            let root = temp_root("custom-ledger-family")?;
+            write_source(&root, "pub fn value() -> u8 { 1 }\n")?;
+            git(&root, &["init"])?;
+            git(&root, &["add", "--", "src/lib.rs"])?;
+            let run = |args: &[&str]| {
+                cargo_allow_command()
+                    .current_dir(&root)
+                    .args(args)
+                    .output()
+                    .map_err(|error| error.to_string())
+            };
+            let written = run(&[bootstrap, flag, config])?;
+            require_exit_code(&written, 0, &format!("{bootstrap} {config}"))?;
+            git(&root, &["add", "--", config])?;
+            let check = || run(&["check", "--mode", "strict", "--config", config]);
+            require_exit_code(
+                &check()?,
+                0,
+                "the tracked ledger must match its own receipt",
+            )?;
+            // Only the ledger itself is covered, even in a custom family.
+            fs::write(root.join(neighbor), "unreviewed").map_err(|error| error.to_string())?;
+            git(&root, &["add", "--", neighbor])?;
+            let rejected = check()?;
+            require_exit_code(&rejected, 1, "a sibling must remain a new finding")?;
+            require(
+                String::from_utf8_lossy(&rejected.stdout).contains(neighbor),
+                "the new finding should identify the sibling",
+            )?;
+            remove_temp_root(root)?;
+        }
+    }
+    Ok(())
+}
+
+fn reject_unusable_starter(root: &Path, path: &Path) -> Result<(), String> {
     let invoke = |flags: &[&str]| {
         cargo_allow_command()
-            .current_dir(&root)
+            .current_dir(root)
             .arg("init")
             .args(flags)
             .arg("--config")
-            .arg(&path)
+            .arg(path)
             .output()
             .map_err(|error| error.to_string())
     };
@@ -295,18 +388,22 @@ fn init_checks_the_starter_receipt_before_offering_or_writing_it() -> Result<(),
             "reject an unrepresentable self-receipt before suggesting or writing a policy",
         )?;
     }
-    fs::write(&path, "keep me").map_err(|error| error.to_string())?;
+    fs::create_dir_all(path.parent().ok_or("missing target parent")?)
+        .map_err(|error| error.to_string())?;
+    fs::write(path, "keep me").map_err(|error| error.to_string())?;
     let kept = invoke(&["--dry-run"])?;
     require(
         kept.status.success() && String::from_utf8_lossy(&kept.stdout).contains("would keep"),
         "keeping existing bytes does not create a starter receipt",
     )?;
-    require_exit_code(&invoke(&["--force"])?, 2, "invalid forced starter policy")?;
+    for flags in [["--force", "--dry-run"].as_slice(), &["--force"]] {
+        require_exit_code(&invoke(flags)?, 2, "invalid forced starter policy")?;
+    }
     require(
-        fs::read_to_string(&path).map_err(|error| error.to_string())? == "keep me",
+        fs::read_to_string(path).map_err(|error| error.to_string())? == "keep me"
+            && !path.with_added_extension("bak").exists(),
         "a bad starter receipt must leave an existing file intact",
-    )?;
-    remove_temp_root(root)
+    )
 }
 
 #[test]

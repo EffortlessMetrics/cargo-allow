@@ -106,9 +106,12 @@ and defaults, then follow `Next:` to write it. The write keeps `--strict`
 and the selected target. In Git, stage the reviewed file before running
 `check --mode strict` so the scan can see the policy's own receipt.
 If the preview says `would keep`, the existing file stays unchanged.
-For a custom `--config`, choose a path inside the repository, such as
-`policy/team.toml`. The starter records its own filename in a rule.
-Avoid pattern characters such as `*`, `?` and brackets in that path.
+For a custom `--config`, choose a trackable file inside the repository,
+such as `policy/team.toml`. The source candidate uses the scanner's file
+family for a new ledger's own receipt. `init` checks that the rule can
+match before offering or writing the policy. If it rejects a path under
+`target/`, a Rust source path or a name containing a glob pattern, retry
+the preview with a simple path under `policy/`.
 
 The JSON artifact `cargo-allow.core-adoption-plan.v1` is portable across
 checkout paths. Its action templates can contain placeholders. For local
@@ -320,11 +323,22 @@ Run `propose` on its own and omit `--write` to preview the proposed ledger.
 cargo-allow propose
 ```
 
-After reviewing the proposed entries, save the baseline with
+The default limit is 50 new findings. If the summary says `truncated`,
+use `cargo-allow propose --max 0` for a full preview. Check the summary
+for skipped findings as well. Removing the limit cannot make a finding
+eligible if policy rules exclude it.
+
+Review the owner, scope and expiry. Use the same flags when saving the
+baseline that you used for the preview. For the default limit, run
 
 ```bash
 cargo-allow propose --write policy/allow.toml
 ```
+
+If you reviewed all entries with `--max 0`, include `--max 0` on the
+write too. In Git, stage the reviewed ledger before checking it. On the
+source candidate both `init` and `propose --write` require a filename
+they can record exactly. Use UTF-8 and avoid literal backslashes on Unix.
 
 For automation, write the machine-readable summary separately from the policy
 candidate:

@@ -193,11 +193,9 @@ pub(crate) fn cmd_propose(args: &ProposeArgs) -> CargoAllowResult<()> {
     let ledger_rel = match (&args.write, &write_target) {
         (Some(write_path), target) => {
             let absolute = target.clone().unwrap_or_else(|| root.join(write_path));
-            Some(
-                portable_relative_under_root(&root, &absolute)?
-                    .to_string_lossy()
-                    .replace(std::path::MAIN_SEPARATOR, "/"),
-            )
+            Some(crate::policy_config::ledger_receipt_path(
+                &root, &absolute, "--write",
+            )?)
         }
         _ => None,
     };
@@ -264,11 +262,17 @@ pub(crate) fn cmd_propose(args: &ProposeArgs) -> CargoAllowResult<()> {
                 .clone()
                 .filter(|owner| owner.trim() != "unowned" && !owner.trim().is_empty())
                 .unwrap_or_else(|| "core/policy".into());
-            proposed.allow.push(ledger_self_receipt(
-                &next_allow_id(&proposed.allow),
-                ledger_rel,
-                &owner,
-            ));
+            let mut receipt =
+                ledger_self_receipt(&next_allow_id(&proposed.allow), ledger_rel, &owner);
+            // Keep draft destinations outside the inventory available.
+            // Only a new self-receipt for a scannable file needs its family.
+            if let Some(finding) = crate::policy_config::tracked_ledger_finding(
+                &proposed.workspace,
+                std::path::Path::new(ledger_rel),
+            ) {
+                receipt.family = finding.family;
+            }
+            proposed.allow.push(receipt);
         }
     }
     // Validate the complete policy before writing, matching add/prune/refresh (#2832 audit).

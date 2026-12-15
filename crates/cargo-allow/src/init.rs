@@ -266,18 +266,9 @@ fn starter_policy_preview(strict: bool) -> String {
 /// can be invalid in an exact path or a selector glob. Check the actual TOML
 /// with the policy reader before either offering or applying the write.
 fn checked_starter_policy(root: &Path, path: &Path, strict: bool) -> CargoAllowResult<String> {
-    let relative = crate::portable_relative_under_root(root, path)?;
-    let path = relative
-        .to_str()
-        .filter(|value| cfg!(windows) || !value.contains('\\'))
-        .ok_or_else(|| {
-            CargoAllowError::with_kind(
-                CargoAllowErrorKind::Usage,
-                "choose a UTF-8 --config path with portable separators so the policy can record its own filename",
-            )
-        })?;
-    let contents = starter_policy(strict, path);
-    allow_policy::parse_policy(&contents).map_err(|error| {
+    let path = crate::policy_config::ledger_receipt_path(root, path, "--config")?;
+    let contents = starter_policy(strict, &path);
+    let mut starter = allow_policy::parse_policy(&contents).map_err(|error| {
         CargoAllowError::with_kind(
             CargoAllowErrorKind::Usage,
             format!(
@@ -285,7 +276,34 @@ fn checked_starter_policy(root: &Path, path: &Path, strict: bool) -> CargoAllowR
             ),
         )
     })?;
-    Ok(contents)
+    // Valid TOML can still describe a permanently stale receipt. Keep the
+    // exact selector and bind only this new entry to its real file family.
+    let finding = crate::policy_config::tracked_ledger_finding(&starter.workspace, Path::new(&path))
+        .ok_or_else(|| {
+            CargoAllowError::with_kind(
+                CargoAllowErrorKind::Usage,
+                "the starter cannot track this --config path as a non-Rust file. Choose a path outside ignored and generated directories, such as policy/allow.toml",
+            )
+        })?;
+    let receipt = starter
+        .allow
+        .iter_mut()
+        .find(|entry| allow_policy::receipts_ledger_at(entry, &path))
+        .ok_or_else(|| {
+            CargoAllowError::with_kind(
+                CargoAllowErrorKind::Internal,
+                "the starter policy is missing its own receipt",
+            )
+        })?;
+    receipt.family.clone_from(&finding.family);
+    if allow_match::classify_match(receipt, &finding).is_none() {
+        return Err(CargoAllowError::with_kind(
+            CargoAllowErrorKind::Usage,
+            "the starter policy cannot match its own --config path. Choose a path such as policy/allow.toml",
+        ));
+    }
+    allow_policy::validate_policy(&starter)?;
+    Ok(allow_policy::render_policy(&starter))
 }
 
 /// Render the full `init --dry-run` announcement: the would-{keep,overwrite,
@@ -391,7 +409,7 @@ fn next_steps_block(scope: CommandScope<'_>, strict: bool, in_git: bool) -> Stri
             );
             break;
         };
-        out.push_str(&format!("  {command}  # {purpose}\n"));
+        out.push_str(&format!("  {purpose}\n    {command}\n"));
     }
     out
 }

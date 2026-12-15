@@ -307,6 +307,45 @@ pub(crate) fn strip_verbatim_prefix(path: &Path) -> PathBuf {
     effortless_repo_edit::strip_verbatim_prefix(path)
 }
 
+/// A new ledger records its own name as UTF-8 with forward slashes.
+/// Lossy conversion or a literal Unix backslash would name another file.
+pub(crate) fn ledger_receipt_path(
+    root: &Path,
+    path: &Path,
+    flag: &str,
+) -> CargoAllowResult<String> {
+    let relative = portable_relative_under_root(root, path)?;
+    let name = relative
+        .to_str()
+        .filter(|value| cfg!(windows) || !value.contains('\\'))
+        .ok_or_else(|| {
+            CargoAllowError::with_kind(
+                CargoAllowErrorKind::Usage,
+                format!("choose a UTF-8 {flag} path with portable separators so the policy can record its own filename"),
+            )
+        })?;
+    Ok(name.replace(std::path::MAIN_SEPARATOR, "/"))
+}
+
+/// Predict the non-Rust finding for a new ledger once it is tracked. A
+/// custom filename or directory can change its family. Use the scanner's
+/// path rules without probing the contents of a file we have yet to write.
+pub(crate) fn tracked_ledger_finding(
+    workspace: &allow_core::WorkspaceConfig,
+    path: &Path,
+) -> Option<allow_core::Finding> {
+    if allow_core::source_tree_path_is_ignored(path, &workspace.ignored) {
+        return None;
+    }
+    let options = allow_files::FileScanOptions {
+        generated: workspace.generated.clone(),
+        file_families: workspace.file_families.clone(),
+        content_aware_generated: false,
+    };
+    allow_files::classify_path_with_options(path, &options)
+        .filter(|finding| finding.kind == allow_core::FindingKind::NonRustFile)
+}
+
 /// Portable repository-relative path for mutation apply targets.
 ///
 /// Prefers filesystem canonicalization when paths exist so Windows short-path

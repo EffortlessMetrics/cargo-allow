@@ -19,7 +19,10 @@ pub(crate) struct InitArgs {
     /// Overwrite an existing policy file.
     #[arg(long)]
     pub(crate) force: bool,
-    /// Policy config path.
+    /// Policy or profile path. Choose a trackable file for the starter ledger.
+    ///
+    /// The source-exception policy records its own filename. Use a UTF-8 path
+    /// inside the repository, such as policy/team.toml. Preview with --dry-run.
     #[arg(long, default_value = "policy/allow.toml")]
     pub(crate) config: PathBuf,
 }

@@ -326,42 +326,65 @@ Action does not fetch or infer a revision on the consumer's behalf.
 
 ## Step 1: Bootstrap a policy (first hour)
 
+Choose **one** baseline. This step records individual findings. For a
+counted rule instead, skip this step and start with step 2.
+
 From the repository root, inspect the findings and preview a baseline.
+This example focuses on panics.
 
 ```bash
 cargo-allow audit --kind panic
 cargo-allow propose --kind panic
 ```
 
-Review the proposed entries. If you choose this baseline and have no ledger
-yet, write it and run the gate.
+Review the proposed entries. Check the [50-finding limit](../getting-started.md#propose--existing-debt-preview-then-write)
+before saving. If you choose this baseline and have no ledger yet, write
+it and run the gate with the same scope.
 
 ```bash
 cargo-allow propose --kind panic --write policy/allow.toml
 cargo-allow check --mode no-new --config policy/allow.toml --kind panic
 ```
 
-If `check` passes, commit `policy/allow.toml`. The baseline is now a ratchet
-floor — adding a new `.unwrap()` inside the baselined scope will fail the gate.
+Review and stage just `policy/allow.toml`. Run `cargo-allow check --mode no-new`
+to see everything the full CI gate will check, including the policy itself.
+Other kinds of findings can still need review. Try adding a second
+`.unwrap()` in a tracked file and confirm the check fails. Undo that test
+edit, then go directly to step 3.
 
 ## Step 2: Broad-scope baseline (optional)
 
-For a broad scope (e.g. all panics in `src/`), use `add --glob` to pin the
-current occurrence count:
+**Alternative to step 1.** Use a counted rule only for a scope with no
+overlapping receipts. An individual entry can match the original call,
+leaving the counted rule free to accept a new one. If you already used
+`propose` for these findings, keep the individual entries and skip this step.
+
+For this example, use the **source candidate** with a starter ledger from
+[`init`](../getting-started.md#4-choose-one-bootstrap-path). Review and
+stage the ledger first. Suppose `src/lib.rs` has one unreceipted `.unwrap()`.
+In Bash, choose a cleanup date within the next 120 days and preview a
+temporary rule for that file. Adjust the owner and reason for your project.
 
 ```bash
+read -r -p 'Cleanup deadline (YYYY-MM-DD) ' expires
 cargo-allow add --kind panic --family unwrap --callee unwrap \
-  --glob "src/**/*.rs" --owner core --reason "baseline" \
-  --classification reviewed_exception --review-after 2027-01-01 \
-  --config policy/allow.toml --write policy/allow.toml --force
+  --glob 'src/lib.rs' --owner core --reason 'Remove legacy unwrap calls' \
+  --classification baseline_debt --review-after "$expires" --expires "$expires" \
+  --config policy/allow.toml
 ```
 
-The N+1th in-scope occurrence will fail `check --mode no-new` with
-"occurrence_limit exceeded".
+Look for `occurrence_limit = 1`. If you accept that temporary debt, rerun
+the `add` command with `--update`, inspect the diff and run
+`cargo-allow check --mode no-new`. Add a second `.unwrap()` to the same
+file. Expect exit 1 and `occurrence_limit exceeded`. Undo the test edit
+and check again. A count limits the number of calls, so replacing a call
+without increasing the count can still pass. Strict mode rejects baseline debt.
 
 ## Step 3: CI integration
 
-Add this to `.github/workflows/cargo-allow.yml`:
+This example uses the published `0.1.11` binary and checks the entire
+repository. Verify your policy with that version before enabling the job.
+Add this to `.github/workflows/cargo-allow.yml`.
 
 ```yaml
 name: cargo-allow
