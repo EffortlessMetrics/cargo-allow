@@ -259,6 +259,18 @@ fn strict_bootstrap_keeps_the_previewed_mode_and_target() -> Result<(), String> 
             && fs::read_to_string(&policy).map_err(|e| e.to_string())? == bytes,
         "an existing policy without explicit --force must not suggest an inapplicable write",
     )?;
+    custom.push("--force".into());
+    let (preview, overwrite) = step(&custom)?;
+    let overwrite = primary_args(&overwrite)?;
+    require(
+        preview.contains("would overwrite")
+            && overwrite.iter().any(|arg| arg == "--force")
+            && overwrite.iter().any(|arg| arg == "--strict")
+            && overwrite.iter().any(|arg| arg == config)
+            && fs::read_to_string(&policy).map_err(|e| e.to_string())? == bytes
+            && !policy.with_extension("toml.bak").exists(),
+        "an explicit overwrite preview must keep its target and flags without touching the file",
+    )?;
     let outside = cargo_allow_command()
         .current_dir(&scratch)
         .args([
@@ -504,7 +516,11 @@ fn propose_does_not_count_the_tracked_ledger_as_truncated_debt() -> Result<(), S
     let root = temp_root("propose-tracked-ledger")?;
     let config = "allow.toml";
     write_source(&root, "pub fn value() -> u8 { 1 }\n")?;
-    fs::write(root.join(config), "schema_version = 1\n").map_err(|error| error.to_string())?;
+    fs::write(
+        root.join(config),
+        "schema_version = \"0.1\"\npolicy = \"cargo-allow\"\n",
+    )
+    .map_err(|error| error.to_string())?;
     git(&root, &["init"])?;
     git(&root, &["add", "--", config, "src/lib.rs"])?;
     let output = cargo_allow_command()
@@ -584,6 +600,31 @@ fn adopt_follow_up_can_run_verbatim_outside_the_selected_repository() -> Result<
     require(
         follow()?.status.code() == Some(1),
         "the same suggested check must block new untracked debt in the selected root",
+    )?;
+    let new = run_adopt(&root, &["--config", config, "--include-untracked"])?;
+    let guidance = String::from_utf8(new.stdout).map_err(|error| error.to_string())?;
+    require(
+        new.status.success()
+            && guidance.contains("Inspect: cargo-allow worklist --status new --config ")
+            && guidance.contains("--include-untracked")
+            && !guidance.contains("<finding>")
+            && !guidance.contains("Run: "),
+        "ask the user to select a finding from the same inventory",
+    )?;
+    // The untracked file is outside the default inventory. Moving the
+    // original finding should offer a lookup, not a refresh of a guessed id.
+    write_source(
+        &root,
+        "\n\n\n\npub fn value(v: Option<u8>) -> u8 { v.unwrap() }\n",
+    )?;
+    let moved = run_adopt(&root, &["--config", config])?;
+    let guidance = String::from_utf8(moved.stdout).map_err(|error| error.to_string())?;
+    require(
+        moved.status.success()
+            && guidance.contains("Input needed: Choose an entry ID.")
+            && guidance.contains("Inspect: cargo-allow list --config ")
+            && !guidance.contains("Run: "),
+        "a moved finding needs an entry ID before a refresh preview",
     )?;
     write_source(&root, "pub fn value() -> u8 { 1 }\n")?;
     let stale = run_adopt(&root, &["--config", config])?;
