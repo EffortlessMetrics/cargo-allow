@@ -8,7 +8,7 @@
   "head_ref": "fix/3719-writer-surface-inventory",
   "head_sha": "0b3c664e03f5d2d99d16798c990c5d02dbacf987",
   "merge_base": "0afc13b63a5d199693162856d1335399f13b9fb4",
-  "reviewed_diff_digest": "sha256:v2:16cff414db3128d28ffa080f75e6c430fbcb5d7635ea2ac814466e3c2abce872",
+  "reviewed_diff_digest": "sha256:v2:fa427a7b1a08a142a47e4f355385e9b2bd02b93a06f1e4bde094b7a81bdafb82",
   "review_protocol": "review-current-head-gen1",
   "actor_class": "same_maintainer",
   "reviewer_identity": "Same-maintainer author-side implementation with independent read-only model review passes: initial exact-head review, re-review on af5abf46, delta review on 86b3e8fe, and final delta review on c745e634 (no blocking findings). I authored the repair and receipt commits, so this is not independent-of-author evidence; the reviewers did not author or mutate any reviewed head. Base moved to ce53cc56 when #4855 landed; merge-tree with the branch is clean and the effective branch diff is unchanged. Change-note delta on 7dc9f121 verified clean with negative fingerprint control. Prepared base binding for queued #4870 squash ac2cf695 so this branch can qualify in the next merge group. Pushed disposition-only refresh after #4870 landed on main ac2cf695 so a fresh pull_request merge ref binds the current base.",
