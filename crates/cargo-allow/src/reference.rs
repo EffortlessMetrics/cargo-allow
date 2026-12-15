@@ -333,9 +333,12 @@ fn json_render_error(error: serde_json::Error) -> CargoAllowError {
 }
 
 fn render_manpage(reference: &CliReference) -> String {
+    // Date of this manual revision. Keep the header deterministic across
+    // generation dates and supply the third .TH field required by mandoc.
+    const MANUAL_DATE: &str = "2026-12-15";
     let mut out = String::new();
     out.push_str(&format!(
-        ".TH CARGO-ALLOW 1 \"\" \"cargo-allow {}\" \"User Commands\"\n",
+        ".TH CARGO-ALLOW 1 \"{MANUAL_DATE}\" \"cargo-allow {}\" \"User Commands\"\n",
         roff_text(reference.version)
     ));
     out.push_str(".SH NAME\n");
@@ -854,7 +857,8 @@ evidence = "test"
         let first = render_manpage(&reference);
         let second = render_manpage(&reference);
         assert_eq!(first, second);
-        assert!(first.starts_with(".TH CARGO-ALLOW 1"));
+        assert!(first.starts_with(".TH CARGO-ALLOW 1 \""));
+        assert!(!first.starts_with(".TH CARGO-ALLOW 1 \"\""));
         assert!(first.contains(".SH OPTIONS"));
         assert!(first.contains(".SH COMMANDS"));
         assert!(first.contains("cargo\\-allow check"));
