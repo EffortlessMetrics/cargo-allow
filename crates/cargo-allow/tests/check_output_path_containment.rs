@@ -849,8 +849,10 @@ fn standalone_provider_contract_can_refresh_outside_git() -> std::io::Result<()>
     writer_checks::require(result.status.success(), format_args!("{result:?}"))?;
     let contract: serde_json::Value = serde_json::from_slice(&fs::read(path)?)?;
     writer_checks::equal(
-        &contract["provider_id"],
-        &"proof.cargo-allow.v1",
+        &contract
+            .get("provider_id")
+            .and_then(serde_json::Value::as_str),
+        &Some("proof.cargo-allow.v1"),
         "provider refresh",
     )?;
     remove_temp_root(root);
