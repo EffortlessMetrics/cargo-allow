@@ -45,13 +45,58 @@ scan should remain usable even when the checked-out repository does not build.
 
 ## Repository CI
 
-Ordinary repository qualification runs only for the native merge queue's actual
-G. Development checks and H review/authorization run in the owning session;
-Draft, Ready and other PR activity launch no Actions. See the
-[queue source/settings cutover](ci/merge-queue-cutover.md) for required-context
-mapping, activation holds, proof identity and protected landing readback. The
-copyable product-adoption examples below retain their separate consumer purpose.
+### Local pre-push checks
 
+From a cargo-allow **source checkout**, run the local checks before opening
+or updating a PR. This is an optional contributor command. It runs repository
+builds and tests, so use it only in a trusted checkout. It installs no hook.
+
+```bash
+# Preparation requires access to the remote and the Cargo registry.
+git fetch origin main
+cargo fetch --locked
+
+# Repeat offline after edits. Equivalent shortcut: just pre-push
+bash scripts/pre-push-meta-gate.sh
+```
+
+Install Git, Bash, Python 3.11+ and stable Rust with rustfmt and Clippy
+first. The script prints the selected Rust version and pins the local
+`origin/main` commit once per run. It never fetches. Refresh the remote
+reference yourself when main moves. Stage new files with `git add -- <path>`
+so the tracked inventory sees them. Edits to tracked files are read from
+the **working tree**, including unstaged edits. Check `git status` before
+pushing to ensure the changes you tested will be in the commit.
+
+| Hosted step | Local coverage |
+| --- | --- |
+| `pregate` | Merge-group checkout refs, formatting, the no-new guard and the four retained dependency-floor receipts |
+| `package-smoke` | Recompute the package candidate baseline without packaging |
+| `test` | Source-tree no-exec invariant, workflow construction, release identity consumers, release-set Clippy across all targets, Changie lint and the change-note check against the pinned base |
+| `proof-route` | Check script classifications and CI routing rules using local fixtures |
+
+The first failure prints the matching CI step, its output and a reproduction
+command. For a missing cache entry, run `cargo fetch --locked` while online.
+If Rust sources, manifests or the lockfile changed, follow the
+[direct-floor proof procedure](ci/direct-floor-proof.md) to regenerate and
+review stale receipts against the actual source. For package drift, review
+the derived candidate against the committed baseline before updating it.
+Neither check rewrites evidence.
+
+Workflow syntax normally stays in CI. To include the existing offline
+syntax check, set `ACTIONLINT_BIN` to the absolute path of an already
+verified version of actionlint matching the pin in
+[`check-workflow-syntax.sh`](../scripts/check-workflow-syntax.sh).
+Run `python3 scripts/test-pre-push-meta-gate.py` after editing the mirror.
+
+### Hosted checks
+
+[`ci.yml`](../.github/workflows/ci.yml) runs on PR open, synchronize and
+reopen events (including drafts), pushes to main and merge-group requests.
+The local check uses your installed toolchain and a working tree. Hosted
+qualification covers the actual merge group, the full test matrix and
+packaged artifacts. See the [queue cutover guide](ci/merge-queue-cutover.md)
+for required contexts and how to verify the landing.
 
 cargo-allow's own GitHub Actions workflow is split into product-scoped lanes
 (#3358) so one product's experimental failure cannot block an unrelated

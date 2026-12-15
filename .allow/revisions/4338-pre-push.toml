@@ -1,0 +1,13 @@
+schema_version = 1
+
+[[records]]
+allow_ids = ["allow-4338-local-pre-push"]
+change_kinds = ["added_allow"]
+after_fingerprint = "sha256:v1:feb6d249ff938a6f1122790228eee4703805409df903b690d59b911df43eff21"
+reason = "Admit only the #4338 local contributor script. It checks a trusted source checkout with cached tools, stops on failures and leaves hosted qualification and retained proofs unchanged."
+
+[[records]]
+allow_ids = ["allow-4338-local-pre-push-test"]
+change_kinds = ["added_allow"]
+after_fingerprint = "sha256:v1:319582fe56b749e23d3255c8925f74266e6238304d74865ffe0aaeb08769ac21"
+reason = "Admit only the offline #4338 regression harness. It uses a temporary Git repository and recorded tool calls to check which commands run, how failures propagate and when expensive checks are avoided."
