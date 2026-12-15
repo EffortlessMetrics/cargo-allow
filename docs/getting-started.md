@@ -327,10 +327,12 @@ cargo-allow audit --config review/team.toml --include-untracked
 
 Read `Next:` for the suggested review step. With complete coverage and
 a ledger, `Then:` shows the full no-new check. Without a ledger, a complete
-audit points you to `adopt` for a read-only preview. The worklist and check commands
-carry the selected root, policy override and `--include-untracked`, so
-you can run them from another directory. They read the files as they
-exist when you run them. For a staged failure, review `git diff --cached`
+audit points you to `adopt` for a read-only preview. The worklist and check
+commands carry the selected root, policy override and `--include-untracked`,
+so you can run them from another directory. An audit's follow-up check
+names the discovered ledger even if your shell sets `CARGO_ALLOW_CONFIG`.
+These commands read the files as they exist when you run them.
+For a staged failure, review `git diff --cached`
 in the selected repository. A working-tree worklist can show different files.
 
 ### Save the next step for CI

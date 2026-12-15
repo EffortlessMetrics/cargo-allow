@@ -2480,6 +2480,68 @@ fn audit_without_a_ledger_suggests_read_only_adoption_before_a_gate() -> Result<
 }
 
 #[test]
+fn audit_follow_up_pins_the_discovered_policy_against_a_check_override() -> Result<(), String> {
+    let root = temp_root("audit-discovered")?;
+    let scratch = temp_root("follow-up-cwd")?;
+    write_source(&root, "pub fn new(x: Option<u8>) -> u8 { x.unwrap() }\n")?;
+    fs::create_dir_all(root.join("policy")).map_err(|error| error.to_string())?;
+    for (name, ignored) in [
+        ("allow", r#"["policy/**", "target/**"]"#),
+        ("other", r#"["policy/**", "target/**", "src/**"]"#),
+    ] {
+        fs::write(
+            root.join(format!("policy/{name}.toml")),
+            format!("schema_version = \"0.1\"\npolicy = \"cargo-allow\"\n[workspace]\nignored = {ignored}\n"),
+        )
+        .map_err(|error| error.to_string())?;
+    }
+    git_commit_fixture(&root)?;
+    let sidecar = root.join("target/discovered.json");
+    let audit = fixture_command(env!("CARGO_BIN_EXE_cargo-allow"))
+        .current_dir(&root)
+        .args(["audit", "--kind", "panic", "--command-summary-output"])
+        .arg(&sidecar)
+        .output()
+        .map_err(|error| error.to_string())?;
+    require(
+        audit.status.success() && stdout(&audit)?.contains("src/lib.rs"),
+        "missing audit finding",
+    )?;
+    let summary = read_summary_json(&sidecar)?;
+    let argv: Vec<String> = serde_json::from_value(
+        summary
+            .pointer("/next_proof/args")
+            .ok_or("no follow-up gate")?
+            .clone(),
+    )
+    .map_err(|error| error.to_string())?;
+    let check = |args: &[String]| {
+        fixture_command(env!("CARGO_BIN_EXE_cargo-allow"))
+            .current_dir(&scratch)
+            .env("CARGO_ALLOW_CONFIG", "policy/other.toml")
+            .args(args)
+            .output()
+            .map_err(|error| error.to_string())
+    };
+    let wrong = check(&[
+        "check".into(),
+        "--mode".into(),
+        "no-new".into(),
+        "--root".into(),
+        root.to_string_lossy().into_owned(),
+    ])?;
+    let replay = check(&argv)?;
+    require(
+        wrong.status.success()
+            && replay.status.code() == Some(1)
+            && stdout(&replay)?.contains("src/lib.rs"),
+        format!("audit follow-up must use the discovered ledger: {argv:?}"),
+    )?;
+    remove_temp_root(root)?;
+    remove_temp_root(scratch)
+}
+
+#[test]
 fn report_follow_ups_replay_the_selected_policy_and_inventory() -> Result<(), String> {
     let root = temp_root("selected policy")?;
     let scratch = temp_root("follow-up-cwd")?;

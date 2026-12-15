@@ -129,7 +129,16 @@ pub(crate) fn cmd_audit(args: &ReportArgs) -> CargoAllowResult<()> {
         output: args.output.as_deref(),
         root: &root,
         selection: crate::reporting::ReportSelection {
-            config: args.config.as_deref(),
+            // A follow-up check can inherit CARGO_ALLOW_CONFIG even though
+            // audit does not. Pin the discovered ledger as well as overrides.
+            config: args.config.as_deref().or_else(|| {
+                let path = protected_policy.as_deref()?;
+                Some(if args.compat {
+                    path
+                } else {
+                    path.strip_prefix(&root).unwrap_or(path)
+                })
+            }),
             include_untracked: args.include_untracked,
             policy: if args.compat {
                 crate::reporting::ReportPolicy::Legacy
