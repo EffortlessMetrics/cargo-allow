@@ -1,0 +1,35 @@
+{
+  "schema_id": "cargo-allow.review-disposition.v1",
+  "schema_version": 1,
+  "repository": "EffortlessMetrics/cargo-allow",
+  "pr_number": 4874,
+  "base_ref": "main",
+  "base_sha": "690fb1d380984f58d8e6b6dbd1406010cea1d30e",
+  "head_ref": "fix/protect-report-destinations",
+  "head_sha": "8d1dd70844a1f3836d7696906e4dcf13c6685e2a",
+  "merge_base": "690fb1d380984f58d8e6b6dbd1406010cea1d30e",
+  "reviewed_diff_digest": "sha256:v2:7dc1f72b00b7e15f1d581f041795ad7dc07923dc0aa7ecbc648ec4bc1501a7da",
+  "review_protocol": "review-current-head-gen1",
+  "actor_class": "same_maintainer",
+  "reviewer_identity": "Codex, author-side directed review in the same active thread. Paused writing to inspect the current diff, consumers and counterexamples.",
+  "independent_review": "not_retained",
+  "claimed_verdict": "review_clean",
+  "findings": [],
+  "threads_inspected": [
+    "Reconciled all 121 paths against the live diff. The operator guide's three-output check produced a passing report and receipt with visible advisories on 17,710 findings. A failing staged check on a clean worktree then replaced a passing summary and wrote a failing receipt.",
+    "Replayed the earlier data losses on this head. A directory, colliding outputs, a missing config and a policy destination fail without discarding unrelated bytes. Fifteen cross-checkout cases kept their targets from inside and outside Git. Deleted tracked ancestors, the alternate index and the original checkout remain protected. Fresh outputs still work.",
+    "Traced parsed arguments through report_outputs, policy selection, command summaries, error receipts, direct and emitted formats, hooks and the separate bootstrap writer. Checked legacy unmapped fields, strict migration and eight migration follow-ups against explicit roots and ledgers containing spaces and apostrophes. Direct and emitted checks share the evaluation.",
+    "The editor holds file identities, rechecks bytes, keeps the primary visible and installs fresh backups without rotation. Concurrent mutation and substituted-path tests passed. Explicitly replaceable untracked files, late failures across multiple files and arbitrary external races remain limits. Cross-compiled Windows GNU. Native-platform proof is separate.",
+    "The configuration table drops the duplicate audit path selector. Writers reuse the shared editor. No policy expansion, inventory closure, release qualification or publication is claimed. Public registry consumption still needs a compatible editor supplier even on the previous main.",
+    "Validated run 49650440163 for source 8a93d029. All 35 rows, eight files and their checksum and source bindings matched. All four live drift checks and both retained-proof tests passed. No-new, the change-note check, the three-product smoke test and CI-pinned Clippy passed.",
+    "Workspace tests on this source passed 6,069 with seven ignored. The effective tree matches synthetic merge a4cb9853. The platform and admission runs remain separate obligations. Review-readiness on this source reports the as-yet missing disposition, diff sha256:v2:7dc1f72b00b7e15f1d581f041795ad7dc07923dc0aa7ecbc648ec4bc1501a7da.",
+    "Reviewed both Conversation comments, zero submitted reviews and zero inline threads including outdated ones at readback. Gemini #issuecomment-7750627352 reported quota, CodeRabbit #issuecomment-7750632392 was processing. Neither supplies independent proof. No separate reviewer requested. No blocking finding. Recheck feedback before admission and verify the evidence-only delta, actual queue composition and landing."
+  ],
+  "required_ci": {
+    "owner": "Delivery lead checks required GitHub results on the exact admission head and the native merge group separately.",
+    "observation_ref": ""
+  },
+  "evidence_class": "current_observation",
+  "scope_claim_boundary": "pull-request:4874",
+  "reviewed_at_utc": "2026-12-15T21:39:00Z"
+}
