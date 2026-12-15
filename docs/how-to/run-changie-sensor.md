@@ -6,13 +6,23 @@ population. It checks the statically checkable authoring contract your
 configuration declares — nothing more, nothing less.
 
 ```bash
-cargo allow changie lint                  # saved worktree, default config names
-cargo allow changie lint --staged         # exact staged index bytes
-cargo allow changie lint --committed HEAD # exact committed tree
+cargo allow changie lint
+cargo allow changie lint --staged
+cargo allow changie lint --committed HEAD
 cargo allow changie lint --config .changie.yml
-cargo allow changie lint --format json    # deterministic machine output
-cargo allow changie lint --format sarif   # SARIF 2.1.0 for tooling
+cargo allow changie lint --format json
+cargo allow changie lint --format sarif --output target/changie/lint.sarif
 ```
+
+By default the command reads the saved worktree. Use `--staged` to
+check the Git index or `--committed HEAD` to check the last commit.
+The `--config` example selects an explicit file when it exists.
+
+The JSON and SARIF reports share an `analysisIdentity`. SARIF links
+encode repository paths as relative URIs and count lines and Unicode
+columns from one. Check the exit status even if `results` is empty.
+Incomplete acquisition sets `executionSuccessful` to `false`. A complete
+run with findings can execute successfully and still exit with code 1.
 
 ## What it checks
 
@@ -83,9 +93,10 @@ RFC 3339 shape check.
 The editor checks the spelling of a supplied timestamp. Run
 `cargo-allow changie lint` to check calendar dates and offset ranges.
 Use a scalar for `time`. The sensor rejects mappings, even if Changie
-loads them without an error. It does not distinguish a quoted date from
-a plain YAML date or evaluate Go time layouts. Use Changie itself to
-verify how a value loads and renders.
+loads them without an error. The editor sees the same string for both
+`time: 2026-12-15` and `time: "2026-12-15"`. The linter can see the
+quotes and requires a full timestamp inside them. Use Changie itself
+to verify Go time layouts and rendering.
 
 ## What it does not check
 

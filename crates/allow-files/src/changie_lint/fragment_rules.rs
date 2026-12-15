@@ -46,7 +46,13 @@ pub(super) fn validate_fragment(
     validate_component(contract, entry, root, diagnostics);
     validate_project(contract, entry, root, diagnostics);
     validate_body(contract, kind.as_ref(), entry, root, diagnostics);
-    validate_time(contract, entry, root, diagnostics);
+    validate_time(
+        contract,
+        entry,
+        root.first("time"),
+        fragment.source.bytes(),
+        diagnostics,
+    );
     validate_custom_values(contract, kind.as_ref(), entry, root, diagnostics);
 }
 
@@ -420,10 +426,10 @@ fn validate_body(
 fn validate_time(
     contract: &ChangieCompiledFragmentContractV1,
     entry: &ChangieCandidateEntry,
-    root: &ChangieMapping,
+    time: Option<&ChangieNode>,
+    source: &[u8],
     diagnostics: &mut Vec<ChangieDiagnostic>,
 ) {
-    let time = root.first("time");
     let authored = match time.map(|n| &n.value) {
         None | Some(ChangieValue::Null) => {
             let Some(time_format) = &contract.time_format else {
@@ -463,12 +469,23 @@ fn validate_time(
             return;
         }
     };
-    let configured = contract.time_format.is_some();
-    if !timestamp_shaped(authored, configured) {
-        let expected = if configured {
-            "RFC3339-shaped timestamp"
-        } else {
+    // Only a plain date can take the YAML loader's implicit timestamp
+    // path. A quoted scalar goes through timestamp string parsing.
+    let plain = time
+        .and_then(|node| source.get(node.range.start.index))
+        .is_some_and(u8::is_ascii_digit);
+    let syntax = if contract.time_format.is_some() {
+        TimestampSyntax::Configured
+    } else if plain {
+        TimestampSyntax::Plain
+    } else {
+        TimestampSyntax::Quoted
+    };
+    if !timestamp_shaped(authored, syntax) {
+        let expected = if syntax == TimestampSyntax::Plain {
             "Changie timestamp or YAML date"
+        } else {
+            "RFC3339-shaped timestamp"
         };
         diagnostics.push(ChangieDiagnostic {
             rule: ChangieRule::FragmentTimeInvalid,
@@ -531,11 +548,18 @@ fn valid_date(date: &str, padded: bool) -> bool {
     component(day, padded).is_some_and(|day| (1..=last).contains(&day))
 }
 
-fn without_zone(value: &str, configured: bool) -> Option<&str> {
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum TimestampSyntax {
+    Configured,
+    Plain,
+    Quoted,
+}
+
+fn without_zone(value: &str, allow_lowercase: bool) -> Option<&str> {
     if let Some(clock) = value.strip_suffix('Z') {
         return Some(clock);
     }
-    if configured && let Some(clock) = value.strip_suffix('z') {
+    if allow_lowercase && let Some(clock) = value.strip_suffix('z') {
         return Some(clock);
     }
     let (clock, offset) = value.split_once(['+', '-'])?;
@@ -546,14 +570,18 @@ fn without_zone(value: &str, configured: bool) -> Option<&str> {
 /// Static shapes only. No host clock, locale, time-zone conversion, or
 /// evaluation of Go layouts. Retain the existing configured RFC3339
 /// profile, including a space separator and leap seconds.
-fn timestamp_shaped(text: &str, configured: bool) -> bool {
+fn timestamp_shaped(text: &str, syntax: TimestampSyntax) -> bool {
+    let plain = syntax == TimestampSyntax::Plain;
+    let configured = syntax == TimestampSyntax::Configured;
     let Some((date, value)) = text.split_once(['T', 't', ' ']) else {
-        return !configured && valid_date(text, false);
+        return plain && valid_date(text, false);
     };
-    if !valid_date(date, configured) {
+    let separator = text.as_bytes().get(date.len());
+    if !valid_date(date, !plain) || (syntax == TimestampSyntax::Quoted && separator != Some(&b'T'))
+    {
         return false;
     }
-    let clock = if !configured && text.as_bytes().get(date.len()) == Some(&b' ') {
+    let clock = if plain && separator == Some(&b' ') {
         value
     } else if let Some(clock) = without_zone(value, configured) {
         clock
@@ -578,8 +606,8 @@ fn timestamp_shaped(text: &str, configured: bool) -> bool {
         return false;
     };
     component(hour, configured).is_some_and(|n| n < 24)
-        && component(minute, configured).is_some_and(|n| n < 60)
-        && component(second, configured).is_some_and(|n| n < 60 || (configured && n == 60))
+        && component(minute, !plain).is_some_and(|n| n < 60)
+        && component(second, !plain).is_some_and(|n| n < 60 || (configured && n == 60))
 }
 
 fn validate_custom_values(

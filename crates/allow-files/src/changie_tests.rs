@@ -13,6 +13,22 @@ fn doc(path: &str, text: &str) -> ChangieSourceDocument {
 }
 
 #[test]
+fn fragment_positions_use_byte_offsets_and_one_based_columns() -> Result<(), String> {
+    for newline in ["\n", "\r\n"] {
+        let text = format!("kind: Fixed{newline}body: 🎉 βeta{newline}time: yesterday{newline}");
+        let fragment = parse_fragment(doc(".changes/Fixed.yaml", &text));
+        let ChangieFieldPresence::Present(time) = fragment_field(&fragment, "time") else {
+            return Err("missing parsed timestamp".into());
+        };
+        let pos = time.range.start;
+        if pos.line != 3 || pos.column != 7 || Some(pos.index) != text.find("yesterday") {
+            return Err(format!("unexpected time position {pos:?} in {text:?}"));
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn generation_is_pinned() {
     assert_eq!(ChangieCompatibilityGeneration::current().as_str(), "1.25");
     assert_eq!(CHANGIE_COMPATIBILITY_GENERATION, "1.25");

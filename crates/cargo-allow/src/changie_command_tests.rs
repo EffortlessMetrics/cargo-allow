@@ -210,6 +210,70 @@ replacements: []
 }
 
 #[test]
+fn editor_reports_parse_and_preserve_the_source_location() -> Result<(), String> {
+    use serde_json::{Value, json};
+    let repo = repo_with(
+        "editor-reports",
+        CONFIG,
+        "kind: Fixed\nbody: 🎉\ntime: yesterday\n",
+    );
+    let mut result = analyze(&repo.root);
+    let Some(finding) = result.report.diagnostics.first_mut() else {
+        return Err("the prior fragment must have a time diagnostic".into());
+    };
+    // Exercise path and message escaping on hosts that prohibit these filenames.
+    finding.repo_path = ".changes/Fix #1%β \"name\".yaml".into();
+    finding.message = "Use \"Fix\" with \\ and\nnewline".into();
+    let report: Value =
+        serde_json::from_str(&render_json(&result)).map_err(|err| err.to_string())?;
+    let sarif: Value =
+        serde_json::from_str(&render_sarif(&result)).map_err(|err| err.to_string())?;
+    let row = sarif
+        .pointer("/runs/0/results/0")
+        .ok_or("missing SARIF finding")?;
+    let location = row
+        .pointer("/locations/0/physicalLocation")
+        .ok_or("missing SARIF source")?;
+    if report.pointer("/diagnostics/0/path") != Some(&json!(".changes/Fix #1%β \"name\".yaml"))
+        || row.pointer("/message/text") != Some(&json!("Use \"Fix\" with \\ and\nnewline"))
+        || location.pointer("/artifactLocation/uri")
+            != Some(&json!(".changes/Fix%20%231%25%CE%B2%20%22name%22.yaml"))
+        || location.pointer("/region/startLine") != Some(&json!(3))
+        || location.pointer("/region/startColumn") != Some(&json!(7))
+        || sarif.pointer("/runs/0/columnKind") != Some(&json!("unicodeCodePoints"))
+        || sarif.pointer("/runs/0/properties/analysisIdentity") != report.get("analysisIdentity")
+    {
+        return Err(format!(
+            "diagnostics lost information: {report} and {sarif}"
+        ));
+    }
+    Ok(())
+}
+
+#[test]
+fn editor_sarif_never_reports_a_pass_for_incomplete_input() -> Result<(), String> {
+    use crate::changie_source_view::ChangieAcquisitionCompleteness::{
+        Complete, NotProven, Partial,
+    };
+    use serde_json::{Value, json};
+    let repo = repo_with("editor-completeness", CONFIG, VALID);
+    let mut result = analyze(&repo.root);
+    for status in [Complete, Partial, NotProven] {
+        result.completeness = status;
+        let sarif: Value =
+            serde_json::from_str(&render_sarif(&result)).map_err(|err| err.to_string())?;
+        if sarif.pointer("/runs/0/results") != Some(&json!([]))
+            || sarif.pointer("/runs/0/invocations/0/executionSuccessful")
+                != Some(&json!(status == Complete))
+            || sarif.pointer("/runs/0/properties/completeness") != Some(&json!(status.as_str()))
+        {
+            return Err(format!("ambiguous SARIF for {status:?}: {sarif}"));
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn projections_agree_on_rule_and_result_identity() {
     // Falsifier 2: human, JSON, and SARIF must not disagree on rule or
     // result identity for the same canonical analysis.

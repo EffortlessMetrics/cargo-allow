@@ -258,6 +258,7 @@ fn optional_time_checks_supplied_values_without_requiring_a_clock() -> Result<()
         "2026-12-15 10:02:12",
         "2026-12-15T17:18:45.558435324-05:00",
         "2026-12-15T12:00:00Z",
+        "'2026-12-15T12:00:00Z'",
     ] {
         let report = lint_with(config, &format!("kind: Fixed\nbody: b\ntime: {value}\n"));
         if !report.diagnostics.is_empty() {
@@ -272,6 +273,10 @@ fn optional_time_checks_supplied_values_without_requiring_a_clock() -> Result<()
         "23",
         "[]",
         "''",
+        "'2026-12-15'",
+        "\"2026-12-15 10:02:12\"",
+        "\"2026-12-15 10:02:12Z\"",
+        "'2026-12-15t10:02:12z'",
         "2026-02-29",
         "2026-12-15T10:01:00",
         "2026-02-29T10:00:00Z",
