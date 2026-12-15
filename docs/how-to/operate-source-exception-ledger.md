@@ -50,15 +50,28 @@ cargo-allow check --mode no-new --format markdown \
   additional paths selected for that scan. When a hook uses a temporary Git
   index, both indexes protect their tracked files. Utilities such as
   `reference` protect tracked paths in the invoking checkout and the
-  destination checkout, including nested repositories. A different
-  checkout uses its own index even when the caller sets `GIT_INDEX_FILE`.
-  Choose an output away from that file, its lock, and any separate Git
-  directory referenced by the checkout's `.git` file.
+  destination checkout. Every enclosing checkout protects its own tracked
+  files, even inside a nested repository. A submodule can still write a new
+  report beside its own files. A separate checkout uses its own index
+  even when the caller sets `GIT_INDEX_FILE`. This also protects deleted
+  files in a worktree selected with `GIT_DIR` and `GIT_WORK_TREE`.
+  Choose an output away from the index, its lock, and any separate Git
+  directory, including shared metadata redirected by `commondir`.
   Without Git, use a fresh path or a directory excluded from filesystem
   inventory for repository reports. Standalone exports such as
   `capabilities --provider-contract` can refresh an existing file.
 - A successful run can replace a previous report or an unrelated untracked
   file at your chosen destination. Choose a new filename to retain old runs.
+- A new policy, bootstrap file or backup cannot occupy a deleted tracked
+  path. Restore it first or choose another path. Before replacing a
+  tracked ledger or adding its first exception, the writer needs a
+  readable policy with `policy = "cargo-allow"` or at least one valid
+  exception entry. A file containing only comments can parse as empty
+  TOML. Check that it is your ledger and add the explicit `policy` line
+  before the first update. If a tracked file
+  is malformed or belongs to another tool, create a fresh draft, review
+  the diff and preserve the original. Existing spec-system profiles must
+  parse before replacement.
 - Read the process exit status first. If validation or saving fails, a
   previous file can still exist. A failing policy check can write a complete
   report describing the violations. An error during a later write can leave

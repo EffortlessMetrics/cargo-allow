@@ -170,6 +170,16 @@ pub(crate) fn cmd_add(args: &AddArgs) -> CargoAllowResult<()> {
             selected_policy_path.clone(),
             crate::EvidenceValidationMode::Abort,
         )?;
+    if args.update
+        && selected_cfg.allow.is_empty()
+        && let Some(held) = &resolved_mutation_target
+    {
+        crate::report_outputs::verify_tracked_ledger(
+            &mutation_root,
+            held,
+            Some(&selected_policy_digest),
+        )?;
+    }
     let (root, mut cfg, findings, inventory_facts, _federation) =
         crate::load_world_from_resolved_policy_with_options(
             &mutation_root,
@@ -574,6 +584,10 @@ pub(crate) fn cmd_add(args: &AddArgs) -> CargoAllowResult<()> {
                 "internal error: add mutation target was not resolved",
             )
         })?;
+        let expected = crate::report_outputs::tracked_ledger_digest(
+            &mutation_root,
+            held.normalized_absolute(),
+        )?;
         let backup_lock = if args.force {
             crate::policy_config::reserve_fresh_backup(&mutation_root, absolute_target, held)?
         } else {
@@ -605,7 +619,7 @@ pub(crate) fn cmd_add(args: &AddArgs) -> CargoAllowResult<()> {
                 mode,
             },
             held,
-            None,
+            expected.as_deref(),
         )
         .into_result()
         .map_err(crate::extraction_repo_edit_runtime::map_repo_edit_error)?;

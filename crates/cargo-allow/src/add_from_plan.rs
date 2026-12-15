@@ -371,6 +371,13 @@ pub(super) fn cmd_add_from_plan(args: &AddArgs, plan_path: &Path) -> CargoAllowR
         .map_err(crate::extraction_repo_edit_runtime::map_repo_edit_error)?;
     let (mut cfg, policy_before_digest) =
         load_policy_at_path_with_digest(policy_path.clone(), EvidenceValidationMode::Abort)?;
+    if cfg.allow.is_empty() {
+        crate::report_outputs::verify_tracked_ledger(
+            &mutation_root,
+            &resolved_mutation_target,
+            Some(&policy_before_digest),
+        )?;
+    }
     let (root, _loaded_cfg, findings, inventory_facts, _federation) =
         load_world_from_resolved_policy_with_options(
             &mutation_root,

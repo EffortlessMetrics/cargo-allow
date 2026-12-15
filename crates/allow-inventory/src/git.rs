@@ -18,7 +18,7 @@ pub fn git_worktree_metadata_present(root: impl AsRef<Path>) -> bool {
 }
 
 pub fn git_ls_files(root: impl AsRef<Path>) -> CargoAllowResult<Vec<PathBuf>> {
-    tracked_paths(root.as_ref(), false)
+    tracked_paths(root.as_ref())
 }
 
 const REPOSITORY_OVERRIDES: &[&str] = &[
@@ -52,23 +52,96 @@ fn has_overrides() -> bool {
         .any(|key| std::env::var_os(key).is_some())
 }
 
-/// This does not change the scanner's or pre-commit hook's selected index.
+fn explicit_worktree() -> bool {
+    ["GIT_DIR", "GIT_WORK_TREE"]
+        .iter()
+        .any(|key| std::env::var_os(key).is_some_and(|value| !value.is_empty()))
+}
+
+/// Check both the index selected by the caller and each physical checkout's
+/// own index. Absolute paths keep a separate worktree anchored at its true
+/// root. None means there is no Git inventory for this scope.
 pub fn git_paths_for_output_guard(
     root: &Path,
     scope: GitOutputScope,
-) -> CargoAllowResult<Vec<PathBuf>> {
-    let GitOutputScope::Selected { include_untracked } = scope else {
-        return tracked_paths(root, true);
-    };
-    let mut paths = if include_untracked {
-        git_ls_files_include_untracked(root)?
-    } else {
-        git_ls_files(root)?
-    };
-    if has_overrides() {
-        paths.extend(tracked_paths(root, true)?);
+) -> CargoAllowResult<Option<Vec<PathBuf>>> {
+    let physical = git_worktree_metadata_present(root);
+    let mut files = Vec::new();
+    if let GitOutputScope::Selected { include_untracked } = scope
+        && (physical || explicit_worktree())
+    {
+        let explicit = explicit_worktree();
+        let base = if explicit {
+            metadata_path(root, Command::new("git"), &["--show-toplevel"])?.canonicalize()?
+        } else {
+            root.canonicalize()?
+        };
+        append_index_paths(root, &base, false, explicit, false, &mut files)?;
+        if include_untracked {
+            append_index_paths(root, &base, false, explicit, true, &mut files)?;
+        }
+        if !physical || !has_overrides() {
+            return Ok(Some(files));
+        }
     }
-    Ok(paths)
+    if !physical {
+        return Ok(None);
+    }
+    append_index_paths(root, &root.canonicalize()?, true, false, false, &mut files)?;
+    Ok(Some(files))
+}
+
+fn append_index_paths(
+    root: &Path,
+    base: &Path,
+    physical: bool,
+    full_tree: bool,
+    untracked: bool,
+    files: &mut Vec<PathBuf>,
+) -> CargoAllowResult<()> {
+    let mut git = if physical {
+        checkout_git()
+    } else {
+        Command::new("git")
+    };
+    git.arg("-C").arg(root).args(["ls-files", "-z"]);
+    if untracked {
+        git.args(["--others", "--exclude-standard"]);
+    } else {
+        git.arg("--stage");
+    }
+    if full_tree {
+        git.args(["--full-name", "--", ":/"]);
+    }
+    let output = git.output().map_err(|error| {
+        CargoAllowError::new(format!(
+            "failed to invoke git ls-files for output guard: {error}"
+        ))
+    })?;
+    if !output.status.success() {
+        return Err(CargoAllowError::new(format!(
+            "git ls-files failed for output guard: {}",
+            String::from_utf8_lossy(&output.stderr)
+        )));
+    }
+    for entry in output.stdout.split(|&c| c == 0).filter(|v| !v.is_empty()) {
+        let (name, gitlink) = if untracked {
+            (entry, false)
+        } else {
+            let name = entry
+                .splitn(2, |&c| c == b'\t')
+                .nth(1)
+                .ok_or_else(|| CargoAllowError::new("git ls-files omitted the stage separator"))?;
+            (name, entry.starts_with(b"160000 "))
+        };
+        let path = base.join(bytes_to_path(name));
+        // A gitlink records the submodule commit, not ownership of every
+        // file below it. The submodule's own index protects its contents.
+        if !gitlink || !path.is_dir() {
+            files.push(path);
+        }
+    }
+    Ok(())
 }
 
 // One path per query: valid worktree and index names can contain newlines.
@@ -100,7 +173,7 @@ fn metadata_path(root: &Path, mut git: Command, args: &[&str]) -> CargoAllowResu
 
 /// Reserve administrative paths outside literal .git components, including
 /// the lock next to an alternate index. Ordinary checkouts do not need any
-/// extra Git processes. No scan or project command is invoked.
+/// extra metadata queries unless Git redirects the common directory.
 pub fn git_metadata_for_output_guard(
     root: &Path,
     scope: GitOutputScope,
@@ -129,7 +202,7 @@ pub fn git_metadata_for_output_guard(
                 protected.push(root.join(path));
             }
         }
-        if std::env::var_os("GIT_DIR").is_some() && marker.is_some() {
+        if explicit_worktree() {
             protected.push(metadata_path(root, Command::new("git"), &["--git-dir"])?);
             protected.push(metadata_path(
                 root,
@@ -138,20 +211,19 @@ pub fn git_metadata_for_output_guard(
             )?);
         }
     }
-    if marker.is_some_and(|p| p.is_file() || p.is_symlink()) {
+    // An ordinary .git directory may send shared metadata elsewhere
+    // through commondir, just as a gitfile can redirect the whole gitdir.
+    if let Some(marker) = marker
+        && (marker.is_file() || marker.is_symlink() || marker.join("commondir").try_exists()?)
+    {
         protected.push(metadata_path(root, checkout_git(), &["--git-dir"])?);
         protected.push(metadata_path(root, checkout_git(), &["--git-common-dir"])?);
     }
     Ok(protected)
 }
 
-fn tracked_paths(root: &Path, checkout_index: bool) -> CargoAllowResult<Vec<PathBuf>> {
-    let mut git = if checkout_index {
-        checkout_git()
-    } else {
-        Command::new("git")
-    };
-    let output = git
+fn tracked_paths(root: &Path) -> CargoAllowResult<Vec<PathBuf>> {
+    let output = Command::new("git")
         .arg("-C")
         .arg(root)
         .args(["ls-files", "-z"])

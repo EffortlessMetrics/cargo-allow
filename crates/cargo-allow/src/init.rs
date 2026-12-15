@@ -104,6 +104,8 @@ pub(crate) fn cmd_init(args: &InitArgs) -> CargoAllowResult<()> {
     let resolved = crate::policy_config::policy_mutation_target(&path, &root)?;
     let _mutation_lock = MutationLock::acquire_for_target(&resolved)
         .map_err(crate::extraction_repo_edit_runtime::map_repo_edit_error)?;
+    let expected =
+        crate::report_outputs::tracked_ledger_digest(&root, resolved.normalized_absolute())?;
     let path_existed = path.exists();
     if path_existed && !args.force {
         return Err(CargoAllowError::with_kind(
@@ -139,17 +141,20 @@ pub(crate) fn cmd_init(args: &InitArgs) -> CargoAllowResult<()> {
     } else {
         policy_contents
     };
-    apply_single_target_with_target(
-        SingleTargetApplyRequest {
-            repository_root: &root,
-            target: &args.config,
-            contents: &policy_contents,
-            caller_reference: Some("cargo-allow:init"),
-            lock_identity: Some(created_path_display(&root, &path)),
-            mode: init_policy_apply_mode(backup_lock.is_some()),
-        },
-        &resolved,
-    )
+    let request = SingleTargetApplyRequest {
+        repository_root: &root,
+        target: &args.config,
+        contents: &policy_contents,
+        caller_reference: Some("cargo-allow:init"),
+        lock_identity: Some(created_path_display(&root, &path)),
+        mode: init_policy_apply_mode(backup_lock.is_some()),
+    };
+    match expected.as_deref() {
+        Some(digest) => effortless_repo_edit::apply_single_target_with_target_and_expected_digest(
+            request, &resolved, digest,
+        ),
+        None => apply_single_target_with_target(request, &resolved),
+    }
     .into_result()
     .map_err(crate::extraction_repo_edit_runtime::map_repo_edit_error)?;
     // #2778: report the correct action word — "overwrote" for --force on

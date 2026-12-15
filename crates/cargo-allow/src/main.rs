@@ -45,6 +45,8 @@ mod extraction_repo_edit_runtime_tests;
 mod federation_doctor;
 mod federation_report;
 mod hooks;
+#[cfg(test)]
+mod hooks_tests;
 mod init;
 mod intent_delegate;
 mod intent_provider;
@@ -64,6 +66,8 @@ mod redaction_disclosure;
 mod reference;
 mod refresh;
 mod report_outputs;
+#[cfg(test)]
+mod report_outputs_tests;
 mod reporting;
 mod selector;
 mod spec_precommit;

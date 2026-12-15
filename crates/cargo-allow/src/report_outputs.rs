@@ -205,52 +205,139 @@ pub(crate) fn configure(matches: &ArgMatches, has_root: bool) -> CargoAllowResul
     }
     // A utility such as reference needs no repository, but writing its
     // generated text inside a checkout must still preserve tracked paths.
-    if repository_command || allow_inventory::git_worktree_metadata_present(&root) {
-        let include_untracked =
-            args.try_get_one::<bool>("include_untracked").ok().flatten() == Some(&true);
-        reject_inventory_inputs(
-            &root,
-            &outputs,
-            GitOutputScope::Selected { include_untracked },
-        )?;
-        if distinct_caller
-            && outputs.iter().any(|output| {
-                output.target.ownership() != MutationTargetOwnership::SourceTreeOwned
-                    && output.target.normalized_absolute().starts_with(caller)
-            })
-        {
-            reject_inventory_inputs(caller, &outputs, GitOutputScope::Destination)?;
-        }
-    }
+    let include_untracked =
+        args.try_get_one::<bool>("include_untracked").ok().flatten() == Some(&true);
+    reject_inventory_inputs(
+        &root,
+        &outputs,
+        GitOutputScope::Selected { include_untracked },
+        repository_command,
+    )?;
     protect_destination_checkouts(&root, &outputs)?;
     OUTPUTS
         .set(outputs)
         .map_err(|_| artifact("report outputs already configured"))
 }
 
-// A nested checkout has its own index. A utility can also be run outside
-// Git with an absolute output in a different checkout. In both cases the
-// selected root's inventory says nothing about the destination's files.
-fn protect_destination_checkouts(root: &Path, outputs: &[Destination]) -> CargoAllowResult<()> {
+// A nested checkout may contain files that an outer checkout still tracks.
+// The nearest index cannot prove that a path is safe to replace.
+fn enclosing_checkouts(path: &Path) -> impl Iterator<Item = &Path> {
+    path.ancestors().skip(1).filter(|dir| {
+        let marker = dir.join(".git");
+        marker.is_dir() || marker.is_file()
+    })
+}
+
+fn other_checkouts<'a>(
+    root: &Path,
+    paths: impl IntoIterator<Item = &'a Path>,
+) -> std::collections::BTreeSet<&'a Path> {
     let root = best_effort_canonical(root);
-    let mut checked = std::collections::BTreeSet::new();
-    for dest in outputs {
-        let path = dest.target.normalized_absolute();
-        let Some(checkout) = path.ancestors().skip(1).find(|dir| {
-            let marker = dir.join(".git");
-            marker.is_dir() || marker.is_file()
-        }) else {
+    paths
+        .into_iter()
+        .flat_map(enclosing_checkouts)
+        .filter(|path| !same_target(path, &root))
+        .collect()
+}
+
+fn protect_destination_checkouts(root: &Path, outputs: &[Destination]) -> CargoAllowResult<()> {
+    let paths = outputs.iter().map(|dest| dest.target.normalized_absolute());
+    for checkout in other_checkouts(root, paths) {
+        reject_inventory_inputs(checkout, outputs, GitOutputScope::Destination, false)?;
+        for input in policy_inputs(checkout) {
+            for dest in outputs {
+                reject_input_collision(
+                    checkout,
+                    dest.flag,
+                    dest.target.normalized_absolute(),
+                    &input,
+                )?;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn git_inputs(root: &Path, scope: GitOutputScope) -> CargoAllowResult<Option<Vec<PathBuf>>> {
+    allow_inventory::git_paths_for_output_guard(root, scope).map_err(|error| {
+        CargoAllowError::with_kind(
+            CargoAllowErrorKind::Inventory,
+            format!("cannot verify output against repository inputs: {error}"),
+        )
+    })
+}
+
+/// New policies, backups and bootstrap files must not occupy a deleted
+/// tracked path or prevent restoring an ancestor or child.
+fn tracked_conflict<'a>(root: &Path, paths: &[&'a Path]) -> CargoAllowResult<Option<&'a Path>> {
+    if paths.is_empty() {
+        return Ok(None);
+    }
+    let selected = GitOutputScope::Selected {
+        include_untracked: false,
+    };
+    let other = other_checkouts(root, paths.iter().copied());
+    let scopes = std::iter::once((root, selected)).chain(
+        other
+            .into_iter()
+            .map(|path| (path, GitOutputScope::Destination)),
+    );
+    for (checkout, scope) in scopes {
+        let Some(files) = git_inputs(checkout, scope)? else {
             continue;
         };
-        if same_target(checkout, &root) {
-            continue;
+        for &path in paths {
+            if files.iter().any(|input| overlaps(input, path)) {
+                return Ok(Some(path));
+            }
         }
-        if checked.insert(checkout) {
-            reject_inventory_inputs(checkout, outputs, GitOutputScope::Destination)?;
-        }
-        for input in policy_inputs(checkout) {
-            reject_input_collision(checkout, dest.flag, path, &input)?;
-        }
+    }
+    Ok(None)
+}
+
+fn tracked_error(path: &Path) -> CargoAllowError {
+    usage(format!(
+        "{} conflicts with a tracked Git input. Restore the tracked path or choose a fresh destination",
+        path.display()
+    ))
+}
+
+pub(crate) fn protect_new_paths(root: &Path, paths: &[&Path]) -> CargoAllowResult<()> {
+    if let Some(path) = tracked_conflict(root, paths)? {
+        return Err(tracked_error(path));
+    }
+    Ok(())
+}
+
+/// Bind a tracked replacement to the exact bytes that established its
+/// identity. Defaults inferred by policy discovery are insufficient.
+pub(crate) fn tracked_ledger_digest(root: &Path, path: &Path) -> CargoAllowResult<Option<String>> {
+    if tracked_conflict(root, &[path])?.is_none() {
+        return Ok(None);
+    }
+    if path.is_file()
+        && let Some(digest) = allow_policy::replacement_policy_digest(path)
+    {
+        return Ok(Some(digest));
+    }
+    Err(tracked_error(path))
+}
+
+/// Updates already carry a digest. A fresh policy with no entries can also
+/// be a comment-only source file, so require positive ledger identity before
+/// appending its first exception. Reuse the same check for migrations.
+pub(crate) fn verify_tracked_ledger(
+    root: &Path,
+    target: &MutationTarget,
+    before: Option<&str>,
+) -> CargoAllowResult<()> {
+    if let Some(expected) = tracked_ledger_digest(root, target.normalized_absolute())?
+        && before != Some(expected.as_str())
+    {
+        return Err(CargoAllowError::with_kind(
+            CargoAllowErrorKind::Artifact,
+            "tracked output changed after policy validation",
+        ));
     }
     Ok(())
 }
@@ -259,7 +346,12 @@ fn reject_inventory_inputs(
     root: &Path,
     outputs: &[Destination],
     scope: GitOutputScope,
+    filesystem_fallback: bool,
 ) -> CargoAllowResult<()> {
+    let files = git_inputs(root, scope)?;
+    if files.is_none() && !filesystem_fallback {
+        return Ok(());
+    }
     let canonical_root = root.canonicalize()?;
     // Canonical companion families and legacy adapters can read these
     // paths without going through Git inventory. Reserve them before even
@@ -272,7 +364,7 @@ fn reject_inventory_inputs(
             reject_input_collision(root, dest.flag, dest.target.normalized_absolute(), &input)?;
         }
     }
-    if !allow_inventory::git_worktree_metadata_present(root) {
+    let Some(files) = files else {
         // Filesystem fallback selects every regular file outside the default
         // exclusions. Check only these leaves, without walking a second time
         // or assuming that a truncated walk made a path safe to replace.
@@ -292,23 +384,10 @@ fn reject_inventory_inputs(
             }
         }
         return Ok(());
-    }
-    let files = allow_inventory::git_paths_for_output_guard(root, scope).map_err(|error| {
-        CargoAllowError::with_kind(
-            CargoAllowErrorKind::Inventory,
-            format!("cannot verify output against repository inputs: {error}"),
-        )
-    })?;
+    };
     for dest in outputs {
-        if let Ok(relative) = dest
-            .target
-            .normalized_absolute()
-            .strip_prefix(&canonical_root)
-            // A deleted tracked file still reserves its place in the tree.
-            // A file at its parent, or a directory at its leaf, prevents
-            // restoring the tracked path even without overwriting bytes.
-            && files.iter().any(|path| overlaps(relative, path))
-        {
+        let path = dest.target.normalized_absolute();
+        if files.iter().any(|input| overlaps(path, input)) {
             return Err(usage(format!(
                 "{} may not overwrite a file in the selected Git inventory",
                 dest.flag
@@ -376,12 +455,7 @@ pub(crate) fn protect_git_metadata(
             include_untracked: false,
         },
     )?;
-    if let Some(checkout) = canonical
-        .ancestors()
-        .skip(1)
-        .find(|p| p.join(".git").exists())
-        && !same_target(checkout, &best_effort_canonical(root))
-    {
+    for checkout in other_checkouts(root, [canonical]) {
         protected.extend(allow_inventory::git_metadata_for_output_guard(
             checkout,
             GitOutputScope::Destination,
@@ -434,7 +508,7 @@ pub(crate) fn overlaps(left: &Path, right: &Path) -> bool {
 // An existing directory is left to the writer's normal I/O failure path, so
 // the caller can still retain its classified diagnostic receipt.
 #[derive(Debug, PartialEq, Eq)]
-enum Leaf {
+pub(crate) enum Leaf {
     Absent,
     Regular(u64, u64, String),
     Directory,
@@ -467,7 +541,7 @@ fn file_digest(path: &Path) -> std::io::Result<String> {
 
 // Windows can report NotFound for a child of an ordinary file. Distinguish
 // a missing directory we can create from a blocked parent before dispatch.
-fn missing_leaf(path: &Path) -> CargoAllowResult<Leaf> {
+pub(crate) fn missing_leaf(path: &Path) -> CargoAllowResult<Leaf> {
     for parent in path.ancestors().skip(1) {
         match fs::symlink_metadata(parent) {
             Ok(metadata) if metadata.is_dir() || parent.is_dir() => return Ok(Leaf::Absent),
@@ -487,7 +561,7 @@ fn missing_leaf(path: &Path) -> CargoAllowResult<Leaf> {
     Ok(Leaf::Absent)
 }
 
-fn leaf(path: &Path) -> CargoAllowResult<Leaf> {
+pub(crate) fn leaf(path: &Path) -> CargoAllowResult<Leaf> {
     let metadata = match fs::symlink_metadata(path) {
         Ok(metadata) => metadata,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return missing_leaf(path),
@@ -601,7 +675,11 @@ pub(crate) struct Destination {
 // Inspect each directory *before* the ".." that would remove it. On Windows
 // metadata("missing/..") can succeed, and joining to a verbatim base can
 // discard the component before any filesystem lookup. Keep valid traversals.
-fn check_parent_traversals(base: &Path, path: &Path, flag: &str) -> CargoAllowResult<()> {
+pub(crate) fn check_parent_traversals(
+    base: &Path,
+    path: &Path,
+    flag: &str,
+) -> CargoAllowResult<()> {
     for prefix in path.ancestors().filter(|p| p.ends_with("..")) {
         if !prefix.parent().is_some_and(|dir| base.join(dir).is_dir())
             || !base.join(prefix).is_dir()
@@ -673,6 +751,7 @@ impl Destination {
             GitOutputScope::Selected {
                 include_untracked: false,
             },
+            true,
         )?;
         protect_destination_checkouts(root, std::slice::from_ref(&dest))?;
         if matches!(
@@ -811,7 +890,7 @@ impl Destination {
         Ok(())
     }
 
-    fn remove_stale(&self) {
+    pub(crate) fn remove_stale(&self) {
         if self.flag == "--output"
             && self.target.ownership() == MutationTargetOwnership::SourceTreeOwned
             && let Ok(state) = self.state.lock()
@@ -968,165 +1047,5 @@ fn write_with_mode(
 pub(crate) fn remove_stale_report(path: &Path) {
     if let Ok(Some(dest)) = selected(path) {
         dest.remove_stale();
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn fixture(label: &str) -> std::io::Result<PathBuf> {
-        let root = std::env::temp_dir().join(format!("held-report-{label}-{}", std::process::id()));
-        fs::create_dir(&root)?;
-        root.canonicalize()
-    }
-
-    #[test]
-    fn parent_traversals_require_the_directory_that_would_be_removed()
-    -> Result<(), Box<dyn std::error::Error>> {
-        let root = fixture("traversals")?;
-        fs::create_dir(root.join("real"))?;
-        fs::write(root.join("file"), b"keep")?;
-        for path in ["real/../out", "./real/../out", "../out", "fresh/nested/out"] {
-            check_parent_traversals(&root, Path::new(path), "--output")?;
-        }
-        for path in ["missing/../out", "file/../out", "real/missing/../../out"] {
-            let result = check_parent_traversals(&root, Path::new(path), "--output");
-            if result.is_ok() {
-                return Err(format!("invalid traversal accepted: {path}").into());
-            }
-        }
-        if root.join("missing").exists() || fs::read(root.join("file"))? != b"keep" {
-            return Err("validating a parent traversal changed its ancestors".into());
-        }
-        fs::remove_dir_all(root)?;
-        Ok(())
-    }
-
-    #[test]
-    fn missing_output_requires_directory_ancestors() -> Result<(), Box<dyn std::error::Error>> {
-        let root = fixture("missing-parent")?;
-        let blocker = root.join("blocked");
-        fs::write(&blocker, b"keep")?;
-        for name in ["report", "nested/missing/report"] {
-            let path = blocker.join(name);
-            // Exercise the Windows NotFound route even on hosts where the
-            // original metadata lookup returns NotADirectory.
-            if missing_leaf(&path)? != Leaf::BlockedParent
-                || leaf(&path)? != Leaf::BlockedParent
-                || leaf(&root.join("fresh").join(name))? != Leaf::Absent
-            {
-                return Err(format!("misclassified missing vs blocked parent for {name}").into());
-            }
-        }
-        if fs::read(&blocker)? != b"keep" || root.join("fresh").exists() {
-            return Err("inspection changed an ancestor".into());
-        }
-        fs::remove_dir_all(root)?;
-        Ok(())
-    }
-
-    #[test]
-    fn changed_file_blocks_replacement_and_failure_cleanup()
-    -> Result<(), Box<dyn std::error::Error>> {
-        let root = fixture("changed")?;
-        let path = root.join("report");
-        let report = "# cargo-allow check\n\n**Result:** passed (enforcing)\n\nFindings scanned: `0`\n\nInventory: `source_tree` / `source_syntax` via `git_tracked`\n";
-        let other = report.replace("passed", "failed");
-        fs::write(&path, report)?;
-        let dest = Destination::hold(&root, "--output", path.clone(), true, &[])?;
-        fs::write(&path, &other)?;
-        if dest
-            .write("new", SingleTargetApplyMode::AtomicReplace)
-            .is_ok()
-        {
-            return Err("replaced a changed destination".into());
-        }
-        dest.remove_stale();
-        if fs::read(&path)? != other.as_bytes() {
-            return Err("cleanup changed a concurrent writer's report".into());
-        }
-        let fresh = Destination::hold(&root, "--output", path.clone(), true, &[])?;
-        fresh.write(report, SingleTargetApplyMode::AtomicReplace)?;
-        fs::rename(&path, root.join("moved"))?;
-        fs::write(&path, report)?;
-        fresh.remove_stale();
-        if fs::read(&path)? != report.as_bytes() {
-            return Err("cleanup removed a replacement with identical contents".into());
-        }
-        let unchanged = Destination::hold(&root, "--output", path.clone(), true, &[])?;
-        unchanged.remove_stale();
-        if path.try_exists()? {
-            return Err("cleanup failed to remove an unchanged check report".into());
-        }
-        fs::remove_dir_all(root)?;
-        Ok(())
-    }
-
-    #[test]
-    fn newly_occupied_paths_are_never_replaced() -> Result<(), Box<dyn std::error::Error>> {
-        let root = fixture("occupied")?;
-        for name in ["file", "directory"] {
-            let path = root.join(name);
-            let dest = Destination::hold(&root, "--output", path.clone(), true, &[])?;
-            if name == "directory" {
-                fs::create_dir(&path)?;
-            } else {
-                fs::write(&path, b"late")?;
-            }
-            for mode in [
-                SingleTargetApplyMode::CreateNewOnly,
-                SingleTargetApplyMode::AtomicReplace,
-            ] {
-                if dest.write("new", mode).is_ok() {
-                    return Err(format!("replaced late {name} in {mode:?}").into());
-                }
-                dest.remove_stale();
-            }
-        }
-        if !root.join("directory").is_dir() || fs::read(root.join("file"))? != b"late" {
-            return Err("cleanup changed a late file or directory".into());
-        }
-        fs::remove_dir_all(root)?;
-        Ok(())
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn parent_or_leaf_redirection_cannot_change_the_destination()
-    -> Result<(), Box<dyn std::error::Error>> {
-        use std::os::unix::fs::symlink;
-        let root = fixture("link")?;
-        let directory = root.join("out");
-        let original = root.join("original");
-        fs::create_dir(&directory)?;
-        let path = directory.join("report");
-        let dest = Destination::hold(&root, "--output", path.clone(), true, &[])?;
-        fs::rename(&directory, &original)?;
-        symlink(&original, &directory)?;
-        if dest
-            .write("new", SingleTargetApplyMode::CreateNewOnly)
-            .is_ok()
-            || original.join("report").exists()
-        {
-            return Err("created a report under a redirected parent".into());
-        }
-        fs::remove_file(&directory)?;
-        fs::rename(&original, &directory)?;
-        let ledger = root.join("policy");
-        fs::write(&ledger, "keep")?;
-        symlink(&ledger, &path)?;
-        if dest
-            .write("new", SingleTargetApplyMode::AtomicReplace)
-            .is_ok()
-        {
-            return Err("replaced a symlink at a reserved filename".into());
-        }
-        dest.remove_stale();
-        if fs::read(&ledger)? != b"keep" || !path.is_symlink() {
-            return Err("cleanup changed the link or the ledger".into());
-        }
-        fs::remove_dir_all(root)?;
-        Ok(())
     }
 }

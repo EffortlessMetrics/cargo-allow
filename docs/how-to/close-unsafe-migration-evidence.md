@@ -10,9 +10,18 @@ boundary.
 
 ## Read Unsafe Signals
 
-Read the saved migration summary or generate a fresh one if the output
-paths are unused. Start at the source repository root and keep the two
-shell variables for the closeout steps.
+Start at the source repository root. Keep `root` and `policy` set in the
+same shell through the final check.
+
+**Reviewing a saved summary** — Skip the migration block. Set
+`root="$(pwd -P)"` and set `policy` to the absolute path of the draft
+that migration actually wrote. Check these paths against `--root` and
+`--config` in the saved follow-up commands. If the path is relative or
+the directory has moved, verify the intended draft before proceeding.
+An older file at the example path could give you different queues.
+
+**Creating a fresh draft** — Use the next block only when both output
+paths are unused.
 
 ```bash
 root="$(pwd -P)"

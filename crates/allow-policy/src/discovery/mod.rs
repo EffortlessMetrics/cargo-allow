@@ -73,6 +73,17 @@ struct PolicyHeaderProbe {
     policy: Option<String>,
 }
 
+/// Identify ledger bytes before a writer replaces a tracked file. Legacy
+/// discovery accepts an implicit default policy, even in a comment-only
+/// file. A tracked replacement requires an explicit marker or actual entries.
+pub fn replacement_policy_digest(path: &Path) -> Option<String> {
+    let text = read_text_file_capped(path).ok()?;
+    let header: PolicyHeaderProbe = toml::from_str(&text).ok()?;
+    let policy = crate::parse_policy_with_reportable_evidence_at(path, &text).ok()?;
+    (header.policy.as_deref() == Some(allow_core::POLICY_NAME) || !policy.allow.is_empty())
+        .then(|| allow_core::sha256_v1_bytes(text.as_bytes()))
+}
+
 pub fn discover_config(start: impl AsRef<Path>) -> DiscoverConfigResult {
     let mut dir = match start.as_ref().canonicalize() {
         Ok(path) => path,

@@ -310,6 +310,14 @@ fn preflight_bootstrap(
         })
         .collect::<CargoAllowResult<Vec<_>>>()?;
     let targets = files.iter().map(|file| &file.target).chain(backup);
+    // Existing profiles must parse before replacement. Every new target,
+    // including a backup or a template, must be free in every owning index.
+    let new_paths = targets
+        .clone()
+        .filter(|target| !target.existed)
+        .map(|target| target.held.normalized_absolute())
+        .collect::<Vec<_>>();
+    crate::report_outputs::protect_new_paths(root, &new_paths)?;
     for target in targets.clone() {
         if let Some(other) = reserved.iter().find(|other| {
             other.target_fingerprint() == target.held.target_fingerprint()

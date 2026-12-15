@@ -1,4 +1,4 @@
-use super::*;
+use crate::hooks::{HookStage, build_plan, render_managed_hook, write_created_hook_receipt};
 use std::fs;
 
 #[test]

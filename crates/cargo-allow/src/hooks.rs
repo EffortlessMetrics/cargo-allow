@@ -201,7 +201,7 @@ pub(crate) enum HookPlanFormat {
 
 #[derive(Debug, Clone, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
-struct LocalHookPlanV1 {
+pub(crate) struct LocalHookPlanV1 {
     schema: String,
     stage: String,
     framework: String,
@@ -237,7 +237,7 @@ struct HookRuntimeV1 {
     expected_build_source_commit: Option<String>,
 }
 
-fn build_plan(stage: HookStage) -> LocalHookPlanV1 {
+pub(crate) fn build_plan(stage: HookStage) -> LocalHookPlanV1 {
     build_plan_with_runtime(stage, None)
 }
 
@@ -856,7 +856,7 @@ fn apply_resolved(args: &HookApplyArgs, root: &Path) -> CargoAllowResult<()> {
     Ok(())
 }
 
-fn write_created_hook_receipt(
+pub(crate) fn write_created_hook_receipt(
     root: &Path,
     plan: &LocalHookPlanV1,
     hook_path: &Path,
@@ -1455,7 +1455,7 @@ fn managed_block(plan: &LocalHookPlanV1) -> String {
     )
 }
 
-fn render_managed_hook(plan: &LocalHookPlanV1) -> String {
+pub(crate) fn render_managed_hook(plan: &LocalHookPlanV1) -> String {
     format!(
         "{MANAGED_SHEBANG}\n{MANAGED_HEADER}\n{}\n",
         managed_block(plan)
@@ -1615,10 +1615,6 @@ claim boundary: {}",
         plan.claim_boundary,
     )
 }
-
-#[cfg(test)]
-#[path = "hooks_tests.rs"]
-mod receipt_tests;
 
 #[cfg(test)]
 mod tests {

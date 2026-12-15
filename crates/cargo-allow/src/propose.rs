@@ -357,6 +357,10 @@ pub(crate) fn cmd_propose(args: &ProposeArgs) -> CargoAllowResult<()> {
                 "internal error: proposal target was not resolved",
             )
         })?;
+        let expected = crate::report_outputs::tracked_ledger_digest(
+            &mutation_root,
+            held.normalized_absolute(),
+        )?;
         let backup_lock = if args.force {
             crate::policy_config::reserve_fresh_backup(&mutation_root, absolute_target, held)?
         } else {
@@ -388,7 +392,7 @@ pub(crate) fn cmd_propose(args: &ProposeArgs) -> CargoAllowResult<()> {
                 mode,
             },
             held,
-            None,
+            expected.as_deref(),
         )
         .into_result()
         .map_err(crate::extraction_repo_edit_runtime::map_repo_edit_error)?;

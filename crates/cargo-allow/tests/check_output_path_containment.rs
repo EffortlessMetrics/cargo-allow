@@ -831,6 +831,328 @@ fn foreign_checkout_uses_its_own_index_for_exports() -> std::io::Result<()> {
 }
 
 #[test]
+fn redirected_common_directory_stays_reserved_across_nested_checkouts() -> std::io::Result<()> {
+    let root = temp_root("redirected-common");
+    let outer = root.join("outer");
+    init_checkout(&outer, false)?;
+    let git = outer.join(".git");
+    let common = outer.join("shared-admin");
+    fs::rename(&git, &common)?;
+    fs::create_dir(&git)?;
+    fs::copy(common.join("HEAD"), git.join("HEAD"))?;
+    fs::write(git.join("commondir"), "../shared-admin\n")?;
+    writer_checks::require(
+        isolated("git")
+            .current_dir(&outer)
+            .args(["rev-parse", "--git-common-dir"])
+            .output()?
+            .status
+            .success(),
+        "unusable common directory fixture",
+    )?;
+    let config = common.join("config");
+    let original = fs::read(&config)?;
+    for nested in [false, true] {
+        if nested {
+            init_checkout(&common, false)?;
+        }
+        for cwd in [&outer, &root] {
+            let result = cargo_allow_command()
+                .current_dir(cwd)
+                .args(["reference", "--output"])
+                .arg(&config)
+                .output()?;
+            writer_checks::require(
+                result.status.code() == Some(2)
+                    && String::from_utf8_lossy(&result.stderr).contains("Git metadata"),
+                format_args!("{cwd:?} nested={nested}: {result:?}"),
+            )?;
+            writer_checks::equal(&fs::read(&config)?, &original, "common config")?;
+        }
+    }
+    remove_temp_root(root);
+    Ok(())
+}
+
+#[test]
+fn nested_exports_check_the_outer_index_but_allow_real_submodule_outputs() -> std::io::Result<()> {
+    let root = temp_root("enclosing-indices");
+    let outer = root.join("outer");
+    let inner = outer.join("inner");
+    init_checkout(&outer, false)?;
+    fs::create_dir(&inner)?;
+    let tracked = inner.join("report.json");
+    fs::write(&tracked, "tracked")?;
+    writer_checks::require(
+        isolated("git")
+            .current_dir(&outer)
+            .args(["add", "inner/report.json"])
+            .status()?
+            .success(),
+        "track nested file",
+    )?;
+    init_checkout(&inner, false)?;
+    let export = |cwd: &std::path::Path, path: &std::path::Path| {
+        cargo_allow_command()
+            .current_dir(cwd)
+            .args(["reference", "--output"])
+            .arg(path)
+            .output()
+    };
+    fs::write(&tracked, "unsaved edits")?;
+    for cwd in [&inner, &root] {
+        let result = export(cwd, &tracked)?;
+        writer_checks::require(
+            result.status.code() == Some(2)
+                && String::from_utf8_lossy(&result.stderr).contains("Git inventory"),
+            format_args!("{cwd:?}: {result:?}"),
+        )?;
+        writer_checks::equal(&fs::read(&tracked)?, b"unsaved edits", "outer input")?;
+    }
+    fs::remove_file(&tracked)?;
+    writer_checks::require(
+        !export(&root, &tracked)?.status.success() && !tracked.exists(),
+        "recreated a deleted outer input",
+    )?;
+    writer_checks::require(
+        export(&root, &inner.join("free"))?.status.success(),
+        "refused a fresh neighbor",
+    )?;
+
+    // A submodule is one gitlink in the outer index. The link names the
+    // checkout, not the files inside. No fetch or remote is needed here.
+    let module = outer.join("module");
+    init_checkout(&module, false)?;
+    let oid = isolated("git")
+        .current_dir(&module)
+        .args(["write-tree"])
+        .output()?;
+    writer_checks::require(oid.status.success(), "write submodule tree")?;
+    let entry = format!(
+        "160000,{},module",
+        String::from_utf8_lossy(&oid.stdout).trim()
+    );
+    writer_checks::require(
+        isolated("git")
+            .current_dir(&outer)
+            .args(["update-index", "--add", "--cacheinfo", &entry])
+            .status()?
+            .success(),
+        "index gitlink",
+    )?;
+    writer_checks::require(
+        export(&root, &module.join("fresh"))?.status.success()
+            && !export(&root, &module.join("tracked.rs"))?.status.success(),
+        "gitlink hid a tracked child or blocked a new report",
+    )?;
+    remove_temp_root(root);
+    Ok(())
+}
+
+#[test]
+fn a_markerless_selected_worktree_reserves_its_deleted_files() -> std::io::Result<()> {
+    let root = temp_root("selected-worktree");
+    let work = root.join("work");
+    let admin = root.join("admin");
+    init_checkout(&work, false)?;
+    fs::rename(work.join(".git"), &admin)?;
+    let input = work.join("tracked.rs");
+    fs::remove_file(&input)?;
+    for (command, flag) in [
+        ("reference", "--output"),
+        ("check", "--receipt"),
+        ("check", "--command-summary-output"),
+    ] {
+        let result = cargo_allow_command()
+            .current_dir(&work)
+            .env("GIT_DIR", &admin)
+            .env("GIT_WORK_TREE", &work)
+            .args([command, flag, "tracked.rs"])
+            .output()?;
+        writer_checks::require(
+            result.status.code() == Some(2)
+                && !input.exists()
+                && String::from_utf8_lossy(&result.stderr).contains("Git inventory"),
+            format_args!("{flag}: {result:?}"),
+        )?;
+    }
+    let fresh = cargo_allow_command()
+        .current_dir(&work)
+        .env("GIT_DIR", &admin)
+        .env("GIT_WORK_TREE", &work)
+        .args(["reference", "--output", "report"])
+        .output()?;
+    writer_checks::require(
+        fresh.status.success() && work.join("report").is_file(),
+        "fresh output in a selected worktree",
+    )?;
+    remove_temp_root(root);
+    Ok(())
+}
+
+#[test]
+fn first_addition_requires_an_identifiable_tracked_ledger() -> std::io::Result<()> {
+    let root = temp_root("first-add-identity");
+    init_checkout(&root, false)?;
+    fs::write(
+        root.join("tracked.rs"),
+        ["fn f() { panic", "!(\"test\"); }"].concat(),
+    )?;
+    for (name, contents, ledger) in [
+        ("readme.md", "# Getting started\n", false),
+        ("run.sh", "#!/bin/sh\n# keep these instructions\n", false),
+        ("ledger", "policy = \"cargo-allow\"\n", true),
+    ] {
+        let path = root.join(name);
+        fs::write(&path, contents)?;
+        writer_checks::require(
+            isolated("git")
+                .current_dir(&root)
+                .args(["add", name])
+                .status()?
+                .success(),
+            "stage first-add fixture",
+        )?;
+        let result = cargo_allow_command()
+            .current_dir(&root)
+            .args([
+                "add",
+                "--config",
+                name,
+                "--update",
+                "--path",
+                "tracked.rs",
+                "--line",
+                "1",
+                "--owner",
+                "team",
+                "--reason",
+                "intentional test fixture",
+            ])
+            .output()?;
+        if ledger {
+            writer_checks::require(
+                result.status.success() && fs::read_to_string(&path)?.contains("[[allow]]"),
+                format_args!("{name}: {result:?}"),
+            )?;
+        } else {
+            writer_checks::require(
+                result.status.code() == Some(2),
+                format_args!("{name}: {result:?}"),
+            )?;
+            writer_checks::equal(&fs::read(&path)?, contents.as_bytes(), name)?;
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn explicit_policy_targets_cannot_replace_git_inputs_or_occupy_deleted_paths() -> std::io::Result<()>
+{
+    let root = temp_root("tracked-init");
+    init_checkout(&root, false)?;
+    for (name, bytes) in [
+        ("notes", "# project notes\n"),
+        ("version.toml", "schema_version = \"0.1\"\n"),
+        ("foreign.toml", "policy = \"another-tool\"\n"),
+        ("broken.toml", "policy = \"cargo-allow\"\n[broken\n"),
+    ] {
+        let path = root.join(name);
+        fs::write(&path, bytes)?;
+        writer_checks::require(
+            isolated("git")
+                .current_dir(&root)
+                .args(["add", name])
+                .status()?
+                .success(),
+            "track non-ledger fixture",
+        )?;
+        let result = cargo_allow_command()
+            .current_dir(&root)
+            .args(["init", "--config", name, "--force"])
+            .output()?;
+        writer_checks::require(
+            result.status.code() == Some(2) && !path.with_extension("toml.bak").exists(),
+            format_args!("{name}: {result:?}"),
+        )?;
+        writer_checks::equal(&fs::read(&path)?, bytes.as_bytes(), name)?;
+    }
+    let input = root.join("tracked.rs");
+    let backup = input.with_extension("toml.bak");
+    for deleted in [false, true] {
+        if deleted {
+            fs::remove_file(&input)?;
+        }
+        for profile in [false, true] {
+            let mut command = cargo_allow_command();
+            command.current_dir(&root).args([
+                "init",
+                "--root",
+                ".",
+                "--config",
+                "tracked.rs",
+                "--force",
+            ]);
+            if profile {
+                command.args(["--profile", "spec-system"]);
+            }
+            let result = command.output()?;
+            writer_checks::require(
+                !result.status.success()
+                    && !backup.exists()
+                    && !root.join("docs/templates/pr-body.md").exists(),
+                format_args!("profile={profile} deleted={deleted}: {result:?}"),
+            )?;
+            if deleted {
+                writer_checks::require(!input.exists(), "recreated a tracked source")?;
+            } else {
+                writer_checks::equal(&fs::read(&input)?, b"fn tracked() {}", "tracked source")?;
+            }
+        }
+    }
+    for profile in [false, true] {
+        let name = if profile {
+            "custom.profile"
+        } else {
+            "ledger.toml"
+        };
+        let path = root.join(name);
+        let init = |force: bool| {
+            let mut command = cargo_allow_command();
+            command
+                .current_dir(&root)
+                .args(["init", "--root", ".", "--config", name]);
+            if profile {
+                command.args(["--profile", "spec-system"]);
+            }
+            if force {
+                command.arg("--force");
+            }
+            command.output()
+        };
+        writer_checks::require(init(false)?.status.success(), "create valid custom policy")?;
+        writer_checks::require(
+            isolated("git")
+                .current_dir(&root)
+                .args(["add", name])
+                .status()?
+                .success(),
+            "track custom policy",
+        )?;
+        let before = fs::read(&path)?;
+        let result = init(true)?;
+        writer_checks::require(result.status.success(), format_args!("{result:?}"))?;
+        writer_checks::equal(
+            &fs::read(path.with_extension("toml.bak"))?,
+            &before,
+            "policy backup",
+        )?;
+    }
+    remove_temp_root(root);
+    Ok(())
+}
+
+#[test]
 fn standalone_provider_contract_can_refresh_outside_git() -> std::io::Result<()> {
     let root = temp_root("provider-export");
     let path = root.join("contract.json");

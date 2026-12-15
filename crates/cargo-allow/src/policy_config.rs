@@ -80,6 +80,7 @@ pub(crate) fn lock_policy_backup(
     let directory = lock_backup_directory(root, target)?;
     let path = target.normalized_absolute().with_extension("toml.bak");
     let backup = policy_mutation_target(&path, root)?;
+    crate::report_outputs::protect_new_paths(root, &[backup.normalized_absolute()])?;
     if path.is_symlink() || backup.target_fingerprint() == target.target_fingerprint() {
         return Err(CargoAllowError::with_kind(
             CargoAllowErrorKind::Usage,
