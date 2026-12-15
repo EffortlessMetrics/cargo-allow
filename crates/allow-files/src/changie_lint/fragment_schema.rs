@@ -11,7 +11,7 @@
 
 use crate::changie::ChangieContentIdentity;
 use crate::changie_lint::compiled_contract::{
-    ChangieCompiledFragmentContractV1, ChoiceScope, ChoiceType,
+    ChangieCompiledFragmentContractV1, ChoiceType, CompiledChoice, CompiledKind, active_choices,
 };
 use crate::changie_lint::sensor::ChangieSensor;
 
@@ -44,18 +44,29 @@ pub struct ChangieFragmentSchemaAssociationV1 {
     pub limitations: Vec<String>,
 }
 
-/// Project the compiled contract into the fragment schema. Kind-specific
-/// branches use oneOf in compiled kind order with stable generated IDs.
+fn quoted(text: &str) -> String {
+    format!("\"{}\"", allow_core::json_escape(text))
+}
+
+fn strings<'a>(items: impl IntoIterator<Item = &'a str>) -> String {
+    items.into_iter().map(quoted).collect::<Vec<_>>().join(", ")
+}
+
+fn schema_id(compiled: &ChangieCompiledFragmentContractV1) -> String {
+    // The digest contains a colon, which cannot appear in the first
+    // segment of a relative URI. Use one absolute, offline identifier.
+    format!("urn:cargo-allow:changie-fragment:v1:{}", compiled.digest)
+}
+
+/// Project the compiled contract into the fragment schema. Conditional
+/// properties belong to their active kind, in declaration order.
 pub fn fragment_json_schema(
     compiled: &ChangieCompiledFragmentContractV1,
 ) -> ChangieFragmentSchemaV1 {
     let mut out = String::new();
     out.push_str("{\n");
     out.push_str("  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n");
-    out.push_str(&format!(
-        "  \"$id\": \"cargo-allow.changie-fragment.v1;contract={}\",\n",
-        compiled.digest
-    ));
+    out.push_str(&format!("  \"$id\": \"{}\",\n", schema_id(compiled)));
     out.push_str(&format!(
         "  \"title\": \"Changie fragment authoring contract (contract {})\",\n",
         compiled.digest
@@ -73,10 +84,19 @@ pub fn fragment_json_schema(
     out.push_str(&format!(
         "  \"{CHANGIE_ANNOTATION_PREFIX}-claim-boundary\": \"static authoring contract only; the Rust sensor remains authoritative; no render, batch, merge, or template proof\",\n"
     ));
-    for limitation in &compiled.opaque_limitations {
+    if let Some(last) = compiled.opaque_limitations.last() {
+        // Preserve the legacy scalar seen by last-key-wins readers. A
+        // repeated key silently dropped every other limitation.
         out.push_str(&format!(
-            "  \"{CHANGIE_ANNOTATION_PREFIX}-limitation\": \"{limitation}\",\n"
+            "  \"{CHANGIE_ANNOTATION_PREFIX}-limitation\": {},\n",
+            quoted(last)
         ));
+        if compiled.opaque_limitations.len() > 1 {
+            out.push_str(&format!(
+                "  \"{CHANGIE_ANNOTATION_PREFIX}-limitations\": [{}],\n",
+                strings(compiled.opaque_limitations.iter().copied())
+            ));
+        }
     }
 
     out.push_str("  \"type\": \"object\",\n");
@@ -87,12 +107,7 @@ pub fn fragment_json_schema(
     if !compiled.kinds.is_empty() {
         out.push_str(&format!(
             "      \"enum\": [{}],\n",
-            compiled
-                .kinds
-                .iter()
-                .map(|kind| format!("\"{}\"", kind.label))
-                .collect::<Vec<_>>()
-                .join(", ")
+            strings(compiled.kinds.iter().map(|kind| kind.label.as_str()))
         ));
     }
     out.push_str(&format!(
@@ -107,12 +122,7 @@ pub fn fragment_json_schema(
         // display label (negative control 4).
         out.push_str(&format!(
             "      \"enum\": [{}],\n",
-            compiled
-                .projects
-                .iter()
-                .map(|project| format!("\"{}\"", project.key))
-                .collect::<Vec<_>>()
-                .join(", ")
+            strings(compiled.projects.iter().map(|project| project.key.as_str()))
         ));
         out.push_str(&format!(
             "      \"{CHANGIE_ANNOTATION_PREFIX}-identity\": \"canonical-key\",\n"
@@ -128,12 +138,7 @@ pub fn fragment_json_schema(
         out.push_str("      \"type\": \"string\",\n");
         out.push_str(&format!(
             "      \"enum\": [{}],\n",
-            compiled
-                .components
-                .iter()
-                .map(|component| format!("\"{component}\""))
-                .collect::<Vec<_>>()
-                .join(", ")
+            strings(compiled.components.iter().map(String::as_str))
         ));
         out.push_str(&format!(
             "      \"{CHANGIE_ANNOTATION_PREFIX}-rule\": \"changie.fragment.component_unknown\"\n"
@@ -141,23 +146,22 @@ pub fn fragment_json_schema(
         out.push_str("    },\n");
     }
 
-    // Body: min/max length in UTF-8 bytes, matching the compiled
-    // contract's pinned semantics.
-    out.push_str("    \"body\": {\n      \"type\": \"string\",\n");
-    if let Some(min) = compiled.body.min_length {
-        out.push_str(&format!("      \"minLength\": {min},\n"));
+    // A root constraint cannot be relaxed later by an if/then branch.
+    // Leave the field in the closed root vocabulary and put its entire
+    // schema on the active branch when the choice varies by kind.
+    let conditional_body = compiled.kinds.iter().any(|kind| kind.skip_body);
+    let conditional_custom = compiled.kinds.iter().any(|kind| kind.skip_global_choices)
+        || compiled
+            .choices
+            .iter()
+            .any(|choice| !choice.scope.is_global());
+    out.push_str("    \"body\": ");
+    if conditional_body {
+        out.push_str("{}");
+    } else {
+        out.push_str(&body_schema(compiled));
     }
-    if let Some(max) = compiled.body.max_length {
-        out.push_str(&format!("      \"maxLength\": {max},\n"));
-    }
-    out.push_str(&format!(
-        "      \"{CHANGIE_ANNOTATION_PREFIX}-length-semantics\": \"{}\",\n",
-        crate::changie_lint::fragment_rules::BODY_LENGTH_SEMANTICS
-    ));
-    out.push_str(&format!(
-        "      \"{CHANGIE_ANNOTATION_PREFIX}-rule\": \"changie.fragment.body_too_short\"\n"
-    ));
-    out.push_str("    },\n");
+    out.push_str(",\n");
 
     // Changie 1.25 writes time even without timeFormat. Keep the object
     // closed, but let the compiled contract decide whether time is required
@@ -174,97 +178,13 @@ pub fn fragment_json_schema(
     }
     out.push_str("    },\n");
 
-    // Custom mapping: global + kind-scoped choices are merged into the
-    // custom properties; requiredness per kind is handled in the kind
-    // branches below via allOf overrides.
-    let mut custom_properties: Vec<String> = Vec::new();
-    let mut global_custom_required: Vec<String> = Vec::new();
-    for choice in &compiled.choices {
-        let mut property = format!("      \"{}\": {{\n", choice.key);
-        match choice.choice_type {
-            ChoiceType::String | ChoiceType::Block => {
-                property.push_str("        \"type\": \"string\",\n");
-                if let Some(min) = choice.min_length {
-                    property.push_str(&format!("        \"minLength\": {min},\n"));
-                }
-                if let Some(max) = choice.max_length {
-                    property.push_str(&format!("        \"maxLength\": {max},\n"));
-                }
-            }
-            ChoiceType::Int => {
-                // Persisted int values are strings. Express lexical shape;
-                // do NOT claim numeric min/max enforcement JSON Schema
-                // cannot deliver on strings (negative control 5).
-                property.push_str("        \"type\": \"string\",\n");
-                property.push_str("        \"pattern\": \"^-?[0-9]+$\",\n");
-                property.push_str(&format!(
-                    "        \"{CHANGIE_ANNOTATION_PREFIX}-type\": \"int\",\n"
-                ));
-                if let Some(min) = choice.min_int {
-                    property.push_str(&format!(
-                        "        \"{CHANGIE_ANNOTATION_PREFIX}-min-int\": {min},\n"
-                    ));
-                }
-                if let Some(max) = choice.max_int {
-                    property.push_str(&format!(
-                        "        \"{CHANGIE_ANNOTATION_PREFIX}-max-int\": {max},\n"
-                    ));
-                }
-                property.push_str(&format!(
-                    "        \"{CHANGIE_ANNOTATION_PREFIX}-note\": \"numeric bounds are annotated, not JSON-Schema-enforced; the Rust sensor validates them\",\n"
-                ));
-            }
-            ChoiceType::Enum => {
-                property.push_str("        \"type\": \"string\",\n");
-                if !choice.enum_options.is_empty() {
-                    property.push_str(&format!(
-                        "        \"enum\": [{}],\n",
-                        choice
-                            .enum_options
-                            .iter()
-                            .map(|option| format!("\"{option}\""))
-                            .collect::<Vec<_>>()
-                            .join(", ")
-                    ));
-                }
-            }
-        }
-        property.push_str("      }");
-        custom_properties.push(property);
-        if !choice.optional && matches!(choice.scope, ChoiceScope::Global) {
-            global_custom_required.push(choice.key.clone());
-        }
-    }
-    if !custom_properties.is_empty() {
-        out.push_str("    \"custom\": {\n      \"type\": \"object\",\n");
-        // Post-generated keys are not user authoring input; the sensor
-        // reports them as unconfigured rather than forbidding them here
-        // (negative control 6). additionalProperties stays false for the
-        // active configured vocabulary; generated keys are annotated.
-        out.push_str("      \"additionalProperties\": false,\n");
-        out.push_str("      \"properties\": {\n");
-        out.push_str(&custom_properties.join(",\n"));
-        out.push_str("\n      },\n");
-        if !global_custom_required.is_empty() {
-            out.push_str(&format!(
-                "      \"required\": [{}],\n",
-                global_custom_required
-                    .iter()
-                    .map(|key| format!("\"{key}\""))
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            ));
-        }
-        out.push_str(&format!(
-            "      \"{CHANGIE_ANNOTATION_PREFIX}-rule\": \"changie.fragment.custom_missing\"\n"
-        ));
-        out.push_str("    }\n");
+    out.push_str("    \"custom\": ");
+    if conditional_custom {
+        out.push_str("{}");
     } else {
-        out.push_str("    \"custom\": {\n      \"type\": \"object\",\n");
-        out.push_str("      \"additionalProperties\": false\n");
-        out.push_str("    }\n");
+        out.push_str(&custom_schema(compiled.choices.iter()));
     }
-    out.push_str("  }");
+    out.push_str("\n  }");
 
     // Base required fields.
     let mut required: Vec<&str> = Vec::new();
@@ -277,7 +197,12 @@ pub fn fragment_json_schema(
     if !compiled.components.is_empty() {
         required.push("component");
     }
-    required.push("body");
+    if !conditional_body {
+        required.push("body");
+    }
+    if !conditional_custom && compiled.choices.iter().any(|choice| !choice.optional) {
+        required.push("custom");
+    }
     if compiled.time_format.is_some() {
         required.push("time");
     }
@@ -300,7 +225,7 @@ pub fn fragment_json_schema(
         let branches: Vec<String> = compiled
             .kinds
             .iter()
-            .map(|kind| kind_branch(compiled, &kind.label.clone()))
+            .map(|kind| kind_branch(compiled, kind, conditional_body, conditional_custom))
             .collect();
         out.push_str(&branches.join(",\n"));
         out.push_str("\n  ]");
@@ -316,52 +241,130 @@ pub fn fragment_json_schema(
     }
 }
 
-fn kind_branch(compiled: &ChangieCompiledFragmentContractV1, label: &str) -> String {
-    let kind = compiled
-        .kinds
-        .iter()
-        .find(|kind| kind.label == label)
-        .unwrap_or_else(|| std::panic::panic_any("compiled kind missing"));
-    let mut branch = String::new();
-    branch.push_str("    {\n");
-    branch.push_str(&format!(
-        "      \"if\": {{\"properties\": {{\"kind\": {{\"const\": \"{label}\"}}}}, \"required\": [\"kind\"]}},\n"
+fn body_schema(compiled: &ChangieCompiledFragmentContractV1) -> String {
+    let mut out = String::from("{\n      \"type\": \"string\",\n");
+    if let Some(min) = compiled.body.min_length {
+        out.push_str(&format!("      \"minLength\": {min},\n"));
+    }
+    if let Some(max) = compiled.body.max_length {
+        out.push_str(&format!("      \"maxLength\": {max},\n"));
+    }
+    out.push_str(&format!(
+        "      \"{CHANGIE_ANNOTATION_PREFIX}-length-semantics\": \"{}\",\n",
+        crate::changie_lint::fragment_rules::BODY_LENGTH_SEMANTICS
     ));
-    branch.push_str("      \"then\": {\n");
-    branch.push_str(&format!(
-        "        \"{CHANGIE_ANNOTATION_PREFIX}-kind-branch\": \"{label}\",\n"
+    out.push_str(&format!(
+        "      \"{CHANGIE_ANNOTATION_PREFIX}-rule\": \"changie.fragment.body_too_short\"\n"
     ));
+    out.push_str("    }");
+    out
+}
+
+fn choice_schema(choice: &CompiledChoice) -> String {
+    let mut fields = vec!["\"type\": \"string\"".to_owned()];
+    match choice.choice_type {
+        ChoiceType::String | ChoiceType::Block => {
+            let minimum = choice
+                .min_length
+                .unwrap_or(0)
+                .max(usize::from(!choice.optional));
+            if minimum > 0 {
+                fields.push(format!("\"minLength\": {minimum}"));
+            }
+            if let Some(max) = choice.max_length {
+                fields.push(format!("\"maxLength\": {max}"));
+            }
+        }
+        ChoiceType::Int => {
+            fields.push("\"pattern\": \"^-?[0-9]+$\"".into());
+            fields.push(format!("\"{CHANGIE_ANNOTATION_PREFIX}-type\": \"int\""));
+            if let Some(min) = choice.min_int {
+                fields.push(format!("\"{CHANGIE_ANNOTATION_PREFIX}-min-int\": {min}"));
+            }
+            if let Some(max) = choice.max_int {
+                fields.push(format!("\"{CHANGIE_ANNOTATION_PREFIX}-max-int\": {max}"));
+            }
+            fields.push(format!(
+                "\"{CHANGIE_ANNOTATION_PREFIX}-note\": \"numeric bounds are annotated, not JSON-Schema-enforced; the Rust sensor validates them\""
+            ));
+        }
+        ChoiceType::Enum => {
+            if !choice.enum_options.is_empty() {
+                fields.push(format!(
+                    "\"enum\": [{}]",
+                    strings(choice.enum_options.iter().map(String::as_str))
+                ));
+            }
+        }
+    }
+    format!(
+        "{}: {{\n          {}\n        }}",
+        quoted(&choice.key),
+        fields.join(",\n          ")
+    )
+}
+
+fn custom_schema<'a>(choices: impl IntoIterator<Item = &'a CompiledChoice>) -> String {
+    let mut properties = Vec::new();
+    let mut required = Vec::new();
+    for choice in choices {
+        properties.push(choice_schema(choice));
+        if !choice.optional {
+            required.push(choice.key.as_str());
+        }
+    }
+    let mut out =
+        String::from("{\n      \"type\": \"object\",\n      \"additionalProperties\": false");
+    if !properties.is_empty() {
+        out.push_str(&format!(
+            ",\n      \"properties\": {{\n        {}\n      }}",
+            properties.join(",\n        ")
+        ));
+        if !required.is_empty() {
+            out.push_str(&format!(",\n      \"required\": [{}]", strings(required)));
+        }
+        out.push_str(&format!(
+            ",\n      \"{CHANGIE_ANNOTATION_PREFIX}-rule\": \"changie.fragment.custom_missing\""
+        ));
+    }
+    out.push_str("\n    }");
+    out
+}
+
+fn kind_branch(
+    compiled: &ChangieCompiledFragmentContractV1,
+    kind: &CompiledKind,
+    conditional_body: bool,
+    conditional_custom: bool,
+) -> String {
+    let label = quoted(&kind.label);
+    let mut branch = format!(
+        "    {{\n      \"if\": {{\"properties\": {{\"kind\": {{\"const\": {label}}}}}, \"required\": [\"kind\"]}},\n      \"then\": {{\n        \"{CHANGIE_ANNOTATION_PREFIX}-kind-branch\": {label},\n"
+    );
+    let mut required = Vec::new();
+    let mut properties = Vec::new();
     if kind.skip_body {
-        // body not required for this kind
         branch.push_str(&format!(
             "        \"{CHANGIE_ANNOTATION_PREFIX}-body-required\": false,\n"
         ));
+    } else if conditional_body {
+        required.push("body");
+        properties.push(format!("\"body\": {}", body_schema(compiled)));
     }
-    // Active custom requiredness for this kind: global unless skipped,
-    // plus this kind's additional choices.
-    let mut required_custom: Vec<String> = Vec::new();
-    for choice in &compiled.choices {
-        let active = match &choice.scope {
-            ChoiceScope::Global => !kind.skip_global_choices,
-            ChoiceScope::KindSpecific { kind_label } => kind_label == label,
-        };
-        if active && !choice.optional {
-            required_custom.push(choice.key.clone());
+    if conditional_custom {
+        let active = active_choices(compiled, &kind.label);
+        if active.iter().any(|choice| !choice.optional) {
+            required.push("custom");
         }
+        properties.push(format!("\"custom\": {}", custom_schema(active)));
     }
-    if !required_custom.is_empty() {
-        branch.push_str(&format!(
-            "        \"properties\": {{\"custom\": {{\"required\": [{}]}}}}",
-            required_custom
-                .iter()
-                .map(|key| format!("\"{key}\""))
-                .collect::<Vec<_>>()
-                .join(", ")
-        ));
-    } else {
-        branch.push_str("        \"properties\": {}");
+    if !required.is_empty() {
+        branch.push_str(&format!("        \"required\": [{}],\n", strings(required)));
     }
-    branch.push_str("\n      }\n    }");
+    branch.push_str(&format!(
+        "        \"properties\": {{{}}}\n      }}\n    }}",
+        properties.join(", ")
+    ));
     branch
 }
 
@@ -401,10 +404,7 @@ pub fn fragment_schema_association(
         compatibility_generation: compiled.generation,
         config_path: config_path.to_string(),
         config_content_identity: compiled.config_identity,
-        schema_id: format!(
-            "cargo-allow.changie-fragment.v1;contract={}",
-            compiled.digest
-        ),
+        schema_id: schema_id(compiled),
         schema_digest: schema.schema_digest,
         fragment_path_patterns: vec![pattern],
         source_subject: "saved-worktree",

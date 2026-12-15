@@ -34,18 +34,43 @@ safe action descriptor.
 
 ## Check fragments in an editor
 
-From the repository root, generate the fragment schema and its editor
-settings with the source candidate.
+With the source candidate, run both commands from the repository root.
+The first saves a local schema. The second prints the file patterns
+to associate with it.
 
 ```bash
 cargo-allow changie schema --fragments --output target/changie/fragment.schema.json
 cargo-allow changie schema --fragments --association
 ```
 
-Associate the generated file with the paths in `fragment_path_patterns`.
-The association's `schema_digest` describes the same bytes whether you use
-`--output` or read stdout. Regenerate both after changing the configuration.
-Keep the official Changie schema for `.changie.yaml` itself.
+For example, in VS Code with the YAML extension, open the repository as
+a single workspace folder and add this mapping to `yaml.schemas` in your
+workspace settings. Keep any mappings you already use. This example uses
+the patterns returned by this repository's configuration.
+
+```json
+{
+  "yaml.schemas": {
+    "./target/changie/fragment.schema.json": [".changes/*.yaml"]
+  }
+}
+```
+
+Replace the array with your own `fragment_path_patterns`. Keep the
+official Changie schema for `.changie.yaml` itself. Open a matching
+fragment and request completion after `kind: ` to see the configured
+choices. A misspelled field such as `tmie` should trigger a warning.
+
+If you have per-kind custom fields, select a kind before asking for
+completion under `custom`. The editor can then offer the choices for
+that kind. Quote string-valued integers such as `PR: "42"`. The schema
+checks their spelling and the Rust sensor checks their numeric bounds.
+
+Regenerate the schema after changing the configuration or cleaning
+`target/`. Recheck the patterns if you move the fragments. The
+association's `schema_digest` covers the same bytes whether you use
+`--output` or read stdout. If you cached an older schema, regenerate
+it once to pick up the new portable `urn:cargo-allow:` identifier.
 
 Changie 1.25 can write `time` even when the config omits `timeFormat`.
 With the default settings, the fragment schema accepts a timestamp string,

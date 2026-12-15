@@ -77,6 +77,138 @@ const CONFIG: &str = "changesDir: .changes\nunreleasedDir: .\nkinds:\n  - label:
 const VALID: &str = "kind: Fixed\nbody: text\n";
 const INVALID: &str = "kind: Added\nbody: x\n";
 
+// Exercise the actual projections with the CLI's independent validator.
+// Keep the optional allow-files feature free of JSON dependencies.
+fn editor_documents(config: &str) -> Result<(jsonschema::Validator, serde_json::Value), String> {
+    use allow_files::changie::{ChangieRepoPath, ChangieSourceDocument, parse_config};
+    use allow_files::changie_lint::fragment_schema::fragment_schema_association;
+    use allow_files::changie_lint::sensor::ChangieSensor;
+
+    let source = ChangieSourceDocument::from_bytes(
+        ChangieRepoPath::from_repo_relative(".changie.yaml")?,
+        config.as_bytes().to_vec(),
+        None,
+    )?;
+    let config = parse_config(source);
+    let compiled = ChangieSensor
+        .compile_contract(&config)
+        .map_err(|err| format!("{err:?}"))?;
+    let doc = ChangieSensor.fragment_schema(&compiled);
+    let schema = serde_json::from_str(&doc.schema_text).map_err(|err| format!("schema: {err}"))?;
+    let validator = jsonschema::validator_for(&schema).map_err(|err| err.to_string())?;
+    let association = fragment_schema_association(
+        &compiled,
+        &doc,
+        config.source.repo_path(),
+        &crate::changie_source_view::population_root(&config),
+    );
+    let metadata = serde_json::from_str(&super::render_association(&association))
+        .map_err(|err| format!("association: {err}"))?;
+    Ok((validator, metadata))
+}
+
+#[test]
+fn editor_schema_projects_active_choices_and_kind_overrides() -> Result<(), String> {
+    use serde_json::json;
+    let (schema, _) = editor_documents(
+        r#"changesDir: .changes
+unreleasedDir: .
+kinds:
+  - label: Fixed
+  - label: Internal
+    skipBody: true
+    skipGlobalChoices: true
+    additionalChoices:
+      - key: Ticket
+        type: int
+        minInt: 1
+custom:
+  - key: PR
+    type: int
+    minInt: 1
+  - key: Slug
+    type: string
+    optional: true
+  - key: Breaking
+    type: enum
+    enum: ['no', 'yes']
+"#,
+    )?;
+    for input in [
+        json!({"kind":"Fixed","body":"b","custom":{"PR":"13","Breaking":"no"}}),
+        json!({"kind":"Internal","custom":{"Ticket":"42"}}),
+    ] {
+        schema
+            .validate(&input)
+            .map_err(|err| format!("{input}: {err}"))?;
+    }
+    for invalid in [
+        json!({"kind":"Fixed","body":"b"}),
+        json!({"kind":"Fixed","custom":{"PR":"13","Breaking":"yes"}}),
+        json!({"kind":"Fixed","body":"b","custom":{"PR":"13","Breaking":"maybe"}}),
+        json!({"kind":"Fixed","body":"b","custom":{"PR":"13","Breaking":"yes","Ticket":"1"}}),
+        json!({"kind":"Internal"}),
+        json!({"kind":"Internal","custom":{"Ticket":42}}),
+        json!({"kind":"Internal","custom":{"Ticket":"42","PR":"10"}}),
+    ] {
+        if schema.is_valid(&invalid) {
+            return Err(format!("schema accepted {invalid}"));
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn editor_schema_requires_global_choices_without_kinds() -> Result<(), String> {
+    use serde_json::json;
+    let (schema, _) = editor_documents(
+        "changesDir: notes\nunreleasedDir: next\ncustom:\n  - key: Summary\n    type: block\n",
+    )?;
+    if schema.is_valid(&json!({"body":"b"}))
+        || !schema.is_valid(&json!({"body":"b","custom":{"Summary":"x"}}))
+    {
+        return Err("global choices must gate the whole custom mapping".into());
+    }
+    Ok(())
+}
+
+#[test]
+fn editor_documents_round_trip_config_strings_and_limitations() -> Result<(), String> {
+    use serde_json::json;
+    let (schema, metadata) = editor_documents(
+        r#"changesDir: 'release "notes"'
+unreleasedDir: .
+kinds:
+  - label: 'Fix "β"'
+    additionalChoices:
+      - key: 'team "desk"'
+        type: enum
+        enum: ['"local"', 'shared\desk']
+projects:
+  - key: 'apps\edit'
+    label: Editor
+components: ['ui "html"']
+changeFormat: '- {{.Body}}'
+replacements: []
+"#,
+    )?;
+    let valid = json!({
+        "kind":"Fix \"β\"", "body":"b", "component":"ui \"html\"", "project":"apps\\edit",
+        "custom":{"team \"desk\"":"shared\\desk"}
+    });
+    schema.validate(&valid).map_err(|err| err.to_string())?;
+    if metadata.get("fragment_path_patterns") != Some(&json!(["release \"notes\"/*.yaml"]))
+        || metadata.get("limitations")
+            != Some(&json!([
+                "template_render_semantics",
+                "replacement_execution"
+            ]))
+    {
+        return Err(format!("lossy editor association: {metadata}"));
+    }
+    Ok(())
+}
+
 #[test]
 fn projections_agree_on_rule_and_result_identity() {
     // Falsifier 2: human, JSON, and SARIF must not disagree on rule or

@@ -140,6 +140,14 @@ fn cmd_changie_schema(args: &ChangieArgs, schema: &ChangieSchemaArgs) -> CargoAl
 fn render_association(
     association: &allow_files::changie_lint::fragment_schema::ChangieFragmentSchemaAssociationV1,
 ) -> String {
+    use allow_core::json_escape;
+    let strings = |values: &[String]| {
+        values
+            .iter()
+            .map(|value| format!("\"{}\"", json_escape(value)))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
     let mut out = String::new();
     out.push_str("{\n");
     out.push_str("  \"schema\": \"cargo-allow.changie-fragment-schema-association.v1\",\n");
@@ -149,7 +157,7 @@ fn render_association(
     ));
     out.push_str(&format!(
         "  \"config_path\": \"{}\",\n",
-        association.config_path
+        json_escape(&association.config_path)
     ));
     out.push_str(&format!(
         "  \"config_content_identity\": \"{}\",\n",
@@ -164,8 +172,8 @@ fn render_association(
         association.schema_digest
     ));
     out.push_str(&format!(
-        "  \"fragment_path_patterns\": [\"{}\"],\n",
-        association.fragment_path_patterns.join("\", \"")
+        "  \"fragment_path_patterns\": [{}],\n",
+        strings(&association.fragment_path_patterns)
     ));
     out.push_str(&format!(
         "  \"source_subject\": \"{}\",\n",
@@ -175,8 +183,15 @@ fn render_association(
         "  \"completeness\": \"{}\",\n",
         association.completeness
     ));
-    for limitation in &association.limitations {
-        out.push_str(&format!("  \"limitation\": \"{limitation}\",\n"));
+    if let Some(last) = association.limitations.last() {
+        // Preserve the old scalar for readers that took the last entry.
+        out.push_str(&format!("  \"limitation\": \"{}\",\n", json_escape(last)));
+        if association.limitations.len() > 1 {
+            out.push_str(&format!(
+                "  \"limitations\": [{}],\n",
+                strings(&association.limitations)
+            ));
+        }
     }
     out.push_str("  \"config_schema_note\": \".changie.yaml and .changie.yml remain associated with Changie's official config schema, not this fragment schema\"\n");
     out.push_str("}\n");
