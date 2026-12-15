@@ -2429,11 +2429,15 @@ fn audit_without_a_ledger_suggests_read_only_adoption_before_a_gate() -> Result<
     let scratch = temp_root("no-ledger-cwd")?;
     write_source(&root, "pub fn clean() {}\n")?;
     git_commit_fixture(&root)?;
-    let sidecar = root.join("target/summary.json");
-    for source in [
-        "pub fn clean() {}\n",
-        "pub fn value(v: Option<u8>) -> u8 { v.unwrap() }\n",
+    for (label, source) in [
+        ("clean", "pub fn clean() {}\n"),
+        (
+            "findings",
+            "pub fn value(v: Option<u8>) -> u8 { v.unwrap() }\n",
+        ),
     ] {
+        // A previous sidecar is now an input to --include-untracked.
+        let sidecar = root.join(format!("target/audit-{label}.json"));
         write_source(&root, source)?;
         let result = run(
             &root,
@@ -2444,10 +2448,13 @@ fn audit_without_a_ledger_suggests_read_only_adoption_before_a_gate() -> Result<
                 &sidecar.to_string_lossy(),
             ],
         )?;
+        require(
+            result.status.success(),
+            format!("audit {label} failed: {result:?}"),
+        )?;
         let summary = read_summary_json(&sidecar)?;
         require(
-            result.status.success()
-                && stdout(&result)?.contains("Next: cargo-allow adopt")
+            stdout(&result)?.contains("Next: cargo-allow adopt")
                 && summary.get("next_proof").is_none(),
             format!("unconfigured audit suggested a ledger-dependent action: {summary}"),
         )?;
@@ -2477,7 +2484,6 @@ fn report_follow_ups_replay_the_selected_policy_and_inventory() -> Result<(), St
     let root = temp_root("selected policy")?;
     let scratch = temp_root("follow-up-cwd")?;
     let policy = "review/custom policy.toml";
-    let sidecar = root.join("target/summary.json");
     write_source(&root, "pub fn clean() {}\n")?;
     fs::create_dir_all(root.join("review")).map_err(|error| error.to_string())?;
     fs::write(
@@ -2493,6 +2499,7 @@ fn report_follow_ups_replay_the_selected_policy_and_inventory() -> Result<(), St
     .map_err(|error| error.to_string())?;
 
     for command in ["audit", "check"] {
+        let sidecar = root.join(format!("target/{command}-summary.json"));
         let mut cli = fixture_command(env!("CARGO_BIN_EXE_cargo-allow"));
         cli.current_dir(&scratch)
             .arg("--command-summary-output")
