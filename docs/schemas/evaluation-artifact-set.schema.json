@@ -1972,8 +1972,8 @@
               "allow_id": { "type": "string", "minLength": 1 },
               "change_kind": { "type": "string", "minLength": 1 },
               "severity": { "enum": ["review", "fail"] },
-              "before_fingerprint": { "type": ["string", "null"], "pattern": "^sha256:v1:[a-f0-9]{64}$" },
-              "after_fingerprint": { "type": ["string", "null"], "pattern": "^sha256:v1:[a-f0-9]{64}$" }
+              "before_fingerprint": { "type": ["string", "null"], "pattern": "^sha256:v1:[0-9a-f]{64}$" },
+              "after_fingerprint": { "type": ["string", "null"], "pattern": "^sha256:v1:[0-9a-f]{64}$" }
             }
           }
         },
