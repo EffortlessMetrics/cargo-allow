@@ -385,6 +385,14 @@ Result: passed (enforcing)
 
 JSON markers: `"command": "check"`, `"status": "passed"`, and summary `"new": 0`.
 
+In the source candidate, the first `Outcome:` line on the terminal gives
+the enforcing check's verdict. `Outcome: passed — advisory findings remain`
+means the gate passed and there is still work to review. Run
+`cargo-allow worklist` to see those items. The `--quiet` flag keeps the
+summary, result and counts while hiding inventory and advisory details.
+If coverage is incomplete, read `Why:` and `Coverage:` before drawing
+conclusions about the rest of the repository.
+
 Failing after one new in-scope exception includes:
 
 ```text
@@ -397,6 +405,17 @@ JSON marker: `"status": "failed"`.
 A passing no-new check means no new unreceipted findings were found in scanned
 source-tree inventory. It does not mean the project is safe, buildable,
 type-checked, or free of all possible exceptions.
+
+### Check exactly what you staged
+
+The default check reads working-tree edits. In the source candidate, run
+`cargo-allow check --phase precommit --staged --mode no-new` to check
+the Git index, including the staged policy, without later unstaged edits.
+
+For a handoff, review `git diff --cached` and record the `staged_identity`
+from `cargo-allow check --staged-identity-only --format json`. Supply
+`--expect-staged-identity <reviewed-identity>` alongside both staged flags.
+If the identity changes, inspect the staged changes again before retrying.
 
 ## 6. Understand and repair
 
@@ -465,6 +484,12 @@ The boundary between those four commands is the point:
   default source-tree inventory: **create the evidence file and `git add` it
   before generating the plan**, or `add` refuses with
   `error[E0007_ARTIFACT]` (the file is missing, or present but untracked).
+  For existing ledger entries, use `cargo-allow worklist --broken-evidence`
+  to locate the reference. In the source candidate, `local_file_missing`
+  means the file is absent. `local_file_not_inventoried` means it exists
+  outside the default inventory. Inspect it locally with
+  `cargo-allow explain <allow-id> --include-untracked` before deciding
+  whether to track it.
   If tracking the file stales the plan, `add` refuses and prints the exact
   regeneration command — run it, then apply the regenerated plan. The
   evidence doc is itself a new source-tree finding: the final

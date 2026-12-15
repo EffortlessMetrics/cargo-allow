@@ -141,5 +141,6 @@ if [[ -n "${SKIP_EVALUATE:-}" ]]; then
   exit 0
 fi
 
-cargo run -q -p cargo-allow -- workflow-syntax evaluate \
+# Local pre-push also calls this evaluator. Keep a stale lockfile intact.
+cargo run -q -p cargo-allow --locked -- workflow-syntax evaluate \
   --tool-run "${work}/tool-run.json" --root . --format json

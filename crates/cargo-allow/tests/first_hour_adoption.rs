@@ -265,8 +265,10 @@ fn receipt_journey_documented_steps_complete_with_evidence_prerequisites() {
         "add (untracked evidence)",
     );
     assert!(
-        combined(&untracked_evidence).contains("is not in the default source-tree inventory"),
-        "the untracked-evidence refusal must be named: {}",
+        combined(&untracked_evidence).contains("is not in the default source-tree inventory")
+            && combined(&untracked_evidence).contains("Next: track the existing file in Git")
+            && !combined(&untracked_evidence).contains("create the referenced evidence file"),
+        "the refusal must tell the operator how to include the existing file: {}",
         combined(&untracked_evidence)
     );
 
