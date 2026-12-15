@@ -13,18 +13,18 @@ pub use adapters::{
     AddPlanSummaryFactsV1, AddSummaryFactsV1, DiffSummaryFactsV1, DoctorSummaryFactsV1,
     InitSummaryFactsV1, MigrateSummaryFactsV1, ProposeSummaryFactsV1, PruneSummaryFactsV1,
     RefreshSummaryFactsV1, core_command_summary_from_add, core_command_summary_from_add_plan,
-    core_command_summary_from_adoption_plan, core_command_summary_from_diff,
-    core_command_summary_from_doctor, core_command_summary_from_error,
-    core_command_summary_from_init, core_command_summary_from_migrate,
-    core_command_summary_from_propose, core_command_summary_from_prune,
-    core_command_summary_from_refresh,
+    core_command_summary_from_diff, core_command_summary_from_doctor,
+    core_command_summary_from_error, core_command_summary_from_init,
+    core_command_summary_from_migrate, core_command_summary_from_propose,
+    core_command_summary_from_prune, core_command_summary_from_refresh,
 };
+pub(crate) use adapters::{AdoptionScope, core_command_summary_from_adoption_plan};
 pub use adapters_query::{
     ExplainSummaryFactsV1, WhySummaryFactsV1, WorklistSummaryFactsV1, WorklistSummaryItemV1,
     core_command_summary_from_explain, core_command_summary_from_why,
     core_command_summary_from_worklist,
 };
-pub(crate) use render::render_argv_for_display;
+pub(crate) use render::{render_argv_for_display, try_render_argv_for_display};
 pub use render::{render_core_command_summary_human, render_core_command_summary_json};
 
 use effortless_repo_protocol::{ClaimBoundaryV1, CompletenessV1, CurrentnessV1, ResultClassV1};

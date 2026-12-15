@@ -36,6 +36,12 @@ repository, replace the path below.
 cargo run -p cargo-allow -- adopt --root /path/to/your/repo
 ```
 
+Keep the suggested command's `--root` and any explicit `--config`.
+From the checkout, replace just the leading `cargo-allow` with
+`cargo run -p cargo-allow --`. If you see `Input needed:`, follow the
+[adoption guide](getting-started.md#2a-get-one-current-adoption-recommendation-source-candidate)
+to choose a finding or entry.
+
 With the installed binary, run these commands from the target repository.
 
 ```bash

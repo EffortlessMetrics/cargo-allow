@@ -264,7 +264,7 @@ fn extract_taught_commands(surface: &'static str, body: &str) -> Vec<TaughtComma
             channel = DocChannel::Candidate;
         }
 
-        let searchable = if in_fence {
+        let examples: Vec<_> = if in_fence {
             // Only treat shell-ish fences as executable command teaching.
             if fence_lang.is_empty()
                 || fence_lang == "bash"
@@ -273,23 +273,18 @@ fn extract_taught_commands(surface: &'static str, body: &str) -> Vec<TaughtComma
                 || fence_lang == "zsh"
                 || fence_lang == "console"
             {
-                line
+                vec![line]
             } else {
                 continue;
             }
-        } else if line.contains("`cargo-allow ")
-            || line.contains("`cargo run -p cargo-allow")
-            || line.contains("| `cargo-allow ")
-        {
-            // Inline/table command teaching outside fences.
-            line
         } else {
-            continue;
+            // Inspect each inline example separately. Flattening the line
+            // mistakes prose after a binary name for a command and misses
+            // a second command in the same sentence or table cell.
+            line.split('`').skip(1).step_by(2).collect()
         };
 
-        // Expand inline backticks into bare tokens for a simple scan.
-        let flattened = searchable.replace('`', " ");
-        for segment in flattened.split(['|', ';', '\n']) {
+        for segment in examples.into_iter().flat_map(|text| text.split(['|', ';'])) {
             let tokens = tokenize_shellish(segment);
             if let Some((subcommand, flags)) = extract_subcommand_and_flags(&tokens) {
                 taught.push(TaughtCommand {
@@ -439,6 +434,20 @@ fn published_quick_start_docs_respect_command_registry() {
     };
     assert_eq!(result.schema_id, registry.schema_id);
     assert_eq!(result.published_version, "0.1.11");
+}
+
+#[test]
+fn inline_commands_have_independent_boundaries() -> Result<(), String> {
+    let registry = first_run_registry();
+    let line = "Replace `cargo-allow` with `cargo run -p cargo-allow --`. Try `cargo-allow doctor` and `cargo-allow adopt`.";
+    let taught = extract_taught_commands("inline.md", line);
+    let commands: Vec<_> = taught.iter().map(|item| item.subcommand.as_str()).collect();
+    if commands != ["doctor", "adopt"] || evaluate_published_path(&registry, &taught).is_ok() {
+        return Err(format!(
+            "lost the second, candidate-only command or read prose as code: {commands:?}"
+        ));
+    }
+    Ok(())
 }
 
 #[test]

@@ -54,6 +54,11 @@ From the cargo-allow checkout, use
 cargo run -p cargo-allow -- adopt --root /path/to/your/repo
 ```
 
+The source candidate includes the inspected root and any explicit
+`--config` in the suggested command. If it shows `Input needed:`,
+[choose a finding or entry](docs/getting-started.md#2a-get-one-current-adoption-recommendation-source-candidate)
+before making a change.
+
 **Before writing policy**, review the findings. Preview a starter ledger with
 `cargo-allow init --dry-run` or preview existing debt with `cargo-allow propose`.
 Choose [one bootstrap path](docs/getting-started.md#4-choose-one-bootstrap-path).
@@ -221,8 +226,10 @@ Most users start from the surface they already own.
 
 ## First Run
 
-Building cargo-allow requires Rust 1.85+ for published `0.1.11` or Rust 1.95+
-for the source candidate. Both require a C toolchain (GCC/Clang on Unix-like
+For a fresh locked build of published `0.1.11`, use Rust 1.88.0 or newer.
+The [prerequisites](docs/getting-started.md#1-install-prerequisites) explain
+why the manifest's 1.85 is too old. The source candidate requires Rust 1.95+.
+Both require a C toolchain (GCC/Clang on Unix-like
 systems or MSVC on Windows) for the tree-sitter parser. You can scan a
 repository without building it.
 

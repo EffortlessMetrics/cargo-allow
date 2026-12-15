@@ -750,9 +750,83 @@ fn mutation_summary_names_live_target_and_full_check() -> Result<(), String> {
     )
 }
 
+fn adoption_scope() -> AdoptionScope<'static> {
+    AdoptionScope {
+        root: std::path::Path::new("/repo"),
+        config: None,
+        include_untracked: false,
+    }
+}
+
+#[test]
+fn adoption_scope_preserves_explicit_selection_for_supported_commands() -> Result<(), String> {
+    let scope = AdoptionScope {
+        config: Some(std::path::Path::new("-custom.toml")),
+        include_untracked: true,
+        ..adoption_scope()
+    };
+    let summary = core_command_summary_from_adoption_plan(&adoption_plan(), scope)?;
+    let proof = summary.next_proof.ok_or("missing check proof")?;
+    ensure(
+        proof.args
+            == [
+                "check",
+                "--mode",
+                "no-new",
+                "--config=-custom.toml",
+                "--include-untracked",
+                "--root",
+                "/repo",
+            ],
+        "the proof must keep the same selection and a hyphen-leading config as a single argument",
+    )?;
+    for command in ["init", "doctor"] {
+        ensure(
+            scope.command_args(strings(&[command]))
+                == Some(strings(&[
+                    command,
+                    "--config=-custom.toml",
+                    "--root",
+                    "/repo",
+                ])),
+            format!("{command} does not accept --include-untracked"),
+        )?;
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn adoption_scope_never_retargets_non_utf8_paths() -> Result<(), String> {
+    use std::os::unix::ffi::OsStrExt;
+    let path = std::path::Path::new(std::ffi::OsStr::from_bytes(b"/bad-\xff"));
+    for scope in [
+        AdoptionScope {
+            root: path,
+            ..adoption_scope()
+        },
+        AdoptionScope {
+            config: Some(path),
+            ..adoption_scope()
+        },
+    ] {
+        let summary = core_command_summary_from_adoption_plan(&adoption_plan(), scope)?;
+        for action in [summary.primary_action, summary.next_proof] {
+            let action = action.ok_or("missing adoption action")?;
+            ensure(
+                action.kind == CoreCommandActionKindV1::Decision
+                    && action.program.is_none()
+                    && action.args.is_empty(),
+                "an unrepresentable path must never become lossy executable argv",
+            )?;
+        }
+    }
+    Ok(())
+}
+
 #[test]
 fn adoption_adapter_reuses_typed_primary_action() -> Result<(), String> {
-    let summary = core_command_summary_from_adoption_plan(&adoption_plan())?;
+    let summary = core_command_summary_from_adoption_plan(&adoption_plan(), adoption_scope())?;
     ensure(
         summary.result_class == ResultClassV1::Findings,
         "findings/no-policy must remain a findings result",
@@ -771,7 +845,7 @@ fn adoption_adapter_reuses_typed_primary_action() -> Result<(), String> {
                 .args
                 .iter()
                 .map(String::as_str)
-                .eq(["check", "--mode", "no-new"])
+                .eq(["check", "--mode", "no-new", "--root", "/repo"])
         }),
         "adoption follow-up should expose the full check",
     )?;
@@ -791,7 +865,7 @@ fn adoption_adapter_counts_only_unpromoted_follow_ups() -> Result<(), String> {
         write_posture: allow_report::WritePosture::ReadOnly,
         expected_result: "the checked CI contract is available".to_string(),
     });
-    let summary = core_command_summary_from_adoption_plan(&plan)?;
+    let summary = core_command_summary_from_adoption_plan(&plan, adoption_scope())?;
     ensure(
         summary.additional_action_count == 1,
         format!(
@@ -824,7 +898,7 @@ fn adoption_adapter_demotes_placeholder_argv_to_a_decision() -> Result<(), Strin
         expected_result: "only the selected policy entry may change".to_string(),
     };
     plan.may_write_paths = vec!["policy/allow.toml".to_string()];
-    let summary = core_command_summary_from_adoption_plan(&plan)?;
+    let summary = core_command_summary_from_adoption_plan(&plan, adoption_scope())?;
     let primary = summary
         .primary_action
         .as_ref()
@@ -856,7 +930,7 @@ fn adoption_adapter_demotes_placeholder_argv_to_a_decision() -> Result<(), Strin
                     .args
                     .iter()
                     .map(String::as_str)
-                    .eq(["check", "--mode", "no-new"])
+                    .eq(["check", "--mode", "no-new", "--root", "/repo"])
         }),
         "the placeholder-free follow-up stays an executable next proof",
     )
@@ -878,7 +952,7 @@ fn adoption_adapter_demotes_a_placeholder_embedded_in_a_larger_arg() -> Result<(
         expected_result: "only the selected policy entry may change".to_string(),
     };
     plan.may_write_paths = vec!["policy/allow.toml".to_string()];
-    let summary = core_command_summary_from_adoption_plan(&plan)?;
+    let summary = core_command_summary_from_adoption_plan(&plan, adoption_scope())?;
     let primary = summary
         .primary_action
         .as_ref()
@@ -918,7 +992,7 @@ fn adoption_adapter_keeps_concrete_composed_args_executable() -> Result<(), Stri
         expected_result: "only the selected policy entry may change".to_string(),
     };
     plan.may_write_paths = vec!["policy/allow.toml".to_string()];
-    let summary = core_command_summary_from_adoption_plan(&plan)?;
+    let summary = core_command_summary_from_adoption_plan(&plan, adoption_scope())?;
     let primary = summary
         .primary_action
         .as_ref()
@@ -933,6 +1007,8 @@ fn adoption_adapter_keeps_concrete_composed_args_executable() -> Result<(), Stri
                 "add",
                 "--from-plan=plan.json",
                 "--update",
+                "--root",
+                "/repo",
             ]),
         format!(
             "the concrete argv must survive projection: {} {:?}",
@@ -953,7 +1029,7 @@ fn adoption_adapter_rejects_unknown_live_mutation_target() -> Result<(), String>
         expected_result: "the selected ledger entry is updated".to_string(),
     };
     plan.may_write_paths.clear();
-    match core_command_summary_from_adoption_plan(&plan) {
+    match core_command_summary_from_adoption_plan(&plan, adoption_scope()) {
         Ok(_) => Err("MayWrite without a target must fail".to_string()),
         Err(error) => ensure(
             error.contains("policy.path-derived may_write_paths"),
@@ -1090,7 +1166,7 @@ fn doctor_facts() -> DoctorSummaryFactsV1 {
 
 #[test]
 fn adoption_adapter_describes_its_subject_in_the_shared_grammar() -> Result<(), String> {
-    let summary = core_command_summary_from_adoption_plan(&adoption_plan())?;
+    let summary = core_command_summary_from_adoption_plan(&adoption_plan(), adoption_scope())?;
     // `audit`, `check`, and `doctor` all name the evaluated subject as
     // `worktree:<inventory mode>:current-unpinned`. Adoption must not invent a
     // second spelling for the same concept (#3149).

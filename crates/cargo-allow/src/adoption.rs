@@ -15,6 +15,10 @@ use std::path::{Path, PathBuf};
 mod adoption_args;
 pub(crate) use adoption_args::AdoptionArgs;
 
+use crate::core_command_summary::{
+    AdoptionScope, CoreCommandSummaryV1, core_command_summary_from_adoption_plan,
+    try_render_argv_for_display,
+};
 use crate::policy_config::discover_config_path;
 use crate::{
     EvidenceReportSummary, EvidenceValidationMode, HumanJsonFormat, InventoryFacts, RootArgs,
@@ -89,14 +93,18 @@ pub(crate) fn cmd_adopt_with_summary_disposition(
     // Common operator grammar (#3149). The adoption plan remains authoritative
     // for its full semantics; this projection is additive and derived from the
     // same in-memory plan without re-inspecting the repository.
+    let scope = AdoptionScope {
+        root: &inspection.root,
+        config: args.config.as_deref(),
+        include_untracked: args.include_untracked,
+    };
     let summary =
-        crate::core_command_summary::core_command_summary_from_adoption_plan(&artifact.plan)
-            .map_err(|error| {
-                CargoAllowError::with_kind(
-                    CargoAllowErrorKind::Internal,
-                    format!("failed to build core command summary: {error}"),
-                )
-            })?;
+        core_command_summary_from_adoption_plan(&artifact.plan, scope).map_err(|error| {
+            CargoAllowError::with_kind(
+                CargoAllowErrorKind::Internal,
+                format!("failed to build core command summary: {error}"),
+            )
+        })?;
     crate::core_command_router::write_summary_artifact(&inspection.root, &summary)?;
 
     let rendered = match args.format {
@@ -109,7 +117,7 @@ pub(crate) fn cmd_adopt_with_summary_disposition(
             format!(
                 "{}\n{}",
                 crate::core_command_summary::render_core_command_summary_human(&summary),
-                render_human(&artifact.plan, style)
+                render_human(&artifact.plan, &summary, scope, style)
             )
         }
         HumanJsonFormat::Json => json,
@@ -852,13 +860,71 @@ fn disposition_text(disposition: allow_report::BootstrapDisposition) -> &'static
     }
 }
 
-fn render_human(plan: &allow_report::CoreAdoptionPlanV1, style: allow_report::Style) -> String {
+fn action_instruction(
+    kind: allow_report::AdoptionActionKind,
+    summary: &CoreCommandSummaryV1,
+    scope: AdoptionScope<'_>,
+) -> (&'static str, String) {
+    use crate::core_command_summary::CoreCommandActionKindV1;
+    use allow_report::AdoptionActionKind;
+
+    // Use the same command/decision boundary as the Next line. The portable
+    // plan can contain placeholders such as <finding>, which a shell would
+    // interpret as redirection if we printed the raw template after Run.
+    if let Some(action) = &summary.primary_action
+        && action.kind == CoreCommandActionKindV1::Command
+        && let Some(program) = action.program.as_deref()
+    {
+        return match try_render_argv_for_display(program, &action.args) {
+            Ok(command) => ("Run:", command),
+            Err(_) => (
+                "Input needed:",
+                "The path is unsafe to paste. Use primary_action from --command-summary-output."
+                    .into(),
+            ),
+        };
+    }
+    let (guidance, lookup) = match kind {
+        AdoptionActionKind::InspectNewFinding => (
+            "Choose a finding. See cargo-allow why --help for location and plan options.",
+            vec!["worklist".into(), "--status".into(), "new".into()],
+        ),
+        AdoptionActionKind::InspectAllow | AdoptionActionKind::PreviewRefresh => {
+            ("Choose an entry ID.", vec!["list".into()])
+        }
+        AdoptionActionKind::ApplyStaleSafeFindingPlan => (
+            "Review the stale entry. This inspection did not create an update plan.",
+            vec!["worklist".into(), "--status".into(), "stale".into()],
+        ),
+        _ => {
+            return (
+                "Input needed:",
+                "Select the same repository and policy manually.".into(),
+            );
+        }
+    };
+    let lookup = scope
+        .command_args(lookup)
+        .and_then(|args| try_render_argv_for_display("cargo-allow", &args).ok());
+    let instruction = match lookup {
+        Some(command) => format!("{guidance}\nInspect: {command}"),
+        None => format!("{guidance} Select the same repository and policy manually."),
+    };
+    ("Input needed:", instruction)
+}
+
+fn render_human(
+    plan: &allow_report::CoreAdoptionPlanV1,
+    summary: &CoreCommandSummaryV1,
+    scope: AdoptionScope<'_>,
+    style: allow_report::Style,
+) -> String {
     let primary = &plan.primary_action;
-    let run = primary.argv.join(" ");
+    let (label, instruction) = action_instruction(primary.kind, summary, scope);
     let writes = if plan.may_write_paths.is_empty() {
         "nothing".to_string()
     } else {
-        plan.may_write_paths.join(", ")
+        allow_report::sanitize_terminal_text(&plan.may_write_paths.join(", "))
     };
     let then = plan
         .follow_up_actions
@@ -873,12 +939,12 @@ fn render_human(plan: &allow_report::CoreAdoptionPlanV1, style: allow_report::St
         plan.ci_example_path.clone()
     };
     format!(
-        "{} {}\n{} {}\n{} {run}\n{} {writes}\n{} {}\n{} {then}\n{} {ci}\n{} {}\n{} {}\n{} {}",
+        "{} {}\n{} {}\n{} {instruction}\n{} {writes}\n{} {}\n{} {then}\n{} {ci}\n{} {}\n{} {}\n{} {}",
         style.strong("Repository state:"),
         disposition_text(plan.bootstrap_disposition),
         style.strong("Recommended next step:"),
         primary.kind.as_str(),
-        style.strong("Run:"),
+        style.strong(label),
         style.strong("Writes:"),
         style.strong("Why:"),
         primary.reason,
@@ -1191,10 +1257,44 @@ mod tests {
     }
 
     #[test]
+    fn adoption_suppresses_unpasteable_paths_without_corrupting_argv() -> Result<(), String> {
+        let scope = AdoptionScope {
+            root: Path::new("/project\nmisleading"),
+            config: None,
+            include_untracked: false,
+        };
+        let plan = sample_plan();
+        let summary = core_command_summary_from_adoption_plan(&plan, scope)?;
+        let human = render_human(&plan, &summary, scope, allow_report::Style::PLAIN);
+        require(
+            human.contains("Input needed:")
+                && human.contains("--command-summary-output")
+                && !human.contains("Run: ")
+                && !human.contains("misleading"),
+            "control characters must not become pasteable or create a new report line",
+        )?;
+        require(
+            summary.primary_action.is_some_and(|action| {
+                action
+                    .args
+                    .last()
+                    .is_some_and(|root| root == "/project\nmisleading")
+            }),
+            "structured argv must retain the exact path",
+        )
+    }
+
+    #[test]
     fn human_rendering_covers_write_then_and_ready_ci_variants() -> Result<(), String> {
         let mut plan = sample_plan();
         plan.follow_up_actions.clear();
-        let plain = render_human(&plan, allow_report::Style::PLAIN);
+        let scope = AdoptionScope {
+            root: Path::new("/fixture"),
+            config: None,
+            include_untracked: false,
+        };
+        let summary = core_command_summary_from_adoption_plan(&plan, scope)?;
+        let plain = render_human(&plan, &summary, scope, allow_report::Style::PLAIN);
         require(
             plain.contains("Writes: nothing"),
             "empty write posture should be explicit",
@@ -1210,9 +1310,15 @@ mod tests {
 
         plan.policy.state = allow_report::PolicyState::Valid;
         plan.primary_action.kind = allow_report::AdoptionActionKind::RunNoNewCheck;
-        plan.primary_action.argv.clear();
+        plan.primary_action.argv = vec![
+            "cargo-allow".into(),
+            "check".into(),
+            "--mode".into(),
+            "no-new".into(),
+        ];
         plan.may_write_paths = vec!["policy/allow.toml".to_string()];
-        let ready = render_human(&plan, allow_report::Style::PLAIN);
+        let summary = core_command_summary_from_adoption_plan(&plan, scope)?;
+        let ready = render_human(&plan, &summary, scope, allow_report::Style::PLAIN);
         require(
             ready.contains("ready (docs/how-to/adopt-cargo-allow.md"),
             "ready ci state should be labeled",
@@ -1221,7 +1327,7 @@ mod tests {
             ready.contains("Writes: policy/allow.toml"),
             "write paths should be rendered",
         )?;
-        let ansi = render_human(&plan, allow_report::Style::ANSI);
+        let ansi = render_human(&plan, &summary, scope, allow_report::Style::ANSI);
         require(
             ansi.contains("\u{1b}"),
             "ansi output should use the selected style",

@@ -487,7 +487,15 @@ fn adoption(
         expected == *plan,
         "adoption actions/disposition/effects contradict the native plan projection",
     )?;
-    let summary = crate::core_command_summary::core_command_summary_from_adoption_plan(plan)?;
+    // The accepted collector supplies each fixture policy explicitly. The
+    // retained selection, not the portable plan's placeholder, scopes argv.
+    let scope = crate::core_command_summary::AdoptionScope {
+        root: Path::new(&context.root),
+        config: context.config_path.as_deref().map(Path::new),
+        include_untracked: context.argv.iter().any(|arg| arg == "--include-untracked"),
+    };
+    let summary =
+        crate::core_command_summary::core_command_summary_from_adoption_plan(plan, scope)?;
     let exit_code = match plan.bootstrap_disposition {
         allow_report::BootstrapDisposition::PartialInventory
         | allow_report::BootstrapDisposition::InvalidPolicy

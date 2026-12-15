@@ -24,7 +24,8 @@ instructions and [go straight to the first check](#step-1-bootstrap-a-policy-fir
 
 ## Prerequisites
 
-- Rust 1.85+ for published `0.1.11` or Rust 1.95+ for the source candidate
+- Rust 1.88.0+ for a [fresh locked build of `0.1.11`](../getting-started.md#1-install-prerequisites)
+  or Rust 1.95+ for the source candidate
 - C toolchain (GCC/Clang on Unix-like systems or MSVC on Windows) to compile
   cargo-allow's tree-sitter parser dependency
 - `cargo-allow` installed: `cargo install cargo-allow --version 0.1.11 --locked`

@@ -46,6 +46,11 @@ fn adopt_supports_clean_no_git_repositories_and_human_json_parity() -> Result<()
         human_text.contains("Run: ") && human_text.contains("Rollback:"),
         "human adoption must carry the copyable Run command and the rollback statement",
     )?;
+    require(
+        human_text.contains("Next: cargo-allow audit --root ")
+            && human_text.contains("Run: cargo-allow audit --root "),
+        "both command displays must name the inspected repository",
+    )?;
     // #4530 pins frame membership, not just ordering: `Subject:` and
     // `Coverage:` are summary-frame lines (before the plan body), while
     // `Recommended next step:`, `Run:`, and `Rollback:` are plan-body lines
@@ -165,6 +170,86 @@ fn adopt_supports_clean_no_git_repositories_and_human_json_parity() -> Result<()
 }
 
 #[test]
+fn adopt_follow_up_can_run_verbatim_outside_the_selected_repository() -> Result<(), String> {
+    let scratch = temp_root("adopt-elsewhere")?;
+    let root = scratch.join("project & tests");
+    let config = "policy/review ledger.toml";
+    write_source(&root, "pub fn value(v: Option<u8>) -> u8 { v.unwrap() }\n")?;
+    git(&root, &["init"])?;
+    git(&root, &["add", "src/lib.rs"])?;
+    let baseline = cargo_allow_command()
+        .current_dir(&root)
+        .args(["propose", "--write", config])
+        .output()
+        .map_err(|error| error.to_string())?;
+    require(baseline.status.success(), "create a non-default ledger")?;
+    git(&root, &["add", config])?;
+
+    let sidecar = root.join("target/cargo-allow/summary.json");
+    let output = cargo_allow_command()
+        .current_dir(&scratch)
+        .arg("--command-summary-output")
+        .arg(&sidecar)
+        .args(["adopt", "--config", config, "--include-untracked", "--root"])
+        .arg(&root)
+        .output()
+        .map_err(|error| error.to_string())?;
+    require(output.status.success(), "inspect from a foreign cwd")?;
+    let human = String::from_utf8(output.stdout).map_err(|error| error.to_string())?;
+    let summary: Value = serde_json::from_slice(&fs::read(sidecar).map_err(|e| e.to_string())?)
+        .map_err(|error| error.to_string())?;
+    let args = summary
+        .pointer("/primary_action/args")
+        .ok_or("missing primary command arguments")?;
+    let argv: Vec<String> = serde_json::from_value(args.clone())
+        .map_err(|error| format!("missing adoption command: {error}"))?;
+    let line = |prefix| human.lines().find_map(|line| line.strip_prefix(prefix));
+    let run = line("Run: ").ok_or("missing executable adoption follow-up")?;
+    require(
+        line("Next: ") == Some(run)
+            && run.starts_with("cargo-allow check --mode no-new ")
+            && run.contains("project & tests")
+            && run.contains("review ledger.toml")
+            && argv.iter().any(|arg| arg == "--config")
+            && argv.iter().any(|arg| arg == "--root")
+            && argv.iter().any(|arg| arg == "--include-untracked"),
+        "Next, Run and structured argv must keep the selected root, config and inventory",
+    )?;
+    let follow = || {
+        cargo_allow_command()
+            .current_dir(&scratch)
+            .args(&argv)
+            .output()
+            .map_err(|error| error.to_string())
+    };
+    require(
+        follow()?.status.success(),
+        "use the chosen baseline from a foreign cwd",
+    )?;
+    fs::write(
+        root.join("src/new.rs"),
+        "pub fn new(v: Option<u8>) -> u8 { v.unwrap() }\n",
+    )
+    .map_err(|error| error.to_string())?;
+    require(
+        follow()?.status.code() == Some(1),
+        "the same suggested check must block new untracked debt in the selected root",
+    )?;
+    write_source(&root, "pub fn value() -> u8 { 1 }\n")?;
+    let stale = run_adopt(&root, &["--config", config])?;
+    let guidance = String::from_utf8(stale.stdout).map_err(|error| error.to_string())?;
+    require(
+        stale.status.success()
+            && guidance.contains("Inspect: cargo-allow worklist --status stale --config ")
+            && !guidance.contains("has an exact safe plan")
+            && !guidance.contains("<plan>")
+            && !guidance.contains("Run: "),
+        "a stale entry alone cannot certify or apply an update plan",
+    )?;
+    remove_temp_root(scratch)
+}
+
+#[test]
 fn adopt_projects_findings_without_policy_and_ci_guidance() -> Result<(), String> {
     let findings_root = temp_root("adoption-findings-no-policy")?;
     write_source(
@@ -237,6 +322,35 @@ fn adopt_projects_findings_without_policy_and_ci_guidance() -> Result<(), String
             .and_then(Value::as_str)
             == Some("InspectNewFinding"),
         "new finding should remain the primary action",
+    )?;
+    let decision = run_adopt(&healthy_root, &["--config", "policy/allow.toml"])?;
+    let text = String::from_utf8(decision.stdout).map_err(|error| error.to_string())?;
+    require(
+        decision.status.success()
+            && text.contains("Input needed:")
+            && text.contains("cargo-allow worklist --status new")
+            && text.contains("--config")
+            && !text.contains("<finding>")
+            && !text.contains("Run: "),
+        "a finding choice must not become an invalid shell command in the plan body",
+    )?;
+    let choices = cargo_allow_command()
+        .current_dir(&healthy_root)
+        .args([
+            "worklist",
+            "--status",
+            "new",
+            "--config",
+            "policy/allow.toml",
+            "--format",
+            "json",
+        ])
+        .output()
+        .map_err(|error| format!("run worklist: {error}"))?;
+    require(
+        choices.status.success()
+            && String::from_utf8_lossy(&choices.stdout).contains(".github/workflows/ci.yml"),
+        "the suggested worklist must find the pending choice in the selected repository",
     )?;
     require(
         healthy_artifact

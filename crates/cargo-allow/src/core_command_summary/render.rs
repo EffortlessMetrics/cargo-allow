@@ -126,18 +126,25 @@ fn join_paths(paths: &[String]) -> String {
 }
 
 pub(crate) fn render_argv_for_display(program: &str, args: &[String]) -> String {
+    try_render_argv_for_display(program, args).unwrap_or_else(str::to_string)
+}
+
+pub(crate) fn try_render_argv_for_display(
+    program: &str,
+    args: &[String],
+) -> Result<String, &'static str> {
     let parts = std::iter::once(program).chain(args.iter().map(String::as_str));
     if parts.clone().any(|part| part.chars().any(char::is_control)) {
-        return "[use structured argv; command contains non-pasteable control text]".to_string();
+        return Err("[use structured argv; command contains non-pasteable control text]");
     }
     if cfg!(windows)
         && parts
             .clone()
             .any(|part| part.contains('%') || part.contains('!'))
     {
-        return "[use structured argv; command is unsafe to paste through cmd.exe]".to_string();
+        return Err("[use structured argv; command is unsafe to paste through cmd.exe]");
     }
-    parts.map(quote_for_platform).collect::<Vec<_>>().join(" ")
+    Ok(parts.map(quote_for_platform).collect::<Vec<_>>().join(" "))
 }
 
 fn quote_for_platform(argument: &str) -> String {

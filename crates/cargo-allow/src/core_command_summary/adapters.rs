@@ -1,5 +1,6 @@
 use allow_core::{CargoAllowError, CargoAllowErrorKind};
 use effortless_repo_protocol::{ClaimBoundaryV1, CompletenessV1, CurrentnessV1, ResultClassV1};
+use std::path::Path;
 
 use super::{
     CoreCommandActionV1, CoreCommandEffectsV1, CoreCommandPostureV1, CoreCommandReasonV1,
@@ -1439,8 +1440,46 @@ fn exact_diff_args(base: &str, head: Option<&str>) -> Vec<String> {
     args
 }
 
-pub fn core_command_summary_from_adoption_plan(
+/// The plan deliberately uses a portable root. Only the local suggestions
+/// carry the actual invocation's selection, including an explicit override
+/// (never turn a discovered policy into a CLI override).
+#[derive(Clone, Copy)]
+pub(crate) struct AdoptionScope<'a> {
+    pub root: &'a Path,
+    pub config: Option<&'a Path>,
+    pub include_untracked: bool,
+}
+
+impl AdoptionScope<'_> {
+    pub(crate) fn command_args(self, mut args: Vec<String>) -> Option<Vec<String>> {
+        // A lossy path, or normalizing a literal backslash on Unix, can
+        // select a different checkout. Keep the native spelling there.
+        let root = self.root.to_str()?;
+        let root = if cfg!(windows) {
+            allow_report::source_tree_path_text(self.root)
+        } else {
+            root.to_string()
+        };
+        if let Some(config) = self.config {
+            let config = config.to_str()?;
+            if config.starts_with('-') {
+                args.push(format!("--config={config}"));
+            } else {
+                args.extend(["--config".to_string(), config.to_string()]);
+            }
+        }
+        if self.include_untracked
+            && !matches!(args.first().map(String::as_str), Some("init" | "doctor"))
+        {
+            args.push("--include-untracked".to_string());
+        }
+        Some(super::rooted_command_args(&root, &args))
+    }
+}
+
+pub(crate) fn core_command_summary_from_adoption_plan(
     plan: &allow_report::CoreAdoptionPlanV1,
+    scope: AdoptionScope<'_>,
 ) -> Result<CoreCommandSummaryV1, String> {
     let (result_class, posture) = adoption_result(plan.bootstrap_disposition);
     let completeness = match plan.inventory.completeness {
@@ -1448,14 +1487,14 @@ pub fn core_command_summary_from_adoption_plan(
         allow_report::InventoryCompleteness::Partial => CompletenessV1::Partial,
         allow_report::InventoryCompleteness::Unknown => CompletenessV1::Unknown,
     };
-    let primary_action = action_from_adoption(&plan.primary_action, &plan.may_write_paths)?;
+    let primary_action = action_from_adoption(&plan.primary_action, &plan.may_write_paths, scope)?;
     let (next_proof_index, next_proof) = match plan
         .follow_up_actions
         .iter()
         .enumerate()
         .find(|(_, action)| action.kind == allow_report::AdoptionActionKind::RunNoNewCheck)
     {
-        Some((index, action)) => (Some(index), Some(action_from_adoption(action, &[])?)),
+        Some((index, action)) => (Some(index), Some(action_from_adoption(action, &[], scope)?)),
         None => (None, None),
     };
     let additional_action_count = plan
@@ -1573,6 +1612,7 @@ fn bootstrap_disposition_code(disposition: allow_report::BootstrapDisposition) -
 fn action_from_adoption(
     action: &allow_report::AdoptionAction,
     may_write_paths: &[String],
+    scope: AdoptionScope<'_>,
 ) -> Result<CoreCommandActionV1, String> {
     let mut argv = action.argv.iter();
     let Some(program) = argv.next() else {
@@ -1625,6 +1665,18 @@ fn action_from_adoption(
         ));
     }
 
+    let Some(args) = scope.command_args(args) else {
+        return Ok(CoreCommandActionV1::decision(
+            format!("adoption.{}", action.kind.as_str()),
+            "Select the same repository and policy manually (non-UTF-8 path)",
+        )
+        .with_write_posture(write_posture, write_paths)
+        .with_contract(
+            action.reason.clone(),
+            action.expected_result.clone(),
+            "The selected path cannot be represented exactly in JSON argv.",
+        ));
+    };
     Ok(CoreCommandActionV1::command(
         format!("adoption.{}", action.kind.as_str()),
         format!("Run {}", action.kind.as_str()),

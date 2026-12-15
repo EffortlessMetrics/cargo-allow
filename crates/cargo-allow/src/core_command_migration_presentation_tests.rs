@@ -343,6 +343,7 @@ fn summary_bytes(summary: &CoreCommandSummaryV1) -> Result<Vec<u8>, String> {
 
 fn adoption_observation(
     binary: &BinaryContext,
+    root: &Path,
 ) -> Result<(Vec<u8>, CoreCommandSummaryV1, i32), String> {
     let identity = crate::adoption::inventory_identity_from_facts(
         None,
@@ -384,7 +385,13 @@ fn adoption_observation(
     if plan.selected_root != "<repository-root>" || plan.schema_version != 1 {
         return Err("adoption plan left the portable root or generation".to_string());
     }
-    let summary = crate::core_command_summary::core_command_summary_from_adoption_plan(&plan)?;
+    let scope = crate::core_command_summary::AdoptionScope {
+        root,
+        config: None,
+        include_untracked: false,
+    };
+    let summary =
+        crate::core_command_summary::core_command_summary_from_adoption_plan(&plan, scope)?;
     let schema = "cargo-allow.core-adoption-plan.v1";
     let detail = serde_json::json!({
         "schema_id": schema,
@@ -862,7 +869,8 @@ fn retained_presentation_routes_admit_shared_typed_summaries() -> Result<(), Str
     let (_, catalogue) = catalogue_document()?;
     let (adopt_spec, adopt_fixture) = spec_for(&catalogue, "A.adopt.presentation")?;
     let (check_spec, check_fixture) = spec_for(&catalogue, "A.check.presentation")?;
-    let (detail, adopt_summary, adopt_exit) = adoption_observation(&binary)?;
+    let adopt_root = store.root.join("fixtures").join(&adopt_spec.id);
+    let (detail, adopt_summary, adopt_exit) = adoption_observation(&binary, &adopt_root)?;
     let adopt_summary_bytes = summary_bytes(&adopt_summary)?;
     let adopt_human = human_report(&adopt_summary);
     let check_summary = check_error_summary()?;

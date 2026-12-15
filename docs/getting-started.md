@@ -35,9 +35,10 @@ snippets remains [#2278](https://github.com/EffortlessMetrics/cargo-allow/issues
 
 ## 1. Install prerequisites
 
-- For the published `0.1.x` line (`0.1.11`): **Rust 1.85 or newer** (the
-  released `0.1.11` manifest `rust-version`) to install cargo-allow from
-  crates.io.
+- For a fresh locked install of published `0.1.11`, use **Rust 1.88.0 or
+  newer**. The manifest declares 1.85, but the locked version of
+  [allow-policy](https://github.com/EffortlessMetrics/cargo-allow/blob/d6b146b21a73613cc722297f21928bbd1ee54062/crates/allow-policy/src/entry_validation.rs#L115-L119)
+  uses a let chain. Rust 1.85 through 1.87 reject this syntax with `E0658`.
 - For the `0.2.0-rc.1` prerelease and the `0.2.0` source candidate (this
   checkout / current `main`): **Rust 1.95 or newer** (workspace `rust-version`)
   to build, install, or run cargo-allow itself.
@@ -79,10 +80,30 @@ cargo run -p cargo-allow -- adopt --format json --output target/cargo-allow/adop
 Human output opens with the summary frame — `Outcome:`, `Why:`, `Subject:`,
 `Coverage:`, `Next:`, `Writes:`, `Then:`, and `Not proven:` — followed by the
 plan body, which carries `Repository state:` (the disposition of the scanned
-tree), exactly one `Recommended next step:`, a copyable `Run:` command, an
-explicit `Writes:` line for the plan's own target, and a rollback statement.
-The JSON artifact is `cargo-allow.core-adoption-plan.v1`; it is derived from
-the same plan and is portable across checkout paths. The `0.2.0-rc.1`
+tree), exactly one `Recommended next step:`, an explicit `Writes:` line
+for the plan's own target, and a rollback statement.
+
+On the source candidate, `Run:` repeats the executable command from
+`Next:`. It includes the inspected `--root` and any explicit `--config`.
+Use the same binary for the next step. From the cargo-allow checkout,
+replace the leading `cargo-allow` with `cargo run -p cargo-allow --`
+and keep all the arguments. A `propose` preview might look like this.
+
+```bash
+cargo run -p cargo-allow -- propose --root /path/to/your/repo
+```
+
+When the plan needs a choice, read `Input needed:`. Use the read-only
+`Inspect:` command, when shown, to find the entry or location. For a
+new finding, that runs `cargo-allow worklist --status new` against the
+same repository. Choose a location for
+[`why`](#receipt-one-finding-source-candidate-plan-then-apply).
+
+The JSON artifact `cargo-allow.core-adoption-plan.v1` is portable across
+checkout paths. Its action templates can contain placeholders. For local
+execution, use a `command` action in the
+[command summary](schemas/README.md#common-command-summary) and pass its
+argument array directly to the program. The `0.2.0-rc.1`
 prerelease also has `adopt`. With published `0.1.11`, skip to `doctor`.
 
 The `0.2.0-rc.1` prerelease is published on crates.io; you can install it
@@ -555,7 +576,7 @@ and `crates/cargo-allow/tests/first_hour_adoption.rs` (consumable by #2278):
 | Step ID | Stage |
 | --- | --- |
 | `channel_select` | Choose published vs source-candidate channel |
-| `install_prereqs` | Rust 1.85+ (`0.1.11`) or Rust 1.95+ (`0.2.0-rc.1` / source candidate) / C toolchain for installing cargo-allow |
+| `install_prereqs` | Rust 1.88.0+ (`0.1.11`) or Rust 1.95+ (`0.2.0-rc.1` / source candidate) / C toolchain for installing cargo-allow |
 | `doctor_no_policy` | Healthy doctor with no policy yet |
 | `adoption_plan` | Source-candidate read-only recommendation before `init` or `propose` |
 | `audit_clean` | Clean audit; no manufactured baseline debt |

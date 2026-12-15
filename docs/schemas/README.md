@@ -195,6 +195,12 @@ Consumers should rely on these properties:
   `git -C <root-path>`), spelled in the portable forward-slash form, so a
   wrapper can execute the suggestion from any working directory instead of
   failing config discovery with `E0002` (#4393).
+- The source candidate's `adopt --command-summary-output` binds command
+  actions to the inspected root, any explicit `--config`, and
+  `--include-untracked` for commands that accept it. Use `program` and
+  `args` directly for `command` actions. A `decision` requires user input.
+  The separate `adopt --format json` plan keeps its portable root and
+  action templates, which can contain placeholders such as `<finding>`.
 - A summary-supported command that exits on a hard error still writes the
   configured sidecar, classified by its typed error code (`result_class`
   `malformed_input`, `unsupported`, or `instrument_failure`, posture

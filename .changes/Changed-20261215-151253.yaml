@@ -1,3 +1,3 @@
 kind: Changed
-body: Find a first step in root help, see which commands write policy by default and browse the grouped reference with migration aliases. Cargo-prefixed help handles global option values. Bash now completes nested commands and their options, and all completions hide development commands.
+body: Find a first step in root help and browse the grouped reference with migration aliases. Adoption suggestions keep the selected repository and policy and ask for missing inputs. Cargo-prefixed help handles global option values. Bash now completes nested commands and their options, and all completions hide development commands.
 time: 2026-12-15T15:12:53.00359175-05:00
