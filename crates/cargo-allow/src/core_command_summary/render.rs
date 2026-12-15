@@ -11,6 +11,30 @@ pub fn render_core_command_summary_json(summary: &CoreCommandSummaryV1) -> Resul
 }
 
 pub fn render_core_command_summary_human(summary: &CoreCommandSummaryV1) -> String {
+    render_human_summary(summary, &result_label(summary))
+}
+
+/// On enforcing stdout the gate verdict comes first (#4477). A finding
+/// count cannot tell us whether a check failed. Keep the actual decision
+/// separate from the summary's review posture and coverage.
+pub(crate) fn render_enforcing_check_summary_human(
+    summary: &CoreCommandSummaryV1,
+    failed: bool,
+) -> String {
+    let outcome = match (failed, summary.result_class) {
+        // Fallback provenance can require coverage review even on a complete
+        // scan. Preserve that warning alongside the actual gate decision.
+        (false, ResultClassV1::PartialData) => "passed — review limited coverage",
+        (true, ResultClassV1::PartialData) => "failed — review coverage and findings",
+        (true, ResultClassV1::Findings) => "failed — blocking findings",
+        (false, ResultClassV1::Findings) => "passed — advisory findings remain",
+        (false, ResultClassV1::Completed) => "passed (enforcing)",
+        _ => return render_core_command_summary_human(summary),
+    };
+    render_human_summary(summary, outcome)
+}
+
+fn render_human_summary(summary: &CoreCommandSummaryV1, outcome: &str) -> String {
     let mut output = String::new();
     // #4393: the block's first line is `Outcome`, not `Result`. Commands whose
     // detailed report also prints a gate verdict line (`Result: passed
@@ -18,7 +42,7 @@ pub fn render_core_command_summary_human(summary: &CoreCommandSummaryV1) -> Stri
     // two different words under the same `Result:` label; the summary class
     // word now appears exactly once per screen, under a label of its own.
     output.push_str("Outcome: ");
-    output.push_str(&result_label(summary));
+    output.push_str(outcome);
     output.push('\n');
     output.push_str("Why: ");
     output.push_str(&allow_report::sanitize_terminal_text(

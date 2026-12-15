@@ -9,7 +9,7 @@ use crate::core_command_summary::{
     CoreCommandActionV1, CoreCommandEffectsV1, CoreCommandPostureV1, CoreCommandReasonV1,
     CoreCommandSummaryInputV1, CoreCommandSummaryV1, CoreSourceSubjectKindV1, CoreSourceSubjectV1,
     build_core_command_summary, core_command_summary_from_error, render_core_command_summary_human,
-    render_core_command_summary_json,
+    render_core_command_summary_json, render_enforcing_check_summary_human,
 };
 use crate::reporting::{ReportRenderArgs, SourceTreeReportContext};
 use crate::{OutputFormat, emit_text};
@@ -96,7 +96,15 @@ fn print_report_with_summary_config(
     let summary = build_report_summary(&args)?;
     let detail = render_detail(&args);
     let rendered = if args.format == OutputFormat::Human {
-        format!("{}\n{detail}", render_core_command_summary_human(&summary))
+        let opening = if args.command == "check"
+            && args.output.is_none()
+            && args.enforcement == Some(allow_report::RECEIPT_ENFORCEMENT_ENFORCING)
+        {
+            render_enforcing_check_summary_human(&summary, args.failed)
+        } else {
+            render_core_command_summary_human(&summary)
+        };
+        format!("{opening}\n{detail}")
     } else {
         detail
     };
