@@ -306,9 +306,13 @@ The current V2 shape is defined by
 | [CLI reference](cargo-allow.cli-reference.v1.schema.json) | `cargo-allow.cli-reference.v1` | `cargo-allow reference --format json` |
 
 In the CLI reference, the candidate's `command_groups` index lists public
-commands by purpose and maturity. Older v1 output can omit this index. Use
-the recursive `commands` tree for options and the separate `support` block
-for product channels.
+commands by purpose and maturity. The recursive `commands` tree lists options.
+An argument's `long_aliases` lists public alternatives to its `long` name,
+such as `out` for `migrate --output`. Check `takes_values` before using
+`value_names` as operands. Clap also supplies names for boolean switches.
+Older v1 output can omit the index, aliases and `takes_values`. Consult that
+binary's help for missing details. Use the separate `support` block for product
+channels.
 
 The tool-identity contract carries `schema_id`/`schema_version` for
 self-description but is **not** a governed artifact: it omits

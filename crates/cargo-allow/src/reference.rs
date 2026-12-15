@@ -77,8 +77,11 @@ struct ArgumentReference {
     id: String,
     short: Option<String>,
     long: Option<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    long_aliases: Vec<String>,
     help: Option<String>,
     required: bool,
+    takes_values: bool,
     value_names: Vec<String>,
     default_values: Vec<String>,
     possible_values: Vec<PossibleValueReference>,
@@ -276,8 +279,17 @@ fn collect_arguments(command: &Command) -> Vec<ArgumentReference> {
             id: argument.get_id().to_string(),
             short: argument.get_short().map(|short| short.to_string()),
             long: argument.get_long().map(str::to_owned),
+            long_aliases: argument
+                .get_visible_aliases()
+                .unwrap_or_default()
+                .into_iter()
+                .map(str::to_owned)
+                .collect(),
             help: argument.get_help().map(ToString::to_string),
             required: argument.is_required_set(),
+            // Clap also assigns value names to boolean switches. Keep that
+            // raw metadata for v1 readers but use the parser's actual arity.
+            takes_values: argument.get_num_args().is_some_and(|n| n.takes_values()),
             value_names: argument
                 .get_value_names()
                 .unwrap_or_default()
@@ -356,7 +368,7 @@ fn render_manpage(reference: &CliReference) -> String {
 fn render_man_support(out: &mut String, support: &SupportReference) {
     out.push_str(".SH SUPPORT\n");
     out.push_str(&format!(
-        "Support source: {}\nSupport schema: {}\nPublished version: {}\nCandidate version: {}\n",
+        "Support source: {}\n.br\nSupport schema: {}\n.br\nPublished version: {}\n.br\nCandidate version: {}\n",
         roff_text(support.source),
         roff_text(&support.schema),
         roff_text(&support.published_version),
@@ -364,7 +376,7 @@ fn render_man_support(out: &mut String, support: &SupportReference) {
     ));
     for channel in &support.channels {
         out.push_str(&format!(
-            "Channel {}: {}. Evidence: {}\n",
+            ".PP\nChannel {}: {}.\n.br\nEvidence: {}\n",
             roff_text(&channel.name),
             if channel.available {
                 "available"
@@ -374,7 +386,7 @@ fn render_man_support(out: &mut String, support: &SupportReference) {
             roff_text(&channel.evidence)
         ));
         if let Some(command) = &channel.command {
-            out.push_str(&format!("Command: {}\n", roff_text(command)));
+            out.push_str(&format!(".br\nCommand: {}\n", roff_text(command)));
         }
     }
 }
@@ -387,41 +399,37 @@ fn render_man_arguments(out: &mut String, arguments: &[ArgumentReference]) {
     for argument in arguments {
         out.push_str(".TP\n");
         out.push_str(&format!(".B {}\n", roff_text(&argument_names(argument))));
-        let mut details = argument.help.clone().unwrap_or_default();
-        let values = if argument.possible_values.is_empty() {
-            argument.value_names.join(", ")
-        } else {
-            argument
-                .possible_values
-                .iter()
-                .flat_map(|value| {
-                    std::iter::once(value.name.as_str())
-                        .chain(value.aliases.iter().map(String::as_str))
-                })
-                .collect::<Vec<_>>()
-                .join(", ")
-        };
+        if let Some(help) = &argument.help {
+            out.push_str(&format!("{}\n", roff_text(help)));
+        }
+        let values = argument_values(argument);
         if !values.is_empty() {
-            details.push_str(" Values: ");
-            details.push_str(&values);
+            out.push_str(&format!(".br\nValues: {}\n", roff_text(&values)));
         }
         if !argument.default_values.is_empty() {
-            details.push_str(" Default: ");
-            details.push_str(&argument.default_values.join(", "));
+            out.push_str(&format!(
+                ".br\nDefault: {}\n",
+                roff_text(&argument.default_values.join(", "))
+            ));
         }
-        out.push_str(&format!("{}\n", roff_text(&details)));
     }
 }
 
 fn render_man_command(out: &mut String, command: &CommandReference) {
     out.push_str(".TP\n");
     out.push_str(&format!(".B {}\n", roff_text(&command.path)));
-    let mut details = command.about.clone().unwrap_or_default();
-    if !details.is_empty() {
-        details.push(' ');
+    if let Some(about) = &command.about {
+        out.push_str(&format!("{}\n.br\n", roff_text(about)));
     }
-    details.push_str(&command.usage);
-    out.push_str(&format!("{}\n", roff_text(&details)));
+    for argument in &command.arguments {
+        if !argument.long_aliases.is_empty() {
+            out.push_str(&format!(
+                "Equivalent options: {}\n.br\n",
+                roff_text(&argument_names(argument))
+            ));
+        }
+    }
+    out.push_str(&format!("{}\n", roff_text(&command.usage)));
     for child in &command.commands {
         render_man_command(out, child);
     }
@@ -534,19 +542,7 @@ fn render_command_markdown(
     out.push_str("| --- | ---: | --- | --- | --- |\n");
     for argument in arguments {
         let names = argument_names(argument);
-        let values = if argument.possible_values.is_empty() {
-            argument.value_names.join(", ")
-        } else {
-            argument
-                .possible_values
-                .iter()
-                .flat_map(|value| {
-                    std::iter::once(value.name.as_str())
-                        .chain(value.aliases.iter().map(String::as_str))
-                })
-                .collect::<Vec<_>>()
-                .join(", ")
-        };
+        let values = argument_values(argument);
         let default = argument.default_values.join(", ");
         let help = argument.help.as_deref().unwrap_or("");
         out.push_str(&format!(
@@ -561,13 +557,35 @@ fn render_command_markdown(
     out.push('\n');
 }
 
+fn argument_values(argument: &ArgumentReference) -> String {
+    if !argument.takes_values {
+        return String::new();
+    }
+    if argument.possible_values.is_empty() {
+        return argument.value_names.join(", ");
+    }
+    argument
+        .possible_values
+        .iter()
+        .flat_map(|value| {
+            std::iter::once(value.name.as_str()).chain(value.aliases.iter().map(String::as_str))
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
 fn argument_names(argument: &ArgumentReference) -> String {
-    match (&argument.short, &argument.long) {
+    let mut names = match (&argument.short, &argument.long) {
         (Some(short), Some(long)) => format!("-{short}, --{long}"),
         (Some(short), None) => format!("-{short}"),
         (None, Some(long)) => format!("--{long}"),
         (None, None) => argument.id.clone(),
+    };
+    for alias in &argument.long_aliases {
+        names.push_str(", --");
+        names.push_str(alias);
     }
+    names
 }
 
 fn markdown_text(value: &str) -> String {

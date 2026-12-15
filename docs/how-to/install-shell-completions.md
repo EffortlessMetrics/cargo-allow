@@ -21,8 +21,12 @@ mkdir -p "$completion_dir"
 cargo-allow completions bash > "$completion_dir/cargo-allow"
 ```
 
-Start a new shell, or source the generated file if your Bash completion setup
-loads files from that directory. To remove it:
+Load the script into your current Bash session with
+`source "$completion_dir/cargo-allow"`. Try `cargo-allow check --mo` followed
+by Tab. It should expand to `--mode`. After `cargo-allow hooks ve`, Tab should
+complete `verify`.
+
+To remove the file, run
 
 ```bash
 rm -f "${XDG_DATA_HOME:-$HOME/.local/share}/bash-completion/completions/cargo-allow"
@@ -133,9 +137,12 @@ cargo run -p cargo-allow -- reference --format man > cargo-allow.1
 The Markdown index links to each command. The manpage opens with the same
 groups. In [JSON](../schemas/cargo-allow.cli-reference.v1.schema.json),
 `command_groups` associates each purpose and maturity with names in `commands`.
-Older v1 binaries can omit the groups. The built-in `help` command has no
-product tier. Hidden development commands stay out of the public reference
-and completion suggestions.
+Look under `arguments[].long_aliases` for equivalent flags, such as `--out`
+for `migrate --output`. Check `takes_values` to distinguish a path option
+like `propose --write <file>` from a switch like `prune --write`. Older v1
+binaries can omit these fields. The built-in `help` command has no product
+tier. Hidden development commands stay out of the public reference and
+completion suggestions.
 
 Use `support` for product-level channels and `commands` for the grammar of
 the binary that generated the file. A command's presence in a candidate

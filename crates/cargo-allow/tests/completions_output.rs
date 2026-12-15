@@ -73,6 +73,104 @@ fn generated(args: &[&str]) -> Result<String, Box<dyn std::error::Error>> {
     Ok(String::from_utf8(result.stdout)?)
 }
 
+/// A script can contain every command and still dispatch to an empty option
+/// table. Exercise the registered function with the words Bash supplies.
+#[cfg(unix)]
+#[test]
+fn bash_completions_dispatch_to_subcommands() -> Result<(), Box<dyn std::error::Error>> {
+    use std::io::Write;
+    use std::process::Stdio;
+
+    let script = generated(&["completions", "bash"])?;
+    let mut bash = Command::new("bash")
+        .args(["--noprofile", "--norc", "-s"])
+        .env_remove("BASH_ENV")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    let mut input = bash.stdin.take().ok_or("missing Bash stdin")?;
+    input.write_all(script.as_bytes())?;
+    input.write_all(
+        br#"
+# The minimum and locked clap_complete versions name the function differently.
+registration=$(complete -p cargo-allow) || exit 1
+callback=${registration#* -F }
+callback=${callback%% *}
+declare -F "$callback" >/dev/null || exit 1
+probe() {
+    COMP_WORDS=(cargo-allow "$@")
+    COMP_CWORD=$#
+    "$callback" cargo-allow "${COMP_WORDS[COMP_CWORD]}" "${COMP_WORDS[COMP_CWORD-1]}"
+    printf '%s\n' "${COMPREPLY[@]}"
+}
+probe check --mo
+probe check --mode no-
+probe hooks ve
+probe hooks verify --bin
+probe migrate --out
+"#,
+    )?;
+    drop(input);
+    let output = bash.wait_with_output()?;
+    if !output.status.success()
+        || !output.stderr.is_empty()
+        || output.stdout != b"--mode\nno-new\nverify\n--binary\n--out\n--output\n"
+    {
+        return Err(format!("incorrect Bash completions: {output:?}").into());
+    }
+    Ok(())
+}
+
+#[test]
+fn command_reference_distinguishes_write_flags_and_aliases()
+-> Result<(), Box<dyn std::error::Error>> {
+    use serde_json::Value;
+
+    let json: Value = serde_json::from_str(&generated(&["reference", "--format", "json"])?)?;
+    let option = |command: &str, name: &str| {
+        json.get("commands")?
+            .as_array()?
+            .iter()
+            .find(|cmd| cmd.get("name").and_then(Value::as_str) == Some(command))?
+            .get("arguments")?
+            .as_array()?
+            .iter()
+            .find(|arg| arg.get("long").and_then(Value::as_str) == Some(name))
+    };
+    let markdown = generated(&["reference"])?;
+    let man = generated(&["reference", "--format", "man"])?;
+    let output = option("migrate", "output").ok_or("missing migrate --output")?;
+    if output.get("long_aliases") != Some(&serde_json::json!(["out"]))
+        || !markdown.contains("| `--output, --out` |")
+        || !man.contains(r"\-\-output, \-\-out")
+    {
+        return Err("missing migration alias in generated reference".into());
+    }
+    for (name, takes_values) in [
+        ("propose", true),
+        ("add", true),
+        ("refresh", false),
+        ("prune", false),
+    ] {
+        let section = markdown
+            .split_once(&format!("## `cargo-allow {name}`\n"))
+            .and_then(|(_, rest)| rest.split("\n## ").next())
+            .ok_or("missing command section")?;
+        let write = option(name, "write").ok_or("missing --write")?;
+        let expected = if takes_values { "`WRITE`" } else { "" };
+        if write.get("takes_values").and_then(Value::as_bool) != Some(takes_values)
+            || !section.contains(&format!("| `--write` | no | {expected} |"))
+        {
+            return Err(format!("wrong operand for {name} --write").into());
+        }
+    }
+    if man.contains("Values: QUIET") {
+        return Err("--quiet is a switch".into());
+    }
+    Ok(())
+}
+
 #[test]
 fn packaged_help_preserves_the_first_step_and_write_boundary()
 -> Result<(), Box<dyn std::error::Error>> {
@@ -159,6 +257,18 @@ fn command_reference_and_shell_completions_share_the_public_surface()
         .into_iter()
         .map(|shell| generated(&["completions", shell]).map(|script| (shell, script)))
         .collect::<Result<Vec<_>, _>>()?;
+    for (shell, script) in &scripts {
+        let has_alias = if *shell == "fish" {
+            script.contains("-l out ")
+        } else {
+            script
+                .split(|c: char| c.is_whitespace() || "'=,)".contains(c))
+                .any(|token| token == "--out")
+        };
+        if !has_alias {
+            return Err(format!("{shell} omitted the migration --out alias").into());
+        }
+    }
     for text in [json.as_str(), markdown.as_str(), man.as_str()]
         .into_iter()
         .chain(scripts.iter().map(|(_, script)| script.as_str()))

@@ -86,8 +86,19 @@
           "id": { "$ref": "#/$defs/text" },
           "short": { "type": ["string", "null"] },
           "long": { "type": ["string", "null"] },
+          "long_aliases": {
+            "description": "Other public long names for this same option, without leading dashes. Omitted when empty or unknown.",
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": { "$ref": "#/$defs/text" }
+          },
           "help": { "type": ["string", "null"] },
           "required": { "type": "boolean" },
+          "takes_values": {
+            "description": "Whether the parser accepts a value here. A switch may have a value name even though it takes no operand.",
+            "type": "boolean"
+          },
           "value_names": { "$ref": "#/$defs/strings" },
           "default_values": { "$ref": "#/$defs/strings" },
           "possible_values": {
