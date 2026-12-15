@@ -4,7 +4,7 @@
   "repository": "EffortlessMetrics/cargo-allow",
   "pr_number": 4869,
   "base_ref": "main",
-  "base_sha": "9c2f7021a0516fb1c140be14cae672a133a5b84a",
+  "base_sha": "b53faedb38682baca213eb8eb1f8e3af62cc1ae1",
   "head_ref": "fix/3719-writer-surface-inventory",
   "head_sha": "d11c0fa50a86dee893ac7306603701277d62e876",
   "merge_base": "0afc13b63a5d199693162856d1335399f13b9fb4",
