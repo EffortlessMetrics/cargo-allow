@@ -1,0 +1,82 @@
+{
+  "schema_id": "cargo-allow.review-disposition.v1",
+  "schema_version": 1,
+  "repository": "EffortlessMetrics/cargo-allow",
+  "pr_number": 4868,
+  "base_ref": "main",
+  "base_sha": "b53faedb38682baca213eb8eb1f8e3af62cc1ae1",
+  "head_ref": "fix/3735-release-v2-acceptance-map",
+  "head_sha": "25fc61827927948c3e6c1e90a36817bef5929fcf",
+  "merge_base": "b53faedb38682baca213eb8eb1f8e3af62cc1ae1",
+  "reviewed_diff_digest": "sha256:v2:acd18d53d226fec5a2f8bd8d4303c047b029f1451d39258b0a4bffad529b8b02",
+  "review_protocol": "review-current-head-gen1",
+  "actor_class": "same_maintainer",
+  "reviewer_identity": "Same-maintainer author-side review aided by independent read-only model reviews: full exact-head review on df4e1d3f, wording delta on 4c302997, receipts delta on 8a4dcb4b, and policy/test/suppression delta reviews through 2bf4b07a, d7883c39, and 7c9c03a7. I authored the wording, receipt, revision-note, and change-note commits, so this is not independent-of-author evidence; the reviewers did not author or mutate any reviewed head. Base moved to ce53cc56 when #4855 landed; merge-tree with the branch is clean and the effective branch diff is unchanged. Prepared base binding for queued #4870 squash ac2cf695 so this branch can qualify in the next merge group. Pushed disposition-only refresh after #4870 landed on main ac2cf695 so a fresh pull_request merge ref binds the current base.",
+  "independent_review": {
+    "proven": {
+      "reference": "Full read-only review bound to base 0afc13b6 / head df4e1d3f / merge-base 0afc13b6 covered all 26 rows against current code/workflow/tests/docs, found satisfied rows backed by real authority paths and missing/blocked rows with accurate owners and claim boundaries, and found no fabricated evidence. Delta reviews confirmed the R22-02 wording repair, the receipts-only commit 8a4dcb4b, the bounded TypedModelValidation surface row in 2bf4b07a, and the final change-note repairs: d7883c39 adds a Documentation changie fragment and 7c9c03a7 adds .allow/revisions/3735-release-v2-acceptance-map.toml with exact added_allow fingerprints for both new allow entries. Reviewer verification on 7c9c03a7: `cargo-allow diff --base 0afc13b6 --head 7c9c03a7 --format json --require-change-note` exits 0 with status=passed/failed=false; `cargo-allow check --mode no-new` passes enforcing; `cargo-allow changie lint --committed 7c9c03a7 --format json` exits 0 with no diagnostics; no duplicate allow IDs/files and fingerprints match. Final disposition rebind is exact-head to 7c9c03a7. Correlated-failure limit: shared repository instructions and model family; hosted CI and repository gates are non-correlated controls."
+    }
+  },
+  "claimed_verdict": "review_clean",
+  "findings": [
+    {
+      "id": "4868-r22-02-golden-order-wording",
+      "severity": "advisory",
+      "owned_seam": "V2 acceptance map claim accuracy",
+      "source_path": "docs/release/evidence/release-v2-acceptance-map.v1.json",
+      "source_line": 86,
+      "repair_route": "landed in 4c302997 and regenerated in the Markdown projection; R22-02 now says the golden pins the relative ten-row membership/sequence and explicitly notes numeric release_order fixture values are not the topology authority's numeric values",
+      "claim_boundary": "Closed by delta review; the underlying numeric fixture mismatch is outside this audit artifact and not claimed fixed."
+    },
+    {
+      "id": "4868-checker-temp-fallback-name",
+      "severity": "advisory",
+      "owned_seam": "V2 acceptance map test diagnostics",
+      "source_path": "crates/cargo-allow/tests/release_v2_acceptance_map.rs",
+      "source_line": 394,
+      "repair_route": "bounded follow-up; fallback rendered Markdown is written only on projection mismatch as a diagnostic file with a static temp name; concurrent test shards could collide, so derive it from the fixture directory in a later test-only change",
+      "claim_boundary": "Non-blocking test-only diagnostic path; does not affect checked artifacts or runtime behavior, and avoiding another Rust-source receipt regeneration cycle is deliberate."
+    },
+    {
+      "id": "4868-checker-binding-hardening",
+      "severity": "advisory",
+      "owned_seam": "V2 acceptance map checker",
+      "source_path": "crates/cargo-allow/tests/release_v2_acceptance_map.rs",
+      "source_line": 88,
+      "repair_route": "bounded follow-up optional hardening; checker validates 40-hex binding/source issues and evidence paths but does not recompute basis_tree from basis_commit or pin row count; current values are correct",
+      "claim_boundary": "No false evidence identified; optional invariant hardening only."
+    },
+    {
+      "id": "4868-evidence-surface-classification",
+      "severity": "advisory",
+      "owned_seam": "evidence-surface inventory policy",
+      "source_path": "policy/evidence-surface-inventory.toml",
+      "source_line": 895,
+      "repair_route": "landed in the next commit; added bounded TypedModelValidation surface row for release_v2_acceptance_map.rs so the release test inventory classifies it",
+      "claim_boundary": "Test classification only; does not satisfy a release gate or implement missing V2 producers."
+    },
+    {
+      "id": "4868-change-note-gate",
+      "severity": "advisory",
+      "owned_seam": "release diff change-note gate",
+      "source_path": ".allow/revisions/3735-release-v2-acceptance-map.toml",
+      "source_line": 1,
+      "repair_route": "landed in d7883c39 and 7c9c03a7; added Documentation changie fragment and exact added_allow revision notes with matching after_fingerprints for allow-3735-release-v2-acceptance-map-json and -md",
+      "claim_boundary": "Closed by delta verification; diff --require-change-note now reports passed (advisory) and changie lint is clean."
+    }
+  ],
+  "threads_inspected": [
+    "Full independent read-only review on df4e1d3f (no blocking findings)",
+    "Gemini review thread on release_v2_acceptance_map.rs fallback temp filename (non-blocking test diagnostic, dispositioned)",
+    "CodeRabbit rate-limited comment: explicitly not counted as a clean review",
+    "Independent delta review of 4c302997 wording and of receipts-only commit 8a4dcb4b",
+    "Delta review of change-note repairs on d7883c39/7c9c03a7 (fingerprints and changie lint verified; exact-head rebind required)"
+  ],
+  "required_ci": {
+    "owner": "Delivery owner verifies terminal required checks (pregate, test, review-readiness, frozen-subject-lock) for the exact published head before merge.",
+    "observation_ref": ""
+  },
+  "evidence_class": "current_observation",
+  "scope_claim_boundary": "pull-request:4868",
+  "reviewed_at_utc": "2026-12-14T18:25:00Z"
+}

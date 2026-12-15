@@ -1,0 +1,18 @@
+schema_version = 1
+
+# #3735 V1-era to ReleaseManifestV2 acceptance map.
+# Records the two exact added allow entries for the checked JSON artifact and
+# its generated Markdown projection. No existing exception was widened,
+# narrowed, or expired; this artifact grants no release authority.
+
+[[records]]
+allow_ids = ["allow-3735-release-v2-acceptance-map-json"]
+change_kinds = ["added_allow"]
+after_fingerprint = "sha256:v1:f0e72eaf32040fac91fb21bc99c50f36bc71a51645babc5306129b5028ba64a2"
+reason = "Additive receipt for the checked V1-era to ReleaseManifestV2 acceptance map JSON binding historical evidence requirements to current authorities and explicit owners; audit mapping only, no release authority."
+
+[[records]]
+allow_ids = ["allow-3735-release-v2-acceptance-map-md"]
+change_kinds = ["added_allow"]
+after_fingerprint = "sha256:v1:08b80faaa69931700ea790d3cc8603b1a46f3f7503fd35884286f04c4ebcfb65"
+reason = "Additive receipt for the generated Markdown projection of the checked V2 acceptance map; byte-equality is enforced by the release_v2_acceptance_map test and the projection grants no release authority."

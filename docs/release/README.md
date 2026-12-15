@@ -20,6 +20,15 @@ materializes the current-main go/no-go input for the prospective 0.2.0 final
 release (#2263). It classifies evidence and routes work; it is not release
 authorization.
 
+The [ReleaseV2AcceptanceMapV1](evidence/release-v2-acceptance-map.v1.md) maps
+the surviving V1-era release-evidence and provenance requirements from
+#2495/#2496/#2497/#2472/#2499 onto the current `ReleaseManifestV2` authority,
+workflow consumers, and bounded owners (#3735). Its checked machine source is
+[release-v2-acceptance-map.v1.json](evidence/release-v2-acceptance-map.v1.json);
+the `release_v2_acceptance_map` checker validates the row contract and evidence
+paths and regenerates the Markdown projection. It is audit/spec reconciliation
+and does not itself satisfy the mapped release gates or authorize publication.
+
 ## Rehearsal receipt output
 
 `python scripts/release-rehearsal.py --commit HEAD` emits its characterization

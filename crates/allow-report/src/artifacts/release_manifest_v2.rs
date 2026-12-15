@@ -3,6 +3,10 @@
 //! This module deliberately accepts candidate rows from its caller. It does not
 //! discover workspace packages, read policy authorities, inspect registries, or
 //! authorize publication. Those integrations belong to later release slices.
+//!
+//! Surviving V1-era release evidence requirements and their current
+//! dispositions are mapped in
+//! `docs/release/evidence/release-v2-acceptance-map.v1.json` (#3735).
 
 use super::release_identity_v1::ReleaseVersionV1;
 use serde::{Deserialize, Serialize};
