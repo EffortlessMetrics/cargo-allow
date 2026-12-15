@@ -1,0 +1,7 @@
+schema_version = 1
+
+[[records]]
+allow_ids = ["allow-3882-cli-reference-schema"]
+change_kinds = ["added_allow"]
+after_fingerprint = "sha256:v1:cdfa905e8a6141aba7dcd44c98e09f12436c08c4aaeafd3eece92a27f56b1322"
+reason = "Track the exact JSON schema for the installed CLI reference under #3882. Its conformance test checks the binary output, command maturity, and discovery across the supported shells."
