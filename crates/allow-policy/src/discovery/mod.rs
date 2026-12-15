@@ -73,15 +73,31 @@ struct PolicyHeaderProbe {
     policy: Option<String>,
 }
 
-/// Identify ledger bytes before a writer replaces a tracked file. Legacy
-/// discovery accepts an implicit default policy, even in a comment-only
-/// file. A tracked replacement requires an explicit marker or actual entries.
+/// Identify ledger bytes before a writer replaces a tracked file. A
+/// comment-only file can parse as a default policy, so parsing alone
+/// cannot establish that a tracked document belongs to cargo-allow.
 pub fn replacement_policy_digest(path: &Path) -> Option<String> {
     let text = read_text_file_capped(path).ok()?;
-    let header: PolicyHeaderProbe = toml::from_str(&text).ok()?;
     let policy = crate::parse_policy_with_reportable_evidence_at(path, &text).ok()?;
-    (header.policy.as_deref() == Some(allow_core::POLICY_NAME) || !policy.allow.is_empty())
-        .then(|| allow_core::sha256_v1_bytes(text.as_bytes()))
+    if policy.allow.is_empty() {
+        let table = toml::from_str::<toml::Table>(&text).ok()?;
+        let explicit =
+            table.get("policy").and_then(toml::Value::as_str) == Some(allow_core::POLICY_NAME);
+        // Older, empty ledgers can omit the name. Require a conventional
+        // destination, a supported version and explicit ledger settings.
+        let legacy = DISCOVERY_REL_PATHS.iter().any(|name| path.ends_with(name))
+            && table.contains_key("schema_version")
+            && ["workspace", "requirements"].iter().any(|section| {
+                table
+                    .get(*section)
+                    .and_then(toml::Value::as_table)
+                    .is_some_and(|settings| settings.keys().any(|key| key != "root"))
+            });
+        if !explicit && !legacy {
+            return None;
+        }
+    }
+    Some(allow_core::sha256_v1_bytes(text.as_bytes()))
 }
 
 pub fn discover_config(start: impl AsRef<Path>) -> DiscoverConfigResult {

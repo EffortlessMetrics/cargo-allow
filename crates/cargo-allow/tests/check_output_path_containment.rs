@@ -998,7 +998,17 @@ fn first_addition_requires_an_identifiable_tracked_ledger() -> std::io::Result<(
         root.join("tracked.rs"),
         ["fn f() { panic", "!(\"test\"); }"].concat(),
     )?;
+    let legacy = "schema_version = 1\n[workspace]\nignored = []\ngenerated = []\n";
     for (name, contents, ledger) in [
+        ("allow.toml", "# project notes\n", false),
+        ("allow.toml", "schema_version = 1\n", false),
+        (
+            "allow.toml",
+            "schema_version = 1\n[workspace]\nroot = \".\"\n",
+            false,
+        ),
+        ("settings.toml", legacy, false),
+        ("allow.toml", legacy, true),
         ("readme.md", "# Getting started\n", false),
         ("run.sh", "#!/bin/sh\n# keep these instructions\n", false),
         ("ledger", "policy = \"cargo-allow\"\n", true),

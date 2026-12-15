@@ -66,7 +66,10 @@ cargo-allow check --mode no-new --format markdown \
   path. Restore it first or choose another path. Before replacing a
   tracked ledger or adding its first exception, the writer needs a
   readable policy with `policy = "cargo-allow"` or at least one valid
-  exception entry. A file containing only comments can parse as empty
+  exception entry. Older, empty ledgers at conventional discovery paths
+  also work when they declare a supported schema version and explicit
+  ledger settings in `[workspace]` or `[requirements]`. A workspace root
+  alone is insufficient. A file containing only comments can parse as empty
   TOML. Check that it is your ledger and add the explicit `policy` line
   before the first update. If a tracked file
   is malformed or belongs to another tool, create a fresh draft, review
