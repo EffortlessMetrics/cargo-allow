@@ -133,6 +133,15 @@ NUMBER_RE = re.compile(r"[0-9][A-Za-z0-9_]*")
 USE_ALIAS_RE = re.compile(
     r"\buse\s+([A-Za-z_][A-Za-z0-9_:]*?)::([A-Za-z_][A-Za-z0-9_]*)\s+as\s+([A-Za-z_][A-Za-z0-9_]*)\s*;"
 )
+USE_GROUP_ALIAS_RE = re.compile(
+    r"\buse\s+([A-Za-z_][A-Za-z0-9_:]*?)::\{([^}]*)\}\s*;"
+)
+
+
+def strip_comments(text: str) -> str:
+    text = re.sub(r"/\*.*?\*/", " ", text, flags=re.DOTALL)
+    text = re.sub(r"//[^\n]*", " ", text)
+    return text
 
 
 def tokenize(text: str) -> list[Token]:
@@ -278,11 +287,26 @@ def load_scanned_file(root: Path, rel: str, package: str) -> ScannedFile:
     text = path.read_text(encoding="utf-8")
     tokens = tokenize(text)
     aliases: dict[str, str] = {}
-    for match in USE_ALIAS_RE.finditer(text):
+    clean = strip_comments(text)
+    for match in USE_ALIAS_RE.finditer(clean):
         original = match.group(2)
         alias = match.group(3)
         if original in FS_PRIMITIVES or original in CANONICAL_WRAPPERS:
             aliases[alias] = original
+    for match in USE_GROUP_ALIAS_RE.finditer(clean):
+        prefix = match.group(1)
+        group = match.group(2)
+        for item in group.split(","):
+            alias_match = re.search(
+                r"([A-Za-z_][A-Za-z0-9_]*)\s+as\s+([A-Za-z_][A-Za-z0-9_]*)",
+                item,
+            )
+            if alias_match is None:
+                continue
+            original = alias_match.group(1)
+            alias = alias_match.group(2)
+            if original in FS_PRIMITIVES or original in CANONICAL_WRAPPERS:
+                aliases[alias] = original
     return ScannedFile(rel, package, text, tokens, bracket_pairs(tokens), aliases)
 
 
@@ -337,6 +361,8 @@ def cfg_predicate_posture(values: list[str]) -> str:
         if head == "all":
             if not postures:
                 return independent
+            if len(postures) == 1:
+                return postures[0]
             if any(entails_not_test(posture) for posture in postures):
                 return excludes
             if any(posture == requires for posture in postures):
@@ -344,6 +370,8 @@ def cfg_predicate_posture(values: list[str]) -> str:
             return independent
         if not postures:
             return independent
+        if len(postures) == 1:
+            return postures[0]
         if all(posture == requires for posture in postures):
             return requires
         if all(entails_not_test(posture) for posture in postures):
@@ -746,7 +774,7 @@ def scan_file(
                 attr = attribute_info(tokens[j + 1 : end])
                 if inner:
                     if attr["cfg_test"]:
-                        frames[0]["test"] = True
+                        frames[-1]["test"] = True
                 else:
                     pending_attrs.append(attr)
                 i = end + 1
@@ -895,6 +923,16 @@ def scan_file(
             add_row(i, family, i - 2, close_paren(i + 1), "direct_primitive")
         if (
             token.kind == "ident"
+            and token.value == "set_len"
+            and i >= 2
+            and tokens[i - 1].value == "::"
+            and tokens[i - 2].value == "File"
+            and i + 1 < n
+            and tokens[i + 1].value == "("
+        ):
+            add_row(i, "file_set_len", i - 2, close_paren(i + 1), "direct_primitive")
+        if (
+            token.kind == "ident"
             and token.value == "options"
             and i >= 2
             and tokens[i - 1].value == "::"
@@ -1007,10 +1045,12 @@ def discover_rows(root: Path) -> tuple[list[dict[str, Any]], dict[str, Any]]:
             package_dir = crate_root / package
             if not package_dir.is_dir():
                 continue
-            for path in sorted(package_dir.rglob("*.rs")):
+            for path in sorted(
+                package_dir.rglob("*.rs"), key=lambda path: path.relative_to(root).as_posix()
+            ):
                 rel = path.relative_to(root).as_posix()
                 parts = Path(rel).parts
-                if "target" in parts:
+                if parts and parts[0] == "target":
                     continue
                 files.append((rel, package))
     scanned_files = {
@@ -1166,7 +1206,9 @@ def build_artifact(
     rows: list[dict[str, Any]],
     metadata: dict[str, Any],
 ) -> dict[str, Any]:
-    disposition_counts = Counter(row["disposition"] for row in rows)
+    disposition_counts = Counter(
+        row["disposition"] for row in rows if isinstance(row["disposition"], str)
+    )
     production_rows = [row for row in rows if row["production"]]
     production_disposition_counts = Counter(row["disposition"] for row in production_rows)
     target_class_counts = Counter(row["target_class"] for row in rows)

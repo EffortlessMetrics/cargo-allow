@@ -7,26 +7,44 @@
 
 use std::error::Error;
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
+
+/// Repository-only files the drift checks read. A packaged crate carries none of
+/// them, so their absence must not be used to decide whether this is a checkout.
+const REQUIRED_SURFACES: [&str; 4] = [
+    "policy/writer-surface-dispositions.toml",
+    "scripts/writer-surface-inventory.py",
+    "docs/release/evidence/writer-surface-inventory.v1.json",
+    "docs/release/writer-surface-inventory.generated.md",
+];
+
+/// Decide whether `root` is a repository checkout whose inventory must be
+/// checked. Repository checkouts are identified by Git metadata alone; once a
+/// checkout is recognized, a missing inventory surface fails closed instead of
+/// silently skipping the drift checks.
+fn inventory_workspace_root(root: &Path) -> Result<Option<PathBuf>, Box<dyn Error>> {
+    if !root.join(".git").exists() {
+        // Packaged crates do not carry repository-only inventory surfaces.
+        return Ok(None);
+    }
+    let missing: Vec<&str> = REQUIRED_SURFACES
+        .into_iter()
+        .filter(|surface| !root.join(surface).is_file())
+        .collect();
+    if !missing.is_empty() {
+        return Err(io::Error::other(format!(
+            "repository checkout is missing required writer-surface inventory files: {}",
+            missing.join(", ")
+        ))
+        .into());
+    }
+    Ok(Some(root.canonicalize()?))
+}
 
 fn workspace_root() -> Result<Option<PathBuf>, Box<dyn Error>> {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-    if !root.join("scripts/writer-surface-inventory.py").is_file()
-        || !root
-            .join("policy/writer-surface-dispositions.toml")
-            .is_file()
-        || !root
-            .join("docs/release/evidence/writer-surface-inventory.v1.json")
-            .is_file()
-        || !root
-            .join("docs/release/writer-surface-inventory.generated.md")
-            .is_file()
-    {
-        // Packaged crates do not carry the repository-only inventory surfaces.
-        return Ok(None);
-    }
-    Ok(Some(root.canonicalize()?))
+    inventory_workspace_root(&root)
 }
 
 fn python_command() -> Result<Command, Box<dyn Error>> {
@@ -77,6 +95,57 @@ fn writer_inventory_check_matches_current_source() -> Result<(), Box<dyn Error>>
     if !stdout.contains("unclassified=0") || !stdout.contains("production=") {
         return Err(format!("unexpected writer inventory summary: {stdout}").into());
     }
+    Ok(())
+}
+
+#[test]
+fn writer_inventory_packaged_checkout_detection_fails_closed() -> Result<(), Box<dyn Error>> {
+    let base = std::env::temp_dir().join(format!(
+        "cargo-allow-writer-surface-guard-{}",
+        std::process::id()
+    ));
+    if base.exists() {
+        std::fs::remove_dir_all(&base)?;
+    }
+    std::fs::create_dir_all(base.join(".git"))?;
+    for surface in REQUIRED_SURFACES {
+        let path = base.join(surface);
+        std::fs::create_dir_all(path.parent().expect("surface path has a parent"))?;
+        std::fs::write(&path, "")?;
+    }
+
+    let resolved = inventory_workspace_root(&base)?
+        .expect("a repository checkout with every surface must be checked");
+    assert_eq!(resolved, base.canonicalize()?);
+
+    // Deleting any required surface from a repository checkout must fail, not
+    // silently turn the tests into a no-op.
+    for surface in REQUIRED_SURFACES {
+        let path = base.join(surface);
+        std::fs::remove_file(&path)?;
+        match inventory_workspace_root(&base) {
+            Ok(_) => {
+                return Err(format!(
+                    "missing required surface {surface} skipped the inventory checks"
+                )
+                .into());
+            }
+            Err(error) => assert!(
+                error.to_string().contains(surface),
+                "missing-surface error did not name {surface}: {error}"
+            ),
+        }
+        std::fs::write(&path, "")?;
+    }
+
+    // Without Git metadata the tree is a packaged or exported checkout.
+    std::fs::remove_dir_all(base.join(".git"))?;
+    assert!(
+        inventory_workspace_root(&base)?.is_none(),
+        "packaged checkout should skip repository-only inventory checks"
+    );
+
+    std::fs::remove_dir_all(&base)?;
     Ok(())
 }
 

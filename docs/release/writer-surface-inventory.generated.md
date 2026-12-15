@@ -14,7 +14,7 @@ This is the checked writer denominator and drift guard for the cargo-allow produ
 - Excluded crates: cargo-intent, intent-*, cargo-proof, proof-*, effortless-rust-source-index (dev-dependency only)
 - Semantic denominator: Direct filesystem mutation calls (std::fs writes/removes/renames/copies/directory/link/symlink/permission mutations, File::create, File::create_new, File::options, OpenOptions::new, File::write/Write::write/Write::write_all/Write::write_fmt, and .set_len on locally derived file handles), import-aliased direct primitives, plus calls to the canonical effortless-repo-edit wrapper registry: apply_single_target, apply_single_target_with_target, apply_single_target_with_target_and_expected_digest, write_file, write_file_create_new_atomic, write_file_create_new_atomic_with_permissions, write_file_no_overwrite.
 - Source files scanned: 1199
-- Source content digest: `sha256:b42ea897acd7feeeb80dcab67c51275fb63fae31a7a71c2a666e74b484fc3f41`
+- Source content digest: `sha256:8cf5b6521719d11a3e5cd053f61762c138fa2dfd2b3c1648d8c4240b03aff52d`
 
 Exclusions and attribution rules:
 
@@ -30,9 +30,9 @@ Exclusions and attribution rules:
 
 | Metric | Count |
 | --- | ---: |
-| Total rows scanned | 2988 |
+| Total rows scanned | 2996 |
 | Production rows | 157 |
-| Non-production rows | 2831 |
+| Non-production rows | 2839 |
 | Unclassified production rows | 0 |
 
 | Disposition | All rows | Production rows |
@@ -41,7 +41,7 @@ Exclusions and attribution rules:
 | ContainedNoOverwriteTarget | 17 | 17 |
 | ReadOnlyInput | 2 | 2 |
 | ExplicitExternalLegacyBoundary | 1 | 1 |
-| NotShippedOrTestOnly | 2831 | 0 |
+| NotShippedOrTestOnly | 2839 | 0 |
 | DeferredWithNamedLimitation | 128 | 128 |
 
 Production rows by follow-up owner:
@@ -437,6 +437,7 @@ Non-production rows remain in the machine denominator with explicit disposition.
 | `crates/cargo-allow/tests/summary_output.rs` | 9 | test | `create_dir_all`, `fs_write` |
 | `crates/cargo-allow/tests/support/mod.rs` | 2 | test | `create_dir_all`, `remove_dir_all` |
 | `crates/cargo-allow/tests/support/repository_environment.rs` | 3 | test | `create_dir_all`, `fs_write`, `remove_dir_all` |
+| `crates/cargo-allow/tests/writer_surface_inventory.rs` | 8 | test | `create_dir_all`, `fs_write`, `remove_dir_all`, `remove_file` |
 | `crates/effortless-repo-edit/src/atomic_write.rs` | 3 | test | `create_dir_all`, `remove_dir_all` |
 | `crates/effortless-repo-edit/src/mutation_target_tests.rs` | 39 | test | `create_dir_all`, `fs_write`, `remove_dir_all`, `remove_file`, `symlink` |
 | `crates/effortless-repo-edit/src/single_target_apply.rs` | 46 | test | `create_dir_all`, `fs_write`, `remove_dir_all`, `symlink`, `wrapper_apply_single_target`, `wrapper_apply_single_target_with_target`, `wrapper_apply_single_target_with_target_and_expected_digest` |
