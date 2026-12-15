@@ -24,6 +24,19 @@ fn no_new_help_documents_annotation_only_expiry() -> TestResult {
         .output()?;
     assert!(output.status.success());
     let help = String::from_utf8_lossy(&output.stdout);
+    let mode_help = help
+        .split_once("--mode <MODE>")
+        .and_then(|(_, tail)| tail.split_once("--deny <STATUS>"))
+        .map(|(block, _)| block)
+        .ok_or("expected a --mode section in check --help")?;
+    for mode in allow_match::ACCEPTED_MODE_STRINGS {
+        if !mode_help
+            .lines()
+            .any(|line| line.split_whitespace().next() == Some(mode))
+        {
+            return Err(format!("expected a separate help line for {mode}: {mode_help}").into());
+        }
+    }
     assert!(
         !help.contains("new/expired/"),
         "no-new help must not list expired as a failure status; got:\n{help}"

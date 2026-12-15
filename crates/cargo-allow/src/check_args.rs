@@ -51,22 +51,22 @@ pub(crate) struct CheckArgs {
     /// Requires --artifact-dir; the pairing is refused at argument parsing (#4548).
     #[arg(long, value_name = "FORMATS", requires = "artifact_dir")]
     pub(crate) emit: Option<String>,
-    /// Check mode [possible values: no-new, audit, strict, release].
-    ///   no-new   Fail on new/ambiguous/invalid_selector/
-    ///            missing_required_field/evidence_missing (CI gate).
-    ///            expired is annotation-only: exact/structural/
-    ///            occurrence-bounded matches stay authorized past lifecycle
-    ///            dates (#4238), and expired broad matchers re-raise their
-    ///            findings as new. `requirements.calendar_expiry_blocks_no_new`
-    ///            restores expiry-as-failure at the gate layer
-    ///   audit    Report all advisory statuses without failing (informational)
-    ///   strict   Fail on any non-matched status except location_drift
-    ///            (so stale/review_due/baseline_debt/expired and the no-new
-    ///            set fail)
-    ///   release  Currently equivalent to strict; advisory escalation is
-    ///            driven by --deny, not by this mode
-    /// Can also be set via the CARGO_ALLOW_MODE environment variable (#3230).
-    #[arg(long, value_parser = allow_match::ACCEPTED_MODE_STRINGS, env = "CARGO_ALLOW_MODE")]
+    /// Choose which findings fail the check. Defaults to workspace.default_mode.
+    ///
+    /// no-new   Fail on new, ambiguous, invalid_selector,
+    ///          missing_required_field and evidence_missing.
+    ///          By default, expired is annotation-only for exact,
+    ///          structural and occurrence-bounded matches. Expired
+    ///          broad matches count as new. Set
+    ///          requirements.calendar_expiry_blocks_no_new = true
+    ///          to also block expired matches.
+    /// audit    Report match statuses without failing on them.
+    /// strict   Only matched and location_drift pass. This blocks
+    ///          stale/review_due/baseline_debt/expired as well.
+    /// release  Apply the same rules as strict.
+    ///
+    /// Use --deny to block specific advisory classes, even in audit.
+    #[arg(long, verbatim_doc_comment, value_parser = allow_match::ACCEPTED_MODE_STRINGS, env = "CARGO_ALLOW_MODE")]
     pub(crate) mode: Option<String>,
     /// Promote one receipt `advisory` count class to a blocking failure.
     /// Repeatable. Common supported classes: expired, review_due, stale,
