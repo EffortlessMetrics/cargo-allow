@@ -27,8 +27,9 @@ if ! compiler="$(rustc --version)"; then
   exit 1
 fi
 printf 'Checking the working tree against origin/main (%s) with %s\n' "$base" "$compiler"
-log="$(mktemp)"
-trap 'rm -f -- "$log"' EXIT
+scratch="$(mktemp -d)"
+trap 'rm -rf -- "$scratch"' EXIT
+log="$scratch/step.log"
 
 mirror() {
   local lane="$1" start=$SECONDS status
@@ -79,11 +80,15 @@ mirror 'package-smoke / Package candidate baseline' \
   python3 scripts/exact-candidate-package-candidate.py --mode baseline \
     --baseline docs/dogfood/receipts/package-candidate-v2.example.json
 
-# Focus the test job's --tests and --bins proofs (ci.yml:1310) on two local contracts.
+# Focus the test job's --tests and --bins proofs (ci.yml:1310) on local contracts.
 mirror 'test / Contract cargo-allow package proof (source_tree_invariant)' \
   cargo test -p cargo-allow --locked --test source_tree_invariant
 mirror 'test / Fast cargo-allow package proof (workflow_construction)' \
   cargo test -p cargo-allow --bins --locked workflow_construction
+mirror 'test / Fast cargo-allow package proof (release_identity_denominator)' \
+  cargo test -p cargo-allow --bins --locked release_identity_denominator_tests
+# proof-route (ci.yml:1815). Keep the test plans in the gate's temp directory.
+TMPDIR="$scratch" mirror 'proof-route / Routing controls' python3 scripts/test-ci-proof-route.py
 # Full release-set clippy and Changie sensor commands (ci.yml:1212,1234).
 mirror 'test / cargo-allow release-set clippy' \
   cargo clippy --locked --all-targets \

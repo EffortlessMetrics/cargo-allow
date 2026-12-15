@@ -71,23 +71,25 @@ class LocalGate(unittest.TestCase):
         result, calls = self.gate()
         self.assertEqual(result.returncode, 0, result)
         self.assertIn(self.base, result.stdout)
-        self.assertEqual(len(calls), 10)
+        self.assertEqual(len(calls), 12)
         ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
         ci = " ".join(ci.replace("\\\n", " ").split())
-        for i in (0, 1, 2, 4, 7, 8):
+        for i in (0, 1, 2, 4, 8, 9, 10):
             self.assertIn(calls[i], ci)
         self.assertIn("min-version-drift check --root . --format json", calls[3])
         self.assertIn("--mode baseline", calls[4])
         self.assertIn("--test source_tree_invariant", calls[5])
         self.assertIn("--bins --locked workflow_construction", calls[6])
-        self.assertIn("clippy --locked --all-targets", calls[7])
-        self.assertIn(f"diff --base {self.base} --format markdown --require-change-note", calls[9])
+        self.assertIn("--bins --locked release_identity_denominator_tests", calls[7])
+        self.assertEqual("python3 scripts/test-ci-proof-route.py", calls[8])
+        self.assertIn("clippy --locked --all-targets", calls[9])
+        self.assertIn(f"diff --base {self.base} --format markdown --require-change-note", calls[11])
         for call in calls:
             if call.startswith(("cargo run ", "cargo test ")):
                 self.assertIn("--locked", call)
 
     def test_stops_at_first_failure_and_preserves_diagnostic_and_status(self):
-        for step in range(1, 11):
+        for step in range(1, 13):
             with self.subTest(step=step):
                 result, calls = self.gate(FAIL_AT=str(step))
                 self.assertEqual(result.returncode, 17, result)

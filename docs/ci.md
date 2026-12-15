@@ -72,7 +72,8 @@ pushing to ensure the changes you tested will be in the commit.
 | --- | --- |
 | `pregate` | Merge-group checkout refs, formatting, the no-new guard and the four retained dependency-floor receipts |
 | `package-smoke` | Recompute the package candidate baseline without packaging |
-| `test` | Source-tree no-exec invariant, workflow construction tests, release-set Clippy across all targets, Changie lint and the change-note check against the pinned base |
+| `test` | Source-tree no-exec invariant, workflow construction, release identity consumers, release-set Clippy across all targets, Changie lint and the change-note check against the pinned base |
+| `proof-route` | Check script classifications and CI routing rules using local fixtures |
 
 The first failure prints the matching CI step, its output and a reproduction
 command. For a missing cache entry, run `cargo fetch --locked` while online.
