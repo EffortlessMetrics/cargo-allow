@@ -18,11 +18,50 @@ pub fn git_worktree_metadata_present(root: impl AsRef<Path>) -> bool {
 }
 
 pub fn git_ls_files(root: impl AsRef<Path>) -> CargoAllowResult<Vec<PathBuf>> {
-    let output = Command::new("git")
+    tracked_paths(root.as_ref(), false)
+}
+
+const REPOSITORY_OVERRIDES: &[&str] = &[
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_COMMON_DIR",
+    "GIT_INDEX_FILE",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+];
+
+/// Reserve the selected inventory and, when a caller selects an alternate
+/// index or repository, the checkout's own tracked files as well. This does
+/// not change which index the scanner or a pre-commit hook evaluates.
+pub fn git_paths_for_output_guard(
+    root: &Path,
+    include_untracked: bool,
+) -> CargoAllowResult<Vec<PathBuf>> {
+    let mut paths = if include_untracked {
+        git_ls_files_include_untracked(root)?
+    } else {
+        git_ls_files(root)?
+    };
+    if REPOSITORY_OVERRIDES
+        .iter()
+        .any(|name| std::env::var_os(name).is_some())
+    {
+        paths.extend(tracked_paths(root, true)?);
+    }
+    Ok(paths)
+}
+
+fn tracked_paths(root: &Path, checkout_index: bool) -> CargoAllowResult<Vec<PathBuf>> {
+    let mut git = Command::new("git");
+    if checkout_index {
+        for key in REPOSITORY_OVERRIDES {
+            git.env_remove(key);
+        }
+    }
+    let output = git
         .arg("-C")
-        .arg(root.as_ref())
-        .arg("ls-files")
-        .arg("-z")
+        .arg(root)
+        .args(["ls-files", "-z"])
         .output()
         .map_err(|e| CargoAllowError::new(format!("failed to invoke git ls-files: {e}")))?;
     if !output.status.success() {

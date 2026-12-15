@@ -202,7 +202,9 @@ pub(crate) fn configure(matches: &ArgMatches, has_root: bool) -> CargoAllowResul
         }
         outputs.push(dest);
     }
-    if repository_command {
+    // A utility such as reference needs no repository, but writing its
+    // generated text inside a checkout must still preserve tracked paths.
+    if repository_command || allow_inventory::git_worktree_metadata_present(&root) {
         let include_untracked =
             args.try_get_one::<bool>("include_untracked").ok().flatten() == Some(&true);
         reject_inventory_inputs(&root, &outputs, include_untracked)?;
@@ -258,17 +260,13 @@ fn reject_inventory_inputs(
         }
         return Ok(());
     }
-    let files = if include_untracked {
-        allow_inventory::git_ls_files_include_untracked(root)
-    } else {
-        allow_inventory::git_ls_files(root)
-    }
-    .map_err(|error| {
-        CargoAllowError::with_kind(
-            CargoAllowErrorKind::Inventory,
-            format!("cannot verify output against repository inputs: {error}"),
-        )
-    })?;
+    let files =
+        allow_inventory::git_paths_for_output_guard(root, include_untracked).map_err(|error| {
+            CargoAllowError::with_kind(
+                CargoAllowErrorKind::Inventory,
+                format!("cannot verify output against repository inputs: {error}"),
+            )
+        })?;
     for dest in outputs {
         if let Ok(relative) = dest
             .target

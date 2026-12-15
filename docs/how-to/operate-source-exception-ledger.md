@@ -47,7 +47,10 @@ cargo-allow check --mode no-new --format markdown \
   selected root in that case.
 - Keep reports away from the policy, backups, plans, and scanner inputs.
   A Git check protects tracked paths and, with `--include-untracked`, the
-  additional paths selected for that scan. Without Git, use a fresh path or
+  additional paths selected for that scan. When a hook uses a temporary Git
+  index, both indexes protect their tracked files. Utilities such as
+  `reference` also protect tracked paths in the invoking checkout.
+  Without Git, use a fresh path or
   a directory excluded from filesystem inventory.
 - A successful run can replace a previous report or an unrelated untracked
   file at your chosen destination. Choose a new filename to retain old runs.

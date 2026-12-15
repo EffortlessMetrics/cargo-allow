@@ -586,6 +586,10 @@ fn git_inputs_are_preserved_on_success_and_failure_paths() -> Result<(), Box<dyn
     fs::remove_file(root.join("missing/lib.rs"))?;
     fs::remove_dir(root.join("missing"))?;
     for args in [
+        vec!["vocabulary", "--output", "src.rs"],
+        vec!["reference", "--output", "src.rs"],
+        vec!["completions", "bash", "--output", "src.rs"],
+        vec!["tool", "identity", "--output", "src.rs"],
         vec!["audit", "--output", "missing.rs/report.txt"],
         vec!["audit", "--output", "missing"],
         vec!["check", "--mode", "audit", "--output", "src.rs"],
@@ -630,6 +634,39 @@ fn git_inputs_are_preserved_on_success_and_failure_paths() -> Result<(), Box<dyn
             &b"fn local() {}",
             "contents of local.rs",
         )?;
+    }
+    // Reserve both the default and selected indexes. Staging a second file
+    // in the alternate index must not expose either of them to a write.
+    let index = root.join(".git/alternate-index");
+    writer_checks::require(
+        Command::new("git")
+            .current_dir(&root)
+            .env_remove("GIT_DIR")
+            .env_remove("GIT_WORK_TREE")
+            .env("GIT_INDEX_FILE", &index)
+            .args(["add", "--", "local.rs"])
+            .status()?
+            .success(),
+        "could not prepare the alternate index",
+    )?;
+    for flag in ["--output", "--receipt", "--command-summary-output"] {
+        for name in ["src.rs", "local.rs"] {
+            let path = root.join(name);
+            let before = fs::read(&path)?;
+            let result = cargo_allow_command()
+                .current_dir(&root)
+                .env_remove("GIT_DIR")
+                .env_remove("GIT_WORK_TREE")
+                .env("GIT_INDEX_FILE", &index)
+                .args(["check", flag, name])
+                .output()?;
+            writer_checks::require(
+                result.status.code() == Some(2)
+                    && String::from_utf8_lossy(&result.stderr).contains("Git inventory"),
+                format_args!("{flag} {name}: {result:?}"),
+            )?;
+            writer_checks::equal(&fs::read(&path)?, &before, name)?;
+        }
     }
     remove_temp_root(root);
     Ok(())
