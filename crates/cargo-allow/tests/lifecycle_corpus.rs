@@ -132,10 +132,39 @@ fn explicit_head_uses_only_its_own_revision_notes() -> Result<(), Box<dyn std::e
     if report.pointer("/diff/missing_change_notes").is_some() {
         return Err("ordinary policy failure must not invent a note check".into());
     }
-    let invalid = check(&malformed, &[])?;
+    let invalid = check(
+        &malformed,
+        &["--command-summary-output", "invalid-note.json"],
+    )?;
     assert_status("malformed selected note", &invalid, false);
-    if !String::from_utf8_lossy(&invalid.stderr).contains("parse revision note") {
-        return Err(format!("expected a note parse error: {invalid:?}").into());
+    assert_stdout_empty(
+        "diff --head --format json",
+        &invalid,
+        "a malformed note prevents evaluation",
+    );
+    let diagnosis = std::str::from_utf8(&invalid.stderr)?;
+    let summary: Value = serde_json::from_slice(&fs::read(root.join("invalid-note.json"))?)?;
+    let reason = summary
+        .pointer("/reason/message")
+        .and_then(Value::as_str)
+        .ok_or("missing typed note error")?;
+    if summary.pointer("/reason/code") != Some(&json!("E0002_INVALID_CONFIG"))
+        || summary.get("result_class") != Some(&json!("malformed_input"))
+        || diagnosis.matches("\nNext: ").count() != 1
+        || !diagnosis.contains("--head")
+    {
+        return Err(format!("expected a selected-note parse error: {diagnosis} {summary}").into());
+    }
+    for detail in [
+        "parse revision note",
+        "allow-transition",
+        "occurrence_limit_loosened",
+        &before,
+        &after,
+    ] {
+        if !diagnosis.contains(detail) || !reason.contains(detail) {
+            return Err(format!("missing {detail} from {diagnosis} or {reason}").into());
+        }
     }
     let escaped = check(&valid, &["--revisions-dir", "../outside"])?;
     assert_status("external explicit revision directory", &escaped, false);

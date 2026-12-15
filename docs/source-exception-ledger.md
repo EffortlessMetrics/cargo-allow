@@ -880,6 +880,12 @@ repository and contain no `..` components. Without `--head`, the same
 option selects a local directory and uncommitted notes count. The list of
 changed Git paths still compares committed revisions.
 
+If a note cannot be read or parsed, the comparison stops before producing
+an evaluated report. Check stderr or the requested command summary for
+the file error and up to three required policy transitions. They show what
+the comparison needs to verify. Fix the file before deciding which notes
+are missing.
+
 When a note is missing, the human summary names the number of changes
 that still need one. Human and Markdown modes print the exact transitions
 on stderr. The suggested `Next` command repeats the comparison as JSON

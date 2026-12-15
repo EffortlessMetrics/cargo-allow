@@ -1143,6 +1143,11 @@ fn check_change_notes(
             after_fingerprint,
         });
     }
+    // A read or syntax error interrupts matching. Show a bounded sample of
+    // what the comparison requires, without claiming those notes are absent
+    // or depending on the order in which the directory was read.
+    let required = missing.len();
+    let preview = missing.iter().take(3).cloned().collect::<Vec<_>>();
     // Only retain outstanding obligations. Avoid expanding every note into
     // a cross-product of IDs and kinds or retaining unrelated note content.
     visit_change_notes(root, revisions_dir, head, |path, text| {
@@ -1162,6 +1167,32 @@ fn check_change_notes(
             missing.retain(|note| !records.iter().any(|record| note_covers(record, note)));
         }
         Ok(())
+    })
+    .map_err(|error| {
+        if preview.is_empty()
+            || !matches!(
+                error.kind(),
+                CargoAllowErrorKind::Inventory | CargoAllowErrorKind::InvalidConfig
+            )
+        {
+            return error;
+        }
+        let mut context = format!(
+            "\nPolicy changes requiring revision notes ({} of {required})",
+            preview.len()
+        );
+        for note in preview {
+            context.push_str(&format!(
+                "\n  allow_id={:?} change_kind={:?}{}",
+                note.allow_id,
+                note.change_kind,
+                format_fingerprint_hint(
+                    note.before_fingerprint.as_deref(),
+                    note.after_fingerprint.as_deref()
+                ),
+            ));
+        }
+        error.with_message_suffix(context)
     })?;
     Ok(missing)
 }
