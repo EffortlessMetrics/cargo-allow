@@ -188,6 +188,9 @@ impl std::error::Error for CauseError {
 #[derive(Debug, Clone)]
 pub struct CargoAllowError {
     kind: CargoAllowErrorKind,
+    // A previously recorded input can be well-formed but no longer match
+    // the live selection. Keep this independent of the stable error code.
+    stale_input: bool,
     message: String,
     // Boxed (like `next_step`) so the error stays under Clippy's
     // large-error threshold; the public accessor is unchanged.
@@ -213,6 +216,7 @@ impl CargoAllowError {
     pub fn new(message: impl Into<String>) -> Self {
         Self {
             kind: CargoAllowErrorKind::Unknown,
+            stale_input: false,
             message: message.into(),
             location: None,
             diagnostics: Vec::new(),
@@ -226,6 +230,7 @@ impl CargoAllowError {
     pub fn with_kind(kind: CargoAllowErrorKind, message: impl Into<String>) -> Self {
         Self {
             kind,
+            stale_input: false,
             message: message.into(),
             location: None,
             diagnostics: Vec::new(),
@@ -243,6 +248,18 @@ impl CargoAllowError {
     pub fn with_kind_preserving_metadata(mut self, kind: CargoAllowErrorKind) -> Self {
         self.kind = kind;
         self
+    }
+
+    /// Mark a recorded input that failed comparison with the live selection.
+    /// This does not change the error kind, stable code or exit status.
+    pub fn with_stale_input(mut self) -> Self {
+        self.stale_input = true;
+        self
+    }
+
+    /// Did the caller observe a conflict with the live inputs?
+    pub fn is_stale_input(&self) -> bool {
+        self.stale_input
     }
 
     /// Attach a cause (underlying error) to this error, returning a new value.

@@ -428,6 +428,56 @@ fn context_recovery_runs_verbatim(include_untracked: bool, source_path: &Path) -
 }
 
 #[test]
+fn wrong_policy_inspection_replays_the_live_selection_from_another_directory() -> TestResult {
+    for include_untracked in [false, true] {
+        let fixture = RecoveryFixture::new(include_untracked, Path::new("src/lib.rs"))?;
+        let alternate = fixture.caller.join("wrong policy.json");
+        let mut plan: Value =
+            serde_json::from_slice(&fs::read(fixture.caller.join(RECORDED_PLAN))?)?;
+        *plan
+            .pointer_mut("/policy/path")
+            .ok_or("fixture has no policy path")? = Value::from(DEFAULT_POLICY);
+        let bytes = serde_json::to_vec(&plan)?;
+        fs::write(&alternate, &bytes)?;
+        let receipt = fixture.caller.join("refused.json");
+        let refused = fixture.add(&alternate, &receipt)?;
+        let error = std::str::from_utf8(&refused.stderr)?;
+        require(
+            refused.status.code() == Some(2)
+                && error.contains("plan targets policy")
+                && !error.contains("why --plan"),
+            error,
+        )?;
+        let printed = error
+            .lines()
+            .find_map(|line| line.strip_prefix("Next: "))
+            .ok_or("missing inspection command")?;
+        require(
+            printed.starts_with("cargo-allow audit ")
+                && printed.contains("--include-untracked") == include_untracked,
+            printed,
+        )?;
+        let inspected = run_printed_command(&fixture.paste_cwd, printed)?;
+        let control = fixture.command("audit").output()?;
+        require_success("printed audit", &inspected)?;
+        require_success("audit control", &control)?;
+        require(
+            inspected.stdout == control.stdout,
+            "printed audit differs from selected policy control",
+        )?;
+        require(
+            fs::read(&alternate)? == bytes
+                && !receipt.exists()
+                && fs::read(fixture.root.join(SELECTED_POLICY))? == fixture.policy_before,
+            "wrong-policy refusal changed the supplied plan, ledger or receipt",
+        )?;
+        fixture.require_preserved()?;
+        remove_temp_root(fixture.container);
+    }
+    Ok(())
+}
+
+#[test]
 fn tracked_stale_plan_recovery_preserves_context_through_shell() -> TestResult {
     context_recovery_runs_verbatim(false, Path::new(SOURCE_PATH))
 }

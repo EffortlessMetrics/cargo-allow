@@ -255,7 +255,7 @@ fn each_binding_drift_is_rejected_without_ok() {
         let (mut plan, bindings) = matching_plan_and_bindings();
         mutation(&mut plan);
         assert!(
-            verify_bindings(&plan, &bindings, "/repo").is_err(),
+            verify_bindings(&plan, &bindings, "/repo").is_err_and(|error| error.is_stale_input()),
             "{label} drift must be rejected"
         );
     }
@@ -273,12 +273,22 @@ fn unsupported_generations_are_rejected() {
         ("non-new outcome", |p| {
             p.outcome.status = "matched".to_string()
         }),
+        ("empty repository", |p| p.repository.root.clear()),
+        ("empty policy", |p| p.policy.path.clear()),
+        ("empty finding", |p| p.finding.path.clear()),
+        ("repository digest", |p| p.repository.identity.clear()),
+        ("inventory digest", |p| p.inventory_basis_identity.clear()),
+        ("policy digest", |p| p.policy.digest.clear()),
+        ("finding digest", |p| {
+            p.finding.digest = DIGEST_B.to_uppercase()
+        }),
+        ("source digest", |p| p.finding.source_file_digest.push('0')),
     ];
     for (label, mutation) in cases {
         let (mut plan, _bindings) = matching_plan_and_bindings();
         mutation(&mut plan);
         assert!(
-            validate_plan_generation(&plan).is_err(),
+            validate_plan_generation(&plan).is_err_and(|error| !error.is_stale_input()),
             "{label} must be rejected"
         );
     }
@@ -587,7 +597,27 @@ fn recovery_hint_ignores_location_and_source_drift_only_for_advice() {
 }
 
 #[test]
-fn recovery_hint_refuses_each_semantic_binding_drift() {
+fn inspection_step_does_not_offer_a_lossy_or_multiline_command() -> Result<(), String> {
+    let step = inspection_step(Path::new("bad\nroot"), Path::new("policy/allow.toml"), true);
+    if !step.starts_with("inspect the current findings") || step.contains('\n') {
+        return Err(format!(
+            "expected a single manual inspection step, got {step:?}"
+        ));
+    }
+    #[cfg(unix)]
+    {
+        use std::ffi::OsStr;
+        use std::os::unix::ffi::OsStrExt;
+        let non_utf8 = Path::new(OsStr::from_bytes(b"/tmp/policy/\xff"));
+        if inspection_step(Path::new("/tmp"), non_utf8, false) != step {
+            return Err("non-UTF-8 policy path must also require manual inspection".into());
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn recovery_hint_refuses_each_semantic_binding_drift() -> Result<(), String> {
     let mutations: [(&str, PlanMutation); 4] = [
         ("kind", |p| p.finding.kind = "unsafe".into()),
         ("family", |p| p.finding.family = None),
@@ -611,8 +641,19 @@ fn recovery_hint_refuses_each_semantic_binding_drift() {
                 include_untracked: false,
             },
         );
-        assert_eq!(enriched.to_string(), before, "{label} must not get advice");
+        assert_eq!(
+            enriched.to_string(),
+            before,
+            "{label} must not get a regeneration command"
+        );
+        if !enriched
+            .next_step()
+            .is_some_and(|step| step.starts_with("cargo-allow audit "))
+        {
+            return Err(format!("{label} drift needs a read-only audit"));
+        }
     }
+    Ok(())
 }
 
 #[test]

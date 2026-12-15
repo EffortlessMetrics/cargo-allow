@@ -35,10 +35,10 @@ use allow_report::{
 use serde::Deserialize;
 use serde_json::Value;
 
+use super::add_entry::{NearestFinding, nearest_add_finding};
 use super::{
     AddArgs, AddEntryRequest, allow_entry_from_finding, default_add_review_after,
     ensure_addable_outcome, ensure_unique_allow_id, next_allow_id, require_add_evidence,
-    select_add_finding,
 };
 use crate::command_support::select_mutation_policy;
 use crate::core_command_summary::render_argv_for_display;
@@ -183,14 +183,24 @@ struct LoadedOutcome {
     status: String,
 }
 
-fn stale(message: impl Into<String>) -> CargoAllowError {
+fn rejected(message: impl Into<String>) -> CargoAllowError {
     CargoAllowError::with_kind(
         CargoAllowErrorKind::Usage,
         format!(
             "add --from-plan rejected: {} (policy unchanged)",
-            message.into()
+            allow_report::sanitize_terminal_text(&message.into())
         ),
     )
+}
+
+// Only a comparison against live inputs can establish staleness. A bad
+// envelope, unsupported producer or unusable coordinate remains malformed.
+fn stale(message: impl Into<String>) -> CargoAllowError {
+    rejected(message).with_stale_input()
+}
+
+fn invalid_plan(message: impl Into<String>) -> CargoAllowError {
+    plan_input_error(rejected(message))
 }
 
 fn plan_input_error(error: CargoAllowError) -> CargoAllowError {
@@ -199,6 +209,30 @@ fn plan_input_error(error: CargoAllowError) -> CargoAllowError {
         .with_next_step(
             "regenerate the plan with `cargo-allow why --kind <kind> --path <path> --line <n> --plan <file>` or repair the plan file, then retry.",
         )
+}
+
+/// Inspect the actual repository without choosing a different target or
+/// writing a plan. Never interpolate coordinates from the rejected plan.
+fn inspection_step(root: &Path, policy_path: &Path, include_untracked: bool) -> String {
+    if let (Some(root), Some(policy)) = (root.to_str(), policy_path.to_str()) {
+        let mut args = vec![
+            "audit".into(),
+            "--root".into(),
+            root.into(),
+            "--config".into(),
+            policy.into(),
+        ];
+        if include_untracked {
+            args.push("--include-untracked".into());
+        }
+        let command = render_argv_for_display("cargo-allow", &args);
+        if command.starts_with("cargo-allow ") {
+            return command;
+        }
+    }
+    "inspect the current findings with `cargo-allow audit` using the same root, policy and \
+     include-untracked setting. The selected paths cannot be safely pasted."
+        .into()
 }
 
 struct RegenHintContext<'a> {
@@ -229,13 +263,15 @@ fn enrich_with_regen_hint(
     bindings: &PlanFindingBindings,
     context: RegenHintContext<'_>,
 ) -> CargoAllowError {
-    let message = error.to_string();
-    if !message.contains("(policy unchanged)")
-        || message.contains("; regenerate with ")
-        || message.contains("; regenerate manually: ")
-        || !same_semantic_finding(recorded_finding, bindings)
-    {
+    if !error.is_stale_input() || error.next_step().is_some() {
         return error;
+    }
+    if !same_semantic_finding(recorded_finding, bindings) {
+        return error.with_next_step(inspection_step(
+            context.root,
+            context.policy_path,
+            context.include_untracked,
+        ));
     }
     let Some(fresh) = fresh_plan_hint_path(plan_path) else {
         return manual_regen_hint(error, "no safe unused retry path was found beside the plan");
@@ -353,12 +389,20 @@ pub(super) fn cmd_add_from_plan(args: &AddArgs, plan_path: &Path) -> CargoAllowR
     let plan_digest = sha256_v1_bytes(&plan_bytes);
     let plan = parse_plan_strict(&plan_bytes)?;
     validate_plan_generation(&plan)?;
+    let kind_filter = parse_kind_filter(&plan.finding.kind).map_err(plan_input_error)?;
+    let finding_line = plan
+        .finding
+        .line
+        .ok_or_else(|| invalid_plan("plan finding has no source line to locate"))?;
+    let line = u32::try_from(finding_line)
+        .ok()
+        .filter(|line| *line > 0)
+        .ok_or_else(|| invalid_plan("plan finding has an invalid source line"))?;
 
     // Acquire the live-ledger mutation lock before the scan, so the recompute,
     // validate, and atomic replace are serialized against a concurrent writer.
     let cwd = current_dir()?;
     let mutation_root = resolve_source_tree_root(args.root.root.as_deref(), &cwd)?;
-    let kind_filter = parse_kind_filter(&plan.finding.kind)?;
     let (policy_path, federation) = select_mutation_policy(&mutation_root, args.config.as_deref())?;
     crate::command_support::reject_legacy_summary_output_collision(
         &mutation_root,
@@ -387,14 +431,26 @@ pub(super) fn cmd_add_from_plan(args: &AddArgs, plan_path: &Path) -> CargoAllowR
     // scan. A uniquely nearest moved finding is selected for diagnosis; exact
     // bindings still reject its stale plan below. Missing or ambiguous findings
     // fail here before any binding comparison.
-    let finding_line = plan
-        .finding
-        .line
-        .ok_or_else(|| stale("plan finding has no source line to locate"))?;
-    let finding_path = PathBuf::from(&plan.finding.path);
-    let (finding_index, finding) =
-        select_add_finding(&findings, kind_filter, &finding_path, finding_line as u32)
-            .map_err(|error| stale(error.to_string()))?;
+    let path = allow_core::normalize_path(&plan.finding.path);
+    let inspect = || inspection_step(&root, &policy_path, args.include_untracked);
+    let (finding_index, finding) = match nearest_add_finding(&findings, kind_filter, &path, line) {
+        NearestFinding::Unique(index, finding) => (index, finding),
+        NearestFinding::Missing => {
+            return Err(stale(format!(
+                "no current {} finding found near {}:{line}",
+                kind_filter.kind,
+                allow_report::sanitize_terminal_text(&path)
+            ))
+            .with_next_step(inspect()));
+        }
+        NearestFinding::Ambiguous(count) => {
+            return Err(stale(format!(
+                "ambiguous add request: {count} findings are equally near {}:{line}",
+                allow_report::sanitize_terminal_text(&path)
+            ))
+            .with_next_step(inspect()));
+        }
+    };
 
     // The finding must still be uniquely `New`; a receipted, blocked, or
     // otherwise non-New posture (including replay after a prior successful
@@ -404,18 +460,13 @@ pub(super) fn cmd_add_from_plan(args: &AddArgs, plan_path: &Path) -> CargoAllowR
     let selected = outcomes
         .iter()
         .find(|outcome| outcome.finding_index == Some(finding_index))
-        .ok_or_else(|| stale("selected finding produced no evaluation outcome"))?;
-    // No regeneration hint here: for a non-New posture the suggested `why
-    // --plan` regen can never succeed (#4364). The message below already
-    // directs the operator to `list` / `explain`, which do run.
-    ensure_addable_outcome(selected.status).map_err(|error| {
-        // #4364: regeneration can never succeed for a non-New posture, so the
-        // typed next step points at the posture readers instead of a `why
-        // --plan` command that would fail verbatim (#4501).
-        stale(error.to_string()).with_next_step(
-            "run `cargo-allow list` or `cargo-allow explain <id>` to see the finding's current posture, then address that posture before replaying this plan.",
-        )
-    })?;
+        .ok_or_else(|| {
+            rejected("selected finding produced no evaluation outcome").with_next_step(inspect())
+        })?;
+    // A non-New finding cannot generate a new plan (#4364). Inspect its
+    // current posture in the selected repository and policy instead.
+    ensure_addable_outcome(selected.status)
+        .map_err(|error| stale(error.to_string()).with_next_step(inspect()))?;
 
     // Recompute every binding from the live scan and require an exact match.
     let source_context = SourceTreeReportContext::new(&root, inventory_facts);
@@ -428,6 +479,11 @@ pub(super) fn cmd_add_from_plan(args: &AddArgs, plan_path: &Path) -> CargoAllowR
         finding,
     )?;
     verify_bindings(&plan, &bindings, source_context.source_tree_root()).map_err(|error| {
+        if plan.repository.root != source_context.source_tree_root()
+            || plan.policy.path != bindings.policy_path
+        {
+            return error.with_next_step(inspect());
+        }
         enrich_with_regen_hint(
             error,
             &cwd.join(plan_path),
@@ -628,7 +684,7 @@ fn reject_conflicting_from_plan_flags(args: &AddArgs) -> CargoAllowResult<()> {
 
 fn parse_plan_strict(bytes: &[u8]) -> CargoAllowResult<LoadedPlan> {
     serde_json::from_slice(bytes).map_err(|error| {
-        stale(format!(
+        invalid_plan(format!(
             "plan is malformed or not a v1 add-finding plan: {error}"
         ))
     })
@@ -636,34 +692,65 @@ fn parse_plan_strict(bytes: &[u8]) -> CargoAllowResult<LoadedPlan> {
 
 fn validate_plan_generation(plan: &LoadedPlan) -> CargoAllowResult<()> {
     if plan.schema_id != ADD_FINDING_PLAN_SCHEMA_ID {
-        return Err(stale(format!(
+        return Err(invalid_plan(format!(
             "unsupported plan schema `{}`; expected `{ADD_FINDING_PLAN_SCHEMA_ID}`",
             plan.schema_id
         )));
     }
     if plan.schema_version != ADD_FINDING_PLAN_SCHEMA_VERSION {
-        return Err(stale(format!(
+        return Err(invalid_plan(format!(
             "unsupported plan schema version `{}`; expected `{ADD_FINDING_PLAN_SCHEMA_VERSION}`",
             plan.schema_version
         )));
     }
     if plan.tool != "cargo-allow" {
-        return Err(stale(format!(
+        return Err(invalid_plan(format!(
             "unsupported plan tool `{}`; expected `cargo-allow`",
             plan.tool
         )));
     }
     if plan.command != "why" {
-        return Err(stale(format!(
+        return Err(invalid_plan(format!(
             "plan was not produced by `why` (command `{}`)",
             plan.command
         )));
     }
     if plan.outcome.status != "new" {
-        return Err(stale(format!(
+        return Err(invalid_plan(format!(
             "plan finding was not `new` at generation (status `{}`)",
             plan.outcome.status
         )));
+    }
+    // Ill-formed binding values cannot establish a conflict with a live
+    // digest. Validate the identities this command actually compares.
+    for (field, value) in [
+        ("repository.identity", &plan.repository.identity),
+        ("inventory_basis_identity", &plan.inventory_basis_identity),
+        ("policy.digest", &plan.policy.digest),
+        ("finding.digest", &plan.finding.digest),
+        (
+            "finding.source_file_digest",
+            &plan.finding.source_file_digest,
+        ),
+    ] {
+        if !value.strip_prefix("sha256:v1:").is_some_and(|hex| {
+            hex.len() == 64
+                && hex
+                    .bytes()
+                    .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+        }) {
+            return Err(invalid_plan(format!(
+                "invalid SHA-256 binding in `{field}`"
+            )));
+        }
+    }
+    if plan.repository.root.is_empty()
+        || plan.policy.path.is_empty()
+        || plan.finding.path.is_empty()
+    {
+        return Err(invalid_plan(
+            "plan repository, policy and finding paths must be nonempty",
+        ));
     }
     Ok(())
 }

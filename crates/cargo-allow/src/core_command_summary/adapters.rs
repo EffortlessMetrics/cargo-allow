@@ -1927,7 +1927,19 @@ pub fn core_command_summary_from_error(
     primary_action: Option<CoreCommandActionV1>,
     claim_boundary: ClaimBoundaryV1,
 ) -> Result<CoreCommandSummaryV1, String> {
-    let (result_class, completeness, currentness) = error_result(error.kind());
+    let (result_class, completeness, currentness) = error_result(error);
+    let primary_action = primary_action.or_else(|| {
+        (result_class == ResultClassV1::StaleInput).then(|| {
+            // Recovery may require human judgment or a fresh, unused output
+            // path. Never turn a diagnostic string into executable argv.
+            CoreCommandActionV1::decision("review_stale_input", "Review the current inputs")
+                .with_contract(
+                    "the supplied input no longer matches the live selection",
+                    "confirm whether the recorded target is still the intended one",
+                    "review alone does not authorize or apply a change",
+                )
+        })
+    });
     build_core_command_summary(CoreCommandSummaryInputV1 {
         tool_version: tool_version.into(),
         operation: operation.into(),
@@ -1952,8 +1964,13 @@ pub fn core_command_summary_from_error(
     })
 }
 
-fn error_result(kind: CargoAllowErrorKind) -> (ResultClassV1, CompletenessV1, CurrentnessV1) {
-    match kind {
+fn error_result(error: &CargoAllowError) -> (ResultClassV1, CompletenessV1, CurrentnessV1) {
+    match error.kind() {
+        CargoAllowErrorKind::Usage if error.is_stale_input() => (
+            ResultClassV1::StaleInput,
+            CompletenessV1::Unknown,
+            CurrentnessV1::Stale,
+        ),
         CargoAllowErrorKind::Usage
         | CargoAllowErrorKind::InvalidConfig
         | CargoAllowErrorKind::InvalidPolicy => (

@@ -102,26 +102,32 @@ cargo-allow check --mode no-new \
   --output target/cargo-allow/check.md
 ```
 
-Why this route rather than a single mutating command:
+### If the plan no longer matches
 
-- `why --plan` is read-only and `New`-only. It does not touch policy.
-- `add --from-plan --update` re-scans and revalidates repository, inventory,
-  policy, source, finding, and selector identity. If anything moved between
-  the two commands it refuses to write against the stale plan. Regeneration
-  advice is offered only when the uniquely selected `New` finding retains the
-  recorded semantic identity and selector. A nearby replacement receives no
-  recovery command; inspect current findings before planning a different target.
-  Because the recorded plan path already exists (plans are never overwritten),
-  the advice names a fresh plan path. If the same finding moved, the command
-  uses its current line:
+The CLI leaves the ledger and the original plan untouched when it refuses
+a stale plan. Check the repository and policy in the printed command
+before running it.
 
-  ```text
-  error: add --from-plan rejected: source inventory changed since the plan was
-  generated (policy unchanged); regenerate with cargo-allow why --plan
-  target/cargo-allow/add-plan.retry-1.json --kind panic --path src/lib.rs --line 44
-  (target/cargo-allow/add-plan.json already exists and add-finding plans are never
-  overwritten)
-  ```
+- If the same unique `New` finding moved within the file, the printed
+  `cargo-allow why --plan` command uses its current line and an unused
+  filename such as `add-plan.retry-1.json`. Read the new plan before using
+  its path with `add --from-plan`. Generating a plan leaves policy unchanged.
+- If a finding disappeared, was replaced, is ambiguous or already has a
+  receipt, `Next:` suggests a read-only `audit`. The audit uses the live
+  root, policy and untracked-file setting. A different root or policy
+  path also calls for inspection. If the shell cannot safely represent
+  the paths, the CLI gives manual instructions.
+- If the plan file itself is invalid, check its producer and format.
+  Changing the command's selectors cannot repair a plan. The
+  `--from-plan` route reads its selectors from the plan.
+
+For CI, add `--command-summary-output target/cargo-allow/add-status.json`
+to the invocation and use a fresh path for each run. The
+[error contract](../error-codes.md#rejected-add-plans) distinguishes
+`stale_input` from `malformed_input` even though both exit with status
+`2`. Reserve `--summary-output` for the application receipt.
+
+### What a successful apply changes
 
 - Both `add --from-plan --update` and the expert `add --update` shortcut append
   only the new canonical entry. Existing policy bytes, comments, quoting, order,
@@ -132,15 +138,11 @@ Why this route rather than a single mutating command:
   The complete appended policy must fit the existing 8 MiB loader limit. An
   oversized result refuses before replacement, leaving the original policy
   readable and unchanged; a result exactly at that byte limit is accepted.
-  When the finding is already receipted (for example after replaying a
-  satisfied plan), the rejection carries no regeneration clause at all —
-  regenerating could never succeed; use `list` or `explain` instead.
-
-- the third command is a **targeted recheck**: it proves the selected finding
-  now reports `status: matched` with its new `allow_id`. It is not a
-  repository proof.
-- the final full `check` is the CI-grade repository proof. A passing targeted
-  recheck does not imply a passing check.
+- The third command rechecks the selected finding. Look for
+  `status: matched` and the new `allow_id`. Use `list` or `explain` to
+  inspect its receipt.
+- The final `check` verifies the full repository. Other findings can
+  still block this check after a successful targeted recheck.
 
 `--evidence` must resolve. A `doc:` reference to a missing file is rejected
 before any write.

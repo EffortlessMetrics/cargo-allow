@@ -75,3 +75,28 @@ category, severity, optional source path/span, allow-entry ID, validation field,
 message, help text, and causes. Aggregated validation keeps one diagnostic per
 independent failure; the existing `Display` text remains an operator-oriented
 summary for compatibility.
+
+## Rejected add plans
+
+`add --from-plan` keeps `E0001_USAGE` and exit status `2` for both
+malformed and stale plans. The code identifies a rejected invocation.
+To decide how to recover, use the fields in a fresh
+`--command-summary-output` file from that invocation.
+
+| Reason for refusal | `result_class` | `currentness` | Recovery |
+| --- | --- | --- | --- |
+| Invalid JSON, unsupported plan generation, or unusable binding format | `malformed_input` | `not_probed` | Check the plan file and its producer. |
+| A recorded binding differs from the live selection, the target is absent or ambiguous, or the finding is no longer `New` | `stale_input` | `stale` | Check the selected repository, ledger and current findings before planning again. |
+
+Both summaries keep `reason.code` equal to `E0001_USAGE`. Staleness
+requires a live comparison. It establishes a mismatch without certifying
+the origin of the supplied plan. The summary keeps `completeness` at
+`unknown` and `posture` at `blocking`. Its `review_stale_input` action
+requires a decision. Treat the displayed guidance as text and never
+execute it as shell input in automation.
+
+Rust callers can use `CargoAllowError::is_stale_input()` alongside
+`kind()`. The CLI still reports the error on stderr if it cannot save a
+summary. A rejected plan leaves the ledger unchanged and produces no new
+application receipt. See [Manage an exception](how-to/manage-an-exception.md)
+for the recovery steps.

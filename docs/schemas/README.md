@@ -196,9 +196,10 @@ Consumers should rely on these properties:
   wrapper can execute the suggestion from any working directory instead of
   failing config discovery with `E0002` (#4393).
 - A summary-supported command that exits on a hard error still writes the
-  configured sidecar, classified by its typed error code (`result_class`
-  `malformed_input`, `unsupported`, or `instrument_failure`, posture
-  `blocking`, with the `E000x` code in `reason.code`), so failure is
+  configured sidecar, classified by its typed error and any observed input
+  conflict (`result_class` of `malformed_input`, `stale_input`, `unsupported`
+  or `instrument_failure`, posture `blocking`, with the `E000x` code in
+  `reason.code`), so failure is
   machine-readable without parsing stderr (#4393). When the root or the
   sidecar path itself cannot be resolved or written, the error-sidecar write
   is skipped and the command's own stderr remains the authoritative failure
@@ -517,6 +518,12 @@ runs, while a renderer-only receipt may report `not_executed`.
 `full_check_argv` carries the authoritative program-plus-argv the operator must
 run to confirm the full-repository posture; the targeted check is never a
 substitute for that full check.
+
+If the plan no longer matches the live inputs, the CLI refuses the
+application before writing a new receipt. A requested command summary
+can report [`stale_input` with `E0001_USAGE`](../error-codes.md#rejected-add-plans).
+Keep the command summary and application receipt at distinct paths.
+
 Source location fields such as `span.line`, `span.column`, `line_hint`, and
 `column_hint` are review and navigation hints. They are one-based source
 positions; when cargo-allow can derive a column from source text, the column is

@@ -24,13 +24,20 @@ pub(super) fn case_alias_hint_for_inference(findings: &[Finding], path: &Path) -
     })
 }
 
-pub(crate) fn select_add_finding<'a>(
+/// Both direct selection and plan replay must use the same tie rules.
+/// Only direct selection can accept --line or --path as a remedy.
+pub(super) enum NearestFinding<'a> {
+    Missing,
+    Ambiguous(usize),
+    Unique(usize, &'a Finding),
+}
+
+pub(super) fn nearest_add_finding<'a>(
     findings: &'a [Finding],
     kind: KindFilter,
-    path: &Path,
+    normalized_path: &str,
     line: u32,
-) -> CargoAllowResult<(usize, &'a Finding)> {
-    let normalized_path = normalize_path(path);
+) -> NearestFinding<'a> {
     let mut candidates = findings
         .iter()
         .enumerate()
@@ -45,57 +52,30 @@ pub(crate) fn select_add_finding<'a>(
         .collect::<Vec<_>>();
     candidates.sort_by_key(|(distance, _, finding)| (*distance, normalize_path(&finding.path)));
     let Some((distance, index, finding)) = candidates.first().copied() else {
-        // #4678: a wrong-case `--path` can never equal a finding path exactly
-        // (matching is case-sensitive by law), and the generic advice then
-        // claims the file is untracked when it is tracked. When a finding
-        // path differs only by letter case, append the correct spelling to
-        // the message; matching itself stays exact.
-        let mut error = CargoAllowError::with_kind(
-            CargoAllowErrorKind::Usage,
-            format!(
-                "no current {} finding found near {}:{}; \
-                     run `cargo-allow check --kind {} --format json` to list current findings, \
-                     or use `--include-untracked` if the source file is not git-tracked",
-                kind.kind, normalized_path, line, kind.kind
-            ),
-        )
-        // #4610: the message already carries the listing remedy; the typed
-        // next step complements it with what to do next instead of the
-        // contradictory generic "review the command syntax" line.
-        .with_next_step(
-            "pass the exact --line of one of the listed findings, \
-                 or pass a different --kind when the occurrence belongs to another finding class.",
-        );
-        let finding_paths = findings
-            .iter()
-            // Only alias findings the requested kind could actually select:
-            // a case-matched path of a different kind would still refuse.
-            .filter(|candidate| kind.matches_finding(candidate))
-            .map(|candidate| normalize_path(&candidate.path))
-            .collect::<Vec<_>>();
-        if let Some(hit) = case_insensitive_path_alias(&normalized_path, &finding_paths) {
-            error = error
-                .with_message_suffix(format!(
-                    ". The tracked finding `{hit}` differs only by letter case — paths are matched \
-                     case-sensitively; retry with `--path {hit}`"
-                ))
-                // When the case-alias remedy is present, the generic
-                // exact-line/different-kind Next contradicts it (#4693): the
-                // specific fix is the corrected spelling.
-                .with_next_step(format!(
-                    "retry with `--path {hit}`, the tracked spelling; run \
-                     `cargo-allow check --kind {} --format json` to list current findings.",
-                    kind.kind
-                ));
-        }
-        return Err(error);
+        return NearestFinding::Missing;
     };
     let tied = candidates
         .iter()
-        .filter(|(candidate_distance, _, _)| *candidate_distance == distance)
+        .take_while(|(candidate_distance, _, _)| *candidate_distance == distance)
         .count();
     if tied > 1 {
-        return Err(CargoAllowError::with_kind(
+        NearestFinding::Ambiguous(tied)
+    } else {
+        NearestFinding::Unique(index, finding)
+    }
+}
+
+pub(crate) fn select_add_finding<'a>(
+    findings: &'a [Finding],
+    kind: KindFilter,
+    path: &Path,
+    line: u32,
+) -> CargoAllowResult<(usize, &'a Finding)> {
+    let normalized_path = normalize_path(path);
+    match nearest_add_finding(findings, kind, &normalized_path, line) {
+        NearestFinding::Unique(index, finding) => Ok((index, finding)),
+        NearestFinding::Missing => Err(missing_add_finding(findings, kind, &normalized_path, line)),
+        NearestFinding::Ambiguous(tied) => Err(CargoAllowError::with_kind(
             CargoAllowErrorKind::Usage,
             format!(
                 "ambiguous add request: {tied} findings are equally near {}:{}; \
@@ -109,9 +89,60 @@ pub(crate) fn select_add_finding<'a>(
             "run `cargo-allow check --kind {} --format json` to see the exact line numbers \
                  near {}:{}, then pass one of them.",
             kind.kind, normalized_path, line
-        )));
+        ))),
     }
-    Ok((index, finding))
+}
+
+fn missing_add_finding(
+    findings: &[Finding],
+    kind: KindFilter,
+    normalized_path: &str,
+    line: u32,
+) -> CargoAllowError {
+    // #4678: a wrong-case `--path` can never equal a finding path exactly
+    // (matching is case-sensitive by law), and the generic advice then
+    // claims the file is untracked when it is tracked. When a finding
+    // path differs only by letter case, append the correct spelling to
+    // the message; matching itself stays exact.
+    let mut error = CargoAllowError::with_kind(
+        CargoAllowErrorKind::Usage,
+        format!(
+            "no current {} finding found near {}:{}; \
+                     run `cargo-allow check --kind {} --format json` to list current findings, \
+                     or use `--include-untracked` if the source file is not git-tracked",
+            kind.kind, normalized_path, line, kind.kind
+        ),
+    )
+    // #4610: the message already carries the listing remedy; the typed
+    // next step complements it with what to do next instead of the
+    // contradictory generic "review the command syntax" line.
+    .with_next_step(
+        "pass the exact --line of one of the listed findings, \
+                 or pass a different --kind when the occurrence belongs to another finding class.",
+    );
+    let finding_paths = findings
+        .iter()
+        // Only alias findings the requested kind could actually select:
+        // a case-matched path of a different kind would still refuse.
+        .filter(|candidate| kind.matches_finding(candidate))
+        .map(|candidate| normalize_path(&candidate.path))
+        .collect::<Vec<_>>();
+    if let Some(hit) = case_insensitive_path_alias(normalized_path, &finding_paths) {
+        error = error
+            .with_message_suffix(format!(
+                ". The tracked finding `{hit}` differs only by letter case — paths are matched \
+                     case-sensitively; retry with `--path {hit}`"
+            ))
+            // When the case-alias remedy is present, the generic
+            // exact-line/different-kind Next contradicts it (#4693): the
+            // specific fix is the corrected spelling.
+            .with_next_step(format!(
+                "retry with `--path {hit}`, the tracked spelling; run \
+                     `cargo-allow check --kind {} --format json` to list current findings.",
+                kind.kind
+            ));
+    }
+    error
 }
 
 pub(super) fn ensure_addable_outcome(status: MatchStatus) -> CargoAllowResult<()> {
