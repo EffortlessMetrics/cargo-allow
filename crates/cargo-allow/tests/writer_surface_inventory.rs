@@ -110,9 +110,7 @@ fn writer_inventory_packaged_checkout_detection_fails_closed() -> Result<(), Box
     std::fs::create_dir_all(base.join(".git"))?;
     for surface in REQUIRED_SURFACES {
         let path = base.join(surface);
-        std::fs::create_dir_all(
-            path.parent().ok_or("surface path has no parent")?,
-        )?;
+        std::fs::create_dir_all(path.parent().ok_or("surface path has no parent")?)?;
         std::fs::write(&path, "")?;
     }
 
