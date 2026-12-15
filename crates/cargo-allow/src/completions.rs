@@ -4,7 +4,7 @@ use allow_core::{CargoAllowError, CargoAllowErrorKind, CargoAllowResult};
 use clap::{Command, CommandFactory, Parser};
 use clap_complete::Shell;
 
-use crate::cli::CargoAllowCli;
+use crate::cli::{CargoAllowCli, discovery::visible_subcommands};
 use crate::emit_text;
 
 /// Generate a shell completion script for cargo-allow.
@@ -94,12 +94,7 @@ fn visible_command(command: &Command) -> Command {
                 .cloned(),
         )
         .groups(command.get_groups().cloned())
-        .subcommands(
-            command
-                .get_subcommands()
-                .filter(|subcommand| !subcommand.is_hide_set())
-                .map(visible_command),
-        )
+        .subcommands(visible_subcommands(command).map(visible_command))
         .allow_external_subcommands(command.is_allow_external_subcommands_set())
         .disable_help_subcommand(command.is_disable_help_subcommand_set())
         .subcommand_required(command.is_subcommand_required_set())

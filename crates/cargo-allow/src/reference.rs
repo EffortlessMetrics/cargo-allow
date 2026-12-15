@@ -4,14 +4,14 @@ use serde::Serialize;
 use std::path::PathBuf;
 
 use crate::cli::CargoAllowCli;
+use crate::cli::discovery::{CommandGroup, GROUPS, visible_subcommands};
 use crate::emit_text;
 
 /// Generate a deterministic command reference from the installed binary's
 /// Clap command graph and the checked product support matrix.
 ///
-/// The reference deliberately projects only product-level support/channel
-/// facts here. The matrix remains the source of truth; this command does not
-/// duplicate per-command support annotations or release qualification claims.
+/// Command groups describe this binary. Product channels describe availability
+/// and do not imply that every command shipped on the published channel.
 #[derive(Debug, Clone, Parser)]
 pub(crate) struct ReferenceArgs {
     /// Reference format.
@@ -37,6 +37,7 @@ struct CliReference {
     name: String,
     version: &'static str,
     support: SupportReference,
+    command_groups: &'static [CommandGroup],
     about: Option<String>,
     usage: String,
     arguments: Vec<ArgumentReference>,
@@ -113,9 +114,7 @@ fn build_reference() -> CargoAllowResult<CliReference> {
     let about = command.get_about().map(ToString::to_string);
     let usage = command_usage(&command, &name);
     let arguments = collect_arguments(&command);
-    let commands = command
-        .get_subcommands()
-        .filter(|subcommand| !subcommand.is_hide_set())
+    let commands = visible_subcommands(&command)
         .map(|subcommand| collect_command(subcommand, &name))
         .collect();
 
@@ -124,6 +123,7 @@ fn build_reference() -> CargoAllowResult<CliReference> {
         name,
         version: env!("CARGO_PKG_VERSION"),
         support: parse_packaged_support_reference(PACKAGE_MANIFEST)?,
+        command_groups: GROUPS,
         about,
         usage,
         arguments,
@@ -248,9 +248,7 @@ fn collect_command(command: &Command, parent_path: &str) -> CommandReference {
     let about = command.get_about().map(ToString::to_string);
     let usage = command_usage(command, &path);
     let arguments = collect_arguments(command);
-    let commands = command
-        .get_subcommands()
-        .filter(|subcommand| !subcommand.is_hide_set())
+    let commands = visible_subcommands(command)
         .map(|subcommand| collect_command(subcommand, &path))
         .collect();
 
@@ -337,6 +335,15 @@ fn render_manpage(reference: &CliReference) -> String {
         "{}\n",
         roff_text(reference.about.as_deref().unwrap_or(""))
     ));
+    out.push_str(".SH COMMAND GROUPS\n");
+    for group in reference.command_groups {
+        out.push_str(&format!(
+            ".TP\n.B {} ({})\n{}\n",
+            roff_text(group.purpose),
+            group.maturity.label(),
+            roff_text(&group.commands.join(", "))
+        ));
+    }
     render_man_support(&mut out, &reference.support);
     render_man_arguments(&mut out, &reference.arguments);
     out.push_str(".SH COMMANDS\n");
@@ -448,7 +455,23 @@ fn render_markdown(reference: &CliReference) -> String {
         markdown_text(&reference.support.published_version),
         markdown_text(&reference.support.candidate_version)
     ));
-    out.push_str("## Support channels\n\n");
+    out.push_str("## Commands in this binary\n\n");
+    out.push_str("| Purpose | Commands | Maturity |\n| --- | --- | --- |\n");
+    for group in reference.command_groups {
+        let names = group
+            .commands
+            .iter()
+            .map(|name| format!("[`{name}`](#cargo-allow-{name})"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        out.push_str(&format!(
+            "| {} | {} | {} |\n",
+            markdown_cell(group.purpose),
+            names,
+            group.maturity.label(),
+        ));
+    }
+    out.push_str("\n## Support channels\n\n");
     out.push_str("| Channel | Available | Command | Evidence |\n| --- | ---: | --- | --- |\n");
     for channel in &reference.support.channels {
         out.push_str(&format!(

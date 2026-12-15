@@ -7,9 +7,23 @@ This guide is the **repeatable rollout recipe** for adopting cargo-allow from
 an empty or existing repository. It records the exact bootstrap, CI, and
 no-new-debt enforcement path — the same path cargo-allow dogfoods on itself.
 
+## Inspect before writing
+
+From the target repository, use `cargo-allow doctor` and `cargo-allow audit`
+to inspect setup and findings. If you have the **source candidate**, the
+experimental `cargo-allow adopt` command offers one read-only recommendation.
+It never runs the step it suggests.
+
+If the repository has no policy, preview an empty ledger with
+`cargo-allow init --dry-run` or preview existing debt with `cargo-allow propose`.
+Plain `init` writes the empty ledger. Only use `propose --write` after reviewing
+the proposed entries. Choose [one bootstrap path](../getting-started.md#4-choose-one-bootstrap-path)
+before enabling `cargo-allow check --mode no-new`. You can skip the hook
+instructions and [go straight to the first check](#step-1-bootstrap-a-policy-first-hour).
+
 ## Prerequisites
 
-- Rust toolchain (MSRV 1.95+)
+- Rust 1.85+ for published `0.1.11` or Rust 1.95+ for the source candidate
 - C toolchain (GCC/Clang on Unix-like systems or MSVC on Windows) to compile
   cargo-allow's tree-sitter parser dependency
 - `cargo-allow` installed: `cargo install cargo-allow --version 0.1.11 --locked`
@@ -298,7 +312,10 @@ From your repository root:
 # See what cargo-allow finds (advisory, no policy yet):
 cargo-allow audit --kind panic
 
-# Generate a baseline policy from current findings:
+# Review the proposed baseline before saving it.
+cargo-allow propose --kind panic
+
+# After review, save the baseline if the repository has no policy yet.
 cargo-allow propose --kind panic --write policy/allow.toml
 
 # Verify the generated policy passes its own check:

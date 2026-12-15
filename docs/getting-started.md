@@ -61,9 +61,14 @@ cargo run -p cargo-allow -- doctor
 
 ### 2a. Get one current adoption recommendation (source candidate)
 
-The source-candidate binary can project the bounded adoption plan before the
-first policy decision. It is read-only and does not execute the recommended
-command:
+With the source-candidate binary, run `cargo-allow adopt` in the target
+repository for one read-only recommendation. This experimental command
+does not execute the suggested step. Use `cargo-allow --help` to find the
+commands that preview or write policy and `cargo-allow reference` to see
+the full command groups and options.
+
+From the cargo-allow checkout, the following examples inspect the checkout
+itself. Add `--root /path/to/your/repo` to select a different target.
 
 ```bash
 cargo run -p cargo-allow -- adopt
@@ -123,7 +128,8 @@ cargo run -p cargo-allow -- capabilities --class not-included
 cargo run -p cargo-allow -- capabilities --root . --config policy/allow.toml --format json
 ```
 
-The first three run anywhere. The fourth reads the policy ledger at
+Run these Cargo commands from the cargo-allow source checkout. The first
+three examples need no policy ledger. The fourth reads the ledger at
 `policy/allow.toml`, which §4's `init` creates — before that step it fails
 with `error[E0003_INVALID_POLICY]` (exit 1); the remedy is to continue with
 §4 and rerun it after adoption, not to repair a policy entry.
@@ -243,6 +249,9 @@ Choose ONE bootstrap path:
 ```
 
 ### `init` — small / strict repository
+
+Preview the starter policy with `cargo-allow init --dry-run`. When you are
+ready to create the ledger, run
 
 ```bash
 cargo-allow init --root .

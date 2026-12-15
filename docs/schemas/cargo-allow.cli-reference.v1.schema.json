@@ -1,0 +1,110 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://cargo-allow.dev/schemas/cargo-allow.cli-reference.v1.schema.json",
+  "title": "cargo-allow CLI reference v1",
+  "description": "Visible command grammar for one binary. Its command maturity and product-level channel availability are distinct.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "name", "version", "support", "about", "usage", "arguments", "commands"],
+  "properties": {
+    "schema": { "const": "cargo-allow.cli-reference.v1" },
+    "name": { "const": "cargo-allow" },
+    "version": { "$ref": "#/$defs/text" },
+    "support": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source", "schema", "published_version", "candidate_version", "channels"],
+      "properties": {
+        "source": { "$ref": "#/$defs/text" },
+        "schema": { "const": "cargo-allow.support-matrix.v1" },
+        "published_version": { "$ref": "#/$defs/text" },
+        "candidate_version": { "$ref": "#/$defs/text" },
+        "channels": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "available", "command", "evidence"],
+            "properties": {
+              "name": { "$ref": "#/$defs/text" },
+              "available": { "type": "boolean" },
+              "command": { "type": ["string", "null"] },
+              "evidence": { "$ref": "#/$defs/text" }
+            }
+          }
+        }
+      }
+    },
+    "command_groups": {
+      "description": "Ordered guide to this binary's top-level product commands. Older v1 binaries omit the guide. Clap's generated help command has no product tier.",
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["purpose", "commands", "maturity"],
+        "properties": {
+          "purpose": { "$ref": "#/$defs/text" },
+          "commands": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "$ref": "#/$defs/text" } },
+          "maturity": { "enum": ["Stabilizing", "Experimental"] }
+        }
+      }
+    },
+    "about": { "type": ["string", "null"] },
+    "usage": { "$ref": "#/$defs/text" },
+    "arguments": { "$ref": "#/$defs/arguments" },
+    "commands": { "$ref": "#/$defs/commands", "minItems": 1 }
+  },
+  "$defs": {
+    "text": { "type": "string", "minLength": 1 },
+    "strings": { "type": "array", "items": { "type": "string" } },
+    "commands": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "path", "aliases", "about", "usage", "arguments", "commands"],
+        "properties": {
+          "name": { "$ref": "#/$defs/text" },
+          "path": { "$ref": "#/$defs/text" },
+          "aliases": { "$ref": "#/$defs/strings" },
+          "about": { "type": ["string", "null"] },
+          "usage": { "$ref": "#/$defs/text" },
+          "arguments": { "$ref": "#/$defs/arguments" },
+          "commands": { "$ref": "#/$defs/commands" }
+        }
+      }
+    },
+    "arguments": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "short", "long", "help", "required", "value_names", "default_values", "possible_values"],
+        "properties": {
+          "id": { "$ref": "#/$defs/text" },
+          "short": { "type": ["string", "null"] },
+          "long": { "type": ["string", "null"] },
+          "help": { "type": ["string", "null"] },
+          "required": { "type": "boolean" },
+          "value_names": { "$ref": "#/$defs/strings" },
+          "default_values": { "$ref": "#/$defs/strings" },
+          "possible_values": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["name", "aliases", "help"],
+              "properties": {
+                "name": { "$ref": "#/$defs/text" },
+                "aliases": { "$ref": "#/$defs/strings" },
+                "help": { "type": ["string", "null"] }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

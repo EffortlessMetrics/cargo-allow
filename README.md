@@ -28,56 +28,46 @@ Current reports may claim only that no new unreceipted findings were found in
 scanned source-tree inventory. The GitHub release badge tracks the latest tag;
 it does not prove release readiness for unreleased commits. -->
 
-No invisible source exceptions.
-
 `cargo-allow` is a source-tree exception ledger and policy scanner for Rust repositories. It scans
 repository files without executing project code, then checks syntax-visible
 exceptions against `policy/allow.toml`.
 
-It helps teams answer:
-
-- What source exceptions exist?
-- Why are they allowed?
-- Who owns them?
-- What evidence supports them?
-- When do they expire or need review?
-- Did this PR add, remove, broaden, weaken, or improve anything?
-- What should a human or agent fix next?
+Use it to find exceptions such as a new `.unwrap()`, see who accepted an
+existing exception and why, and keep new unreviewed ones out of CI.
 
 ## The First Useful Run
 
-The first useful run should feel small:
+**Published `0.1.11`** (`cargo install cargo-allow --version 0.1.11 --locked`).
+Start in the repository you want to inspect. Neither command changes policy.
 
-```text
-one repo
--> one visible exception surface
--> one no-new policy
--> one CI receipt
--> one worklist item to close
+```bash
+cargo-allow doctor
+cargo-allow audit
 ```
 
-That is the adoption spine: make retained exceptions visible, keep new debt out,
-record CI evidence, and give humans or agents a bounded repair queue.
+**Source candidate**. Run `cargo-allow adopt` with the candidate binary for a
+read-only recommendation. This experimental command suggests one next step
+and describes what it would write. From the cargo-allow checkout, use
 
-Before the first command, pick a product channel: **Published** `0.1.11`
-(`cargo install cargo-allow --version 0.1.11 --locked`) versus **source
-candidate** (`cargo run -p cargo-allow -- …` on this checkout). The branched
-first-hour journey, install prerequisites, clean-vs-brownfield forks, and
-fixture-backed expected outputs live in
-[Getting started](docs/getting-started.md). The offline published command
-registry is
-[`published-command-registry.toml`](docs/dogfood/fixtures/getting-started/published-command-registry.toml).
+```bash
+cargo run -p cargo-allow -- adopt --root /path/to/your/repo
+```
+
+**Before writing policy**, review the findings. Preview an empty ledger with
+`cargo-allow init --dry-run` or preview existing debt with `cargo-allow propose`.
+Choose [one bootstrap path](docs/getting-started.md#4-choose-one-bootstrap-path).
+Once a policy is in place, run `cargo-allow check --mode no-new` and use
+`cargo-allow worklist` to investigate failures.
+
+The [getting started guide](docs/getting-started.md) explains the channels,
+prerequisites and expected output. See the
+[published command registry](docs/dogfood/fixtures/getting-started/published-command-registry.toml)
+for the exact `0.1.11` command set. The candidate's `cargo-allow --help` groups
+commands by task and `cargo-allow reference` lists their options and maturity.
 
 If a local or CI run fails closed, use the
 [troubleshooting guide](docs/how-to/troubleshoot-cargo-allow.md) for the
 symptom, meaning, and safest next command before changing policy.
-
-For the current source candidate, start an unfamiliar repository with the
-read-only guided plan before choosing `init` or `propose`:
-
-```bash
-cargo run -p cargo-allow -- adopt
-```
 
 ## The Problem
 

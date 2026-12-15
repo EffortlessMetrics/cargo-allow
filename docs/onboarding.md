@@ -6,10 +6,10 @@ Default cargo-allow is the source-exception ledger: it scans repository files,
 checks syntax-visible findings against `policy/allow.toml`, and emits reports,
 receipts, diffs, explanations, and worklists.
 
-Opt-in profiles use the same source-tree/no-execution model for other governed
-repo structures. The first profile is `spec-system`, which validates the static
-source-of-truth graph for proposals, specs, ADRs, plans, requirements, support
-tiers, policy ledgers, proof-command fields, release records, and closeouts.
+On published `0.1.11`, start with `cargo-allow doctor` and `cargo-allow audit`.
+With the **source candidate**, `cargo-allow adopt` gives you one read-only
+recommendation. Use `cargo-allow --help` for the task groups and
+`cargo-allow reference` for command details and experimental features.
 
 ## Choose Your Path
 
@@ -26,38 +26,36 @@ tiers, policy ledgers, proof-command fields, release records, and closeouts.
 
 ## Audit Source Exceptions
 
-On the current source-candidate channel, get one read-only recommendation
-before choosing a bootstrap path:
+To run the source candidate from the cargo-allow checkout against another
+repository, replace the path below.
 
 ```bash
-cargo run -p cargo-allow -- adopt
+cargo run -p cargo-allow -- adopt --root /path/to/your/repo
 ```
+
+With the installed binary, run these commands from the target repository.
 
 ```bash
 cargo-allow doctor
 cargo-allow audit
-cargo-allow check --mode no-new
 ```
 
-Success looks like:
-
-- `doctor` reports setup state clearly.
-- `audit` emits source-tree inventory.
-- `check --mode no-new` reports no new unreceipted findings or gives a clear
-  repair queue.
-
-Inspect:
-
-- `target/cargo-allow/check.md`
-- `target/cargo-allow/check.receipt.json`
+`doctor` reports setup and `audit` inventories findings. Both work before
+you have a policy. If the repository already has a policy, run
+`cargo-allow check --mode no-new`. Use `cargo-allow worklist` to see what
+needs review. To save the report and receipt, follow the
+[CI guide](how-to/run-in-ci.md).
 
 Do not claim this proves the project is safe, buildable, type-checked, or free
 of exceptions outside the scanned source-tree/source-syntax surface.
 
 ## Adopt No-New Governance
 
-For an existing repository, create a reviewed baseline and then prevent new
-unreceipted findings:
+With no ledger yet, choose [one bootstrap path](getting-started.md#4-choose-one-bootstrap-path).
+Preview an empty ledger with `cargo-allow init --dry-run`. Plain `init` writes
+that ledger and leaves existing findings for review. To start with a baseline
+instead, preview it with `cargo-allow propose`. Review the proposed debt before
+saving it and running the gate.
 
 ```bash
 cargo-allow propose --write policy/allow.toml
@@ -105,6 +103,10 @@ Next:
 - [Source exception ledger](source-exception-ledger.md)
 
 ## Try Spec-System
+
+This optional profile checks the static links between proposals, specs,
+decisions, plans and other governance records. You can operate the source
+exception ledger without it.
 
 Preview before writing files:
 

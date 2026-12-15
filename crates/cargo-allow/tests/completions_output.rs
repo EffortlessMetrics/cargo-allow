@@ -64,3 +64,151 @@ fn unknown_shell_fails_with_a_nonzero_status() {
     assert!(!result.status.success(), "unknown shell should be rejected");
     assert!(result.stdout.is_empty(), "no partial script on rejection");
 }
+
+fn generated(args: &[&str]) -> Result<String, Box<dyn std::error::Error>> {
+    let result = run(args);
+    if !result.status.success() || !result.stderr.is_empty() {
+        return Err(format!("unexpected output for {args:?}: {result:?}").into());
+    }
+    Ok(String::from_utf8(result.stdout)?)
+}
+
+#[test]
+fn packaged_help_preserves_the_first_step_and_write_boundary()
+-> Result<(), Box<dyn std::error::Error>> {
+    let help = generated(&["--help"])?;
+    if generated(&["allow", "--help"])? != help || generated(&["help"])? != help {
+        return Err("Cargo-prefixed and standalone help disagree".into());
+    }
+    let check_help = generated(&["check", "--help"])?;
+    for args in [
+        ["allow", "help", "check"].as_slice(),
+        &["allow", "--color", "never", "check", "--help"],
+        &[
+            "allow",
+            "--command-summary-output",
+            "allow",
+            "check",
+            "--help",
+        ],
+    ] {
+        if generated(args)? != check_help {
+            return Err(format!("Cargo compatibility invocation differs: {args:?}").into());
+        }
+    }
+    for (source, text) in [
+        ("--help", help.as_str()),
+        ("README", include_str!("../../../README.md")),
+        ("package README", include_str!("../README.md")),
+        ("onboarding", include_str!("../../../docs/onboarding.md")),
+        (
+            "getting started",
+            include_str!("../../../docs/getting-started.md"),
+        ),
+    ] {
+        for required in [
+            "cargo-allow adopt",
+            "read-only",
+            "init --dry-run",
+            "check --mode no-new",
+        ] {
+            if !text.contains(required) {
+                return Err(format!("missing `{required}` in {source}").into());
+            }
+        }
+    }
+    for args in [["-h"].as_slice(), &["--help"], &["allow", "--help"], &[]] {
+        let text = generated(args)?;
+        if text.contains("extraction-parity") || text.contains("release-identity") {
+            return Err(format!("development command in {args:?}").into());
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn command_reference_and_shell_completions_share_the_public_surface()
+-> Result<(), Box<dyn std::error::Error>> {
+    let json = generated(&["reference", "--format", "json"])?;
+    let mut reference: serde_json::Value = serde_json::from_str(&json)?;
+    let schema = serde_json::from_str(include_str!(
+        "../../../docs/schemas/cargo-allow.cli-reference.v1.schema.json"
+    ))?;
+    let validator = jsonschema::validator_for(&schema)?;
+    validator
+        .validate(&reference)
+        .map_err(|err| err.to_string())?;
+    let groups = reference
+        .get("command_groups")
+        .and_then(|value| value.as_array())
+        .ok_or("this binary must emit command_groups")?;
+    let markdown = generated(&["reference"])?;
+    let man = generated(&["reference", "--format", "man"])?;
+    let scripts = SHELLS
+        .into_iter()
+        .map(|shell| generated(&["completions", shell]).map(|script| (shell, script)))
+        .collect::<Result<Vec<_>, _>>()?;
+    for text in [json.as_str(), markdown.as_str(), man.as_str()]
+        .into_iter()
+        .chain(scripts.iter().map(|(_, script)| script.as_str()))
+    {
+        let normalized = text.replace("\\-", "-");
+        if normalized.contains("extraction-parity") || normalized.contains("release-identity") {
+            return Err("developer command in generated output".into());
+        }
+    }
+    for group in groups {
+        let purpose = group
+            .get("purpose")
+            .and_then(|v| v.as_str())
+            .ok_or("purpose")?;
+        let tier = group
+            .get("maturity")
+            .and_then(|v| v.as_str())
+            .ok_or("maturity")?;
+        let row = markdown
+            .lines()
+            .find(|line| line.starts_with(&format!("| {purpose} |")))
+            .ok_or_else(|| format!("missing {purpose} in Markdown"))?;
+        if !row.ends_with(&format!("| {tier} |"))
+            || !man
+                .replace("\\-", "-")
+                .contains(&format!(".B {purpose} ({tier})"))
+        {
+            return Err(format!("wrong maturity for {purpose}").into());
+        }
+        for command in group
+            .get("commands")
+            .and_then(|v| v.as_array())
+            .ok_or("commands")?
+        {
+            let name = command.as_str().ok_or("command name")?;
+            if !row.contains(&format!("[`{name}`](#cargo-allow-{name})"))
+                || !markdown.contains(&format!("## `cargo-allow {name}`"))
+                || !man.contains(&format!(".B cargo\\-allow {name}\n"))
+            {
+                return Err(format!("broken command reference for {name}").into());
+            }
+            for (shell, script) in &scripts {
+                let marker = match *shell {
+                    "bash" => format!("cargo__allow,{name})"),
+                    "zsh" => format!("'{name}:"),
+                    "fish" => format!("-a \"{name}\""),
+                    "powershell" => format!("::new('{name}',"),
+                    "elvish" => format!("cand {name} '"),
+                    _ => return Err(format!("missing completion check for {shell}").into()),
+                };
+                if !script.contains(&marker) {
+                    return Err(format!("{shell} does not complete {name}").into());
+                }
+            }
+        }
+    }
+    *reference
+        .pointer_mut("/command_groups/0/maturity")
+        .ok_or("missing first group")? = serde_json::Value::from("Stable");
+    if validator.is_valid(&reference) {
+        return Err("schema admitted an unsupported promotion".into());
+    }
+    Ok(())
+}
