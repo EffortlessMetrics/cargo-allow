@@ -391,6 +391,14 @@ pub(crate) fn cmd_diff(args: &DiffArgs) -> CargoAllowResult<()> {
         &head_cfg_for_diff,
         style,
     );
+    // A failure replays diff with its own selection. The successful
+    // follow-up is check, which can inherit CARGO_ALLOW_CONFIG. Pin the
+    // resolved ledger so a different shell cannot silently change the gate.
+    let follow_up_policy = if failed {
+        args.config.as_deref()
+    } else {
+        Some(policy_path.as_path())
+    };
     let summary = diff_summary(
         &root,
         &base,
@@ -398,6 +406,13 @@ pub(crate) fn cmd_diff(args: &DiffArgs) -> CargoAllowResult<()> {
         result_class,
         current_failures,
         failed,
+        crate::core_command_summary::DiffSelection {
+            config: follow_up_policy,
+            kind: args.kind.as_deref(),
+            include_untracked: args.include_untracked,
+            revisions_dir: args.require_change_note.then_some(&args.revisions_dir),
+            missing_change_notes: missing_change_notes.len(),
+        },
     )?;
     crate::core_command_router::write_summary_artifact(&root, &summary)?;
     if args.format == OutputFormat::Human {
@@ -605,6 +620,7 @@ fn diff_summary(
     result_class: allow_diff::DiffResultClass,
     current_failures: usize,
     failed: bool,
+    selection: crate::core_command_summary::DiffSelection<'_>,
 ) -> CargoAllowResult<crate::core_command_summary::CoreCommandSummaryV1> {
     use effortless_repo_protocol::{CompletenessV1, CurrentnessV1, ResultClassV1};
     let (result_class_v1, completeness, currentness) = match result_class {
@@ -640,7 +656,8 @@ fn diff_summary(
         crate::core_command_summary::DiffSummaryFactsV1 {
             repository_identity: "local-repository:current".to_string(),
             portable_identity: format!("diff:{base}:{}", head.unwrap_or("current-worktree")),
-            root_path: normalize_path(root),
+            root_path: root,
+            selection,
             base: base.to_string(),
             head: head.map(str::to_string),
             result_class: result_class_v1,
@@ -1316,6 +1333,7 @@ mod summary_tests {
                 result_class,
                 1,
                 true,
+                Default::default(),
             )
             .map_err(|error| error.to_string())?;
             if summary.result_class != expected {
@@ -1335,6 +1353,7 @@ mod summary_tests {
             DiffResultClass::Complete,
             0,
             false,
+            Default::default(),
         )
         .map_err(|error| error.to_string())?;
         if clean.result_class != ResultClassV1::Completed

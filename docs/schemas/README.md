@@ -659,6 +659,12 @@ report, the field is absent. Always inspect the overall result too, since
 other checks can still fail. Strict v1 consumers should update their pinned
 report schema before enabling this option.
 
+For a complete comparison with outstanding notes, the command summary
+uses reason code `diff.missing_change_notes`. Its read-only follow-up
+keeps `--require-change-note` and any custom `--revisions-dir`. Use the
+detailed JSON report for the individual transitions. The receipt and
+`--emit json` artifact do not contain the detailed `diff` object.
+
 Diff reports may include optional `diff.summary.broken_evidence_links`,
 `diff.summary.missing_evidence`, and `diff.summary.weak_evidence_references`
 when the compared head policy has evidence-health signals. These duplicate the

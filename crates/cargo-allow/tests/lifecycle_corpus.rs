@@ -202,6 +202,144 @@ fn added_entry_names_the_only_blocker_in_json() -> Result<(), Box<dyn std::error
 }
 
 #[test]
+fn passing_diff_names_the_policy_for_the_follow_up_check() -> Result<(), Box<dyn std::error::Error>>
+{
+    let root = create_policy_change_fixture("diff-policy", "src/lib.rs");
+    let sidecar = root.join("target/diff-summary.json");
+    let diff = cargo_allow_command()
+        .current_dir(&root)
+        .args([
+            "diff",
+            "--base",
+            "HEAD",
+            "--head",
+            "HEAD",
+            "--kind",
+            "panic",
+            "--command-summary-output",
+        ])
+        .arg(&sidecar)
+        .output()?;
+    assert_status("compare identical revisions", &diff, true);
+    let summary: Value = serde_json::from_slice(&fs::read(sidecar)?)?;
+    let argv: Vec<String> = serde_json::from_value(
+        summary
+            .pointer("/next_proof/args")
+            .ok_or("expected the worktree proof")?
+            .clone(),
+    )?;
+    let check = cargo_allow_command()
+        .current_dir(&root)
+        .env("CARGO_ALLOW_CONFIG", "policy/nonexistent.toml")
+        .args(&argv)
+        .output()?;
+    assert_status(
+        "check the same ledger despite the environment override",
+        &check,
+        true,
+    );
+    remove_temp_root(root);
+    Ok(())
+}
+
+#[test]
+fn replaying_a_missing_note_keeps_the_same_gate_and_inputs()
+-> Result<(), Box<dyn std::error::Error>> {
+    let root = create_policy_change_fixture("note-replay", "src/lib.rs");
+    let elsewhere = temp_root("note-replay-caller");
+    fs::create_dir_all(&elsewhere)?;
+    let policy = root.join("-selected policy.toml");
+    let head = policy_with_scope("src/lib.rs");
+    let (base, _) = head
+        .split_once("[[allow]]")
+        .ok_or("missing fixture entry")?;
+    fs::write(&policy, base)?;
+    git(&root, &["add", "."]);
+    git(
+        &root,
+        &["commit", "--no-gpg-sign", "-m", "empty selected policy"],
+    );
+    fs::write(&policy, head)?;
+    git(
+        &root,
+        &["commit", "--no-gpg-sign", "-am", "selected addition"],
+    );
+    // The worktree run selects untracked inputs, including the previous
+    // summary. Give it its own destination.
+    for (committed, sidecar) in [
+        (true, "target/committed-summary.json"),
+        (false, "target/worktree-summary.json"),
+    ] {
+        let mut command = cargo_allow_command();
+        command.current_dir(&root).args([
+            "diff",
+            "--base",
+            "HEAD^",
+            "--config=-selected policy.toml",
+            "--kind",
+            "panic",
+            "--require-change-note",
+            "--revisions-dir=-review notes",
+            "--command-summary-output",
+            sidecar,
+        ]);
+        if committed {
+            command.args(["--head", "HEAD"]);
+        } else {
+            command.args([
+                "--include-untracked",
+                "--write-change-note-template",
+                "target/draft.toml",
+            ]);
+        }
+        let first = command.output()?;
+        assert_status("missing note", &first, false);
+        let summary: Value = serde_json::from_slice(&fs::read(root.join(sidecar))?)?;
+        let argv: Vec<String> = serde_json::from_value(
+            summary
+                .pointer("/primary_action/args")
+                .ok_or("no follow-up command")?
+                .clone(),
+        )?;
+        let replay = cargo_allow_command()
+            .current_dir(&elsewhere)
+            .args(&argv)
+            .output()?;
+        if replay.status.code() != Some(1) || !replay.stderr.is_empty() {
+            return Err(format!(
+                "expected the same missing-note failure from {argv:?}, got {:?}: {}",
+                replay.status.code(),
+                String::from_utf8_lossy(&replay.stderr)
+            )
+            .into());
+        }
+        let report: Value = serde_json::from_slice(&replay.stdout)?;
+        if report.pointer("/diff/missing_change_notes/0/allow_id")
+            != Some(&json!("allow-transition"))
+            || summary.pointer("/reason/code") != Some(&json!("diff.missing_change_notes"))
+            || !String::from_utf8(first.stdout)?
+                .contains("1 policy change needs a matching revision note")
+            || !argv
+                .iter()
+                .any(|arg| arg == "--revisions-dir=-review notes")
+            || !argv.iter().any(|arg| arg == "--kind")
+            || argv.iter().any(|arg| arg == "--include-untracked") == committed
+            || argv.iter().any(|arg| {
+                matches!(
+                    arg.as_str(),
+                    "--write-change-note-template" | "--command-summary-output"
+                )
+            })
+        {
+            return Err(format!("unexpected note follow-up or reason: {summary}").into());
+        }
+    }
+    remove_temp_root(elsewhere);
+    remove_temp_root(root);
+    Ok(())
+}
+
+#[test]
 fn policy_change_notes_pin_exact_transition_and_inverse_is_improvement() {
     let weakening_root = create_policy_change_fixture("policy-weakening", "src/lib.rs");
     let weakening_base = policy_with_occurrence_limit(1);

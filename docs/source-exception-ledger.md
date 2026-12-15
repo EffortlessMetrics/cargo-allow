@@ -880,16 +880,30 @@ repository and contain no `..` components. Without `--head`, the same
 option selects a local directory and uncommitted notes count. The list of
 changed Git paths still compares committed revisions.
 
-For a failed comparison, look for `change note required` on stderr in human
-or Markdown mode. For automation, save the JSON report and inspect the
-outstanding transitions without parsing terminal text.
+When a note is missing, the human summary names the number of changes
+that still need one. Human and Markdown modes print the exact transitions
+on stderr. The suggested `Next` command repeats the comparison as JSON
+with the same policy, kind, inventory options and note directory. It omits
+output paths and template writes so you can run it again safely.
+
+After a passing comparison, `Then` runs `check --mode no-new` against the
+working tree. The command names the selected policy path explicitly, even
+when another shell sets `CARGO_ALLOW_CONFIG`. This separate check covers
+all kinds and reads the files currently on disk.
+
+For automation, inspect the outstanding transitions in the detailed JSON
+report. In Bash, keep the diff's failing exit status when piping to `jq`.
 
 ```bash
+set -o pipefail
 cargo-allow diff --base origin/main --head HEAD --require-change-note \
-  --format json --output target/cargo-allow/diff.json
-# The command exits 1 on a missing note and still writes the report.
-jq '.diff.missing_change_notes[]' target/cargo-allow/diff.json
+  --format json | jq '.diff.missing_change_notes'
 ```
+
+An empty list means every required note matched. Other findings can
+still block the gate. Use `--format json --output <path>` to keep the
+detailed report. The receipt and multi-format artifact set only summarize
+the comparison.
 
 To start a local draft, add
 `--write-change-note-template .allow/revisions/my-change.toml` to the
