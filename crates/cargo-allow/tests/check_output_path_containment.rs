@@ -258,7 +258,7 @@ fn rejected_report_cannot_delete_an_existing_external_file()
             writer_checks::equal(
                 &fs::read_to_string(&sentinel)?,
                 &"prior content",
-                format_args!("contents at {:?}", &sentinel),
+                format_args!("contents at {sentinel:?}"),
             )?;
         }
     }
@@ -380,12 +380,12 @@ fn direct_and_nested_commands_protect_the_ledger_before_dispatch()
         writer_checks::equal(
             &fs::read(&explicit)?,
             &before,
-            format_args!("contents at {:?}", &explicit),
+            format_args!("contents at {explicit:?}"),
         )?;
         writer_checks::equal(
             &fs::read(&ledger)?,
             &before,
-            format_args!("contents at {:?}", &ledger),
+            format_args!("contents at {ledger:?}"),
         )?;
         writer_checks::require(
             !root.join("policy/non-rust-allowlist.toml").exists(),
@@ -479,7 +479,7 @@ fn aliases_are_rejected_before_reports_receipts_or_artifacts_are_written()
     writer_checks::equal(
         &fs::read_to_string(&sentinel)?,
         &"prior",
-        format_args!("contents at {:?}", &sentinel),
+        format_args!("contents at {sentinel:?}"),
     )?;
     writer_checks::equal(
         &fs::read_to_string(root.join("alias"))?,
@@ -531,7 +531,7 @@ fn redirected_parents_and_artifact_links_preserve_their_targets()
         writer_checks::equal(
             &fs::read(&ledger)?,
             &before,
-            format_args!("contents at {:?}", &ledger),
+            format_args!("contents at {ledger:?}"),
         )?;
         writer_checks::require(
             root.join("out/check-json.json").is_symlink(),
@@ -775,7 +775,7 @@ fn windows_output_aliases_are_refused_before_writes() -> Result<(), Box<dyn std:
         writer_checks::equal(
             &fs::read(&policy)?,
             &before,
-            format_args!("contents at {:?}", &policy),
+            format_args!("contents at {policy:?}"),
         )?;
         writer_checks::require(
             !root.join("untouched.json").exists(),
@@ -1359,12 +1359,12 @@ fn policy_writes_require_usable_summary_paths_before_creating_backups()
                 writer_checks::equal(
                     &fs::read(&ledger)?,
                     &original,
-                    format_args!("contents at {:?}", &ledger),
+                    format_args!("contents at {ledger:?}"),
                 )?;
                 writer_checks::equal(
                     &fs::read(&candidate)?,
                     &b"prior candidate",
-                    format_args!("contents at {:?}", &candidate),
+                    format_args!("contents at {candidate:?}"),
                 )?;
                 writer_checks::equal(
                     &fs::read(root.join("target/file"))?,
@@ -1404,7 +1404,7 @@ fn policy_writes_require_usable_summary_paths_before_creating_backups()
             writer_checks::equal(
                 &fs::read(&backup)?,
                 &b"prior candidate",
-                format_args!("contents at {:?}", &backup),
+                format_args!("contents at {backup:?}"),
             )?;
             fs::remove_file(&candidate)?;
             fs::rename(backup, &candidate)?;
@@ -1476,7 +1476,7 @@ fn error_cleanup_only_clears_owned_check_reports() -> Result<(), Box<dyn std::er
                 writer_checks::equal(
                     &fs::read_to_string(&output)?,
                     &embedded,
-                    format_args!("contents at {:?}", &output),
+                    format_args!("contents at {output:?}"),
                 )?;
             }
         }
@@ -1494,7 +1494,7 @@ fn error_cleanup_only_clears_owned_check_reports() -> Result<(), Box<dyn std::er
         writer_checks::equal(
             &fs::read_to_string(&output)?,
             &unrelated,
-            format_args!("contents at {:?}", &output),
+            format_args!("contents at {output:?}"),
         )?;
     }
     remove_temp_root(root);

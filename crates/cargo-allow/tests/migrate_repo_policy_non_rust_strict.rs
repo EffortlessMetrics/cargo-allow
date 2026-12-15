@@ -167,12 +167,12 @@ fn migrate_preserves_original_policy_entries_and_refuses_conflicts()
         writer_checks::equal(
             &fs::read(&policy)?,
             &old.as_bytes(),
-            format_args!("contents at {:?}", &policy),
+            format_args!("contents at {policy:?}"),
         )?;
         writer_checks::equal(
             &fs::read_to_string(&input)?,
             &conflict,
-            format_args!("contents at {:?}", &input),
+            format_args!("contents at {input:?}"),
         )?;
         writer_checks::require(
             !root.join("summary.json").exists(),
@@ -205,7 +205,7 @@ fn migrate_preserves_original_policy_entries_and_refuses_conflicts()
     writer_checks::equal(
         &fs::read_to_string(&input)?,
         &incoming,
-        format_args!("contents at {:?}", &input),
+        format_args!("contents at {input:?}"),
     )?;
     writer_checks::require(
         !policy.with_extension("toml.bak").exists(),
@@ -262,17 +262,17 @@ fn migrate_refuses_input_and_backup_collisions_before_mutation()
         writer_checks::equal(
             &fs::read_to_string(&source)?,
             &"policy = \"cargo-allow\"\n",
-            format_args!("contents at {:?}", &source),
+            format_args!("contents at {source:?}"),
         )?;
         writer_checks::equal(
             &fs::read_to_string(&legacy)?,
             &non_rust_policy_with_language(),
-            format_args!("contents at {:?}", &legacy),
+            format_args!("contents at {legacy:?}"),
         )?;
         writer_checks::equal(
             &fs::read(&output)?,
             &b"old candidate",
-            format_args!("contents at {:?}", &output),
+            format_args!("contents at {output:?}"),
         )?;
         writer_checks::require(!backup.exists(), "refused migration created a backup")?;
     }
@@ -294,7 +294,7 @@ fn migrate_refuses_input_and_backup_collisions_before_mutation()
     writer_checks::equal(
         &fs::read(&backup)?,
         &b"old candidate",
-        format_args!("contents at {:?}", &backup),
+        format_args!("contents at {backup:?}"),
     )?;
     let first = fs::read(&output)?;
     let blocked = force()?;
@@ -305,12 +305,12 @@ fn migrate_refuses_input_and_backup_collisions_before_mutation()
     writer_checks::equal(
         &fs::read(&backup)?,
         &b"old candidate",
-        format_args!("contents at {:?}", &backup),
+        format_args!("contents at {backup:?}"),
     )?;
     writer_checks::equal(
         &fs::read(&output)?,
         &first,
-        format_args!("contents at {:?}", &output),
+        format_args!("contents at {output:?}"),
     )?;
     Ok(())
 }

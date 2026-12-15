@@ -603,7 +603,7 @@ fn compat_reports_preserve_files_selected_outside_the_git_inventory() -> TestRes
         writer_checks::equal(
             &fs::read_to_string(&path)?,
             &contents,
-            format_args!("contents at {:?}", &path),
+            format_args!("contents at {path:?}"),
         )?;
         let control = root
             .cli("check")
@@ -642,7 +642,7 @@ fn compat_reports_preserve_files_selected_outside_the_git_inventory() -> TestRes
                 writer_checks::equal(
                     &fs::read_to_string(&path)?,
                     &contents,
-                    format_args!("contents at {:?}", &path),
+                    format_args!("contents at {path:?}"),
                 )?;
             }
         }
@@ -660,7 +660,7 @@ fn compat_reports_preserve_files_selected_outside_the_git_inventory() -> TestRes
         writer_checks::equal(
             &fs::read_to_string(&path)?,
             &contents,
-            format_args!("contents at {:?}", &path),
+            format_args!("contents at {path:?}"),
         )?;
     }
     Ok(())
