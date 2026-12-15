@@ -38,6 +38,25 @@ pub fn render_human_with_context(
     failed: bool,
     context: ReportContext<'_>,
 ) -> String {
+    render_human_with_guidance(
+        command,
+        findings,
+        outcomes,
+        failed,
+        context,
+        crate::ReportGuidance::default(),
+    )
+}
+
+/// Render human output using the observed gate failures and selected next step.
+pub fn render_human_with_guidance(
+    command: &str,
+    findings: &[Finding],
+    outcomes: &[MatchOutcome],
+    failed: bool,
+    context: ReportContext<'_>,
+    guidance: crate::ReportGuidance<'_>,
+) -> String {
     let summary = Summary::from_outcomes(outcomes);
     let mut out = String::new();
     out.push_str(&format!("cargo-allow {command}\n\n"));
@@ -109,13 +128,25 @@ pub fn render_human_with_context(
     }
     if command == "audit" {
         render_source_inventory_human(findings, outcomes, &mut out);
-        render_audit_summary_human(&summary, outcomes, context, &mut out);
+        render_audit_summary_human(
+            &summary,
+            outcomes,
+            context,
+            guidance.next_step.is_none(),
+            &mut out,
+        );
     }
     render_non_rust_human(findings, outcomes, context.style, &mut out);
-    if command != "audit" {
+    if command != "audit" && guidance.next_step.is_none() {
         let signals = ReviewSignals::from_summary(&summary, context);
-        append_remediation_roadmap_human(&summary, signals, &mut out);
-        append_evidence_repair_queues_human(&summary, signals, &mut out);
+        if context.inventory.is_staged() {
+            if failed || signals.review_items > 0 {
+                out.push_str(&format!("\n{}\n", crate::contracts::STAGED_REVIEW));
+            }
+        } else {
+            append_remediation_roadmap_human(&summary, signals, &mut out);
+            append_evidence_repair_queues_human(&summary, signals, &mut out);
+        }
     }
     out.push('\n');
     // `--quiet` drops advisory outcomes but never the blocking ones: those are
@@ -129,11 +160,9 @@ pub fn render_human_with_context(
     // nothing is dropped (#3021).
     let non_matched = outcomes
         .iter()
-        .filter(|o| o.status != MatchStatus::Matched)
-        .filter(|o| command != "audit" || !AUDIT_REVIEW_QUEUE_STATUSES.contains(&o.status))
-        .filter(|o| !quiet || blocks_check(o.status))
-        .collect::<Vec<_>>();
-    let non_matched_lines = deduped_outcome_lines(non_matched.iter().copied());
+        .enumerate()
+        .filter(|(_, o)| command != "audit" || !AUDIT_REVIEW_QUEUE_STATUSES.contains(&o.status));
+    let non_matched_lines = outcome_lines(non_matched, command, failed, quiet, &context, guidance);
     for (status, message, count) in non_matched_lines
         .iter()
         .take(HUMAN_NON_MATCHED_OUTCOME_LIMIT)
@@ -155,7 +184,7 @@ pub fn render_human_with_context(
         out.push('\n');
     }
     if failed {
-        let label = match check_failure_reason(&summary, &context) {
+        let label = match check_failure_reason(&summary, &context, guidance.outcome_failures) {
             Some(reason) => format!("failed ({reason})"),
             None => "failed".to_string(),
         };
@@ -182,13 +211,8 @@ fn style_status(style: crate::style::Style, status: MatchStatus, text: &str) -> 
     style.status(status.as_str(), text)
 }
 
-/// Statuses that can fail a check, as opposed to advisory ones like
-/// `location_drift`, `stale`, and `review_due`.
-///
-/// Single source of truth for two callers that must agree: the failure reason
-/// appended to `Result: failed (...)`, and the `--quiet` outcome filter. If
-/// they drifted, `--quiet` could suppress the one line explaining a non-zero
-/// exit.
+/// Standalone reports have no mode or lane decision. Use the legacy
+/// display classes only when the command has not supplied the failing rows.
 const BLOCKING_STATUSES: [MatchStatus; 7] = [
     MatchStatus::New,
     MatchStatus::Expired,
@@ -216,18 +240,28 @@ pub(crate) fn blocks_check_str(status: &str) -> bool {
         .is_some_and(|candidate| blocks_check(*candidate))
 }
 
-/// Build a human-readable reason for why a check failed, based on blocking
-/// status counts from the summary plus the `--deny` classes whose positive
-/// counts escalated the run (#4631), the invalid-federation-registry
-/// fallback that fails the gate with no blocking outcome to name (#4655),
-/// and the partial-coverage explanation the command layer composed from the
-/// same inventory facts the enforcing gate read (#4677).
-/// Returns None if neither is present (the failure may come from evidence
-/// links, federation divergence, or other out-of-band conditions).
-fn check_failure_reason(summary: &Summary, context: &ReportContext<'_>) -> Option<String> {
-    let mut parts: Vec<String> = Vec::new();
-    for status in BLOCKING_STATUSES {
-        let count = summary.count(status);
+/// Use the gate's effective status for each failed row. Denials,
+/// incomplete coverage and registry failures have their own triggers.
+fn check_failure_reason(
+    summary: &Summary,
+    context: &ReportContext<'_>,
+    failures: Option<&std::collections::BTreeMap<usize, MatchStatus>>,
+) -> Option<String> {
+    let mut parts = Vec::new();
+    let mut blocking = Summary::default();
+    if let Some(rows) = failures {
+        for status in rows.values() {
+            *blocking.by_status.entry(*status).or_default() += 1;
+        }
+    }
+    for status in STATUS_COUNT_ORDER {
+        let count = if failures.is_some() {
+            blocking.count(status)
+        } else if blocks_check(status) {
+            summary.count(status)
+        } else {
+            0
+        };
         if count > 0 {
             parts.push(format!("{count} {}", status.as_str().replace('_', " ")));
         }
@@ -260,6 +294,7 @@ fn render_audit_summary_human(
     summary: &Summary,
     outcomes: &[MatchOutcome],
     context: ReportContext<'_>,
+    default_guidance: bool,
     out: &mut String,
 ) {
     let signals = ReviewSignals::from_summary(summary, context);
@@ -329,14 +364,16 @@ fn render_audit_summary_human(
         "  {:24} {}\n",
         "baseline_debt", signals.baseline_debt
     ));
-    out.push_str(&audit_recommended_next_step(
-        summary,
-        signals,
-        queue.is_empty(),
-    ));
-    append_audit_remediation_roadmap_human(summary, signals, out);
-    append_evidence_repair_queues_human(summary, signals, out);
-    let queue_lines = deduped_outcome_lines(queue.iter().copied());
+    if default_guidance {
+        out.push_str(&audit_recommended_next_step(
+            summary,
+            signals,
+            queue.is_empty(),
+        ));
+        append_audit_remediation_roadmap_human(summary, signals, out);
+        append_evidence_repair_queues_human(summary, signals, out);
+    }
+    let queue_lines = deduped_outcome_lines(queue.iter().map(|o| (o.status, o.message.as_str())));
     if !queue_lines.is_empty() {
         out.push_str("\nAudit review queue:\n");
         for (status, message, count) in queue_lines.iter().take(AUDIT_REVIEW_QUEUE_LIMIT) {
@@ -373,13 +410,32 @@ pub fn render_markdown_with_context(
     failed: bool,
     context: ReportContext<'_>,
 ) -> String {
+    render_markdown_with_guidance(
+        command,
+        findings,
+        outcomes,
+        failed,
+        context,
+        crate::ReportGuidance::default(),
+    )
+}
+
+/// Render markdown output using the observed gate failures and selected next step.
+pub fn render_markdown_with_guidance(
+    command: &str,
+    findings: &[Finding],
+    outcomes: &[MatchOutcome],
+    failed: bool,
+    context: ReportContext<'_>,
+    guidance: crate::ReportGuidance<'_>,
+) -> String {
     let summary = Summary::from_outcomes(outcomes);
     let mut out = String::new();
     out.push_str(&format!("# cargo-allow {command}\n\n"));
     out.push_str(&format!(
         "**Result:** {}\n\n",
         if failed {
-            match check_failure_reason(&summary, &context) {
+            match check_failure_reason(&summary, &context, guidance.outcome_failures) {
                 Some(reason) => format!("failed ({reason})"),
                 None => "failed".to_string(),
             }
@@ -432,21 +488,42 @@ pub fn render_markdown_with_context(
     }
     if command == "audit" {
         render_source_inventory_markdown(findings, outcomes, &mut out);
-        render_audit_summary_markdown(&summary, outcomes, context, &mut out);
+        render_audit_summary_markdown(
+            &summary,
+            outcomes,
+            context,
+            guidance.next_step.is_none(),
+            &mut out,
+        );
     } else if command == "check" {
         render_advisory_summary_markdown(&summary, context, &mut out);
     }
     render_non_rust_markdown(findings, outcomes, &mut out);
-    if command != "audit" {
+    if let Some(step) = guidance.next_step {
+        // Indentation keeps quotes, pipes and backticks in the argv literal.
+        out.push_str("\n### Next step\n\n");
+        for line in step.lines() {
+            out.push_str(&format!("    {line}\n"));
+        }
+    } else if command != "audit" {
         let signals = ReviewSignals::from_summary(&summary, context);
-        append_remediation_roadmap_markdown(&summary, signals, &mut out);
-        append_evidence_repair_queues_markdown(&summary, signals, &mut out);
+        if context.inventory.is_staged() {
+            if failed || signals.review_items > 0 {
+                out.push_str(&format!("\n{}\n", crate::contracts::STAGED_REVIEW));
+            }
+        } else {
+            append_remediation_roadmap_markdown(&summary, signals, &mut out);
+            append_evidence_repair_queues_markdown(&summary, signals, &mut out);
+        }
     }
-    let non_matched = outcomes
-        .iter()
-        .filter(|o| o.status != MatchStatus::Matched)
-        .collect::<Vec<_>>();
-    let non_matched_lines = deduped_outcome_lines(non_matched.iter().copied());
+    let non_matched_lines = outcome_lines(
+        outcomes.iter().enumerate(),
+        command,
+        failed,
+        false,
+        &context,
+        guidance,
+    );
     if !non_matched_lines.is_empty() {
         out.push_str("\n## Non-matched outcomes\n\n");
         for (status, message, count) in non_matched_lines
@@ -552,6 +629,7 @@ fn render_audit_summary_markdown(
     summary: &Summary,
     outcomes: &[MatchOutcome],
     context: ReportContext<'_>,
+    default_guidance: bool,
     out: &mut String,
 ) {
     let signals = ReviewSignals::from_summary(summary, context);
@@ -608,15 +686,17 @@ fn render_audit_summary_markdown(
         signals.weak_evidence_references
     ));
     out.push_str(&format!("| Baseline debt | {} |\n", signals.baseline_debt));
-    out.push_str(&audit_recommended_next_step(
-        summary,
-        signals,
-        queue.is_empty(),
-    ));
-    append_audit_remediation_roadmap_markdown(summary, signals, out);
-    append_evidence_repair_queues_markdown(summary, signals, out);
+    if default_guidance {
+        out.push_str(&audit_recommended_next_step(
+            summary,
+            signals,
+            queue.is_empty(),
+        ));
+        append_audit_remediation_roadmap_markdown(summary, signals, out);
+        append_evidence_repair_queues_markdown(summary, signals, out);
+    }
 
-    let queue_lines = deduped_outcome_lines(queue.iter().copied());
+    let queue_lines = deduped_outcome_lines(queue.iter().map(|o| (o.status, o.message.as_str())));
     if !queue_lines.is_empty() {
         out.push_str("\n## Audit Review Queue\n\n");
         for (status, message, count) in queue_lines.iter().take(AUDIT_REVIEW_QUEUE_LIMIT) {
@@ -631,18 +711,70 @@ fn render_audit_summary_markdown(
     }
 }
 
+fn denied(status: MatchStatus, context: &ReportContext<'_>) -> bool {
+    context
+        .denied_classes
+        .is_some_and(|classes| classes.iter().any(|class| class == status.as_str()))
+}
+
+fn outcome_lines<'a>(
+    outcomes: impl Iterator<Item = (usize, &'a MatchOutcome)>,
+    command: &str,
+    failed: bool,
+    quiet: bool,
+    context: &ReportContext<'_>,
+    guidance: crate::ReportGuidance<'_>,
+) -> Vec<(MatchStatus, &'a str, usize)> {
+    let mut lines = Vec::new();
+    for (index, outcome) in outcomes {
+        let failure = guidance
+            .outcome_failures
+            .and_then(|rows| rows.get(&index))
+            .copied();
+        let status = failure.unwrap_or(outcome.status);
+        let denied = denied(outcome.status, context);
+        let blocking =
+            failure.is_some() || (guidance.outcome_failures.is_none() && blocks_check(status));
+        if status == MatchStatus::Matched || (quiet && !blocking && !denied) {
+            continue;
+        }
+        // Do not let a long list of review dates hide new or explicitly
+        // denied rows beyond the display cap. Keep first-seen order within
+        // each group and never promote an advisory lane to a gate failure.
+        let priority = if denied {
+            0
+        } else if blocking && status.is_failure_in_no_new() {
+            1
+        } else if blocking {
+            2
+        } else {
+            3
+        };
+        lines.push((priority, status, outcome.message.as_str()));
+    }
+    if command == "check" && failed {
+        lines.sort_by_key(|(priority, _, _)| *priority);
+    }
+    deduped_outcome_lines(
+        lines
+            .into_iter()
+            .map(|(_, status, message)| (status, message)),
+    )
+}
+
 fn deduped_outcome_lines<'a>(
-    outcomes: impl Iterator<Item = &'a MatchOutcome>,
-) -> Vec<(MatchStatus, String, usize)> {
-    let mut lines: Vec<(MatchStatus, String, usize)> = Vec::new();
-    for outcome in outcomes {
-        if let Some(existing) = lines
-            .iter_mut()
-            .find(|(s, m, _)| *s == outcome.status && *m == outcome.message)
-        {
+    outcomes: impl Iterator<Item = (MatchStatus, &'a str)>,
+) -> Vec<(MatchStatus, &'a str, usize)> {
+    // Avoid a quadratic scan through the entire list for every distinct
+    // message. Only the vector is rendered, in first-seen order.
+    let mut positions = std::collections::HashMap::<_, usize>::new();
+    let mut lines: Vec<(MatchStatus, &str, usize)> = Vec::new();
+    for key in outcomes {
+        if let Some(existing) = positions.get(&key).and_then(|index| lines.get_mut(*index)) {
             existing.2 += 1;
         } else {
-            lines.push((outcome.status, outcome.message.clone(), 1));
+            positions.insert(key, lines.len());
+            lines.push((key.0, key.1, 1));
         }
     }
     lines
@@ -944,7 +1076,7 @@ mod tests {
         let summary = Summary::from_outcomes(&outcomes);
         let mut out = String::new();
 
-        render_audit_summary_human(&summary, &outcomes, evidence_context(), &mut out);
+        render_audit_summary_human(&summary, &outcomes, evidence_context(), true, &mut out);
 
         assert!(out.contains("Audit summary:"));
         assert!(out.contains("match_outcomes"));
@@ -979,7 +1111,7 @@ mod tests {
         let summary = Summary::from_outcomes(&outcomes);
         let mut out = String::new();
 
-        render_audit_summary_markdown(&summary, &outcomes, evidence_context(), &mut out);
+        render_audit_summary_markdown(&summary, &outcomes, evidence_context(), true, &mut out);
 
         assert!(out.contains("## Audit Summary"));
         assert!(out.contains("| Match outcomes | 8 |"));
@@ -1145,8 +1277,20 @@ mod tests {
         let mut human = String::new();
         let mut markdown = String::new();
 
-        render_audit_summary_human(&summary, &outcomes, ReportContext::default(), &mut human);
-        render_audit_summary_markdown(&summary, &outcomes, ReportContext::default(), &mut markdown);
+        render_audit_summary_human(
+            &summary,
+            &outcomes,
+            ReportContext::default(),
+            true,
+            &mut human,
+        );
+        render_audit_summary_markdown(
+            &summary,
+            &outcomes,
+            ReportContext::default(),
+            true,
+            &mut markdown,
+        );
 
         assert!(human.contains("Audit review queue:"));
         assert!(human.contains("1 additional audit review item omitted from this queue"));
@@ -1155,7 +1299,13 @@ mod tests {
 
         let empty_summary = Summary::from_outcomes(&[]);
         let mut empty = String::new();
-        render_audit_summary_human(&empty_summary, &[], ReportContext::default(), &mut empty);
+        render_audit_summary_human(
+            &empty_summary,
+            &[],
+            ReportContext::default(),
+            true,
+            &mut empty,
+        );
         assert!(!empty.contains("Audit review queue:"));
     }
 
@@ -1189,7 +1339,7 @@ mod tests {
     fn check_failure_reason_lists_blocking_status_counts() {
         let outcomes = review_outcomes();
         let summary = Summary::from_outcomes(&outcomes);
-        let reason = check_failure_reason(&summary, &ReportContext::default());
+        let reason = check_failure_reason(&summary, &ReportContext::default(), None);
 
         assert!(reason.is_some(), "should have a reason");
         let reason = reason.unwrap_or_default();
@@ -1220,7 +1370,7 @@ mod tests {
         ];
         let summary = Summary::from_outcomes(&outcomes);
 
-        assert!(check_failure_reason(&summary, &ReportContext::default()).is_none());
+        assert!(check_failure_reason(&summary, &ReportContext::default(), None).is_none());
     }
 
     #[test]
@@ -1234,7 +1384,7 @@ mod tests {
             federation_registry_invalid: true,
             ..ReportContext::default()
         };
-        let reason = check_failure_reason(&summary, &context);
+        let reason = check_failure_reason(&summary, &context, None);
 
         let reason = reason.unwrap_or_else(|| {
             std::panic::panic_any("invalid federation registry should produce a reason")
@@ -1257,7 +1407,7 @@ mod tests {
         let summary = Summary::from_outcomes(&outcomes);
 
         assert!(
-            check_failure_reason(&summary, &ReportContext::default()).is_none(),
+            check_failure_reason(&summary, &ReportContext::default(), None).is_none(),
             "a healthy run must not inherit the federation failure reason"
         );
     }
@@ -1279,6 +1429,7 @@ mod tests {
                 denied_classes: Some(&denied),
                 ..ReportContext::default()
             },
+            None,
         );
 
         let reason = reason.unwrap_or_else(|| {

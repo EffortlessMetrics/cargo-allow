@@ -37,6 +37,7 @@ fn report_args<'a>(
         inventory_source_identity: None,
         enforcement: None,
         denied_classes: None,
+        outcome_failures: None,
         artifact_emission: None,
     }
 }

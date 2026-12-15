@@ -18,7 +18,7 @@ pub(crate) use check_args::PersistentCacheMode;
 pub(crate) use check_args::{CheckArgs, CheckPhase};
 #[path = "check_lane_posture.rs"]
 mod check_lane_posture;
-use check_lane_posture::check_failed_for_outcomes;
+use check_lane_posture::check_outcome_failures;
 #[path = "check_deny.rs"]
 mod check_deny;
 use check_deny::{deny_escalation_fired_classes, validate_deny_statuses};
@@ -336,7 +336,8 @@ fn cmd_check_source_tree(args: &CheckArgs, persistent_cache: bool) -> CargoAllow
     } else {
         deny_escalation_fired_classes(&args.deny, &summary, context)
     };
-    let failed = check_failed_for_outcomes(&outcomes, &findings, &report_cfg, mode)
+    let outcome_failures = check_outcome_failures(&outcomes, &findings, &report_cfg, mode);
+    let failed = !outcome_failures.is_empty()
         || evidence.has_broken_evidence_links()
         || federation_bundle.has_blocking_divergence()
         || federation_registry_failed
@@ -379,6 +380,7 @@ fn cmd_check_source_tree(args: &CheckArgs, persistent_cache: bool) -> CargoAllow
             RECEIPT_ENFORCEMENT_ENFORCING
         }),
         denied_classes: Some(&deny_fired_classes),
+        outcome_failures: Some(&outcome_failures),
         artifact_emission: args.artifact_dir.as_deref(),
     };
     if should_emit_report_stdout(
@@ -700,7 +702,8 @@ fn cmd_check_staged_source_tree(args: &CheckArgs) -> CargoAllowResult<()> {
     } else {
         deny_escalation_fired_classes(&args.deny, &summary, context)
     };
-    let failed = check_failed_for_outcomes(&outcomes, &staged.findings, &report_cfg, mode)
+    let outcome_failures = check_outcome_failures(&outcomes, &staged.findings, &report_cfg, mode);
+    let failed = !outcome_failures.is_empty()
         || evidence.has_broken_evidence_links()
         || federation_bundle.has_blocking_divergence()
         || federation_registry_failed
@@ -730,6 +733,7 @@ fn cmd_check_staged_source_tree(args: &CheckArgs) -> CargoAllowResult<()> {
                 RECEIPT_ENFORCEMENT_ENFORCING
             }),
             denied_classes: Some(&deny_fired_classes),
+            outcome_failures: Some(&outcome_failures),
             // Staged evaluation rejects artifact flags outright (#4547).
             artifact_emission: None,
         })?;

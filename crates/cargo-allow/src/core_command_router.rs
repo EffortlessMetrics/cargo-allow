@@ -94,7 +94,7 @@ fn print_report_with_summary_config(
     summary_config: Option<&SummaryOutputConfig>,
 ) -> CargoAllowResult<()> {
     let summary = build_report_summary(&args)?;
-    let detail = render_detail(&args);
+    let detail = render_detail(&args, &summary);
     let rendered = if args.format == OutputFormat::Human {
         format!("{}\n{detail}", render_core_command_summary_human(&summary))
     } else {
@@ -384,8 +384,7 @@ pub(crate) fn build_report_summary_from_facts(
         )
     };
 
-    let root_path = allow_core::normalize_path(facts.root);
-    let (primary_action, next_proof) = report_follow_ups(&facts, completeness, &root_path);
+    let (primary_action, next_proof) = report_follow_ups(&facts, completeness);
 
     let subject = facts.subject;
     let mut limitations = vec![
@@ -469,10 +468,21 @@ pub(crate) fn build_report_summary_from_facts(
     })
 }
 
+/// Only Windows treats backslashes as path separators. Keep literal Unix
+/// filenames intact and decline to generate a lossy argv on either platform.
+fn follow_up_path(path: &Path) -> Option<String> {
+    #[cfg(windows)]
+    {
+        path.to_str()?;
+        Some(allow_report::source_tree_path_text(path))
+    }
+    #[cfg(not(windows))]
+    path.to_str().map(str::to_owned)
+}
+
 fn report_follow_ups(
     facts: &ReportSummaryFacts<'_>,
     completeness: CompletenessV1,
-    root_path: &str,
 ) -> (Option<CoreCommandActionV1>, Option<CoreCommandActionV1>) {
     let selection = facts.selection;
     let compat = selection.policy == crate::reporting::ReportPolicy::Legacy;
@@ -480,17 +490,15 @@ fn report_follow_ups(
     // is relative to the caller's cwd, so pin that path before handing off.
     let config = selection.config.and_then(|path| {
         if compat {
-            std::path::absolute(path)
-                .ok()?
-                .into_os_string()
-                .into_string()
-                .ok()
+            follow_up_path(&std::path::absolute(path).ok()?)
         } else {
-            path.to_str().map(str::to_owned)
+            // Use the same spelling for a discovered ledger and an explicit
+            // absolute path beneath this root. Do not resolve symlinks.
+            follow_up_path(path.strip_prefix(facts.root).unwrap_or(path))
         }
     });
-    let can_replay =
-        facts.root.to_str().is_some() && (selection.config.is_none() || config.is_some());
+    let root_path = follow_up_path(facts.root);
+    let can_replay = root_path.is_some() && (selection.config.is_none() || config.is_some());
     let action_args = |command: &str, options: &[&str]| {
         let mut argv = vec![command.to_owned()];
         argv.extend(options.iter().map(|value| (*value).to_owned()));
@@ -514,7 +522,10 @@ fn report_follow_ups(
         {
             argv.extend(["--kind".to_owned(), kind.to_owned()]);
         }
-        crate::core_command_summary::rooted_command_args(root_path, &argv)
+        crate::core_command_summary::rooted_command_args(
+            root_path.as_deref().unwrap_or_default(),
+            &argv,
+        )
     };
     let needs_review =
         completeness != CompletenessV1::Complete || facts.advisory_count > 0 || facts.failed;
@@ -894,7 +905,30 @@ pub(crate) fn partial_coverage_reason(facts: &crate::InventoryFacts) -> String {
     }
 }
 
-fn render_detail(args: &ReportRenderArgs<'_>) -> String {
+/// Generic repair commands assume the current working tree and default
+/// policy. For a selected input, use the same action as the typed summary
+/// instead of suggesting a second, less precise command further down.
+fn selected_step(args: &ReportRenderArgs<'_>, summary: &CoreCommandSummaryV1) -> Option<String> {
+    let selection = args.selection;
+    if selection.policy == crate::reporting::ReportPolicy::Canonical
+        && selection.config.is_none()
+        && selection.kind.is_none()
+        && !selection.include_untracked
+        && args.inventory_source_identity.is_none()
+        && summary.completeness == CompletenessV1::Complete
+        && std::env::current_dir().is_ok_and(|cwd| cwd == args.root)
+    {
+        return None;
+    }
+    summary
+        .primary_action
+        .as_ref()
+        .or(summary.next_proof.as_ref())
+        .map(crate::core_command_summary::render_action_display)
+        .map(|step| allow_report::sanitize_terminal_text(&step))
+}
+
+fn render_detail(args: &ReportRenderArgs<'_>, summary: &CoreCommandSummaryV1) -> String {
     let source_context = SourceTreeReportContext::new_with_identity(
         args.root,
         args.inventory_facts,
@@ -921,13 +955,19 @@ fn render_detail(args: &ReportRenderArgs<'_>) -> String {
     } else {
         allow_report::Style::PLAIN
     };
+    let step = selected_step(args, summary);
+    let guidance = allow_report::ReportGuidance {
+        next_step: step.as_deref(),
+        outcome_failures: args.outcome_failures,
+    };
     match args.format {
-        OutputFormat::Human => allow_report::render_human_with_context(
+        OutputFormat::Human => allow_report::render_human_with_guidance(
             args.command,
             args.findings,
             args.outcomes,
             args.failed,
             context,
+            guidance,
         ),
         OutputFormat::Json => allow_report::render_json_with_context(
             args.command,
@@ -936,12 +976,13 @@ fn render_detail(args: &ReportRenderArgs<'_>) -> String {
             args.failed,
             context,
         ),
-        OutputFormat::Html => allow_report::render_html_with_context(
+        OutputFormat::Html => allow_report::render_html_with_guidance(
             args.command,
             args.findings,
             args.outcomes,
             args.failed,
             context,
+            guidance,
         ),
         OutputFormat::Sarif => allow_report::render_sarif_with_context(
             args.command,
@@ -950,12 +991,13 @@ fn render_detail(args: &ReportRenderArgs<'_>) -> String {
             args.failed,
             context,
         ),
-        OutputFormat::Markdown => allow_report::render_markdown_with_context(
+        OutputFormat::Markdown => allow_report::render_markdown_with_guidance(
             args.command,
             args.findings,
             args.outcomes,
             args.failed,
             context,
+            guidance,
         ),
     }
 }

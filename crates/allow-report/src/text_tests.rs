@@ -277,6 +277,85 @@ fn markdown_audit_report_discloses_omitted_review_queue_items() {
 }
 
 #[test]
+fn staged_reports_never_direct_a_worktree_repair() -> Result<(), String> {
+    let mut staged = context("git_index_staged_candidate");
+    staged.policy_missing_evidence_entries = Some(2);
+    let outcomes = [
+        outcome(MatchStatus::Stale, None),
+        outcome(MatchStatus::New, None),
+    ];
+    for text in [
+        render_human_with_context("check", &[], &outcomes, true, staged),
+        render_markdown_with_context("check", &[], &outcomes, true, staged),
+        render_html_with_context("check", &[], &outcomes, true, staged),
+    ] {
+        if !text.contains("git diff --cached")
+            || ["worklist", "prune", "propose", "why"]
+                .iter()
+                .any(|verb| text.contains(&format!("cargo-allow {verb} ")))
+        {
+            return Err(format!("expected only staged review guidance: {text}"));
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn failed_check_prioritizes_denied_and_new_rows_before_truncation() -> Result<(), String> {
+    let mut outcomes = (0..120)
+        .map(|index| MatchOutcome {
+            status: MatchStatus::ReviewDue,
+            message: format!("routine review {index}"),
+            ..outcome(MatchStatus::ReviewDue, None)
+        })
+        .collect::<Vec<_>>();
+    for (status, message) in [
+        (MatchStatus::New, "new in first.rs"),
+        (MatchStatus::New, "new in second.rs"),
+        (MatchStatus::Stale, "denied stale row"),
+        (MatchStatus::New, "new in first.rs"),
+    ] {
+        outcomes.push(MatchOutcome {
+            message: message.to_string(),
+            ..outcome(status, None)
+        });
+    }
+    let denied = ["stale".to_string()];
+    let mut context = ReportContext::source_syntax("git_tracked", None, None, None);
+    context.denied_classes = Some(&denied);
+    for (text, omitted) in [
+        (
+            render_human_with_context("check", &[], &outcomes, true, context),
+            43,
+        ),
+        (
+            render_markdown_with_context("check", &[], &outcomes, true, context),
+            23,
+        ),
+    ] {
+        let mut rest = text.as_str();
+        for expected in [
+            "denied stale row",
+            "new in first.rs (2 occurrences)",
+            "new in second.rs",
+            "routine review 0",
+            "routine review 1",
+        ] {
+            rest = rest
+                .split_once(expected)
+                .ok_or_else(|| format!("missing or misplaced {expected}: {text}"))?
+                .1;
+        }
+        if !rest.contains(&format!(
+            "{omitted} additional non-matched outcomes omitted"
+        )) {
+            return Err(format!("wrong omitted count: {text}"));
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn human_report_discloses_omitted_non_matched_outcomes() {
     let outcomes = (0..81)
         .map(|index| MatchOutcome {

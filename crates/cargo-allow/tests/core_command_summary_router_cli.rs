@@ -2574,7 +2574,7 @@ fn report_follow_ups_replay_the_selected_policy_and_inventory() -> Result<(), St
         if command == "check" {
             cli.env("CARGO_ALLOW_CONFIG", policy);
         } else {
-            cli.args(["--config", policy]);
+            cli.arg("--config").arg(root.join(policy));
         }
         let initial = cli.output().map_err(|error| error.to_string())?;
         require(
@@ -2583,6 +2583,19 @@ fn report_follow_ups_replay_the_selected_policy_and_inventory() -> Result<(), St
         )?;
         let summary = read_summary_json(&sidecar)?;
         let human = stdout(&initial)?;
+        for line in human.lines().filter(|line| line.contains("cargo-allow ")) {
+            if ["worklist", "prune", "why", "propose", "check --mode"]
+                .iter()
+                .any(|name| line.contains(&format!("cargo-allow {name}")))
+            {
+                require(
+                    line.contains("--config")
+                        && line.contains(policy)
+                        && line.contains("--include-untracked"),
+                    format!("a secondary suggestion would change the selection: {line}"),
+                )?;
+            }
+        }
         for (key, label, target) in [
             ("primary_action", "Next:", "worklist"),
             ("next_proof", "Then:", "check"),

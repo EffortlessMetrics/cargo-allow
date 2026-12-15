@@ -33,6 +33,25 @@ pub fn render_html_with_context(
     failed: bool,
     context: ReportContext<'_>,
 ) -> String {
+    render_html_with_guidance(
+        command,
+        findings,
+        outcomes,
+        failed,
+        context,
+        crate::ReportGuidance::default(),
+    )
+}
+
+/// Render HTML output using the observed gate failures and selected next step.
+pub fn render_html_with_guidance(
+    command: &str,
+    findings: &[Finding],
+    outcomes: &[MatchOutcome],
+    failed: bool,
+    context: ReportContext<'_>,
+    guidance: crate::ReportGuidance<'_>,
+) -> String {
     let summary = Summary::from_outcomes(outcomes);
     let mut out = String::new();
     out.push_str("<!doctype html>\n<html lang=\"en\">\n<head>\n");
@@ -70,13 +89,30 @@ pub fn render_html_with_context(
     }
     out.push_str("<h2>Status Counts</h2>\n");
     render_status_count_table_html(&summary, context, &mut out);
-    if command != "audit" {
+    if let Some(step) = guidance.next_step {
+        out.push_str(&format!(
+            "<p>Next step: <code>{}</code></p>\n",
+            html_escape(step)
+        ));
+    } else if command != "audit" {
         let signals = ReviewSignals::from_summary(&summary, context);
-        render_evidence_repair_queues_html(&summary, signals, &mut out);
+        if context.inventory.is_staged() {
+            if failed || signals.review_items > 0 {
+                out.push_str(&format!("<p>{}</p>\n", crate::contracts::STAGED_REVIEW));
+            }
+        } else {
+            render_evidence_repair_queues_html(&summary, signals, &mut out);
+        }
     }
     if command == "audit" {
         render_source_inventory_html(findings, outcomes, &mut out);
-        render_audit_summary_html(&summary, outcomes, context, &mut out);
+        render_audit_summary_html(
+            &summary,
+            outcomes,
+            context,
+            guidance.next_step.is_none(),
+            &mut out,
+        );
     }
     render_non_rust_html(findings, outcomes, &mut out);
     render_non_matched_html(outcomes, &mut out);
@@ -136,6 +172,7 @@ fn render_audit_summary_html(
     summary: &Summary,
     outcomes: &[MatchOutcome],
     context: ReportContext<'_>,
+    default_guidance: bool,
     out: &mut String,
 ) {
     let signals = ReviewSignals::from_summary(summary, context);
@@ -174,25 +211,27 @@ fn render_audit_summary_html(
         ));
     }
     out.push_str("</tbody></table>\n");
-    if signals.review_items == 0 {
-        out.push_str("<p>Recommended next step: keep <code>cargo-allow check --mode no-new</code> in CI.</p>\n");
-    } else if queue.is_empty() && signals.broken_evidence_links > 0 {
-        out.push_str(&format!("<p>Recommended next step: run <code>{}</code> to repair broken local evidence/link references.</p>\n", html_escape(BROKEN_EVIDENCE_LINK_COMMAND)));
-    } else if queue.is_empty()
-        && signals.policy_missing_evidence > summary.count(MatchStatus::EvidenceMissing)
-    {
-        out.push_str("<p>Recommended next step: run <code>cargo-allow worklist --format json</code> to route retained entries with no evidence references; add <code>--missing-evidence</code> to focus that queue.</p>\n");
-    } else if queue.is_empty() && signals.weak_evidence_references > 0 {
-        out.push_str(&format!("<p>Recommended next step: run <code>{}</code> to replace unstructured or unknown-prefix evidence/link references.</p>\n", html_escape(WEAK_EVIDENCE_REFERENCE_COMMAND)));
-    } else if queue.is_empty() && signals.baseline_debt > 0 {
-        out.push_str("<p>Recommended next step: run <code>cargo-allow worklist --format json</code> to review generated baseline debt.</p>\n");
-    } else {
-        out.push_str(
-            "<p>Recommended next step: review the queue below before tightening policy.</p>\n",
-        );
+    if default_guidance {
+        if signals.review_items == 0 {
+            out.push_str("<p>Recommended next step: keep <code>cargo-allow check --mode no-new</code> in CI.</p>\n");
+        } else if queue.is_empty() && signals.broken_evidence_links > 0 {
+            out.push_str(&format!("<p>Recommended next step: run <code>{}</code> to repair broken local evidence/link references.</p>\n", html_escape(BROKEN_EVIDENCE_LINK_COMMAND)));
+        } else if queue.is_empty()
+            && signals.policy_missing_evidence > summary.count(MatchStatus::EvidenceMissing)
+        {
+            out.push_str("<p>Recommended next step: run <code>cargo-allow worklist --format json</code> to route retained entries with no evidence references; add <code>--missing-evidence</code> to focus that queue.</p>\n");
+        } else if queue.is_empty() && signals.weak_evidence_references > 0 {
+            out.push_str(&format!("<p>Recommended next step: run <code>{}</code> to replace unstructured or unknown-prefix evidence/link references.</p>\n", html_escape(WEAK_EVIDENCE_REFERENCE_COMMAND)));
+        } else if queue.is_empty() && signals.baseline_debt > 0 {
+            out.push_str("<p>Recommended next step: run <code>cargo-allow worklist --format json</code> to review generated baseline debt.</p>\n");
+        } else {
+            out.push_str(
+                "<p>Recommended next step: review the queue below before tightening policy.</p>\n",
+            );
+        }
+        render_audit_remediation_roadmap_html(summary, signals, out);
+        render_evidence_repair_queues_html(summary, signals, out);
     }
-    render_audit_remediation_roadmap_html(summary, signals, out);
-    render_evidence_repair_queues_html(summary, signals, out);
     if !queue.is_empty() {
         out.push_str("<h2>Audit Review Queue</h2>\n<ul>\n");
         for outcome in queue {

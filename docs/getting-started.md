@@ -332,8 +332,22 @@ commands carry the selected root, policy override and `--include-untracked`,
 so you can run them from another directory. An audit's follow-up check
 names the discovered ledger even if your shell sets `CARGO_ALLOW_CONFIG`.
 These commands read the files as they exist when you run them.
-For a staged failure, review `git diff --cached`
-in the selected repository. A working-tree worklist can show different files.
+For a staged failure, review `git diff --cached` in the selected repository.
+The worklist reads the working tree, which can contain different changes.
+Keep the requested policy, kind and inventory together when you investigate.
+Markdown and HTML reports show the selected next step when the usual
+repair commands would use different inputs.
+
+### Find what failed in a long report
+
+On failed checks, human and Markdown reports put explicitly denied rows and
+blocking findings ahead of routine reminders. The human view shows up to
+80 distinct non-matched rows and Markdown shows up to 100. Repeated messages
+include an occurrence count. Use `--format json` for the complete outcome list.
+
+For a shorter terminal report, add `--quiet`. A stale entry can be advisory
+in `no-new` and still block a strict or release check. If it blocks the
+selected check, or you pass `--deny stale`, its explanation stays visible.
 
 ### Save the next step for CI
 

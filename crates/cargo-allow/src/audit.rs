@@ -154,6 +154,7 @@ pub(crate) fn cmd_audit(args: &ReportArgs) -> CargoAllowResult<()> {
         // `audit` never fails a run; its pass is advisory by definition.
         enforcement: Some(allow_report::RECEIPT_ENFORCEMENT_ADVISORY),
         denied_classes: None,
+        outcome_failures: None,
         artifact_emission: args.artifact_dir.as_deref(),
     })?;
 

@@ -171,6 +171,9 @@ Consumers should rely on these properties:
   diagnostic accepts the policy override but has no untracked-file switch.
   When the Git index or a legacy ledger needs review, expect a `decision`
   in place of any worklist or doctor command that would read other inputs.
+  A canonical ledger beneath the selected root can appear as a relative
+  `--config` path even when the original invocation used an absolute path.
+  Resolve it against the accompanying `--root`.
 - `subject.repository_identity` is content-addressed and stable across
   relocated checkouts; it embeds no private absolute paths. Comparability is
   currently per command, not per repository, and is **design-pending**
@@ -709,8 +712,17 @@ inventory has review or repair signals. Rows include a stable `signal`, human
 the work, route-specific `worklist_status` or `worklist_filter` values when
 applicable, the routed `count`, and an exact follow-up command such as a focused
 `cargo-allow worklist ... --format json` queue or the stale-prune dry-run preview
-command. This is the machine-readable counterpart to the human, Markdown, and
-HTML audit remediation roadmap.
+command.
+
+Treat `audit_remediation_roadmap` and `evidence_repair_queues` commands in
+reports, receipts and SARIF as templates for the default working tree.
+They do not carry the caller's root, policy override, untracked selection
+or staged snapshot. For the action selected by `audit` or `check`, request
+`--command-summary-output <path>` and use `primary_action` with its full
+argument list. For `git_index_staged_candidate`, inspect the staged changes
+in the selected repository with `git diff --cached`. A working-tree queue
+can contain different files.
+
 Report JSON may also include an optional `source_inventory` object when source
 findings are present. This is the machine-readable counterpart to the audit
 source-exception inventory, grouped by governed exception kind and

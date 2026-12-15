@@ -102,6 +102,9 @@ pub(crate) struct ReportRenderArgs<'a> {
     /// failure, so the human/markdown `Result: failed (...)` label names the
     /// actual trigger (#4631). `None` on every non-deny path.
     pub(crate) denied_classes: Option<&'a [String]>,
+    /// Index into the unfiltered outcomes and the effective gate status.
+    pub(crate) outcome_failures:
+        Option<&'a std::collections::BTreeMap<usize, allow_core::MatchStatus>>,
     /// The paired `--artifact-dir` target when artifact emission is active,
     /// so the operation's own write posture reflects the files the run
     /// writes instead of a hardcoded read-only claim (#4566).
@@ -486,6 +489,7 @@ mod tests {
                 selection: ReportSelection::default(),
                 inventory_source_identity: None,
                 denied_classes: None,
+                outcome_failures: None,
                 artifact_emission: None,
                 enforcement: None,
             })

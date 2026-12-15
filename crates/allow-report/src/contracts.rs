@@ -459,7 +459,28 @@ pub struct InventoryContext<'a> {
     pub source_identity: Option<&'a str>,
 }
 
+/// Worklist, prune and proposal commands inspect the working tree. A staged
+/// report can describe its findings but must not direct a repair of that tree.
+pub(crate) const STAGED_REVIEW: &str = "Review git diff --cached in the selected repository. Working-tree commands can see different files.";
+
+/// Optional presentation facts from the command that evaluated the report.
+/// These only affect operator guidance. Machine artifacts use the original
+/// report context and outcomes.
+#[derive(Clone, Copy, Default)]
+pub struct ReportGuidance<'a> {
+    /// A selected follow-up replaces generic commands. Human output already
+    /// has this action in its summary. Markdown and HTML include it inline.
+    pub next_step: Option<&'a str>,
+    /// Zero-based row index and the effective status that blocked the check.
+    /// Absence preserves standalone rendering without command-layer facts.
+    pub outcome_failures: Option<&'a std::collections::BTreeMap<usize, allow_core::MatchStatus>>,
+}
+
 impl<'a> InventoryContext<'a> {
+    pub(crate) fn is_staged(&self) -> bool {
+        self.source == "git_index_staged_candidate"
+    }
+
     pub const fn new(
         scope: &'a str,
         scanner: &'a str,
