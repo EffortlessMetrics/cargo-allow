@@ -106,6 +106,54 @@ fn cache_fixture() -> Result<TempGuard, String> {
 }
 
 #[test]
+fn a_cache_filename_does_not_grant_permission_to_replace_a_selected_policy() -> Result<(), String> {
+    use std::time::{Duration, SystemTime};
+
+    for name in [
+        "scan-cache.v2.bin",
+        "scan-cache.v2.lock",
+        "scan-cache.v2.bin.tmp-44-10",
+    ] {
+        let cleanup = cache_fixture()?;
+        let root = &cleanup.0;
+        let dir = allow_rust::ScanCacheStore::default_dir(root);
+        fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let policy = dir.join(name);
+        let bytes = fs::read(root.join("policy/allow.toml")).map_err(|e| e.to_string())?;
+        fs::write(&policy, &bytes).map_err(|e| e.to_string())?;
+        // Exercise stale-temp cleanup as well as final-store replacement.
+        let old = SystemTime::now()
+            .checked_sub(Duration::from_secs(7200))
+            .ok_or("timestamp underflow")?;
+        fs::File::options()
+            .write(true)
+            .open(&policy)
+            .and_then(|f| f.set_modified(old))
+            .map_err(|e| e.to_string())?;
+        for _ in 0..2 {
+            let output = Command::new(env!("CARGO_BIN_EXE_cargo-allow"))
+                .current_dir(root)
+                .args(["check", "--config"])
+                .arg(&policy)
+                .args(["--kind", "panic", "--format", "json"])
+                .output()
+                .map_err(|e| e.to_string())?;
+            let report = serde_json::from_slice(&output.stdout).map_err(|e| e.to_string())?;
+            if output.status.code() != Some(1)
+                || !has_expected_finding(&report)
+                || fs::read(&policy).map_err(|e| e.to_string())? != bytes
+                || !String::from_utf8_lossy(&output.stderr).contains("unrecognized_cache_file")
+            {
+                return Err(format!(
+                    "a scan must leave the selected policy {name} intact and report its finding"
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn tracked_scan_cache_is_neither_replaced_nor_restored() -> Result<(), String> {
     let cleanup = cache_fixture()?;
     let root = &cleanup.0;

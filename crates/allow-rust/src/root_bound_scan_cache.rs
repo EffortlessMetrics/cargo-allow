@@ -38,6 +38,8 @@ pub enum ScanCacheTargetDispositionV1 {
     /// A cache directory, lock, temp file, or final store changed identity or
     /// type after admission.
     DestinationAliasOrTypeChange,
+    /// An existing artifact has a reserved name but no recognizable cache contents.
+    UnrecognizedCacheFile,
     /// The selected root no longer identifies the directory bound at open.
     RootIdentityChanged,
     /// The platform or supplied root shape cannot support this identity law.
@@ -56,6 +58,7 @@ impl ScanCacheTargetDispositionV1 {
             Self::SafeOwnedDescendant => "safe_owned_descendant",
             Self::InRootSymlinkOrReparseEscape => "in_root_symlink_or_reparse_escape",
             Self::DestinationAliasOrTypeChange => "destination_alias_or_type_change",
+            Self::UnrecognizedCacheFile => "unrecognized_cache_file",
             Self::RootIdentityChanged => "root_identity_changed",
             Self::UnsupportedFilesystem => "unsupported_filesystem",
             Self::InstrumentFailure => "instrument_failure",
@@ -624,7 +627,7 @@ fn validate_temp_files(
 
 fn validate_known_artifacts(store_dir: &Path) -> Result<(), ScanCacheTargetDispositionV1> {
     for name in [STORE_FILE_NAME, LOCK_FILE_NAME] {
-        validate_file_candidate(&store_dir.join(name))?;
+        validate_cache_artifact(&store_dir.join(name))?;
     }
     let entries = match fs::read_dir(store_dir) {
         Ok(entries) => entries,
@@ -638,22 +641,45 @@ fn validate_known_artifacts(store_dir: &Path) -> Result<(), ScanCacheTargetDispo
             .to_string_lossy()
             .starts_with(TEMP_FILE_PREFIX)
         {
-            validate_file_candidate(&entry.path())?;
+            validate_cache_artifact(&entry.path())?;
         }
     }
     Ok(())
 }
 
+// The cache directory can also hold untracked user inputs, including an
+// explicitly selected policy. A reserved name alone grants no ownership.
+fn validate_cache_artifact(path: &Path) -> Result<(), ScanCacheTargetDispositionV1> {
+    let Some(metadata) = candidate_metadata(path)? else {
+        return Ok(());
+    };
+    let name = path.file_name().unwrap_or_default();
+    let recognized = if name == LOCK_FILE_NAME {
+        metadata.len() == 0
+    } else {
+        (name != STORE_FILE_NAME && metadata.len() == 0)
+            || crate::scan_cache_store::has_store_header(path)
+    };
+    if !recognized {
+        return Err(ScanCacheTargetDispositionV1::UnrecognizedCacheFile);
+    }
+    Ok(())
+}
+
 fn validate_file_candidate(path: &Path) -> Result<(), ScanCacheTargetDispositionV1> {
+    candidate_metadata(path).map(|_| ())
+}
+
+fn candidate_metadata(path: &Path) -> Result<Option<Metadata>, ScanCacheTargetDispositionV1> {
     let metadata = match fs::symlink_metadata(path) {
         Ok(metadata) => metadata,
-        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
         Err(_) => return Err(ScanCacheTargetDispositionV1::InstrumentFailure),
     };
     if metadata_is_indirection(&metadata) || !metadata.is_file() {
         return Err(ScanCacheTargetDispositionV1::DestinationAliasOrTypeChange);
     }
-    Ok(())
+    Ok(Some(metadata))
 }
 
 #[cfg(unix)]

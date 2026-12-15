@@ -32,7 +32,7 @@
 use allow_core::{Finding, read_file_capped_with_limit};
 use std::collections::HashMap;
 use std::fs::File;
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime};
@@ -78,7 +78,7 @@ impl ExistingFileIdentity {
     fn bind(path: &Path) -> Option<Self> {
         match std::fs::symlink_metadata(path) {
             Ok(metadata) if !path_is_unsafe(path) && metadata.is_file() => {
-                PathIdentity::from_path(path).map(Self::Present)
+                bind_store_artifact(path, false).map(Self::Present)
             }
             Ok(_) => None,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Some(Self::Absent),
@@ -98,6 +98,32 @@ impl ExistingFileIdentity {
     const fn was_present(&self) -> bool {
         matches!(self, Self::Present(_))
     }
+}
+
+pub(super) fn has_store_header(path: &Path) -> bool {
+    bind_store_artifact(path, false).is_some()
+}
+
+/// Retain the identity of the file whose header we actually read. The full
+/// decoder still validates the checksum, generation and bounds before reuse.
+/// A writer interrupted after creating its temporary file can leave it empty.
+fn bind_store_artifact(path: &Path, allow_empty_temp: bool) -> Option<PathIdentity> {
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(no_follow_flag() | close_on_exec_flag());
+    }
+    let mut file = options.open(path).ok()?;
+    let identity = bind_open_regular_file(&file)?;
+    let mut header = [0; STORE_SCHEMA.len() + 1];
+    let recognized = (allow_empty_temp && file.metadata().ok()?.len() == 0)
+        || (file.read_exact(&mut header).is_ok()
+            && header.strip_suffix(b"\n").is_some_and(|schema| {
+                schema == STORE_SCHEMA || schema == b"cargo-allow.scan-cache.v2"
+            }));
+    (recognized && regular_file_identity_matches(path, &identity)).then_some(identity)
 }
 
 fn bind_directory_identity(path: &Path) -> Option<PathIdentity> {
@@ -635,7 +661,11 @@ fn remove_if_stale(path: &Path) -> bool {
         .ok()
         .and_then(|modified| SystemTime::now().duration_since(modified).ok())
         .is_some_and(|age| age >= STALE_ARTIFACT_AGE);
-    stale && std::fs::remove_file(path).is_ok()
+    stale
+        && metadata.is_file()
+        && bind_store_artifact(path, true).is_some_and(|identity| {
+            regular_file_identity_matches(path, &identity) && std::fs::remove_file(path).is_ok()
+        })
 }
 
 fn remove_stale_artifacts(dir: &Path) {
