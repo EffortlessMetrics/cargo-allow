@@ -114,6 +114,8 @@ class LocalGate(unittest.TestCase):
         self.assertIn("source_tree_invariant", calls[-1])
 
     def test_explicit_syntax_mirror_failure_is_fatal(self):
+        syntax = (ROOT / "scripts/check-workflow-syntax.sh").read_text(encoding="utf-8")
+        self.assertIn("cargo run -q -p cargo-allow --locked -- workflow-syntax evaluate", syntax)
         result, calls = self.gate(ACTIONLINT_BIN="supplied", FAIL_AT="1")
         self.assertEqual(result.returncode, 17)
         self.assertEqual(len(calls), 1)
