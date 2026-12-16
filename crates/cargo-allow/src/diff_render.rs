@@ -169,6 +169,7 @@ pub(crate) fn render_diff_json_report(
     report_context: allow_report::ReportContext<'_>,
     current_failures: usize,
     ledger: &DiffLedgerContext<'_>,
+    missing_notes: Option<&[allow_report::MissingChangeNote]>,
 ) -> String {
     let finding_bundles = finding_row_bundles(ledger.finding_changes, ledger.head_cfg);
     let policy_bundles = policy_row_bundles(ledger.policy_changes, ledger.head_cfg);
@@ -188,13 +189,13 @@ pub(crate) fn render_diff_json_report(
         finding_changes: &finding_rows,
         policy_changes: &policy_rows,
     };
-    allow_report::render_json_with_context_and_diff(
-        "diff",
+    allow_report::render_diff_json_with_notes(
         findings,
         outcomes,
         failed,
         report_context,
         report,
+        missing_notes,
     )
 }
 
