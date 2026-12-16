@@ -1206,7 +1206,7 @@ fn positive_proposal_cap_counts_only_truncated_debt() -> Result<(), String> {
                 && (!extra || stderr.contains("truncated: 1 more new finding ")),
             &format!("only ordinary debt beyond the cap is truncated: {stderr}"),
         )?;
-        let saved = allow_policy::load_policy(&root.join(config)).map_err(|e| e.to_string())?;
+        let saved = allow_policy::load_policy(root.join(config)).map_err(|e| e.to_string())?;
         let has_receipt = |path: &str, classification: &str| {
             saved.allow.iter().any(|entry| {
                 entry.path.as_deref() == Some(Path::new(path))
