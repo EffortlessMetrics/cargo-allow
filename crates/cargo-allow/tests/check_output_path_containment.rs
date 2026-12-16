@@ -875,6 +875,63 @@ fn redirected_common_directory_stays_reserved_across_nested_checkouts() -> std::
 }
 
 #[test]
+fn nested_check_resolves_reports_once_on_all_routes() -> std::io::Result<()> {
+    let root = temp_root("relative-check");
+    init_checkout(&root, false)?;
+    write_minimal_policy(&root);
+    writer_checks::require(
+        isolated("git")
+            .current_dir(&root)
+            .args(["add", "policy/allow.toml"])
+            .status()?
+            .success(),
+        "stage policy",
+    )?;
+    let tools = root.join("tools");
+    fs::create_dir(&tools)?;
+    for (name, extra) in [
+        ("current", vec![]),
+        ("staged", vec!["--phase", "precommit", "--staged"]),
+    ] {
+        let report = format!("target/{name}.json");
+        let receipt = format!("target/{name}.receipt.json");
+        let result = cargo_allow_command()
+            .current_dir(&tools)
+            .args([
+                "check", "--root", "..", "--format", "json", "--mode", "audit",
+            ])
+            .args(extra)
+            .arg("--output")
+            .arg(format!("../{report}"))
+            .arg("--receipt")
+            .arg(format!("../{receipt}"))
+            .output()?;
+        writer_checks::require(
+            result.status.success() && root.join(report).is_file() && root.join(receipt).is_file(),
+            format_args!("caller-relative {name}: {result:?}"),
+        )?;
+    }
+    let result = cargo_allow_command()
+        .current_dir(&tools)
+        .args([
+            "check",
+            "--root",
+            "..",
+            "--config",
+            "missing.toml",
+            "--receipt",
+            "../target/error.json",
+        ])
+        .output()?;
+    writer_checks::require(
+        !result.status.success() && root.join("target/error.json").is_file(),
+        format_args!("caller-relative failure: {result:?}"),
+    )?;
+    remove_temp_root(root);
+    Ok(())
+}
+
+#[test]
 fn nested_exports_check_the_outer_index_but_allow_real_submodule_outputs() -> std::io::Result<()> {
     let root = temp_root("enclosing-indices");
     let outer = root.join("outer");
@@ -922,9 +979,9 @@ fn nested_exports_check_the_outer_index_but_allow_real_submodule_outputs() -> st
     // A submodule is one gitlink in the outer index. The link names the
     // checkout, not the files inside. No fetch or remote is needed here.
     let module = outer.join("module");
-    init_checkout(&module, false)?;
+    fs::create_dir(&module)?;
     let oid = isolated("git")
-        .current_dir(&module)
+        .current_dir(&outer)
         .args(["write-tree"])
         .output()?;
     writer_checks::require(oid.status.success(), "write submodule tree")?;
@@ -940,6 +997,18 @@ fn nested_exports_check_the_outer_index_but_allow_real_submodule_outputs() -> st
             .success(),
         "index gitlink",
     )?;
+    let fresh = module.join("fresh");
+    writer_checks::require(
+        !export(&root, &fresh)?.status.success() && fs::read_dir(&module)?.next().is_none(),
+        "uninitialized submodule must stay empty",
+    )?;
+    fs::create_dir(module.join(".git"))?;
+    writer_checks::require(
+        !export(&root, &fresh)?.status.success() && !fresh.exists(),
+        "an empty marker does not establish a separate worktree",
+    )?;
+    fs::remove_dir(module.join(".git"))?;
+    init_checkout(&module, false)?;
     writer_checks::require(
         export(&root, &module.join("fresh"))?.status.success()
             && !export(&root, &module.join("tracked.rs"))?.status.success(),
@@ -1053,6 +1122,7 @@ fn first_addition_requires_an_identifiable_tracked_ledger() -> std::io::Result<(
             writer_checks::equal(&fs::read(&path)?, contents.as_bytes(), name)?;
         }
     }
+    remove_temp_root(root);
     Ok(())
 }
 

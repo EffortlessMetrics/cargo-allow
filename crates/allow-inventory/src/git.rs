@@ -60,10 +60,12 @@ fn explicit_worktree() -> bool {
 
 /// Check both the index selected by the caller and each physical checkout's
 /// own index. Absolute paths keep a separate worktree anchored at its true
-/// root. None means there is no Git inventory for this scope.
+/// root. `destinations` are the normalized absolute paths the caller will
+/// check against every enclosing checkout. None means no Git inventory.
 pub fn git_paths_for_output_guard(
     root: &Path,
     scope: GitOutputScope,
+    destinations: &[&Path],
 ) -> CargoAllowResult<Option<Vec<PathBuf>>> {
     let physical = git_worktree_metadata_present(root);
     let mut files = Vec::new();
@@ -76,9 +78,17 @@ pub fn git_paths_for_output_guard(
         } else {
             root.canonicalize()?
         };
-        append_index_paths(root, &base, false, explicit, false, &mut files)?;
+        append_index_paths(
+            root,
+            &base,
+            false,
+            explicit,
+            false,
+            destinations,
+            &mut files,
+        )?;
         if include_untracked {
-            append_index_paths(root, &base, false, explicit, true, &mut files)?;
+            append_index_paths(root, &base, false, explicit, true, destinations, &mut files)?;
         }
         if !physical || !has_overrides() {
             return Ok(Some(files));
@@ -87,7 +97,15 @@ pub fn git_paths_for_output_guard(
     if !physical {
         return Ok(None);
     }
-    append_index_paths(root, &root.canonicalize()?, true, false, false, &mut files)?;
+    append_index_paths(
+        root,
+        &root.canonicalize()?,
+        true,
+        false,
+        false,
+        destinations,
+        &mut files,
+    )?;
     Ok(Some(files))
 }
 
@@ -97,6 +115,7 @@ fn append_index_paths(
     physical: bool,
     full_tree: bool,
     untracked: bool,
+    destinations: &[&Path],
     files: &mut Vec<PathBuf>,
 ) -> CargoAllowResult<()> {
     let mut git = if physical {
@@ -135,13 +154,33 @@ fn append_index_paths(
             (name, entry.starts_with(b"160000 "))
         };
         let path = base.join(bytes_to_path(name));
-        // A gitlink records the submodule commit, not ownership of every
-        // file below it. The submodule's own index protects its contents.
-        if !gitlink || !path.is_dir() {
+        // An uninitialized submodule may be an empty directory. Writing a
+        // report below it obstructs the first checkout. Only defer to an
+        // independent worktree that the caller will check separately.
+        if !gitlink || !checked_out_gitlink(&path, destinations) {
             files.push(path);
         }
     }
     Ok(())
+}
+
+fn checked_out_gitlink(path: &Path, destinations: &[&Path]) -> bool {
+    let marker = path.join(".git");
+    if !(marker.is_dir() || marker.is_file()) {
+        return false;
+    }
+    let Ok(root) = path.canonicalize() else {
+        return false;
+    };
+    // Avoid running Git in unrelated submodules. A marker alone is not
+    // enough: Git can discover the superproject past an empty .git directory.
+    destinations
+        .iter()
+        .any(|dest| dest.starts_with(&root) && *dest != root)
+        && metadata_path(&root, checkout_git(), &["--show-toplevel"])
+            .ok()
+            .and_then(|top| top.canonicalize().ok())
+            .is_some_and(|top| top == root)
 }
 
 // One path per query: valid worktree and index names can contain newlines.

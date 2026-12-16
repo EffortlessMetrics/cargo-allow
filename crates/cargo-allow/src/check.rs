@@ -183,6 +183,12 @@ pub(crate) fn cmd_check_with_persistent_cache(
     }
 }
 
+// Reports are written relative to the invocation directory. Check the
+// same absolute destination on the successful, staged and error routes.
+fn check_report_destination(root: &Path, path: &Path) -> CargoAllowResult<()> {
+    assert_path_within_root(root, &current_dir()?.join(path))
+}
+
 fn cmd_check_source_tree(args: &CheckArgs, persistent_cache: bool) -> CargoAllowResult<()> {
     let effective_format = args.format;
 
@@ -199,10 +205,10 @@ fn cmd_check_source_tree(args: &CheckArgs, persistent_cache: bool) -> CargoAllow
     // --receipt/--output nested under that root.
     let resolved_root = resolve_check_root(args)?;
     if let Some(output) = &args.output {
-        assert_path_within_root(&resolved_root, output)?;
+        check_report_destination(&resolved_root, output)?;
     }
     if let Some(receipt) = &args.receipt {
-        assert_path_within_root(&resolved_root, receipt)?;
+        check_report_destination(&resolved_root, receipt)?;
     }
     let (world, legacy_compatibility, selected_policy) = if args.compat {
         let (world, legacy) = load_compat_world(
@@ -591,10 +597,10 @@ fn cmd_check_staged_source_tree(args: &CheckArgs) -> CargoAllowResult<()> {
     );
     let resolved_root = resolve_check_root(args)?;
     if let Some(output) = &args.output {
-        assert_path_within_root(&resolved_root, output)?;
+        check_report_destination(&resolved_root, output)?;
     }
     if let Some(receipt) = &args.receipt {
-        assert_path_within_root(&resolved_root, receipt)?;
+        check_report_destination(&resolved_root, receipt)?;
     }
     let staged = load_staged_world(
         args.root.root.as_deref(),
@@ -790,7 +796,7 @@ fn write_check_error_receipt(
     // Never write an error receipt outside the source-tree root: if the run
     // failed because --receipt escaped the root, writing the error receipt
     // there would itself violate the containment contract (#1791).
-    assert_path_within_root(&root, path)?;
+    check_report_destination(&root, path)?;
     let mode = match args.mode.as_deref() {
         // `--mode` already passed clap's value parser, so this is the second
         // fail-closed guard rather than a fallback: an unknown string must

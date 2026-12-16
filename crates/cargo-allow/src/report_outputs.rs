@@ -258,8 +258,12 @@ fn protect_destination_checkouts(root: &Path, outputs: &[Destination]) -> CargoA
     Ok(())
 }
 
-fn git_inputs(root: &Path, scope: GitOutputScope) -> CargoAllowResult<Option<Vec<PathBuf>>> {
-    allow_inventory::git_paths_for_output_guard(root, scope).map_err(|error| {
+fn git_inputs(
+    root: &Path,
+    scope: GitOutputScope,
+    paths: &[&Path],
+) -> CargoAllowResult<Option<Vec<PathBuf>>> {
+    allow_inventory::git_paths_for_output_guard(root, scope, paths).map_err(|error| {
         CargoAllowError::with_kind(
             CargoAllowErrorKind::Inventory,
             format!("cannot verify output against repository inputs: {error}"),
@@ -283,7 +287,7 @@ fn tracked_conflict<'a>(root: &Path, paths: &[&'a Path]) -> CargoAllowResult<Opt
             .map(|path| (path, GitOutputScope::Destination)),
     );
     for (checkout, scope) in scopes {
-        let Some(files) = git_inputs(checkout, scope)? else {
+        let Some(files) = git_inputs(checkout, scope, paths)? else {
             continue;
         };
         for &path in paths {
@@ -348,7 +352,11 @@ fn reject_inventory_inputs(
     scope: GitOutputScope,
     filesystem_fallback: bool,
 ) -> CargoAllowResult<()> {
-    let files = git_inputs(root, scope)?;
+    let paths = outputs
+        .iter()
+        .map(|output| output.target.normalized_absolute())
+        .collect::<Vec<_>>();
+    let files = git_inputs(root, scope, &paths)?;
     if files.is_none() && !filesystem_fallback {
         return Ok(());
     }

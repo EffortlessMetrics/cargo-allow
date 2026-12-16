@@ -43,16 +43,19 @@ cargo-allow check --mode no-new --format markdown \
 ```
 
 - A relative `check` report path starts at the working directory, including
-  when `--root` selects another checkout. Use absolute paths under the
-  selected root in that case.
+  when `--root` selects another checkout. Both `--output` and `--receipt`
+  must stay inside that checkout. For example, from `repo/tools` use
+  `--root .. --output ../target/check.json` to write `repo/target/check.json`.
+  From outside the checkout, absolute paths under its root are simplest.
 - Keep reports away from the policy, backups, plans, and scanner inputs.
   A Git check protects tracked paths and, with `--include-untracked`, the
   additional paths selected for that scan. When a hook uses a temporary Git
   index, both indexes protect their tracked files. Utilities such as
   `reference` protect tracked paths in the invoking checkout and the
   destination checkout. Every enclosing checkout protects its own tracked
-  files, even inside a nested repository. A submodule can still write a new
-  report beside its own files. A separate checkout uses its own index
+  files, even inside a nested repository. An initialized submodule can
+  write a new report beside its own files. A submodule waiting for its
+  first checkout stays reserved. A separate checkout uses its own index
   even when the caller sets `GIT_INDEX_FILE`. This also protects deleted
   files in a worktree selected with `GIT_DIR` and `GIT_WORK_TREE`.
   Choose an output away from the index, its lock, and any separate Git
