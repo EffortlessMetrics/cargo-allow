@@ -7,6 +7,13 @@
 # Real Git objects; no network, no GitHub, no receipt publication.
 set -euo pipefail
 
+# A Git hook can redirect add, commit and config outside the temporary
+# checkout. Clear repository-local settings before the first Git command.
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
+unset GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
+unset GIT_CONFIG GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT GIT_IMPLICIT_WORK_TREE
+unset GIT_GRAFT_FILE GIT_NO_REPLACE_OBJECTS GIT_REPLACE_REF_BASE GIT_PREFIX GIT_SHALLOW_FILE
+
 work="$(mktemp -d)"
 trap 'rm -rf "${work}"' EXIT
 export GIT_CONFIG_NOSYSTEM=1

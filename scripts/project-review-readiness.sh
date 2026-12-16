@@ -262,7 +262,7 @@ validate_projection() {
 # a path from the PR as a local filename or interpret it as a Git option.
 # Return 2 for invalid input and 1 for an acquisition failure.
 snapshot_push_ledger() {
-  local head="$1" dir="$2" row path name mode kind oid size count=0
+  local head="$1" dir="$2" row path name mode kind oid size record bytes count=0
   if ! git ls-tree -z -l --full-tree "$head" -- "${LEDGER_DIR}/" >"$dir/tree" 2>/dev/null; then
     return 1
   fi
@@ -283,10 +283,16 @@ snapshot_push_ledger() {
     # Keep duplicate files distinct, even if they carry the same blob.
     # Include the object ID in diagnostics without echoing PR filenames.
     count=$((count + 1))
-    if ! git cat-file blob "$oid" >"$dir/record-$count-$oid.json" 2>/dev/null; then
+    record="$dir/record-$count-$oid.json"
+    if ! git cat-file blob "$oid" >"$record" 2>/dev/null; then
       return 1
     fi
+    # A valid prefix of a damaged input could look like a complete review.
+    bytes="$(wc -c <"$record")" || return 1
+    [ "$bytes" -eq "$size" ] || return 1
   done <"$dir/tree"
+  # ls-tree -z terminates every entry, including the last one.
+  [ -z "$row" ] || return 1
 }
 
 # Keep each push input private to one PR. The subshell also scopes cleanup

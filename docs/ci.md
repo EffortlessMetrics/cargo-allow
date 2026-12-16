@@ -402,8 +402,20 @@ review current.
 A green push job means the publisher completed its work. Check the
 `review-readiness` result on the exact PR head before enqueue. If the
 publisher could not read the inputs or observed the PR changing, it can
-leave an older check in place. Verify the current head and the most recent
-publisher run before relying on that result.
+leave an older check in place. An incomplete tree listing or a blob whose
+length differs from its tree entry also stops publication for that PR.
+Verify the current head and the most recent publisher run before relying
+on the result.
+
+To check both parts locally without writing a GitHub check, run the
+adapter tests and the digest test. The first uses stubbed services. The
+second makes commits in a temporary repository, with Git's repository
+settings cleared so that a hook cannot redirect writes into your checkout.
+
+```bash
+bash scripts/test-project-review-readiness.sh
+bash scripts/test-review-readiness-digest-stability.sh
+```
 
 ## Mainline
 

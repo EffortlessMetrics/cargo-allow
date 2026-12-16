@@ -111,12 +111,14 @@ case "${rest[0]}" in
       case "${FIXTURE_PUSH_INPUT:-}" in
         link) mode=120000 ;;
         oversized) size=8388609 ;;
+        short_blob) size=$((size + 1)) ;;
       esac
       printf '%s blob %040d %s\t.allow/review-dispositions/pr %s.json\0' "$mode" "$head" "$size" "$pr"
       if [ "${FIXTURE_PUSH_INPUT:-}" = duplicate ]; then
         printf '%s blob %040d %s\t.allow/review-dispositions/duplicate.json\0' "$mode" "$head" "$size"
       fi
     fi
+    if [ "${FIXTURE_PUSH_INPUT:-}" = truncated_tree ]; then printf 'partial row'; fi
     if [ "${FIXTURE_PUSH_INPUT:-}" = partial_tree ]; then exit 29; fi
     ;;
   cat-file)
@@ -621,7 +623,7 @@ for input in link oversized; do
   grep -Fq 'regular JSON file of at most 8 MiB' "${FIXTURE_STATE}/mutation-args" || fail "missing size and type diagnostic"
   if grep -Fxq cat-file "${FIXTURE_STATE}/git-args-4165"; then fail "read invalid blob"; fi
 done
-for input in partial_tree partial_blob; do
+for input in partial_tree partial_blob truncated_tree short_blob; do
   FIXTURE_PUSH_INPUT="$input"
   run_case "input_push_$input" 1 none 'could not acquire PR review records'
 done
