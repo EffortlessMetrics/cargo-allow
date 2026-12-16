@@ -78,12 +78,57 @@ pub(crate) fn compat_selected_policy_path(
     Some(compat_policy_path(config, root, default_policy_file))
 }
 
+#[derive(Debug)]
+pub(crate) struct CompatWorld {
+    root: PathBuf,
+    pub(crate) cfg: AllowConfig,
+    pub(crate) findings: Vec<Finding>,
+    pub(crate) inventory_facts: InventoryFacts,
+    legacy_compatibility: Option<allow_report::LegacyCompatibility>,
+}
+
+impl CompatWorld {
+    fn new(
+        root: PathBuf,
+        cfg: AllowConfig,
+        findings: Vec<Finding>,
+        inventory_facts: InventoryFacts,
+    ) -> Self {
+        Self {
+            root,
+            cfg,
+            findings,
+            inventory_facts,
+            legacy_compatibility: None,
+        }
+    }
+
+    /// Keep read-only mapping diagnostics separate from policy evaluation.
+    pub(crate) fn into_report_parts(
+        self,
+    ) -> (
+        crate::world::CoreWorldContext,
+        Option<allow_report::LegacyCompatibility>,
+    ) {
+        (
+            crate::world::CoreWorldContext {
+                root: self.root,
+                cfg: self.cfg,
+                findings: self.findings,
+                inventory_facts: self.inventory_facts,
+                federation: crate::world::default_federation_evaluation(),
+            },
+            self.legacy_compatibility,
+        )
+    }
+}
+
 pub(crate) fn load_compat_world(
     explicit_root: Option<&Path>,
     config: Option<&Path>,
     kind_filter: Option<&str>,
     include_untracked: bool,
-) -> CargoAllowResult<(PathBuf, AllowConfig, Vec<Finding>, InventoryFacts)> {
+) -> CargoAllowResult<CompatWorld> {
     // #4589: normalize once so every per-kind arm (and the collision
     // guard's helper) sees the same case-insensitive spelling the parser
     // accepts; the raw value previously leaked into the dispatch.
@@ -117,34 +162,34 @@ pub(crate) fn load_compat_world(
         let cfg = allow_policy_legacy::load_no_panic_allowlist_compat_config(policy_path)?;
         let (findings, inventory_facts) =
             scan_legacy_rust_compat(&root, &cfg, include_untracked, FindingKind::Panic)?;
-        return Ok((root, cfg, findings, inventory_facts));
+        return Ok(CompatWorld::new(root, cfg, findings, inventory_facts));
     }
     if is_panic_compat_kind(&compat_kind) {
         let policy_path = compat_policy_path(config, &root, "policy/no-panic-baseline.toml");
         let cfg = allow_policy_legacy::load_no_panic_baseline_compat_config(policy_path)?;
         let (findings, inventory_facts) =
             scan_legacy_rust_compat(&root, &cfg, include_untracked, FindingKind::Panic)?;
-        return Ok((root, cfg, findings, inventory_facts));
+        return Ok(CompatWorld::new(root, cfg, findings, inventory_facts));
     }
     if is_clippy_compat_kind(&compat_kind) {
         let policy_path = compat_policy_path(config, &root, "policy/clippy-exceptions.toml");
         let cfg = allow_policy_legacy::load_clippy_exceptions_compat_config(policy_path)?;
         let (findings, inventory_facts) =
             scan_legacy_rust_compat(&root, &cfg, include_untracked, FindingKind::LintException)?;
-        return Ok((root, cfg, findings, inventory_facts));
+        return Ok(CompatWorld::new(root, cfg, findings, inventory_facts));
     }
     if is_unsafe_compat_kind(&compat_kind) {
         let policy_path = compat_policy_path(config, &root, "policy/unsafe-allowlist.toml");
         let cfg = allow_policy_legacy::load_unsafe_allowlist_compat_config(policy_path)?;
         let (findings, inventory_facts) =
             scan_legacy_rust_compat(&root, &cfg, include_untracked, FindingKind::Unsafe)?;
-        return Ok((root, cfg, findings, inventory_facts));
+        return Ok(CompatWorld::new(root, cfg, findings, inventory_facts));
     }
     if is_executable_compat_kind(&compat_kind) {
         let policy_path = compat_policy_path(config, &root, "policy/executable-allowlist.toml");
         let cfg = allow_policy_legacy::load_executable_compat_config(policy_path)?;
         let findings = allow_policy_legacy::executable_findings_from_git(&root)?;
-        return Ok((
+        return Ok(CompatWorld::new(
             root,
             cfg,
             findings,
@@ -155,7 +200,7 @@ pub(crate) fn load_compat_world(
         let policy_path = compat_policy_path(config, &root, "policy/workflow-allowlist.toml");
         let cfg = allow_policy_legacy::load_workflow_compat_config(policy_path)?;
         let findings = allow_policy_legacy::workflow_findings_from_files(&root)?;
-        return Ok((
+        return Ok(CompatWorld::new(
             root,
             cfg,
             findings,
@@ -175,7 +220,7 @@ pub(crate) fn load_compat_world(
         )?;
         let findings =
             allow_policy_legacy::dependency_surface_findings_from_paths(&inventory.files, &cfg);
-        return Ok((
+        return Ok(CompatWorld::new(
             root,
             cfg,
             findings,
@@ -186,7 +231,7 @@ pub(crate) fn load_compat_world(
         let policy_path = compat_policy_path(config, &root, "policy/process-allowlist.toml");
         let cfg = allow_policy_legacy::load_process_compat_config(policy_path)?;
         let findings = allow_policy_legacy::process_findings_from_config(&cfg);
-        return Ok((
+        return Ok(CompatWorld::new(
             root,
             cfg,
             findings,
@@ -197,7 +242,7 @@ pub(crate) fn load_compat_world(
         let policy_path = compat_policy_path(config, &root, "policy/network-allowlist.toml");
         let cfg = allow_policy_legacy::load_network_compat_config(policy_path)?;
         let findings = allow_policy_legacy::network_findings_from_config(&cfg);
-        return Ok((
+        return Ok(CompatWorld::new(
             root,
             cfg,
             findings,
@@ -208,7 +253,7 @@ pub(crate) fn load_compat_world(
         let policy_path = compat_policy_path(config, &root, "policy/generated-allowlist.toml");
         let cfg = allow_policy_legacy::load_generated_compat_config(policy_path)?;
         let findings = allow_policy_legacy::generated_findings_from_gitattributes(&root)?;
-        return Ok((
+        return Ok(CompatWorld::new(
             root,
             cfg,
             findings,
@@ -223,8 +268,18 @@ pub(crate) fn load_compat_world(
     }
     let (findings, inventory_facts) = scan_non_rust_compat(&root, include_untracked)?;
     let policy_path = compat_policy_path(config, &root, "policy/non-rust-allowlist.toml");
-    let cfg = allow_policy_legacy::load_non_rust_compat_config_relaxed(policy_path, &findings)?;
-    Ok((root, cfg, findings, inventory_facts))
+    let read = allow_policy_legacy::load_non_rust_compat_read(policy_path, &findings)?;
+    Ok(CompatWorld {
+        root,
+        cfg: read.config,
+        findings,
+        inventory_facts: inventory_facts.with_policy_digest(read.policy_digest),
+        legacy_compatibility: allow_report::LegacyCompatibility::from_unmapped_fields(
+            read.unmapped_fields
+                .into_iter()
+                .map(|row| (row.entry_id, row.field)),
+        ),
+    })
 }
 
 #[cfg(test)]

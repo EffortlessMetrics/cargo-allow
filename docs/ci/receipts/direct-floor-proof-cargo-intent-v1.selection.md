@@ -7,17 +7,17 @@ they are local activation witnesses, not a complete cross-crate feature graph.
 - Product: cargo-intent
 - Package roots: cargo-intent
 - Selected closure: cargo-intent, effortless-repo-protocol, effortless-repo-snapshot, effortless-rust-source-index, intent-compiler, intent-model, intent-protocol
-- Starting source commit: 94f8ce4b56e4d766319f57f45660220d8e19c013
+- Starting source commit: bbfecfbbe07491c813db6e1638b0dac0adb0d7e6
 - Workspace projection: cargo-allow.direct-floor-product-workspace.v1
-- Projected manifest digest: sha256:v1:a49e484f401abb31a0fb66c602225c488a5969cfd5e7d16df5eb37329aa6e6db
+- Projected manifest digest: sha256:v1:cf2d9c6c7f39c4321a8a27ef98eac7c4f4aa3e60909686f5e82e4214aa6e1977
 - Certified member paths: crates/effortless-repo-protocol, crates/effortless-repo-snapshot, crates/effortless-rust-source-index, crates/intent-model, crates/intent-protocol, crates/intent-engine, crates/cargo-intent
 - Execution member paths: crates/effortless-repo-protocol, crates/effortless-repo-snapshot, crates/effortless-rust-source-index, crates/intent-model, crates/intent-protocol, crates/intent-engine, crates/cargo-intent
-- Executed floor commit: cfe835444d3dbe1d487a425cfdd2cc53f6232b90
-- Executed floor tree: 41aaa62204ec9547acaf20a2978925b2c99cca70
+- Executed floor commit: db998fc002f9d9ad44672ab16ac2f7e1a01a2fd4
+- Executed floor tree: 141ab688bc88d3a260a85c580255610996c27e15
 - Receipt: direct-floor-proof-cargo-intent-v1.json
-- Receipt SHA-256: sha256:v1:eec604e6c9cfe51b0b0454eae3ed7bec3d39601cadf5b6b32c8fc92a97d7c585
-- Manifest-set digest: 18db841f212518f4d9575251c764300c2962c7bbba0d96f72a68745a0698f8db
-- Starting lock digest: dc3ac229ab8277b7328ed82d72a67cebb926e3f07781cab1e799b11e15b3896a
+- Receipt SHA-256: sha256:v1:3fefffd36c130e9e14abb9c30bb7ee045c7febc88aba37b75fee5ede5f7a7234
+- Manifest-set digest: 3e5ed7aee25f676112eb2ab78a9c214e06b67bb6ac5d2feb3d65565acf583d8c
+- Starting lock digest: b5d0627af7c416f0427ec18650ee1660b22db4095fe1dfe7d9735db1ac029dba
 - Executed floor-lock digest: sha256:v1:86e69daf51a62d7e016be5174596deca1a76ff6c245c73b6d69e8ed407c3cfff
 
 | Owner | Table | Optional dependency | Disposition | Reason | Activation witnesses |

@@ -150,7 +150,16 @@ stderr for those two commands. The block's first line is
 labelled `Outcome` — not `Result` — so that a report tail which prints the
 enforcement gate verdict (for example `Result: passed (enforcing)`) can never
 be mistaken for a second, contradictory statement of the summary's `result_class`
-(#4393): one screen carries the `result_class` word exactly once.
+(#4393). Only the detailed report uses the `Result` label.
+
+On human stdout, an enforcing `check` leads with the gate verdict (#4477).
+For example, `Outcome: passed — advisory findings remain` accompanies a
+passing report whose summary still has `result_class: "findings"` and
+`posture: "advisory"`. Read the detailed report's `failed` field for the gate
+decision. A complete filesystem fallback can pass the check while the
+summary still marks coverage as partial. In that case the opening reads
+`Outcome: passed — review limited coverage`. Saved human reports
+(`--output`) keep the class-first opening.
 
 Consumers should rely on these properties:
 
@@ -616,6 +625,11 @@ and the exact `cargo-allow worklist --item-kind ... --format json` command for
 each repair queue. When `unsafe_count` is non-zero, queue rows may also include
 an `unsafe_command` with the corresponding `--kind unsafe` worklist route.
 Current migration repair queues use `route_kind = "worklist_item_kind"`.
+In the source candidate, rendered worklist and closeout commands include
+`--config` for the output ledger and `--root` when the source root is known.
+The no-new suggestion writes to stdout. A consumer replaying an older
+summary should check `output.path` and `inventory.root` before selecting
+a ledger.
 
 The shared report schema is emitted by `audit`, `check`, and `diff`, but the
 top-level `diff` posture extension is valid only on reports whose
@@ -1002,11 +1016,24 @@ missing-evidence entries.
 Worklist JSON items for broken or weak evidence/link diagnostics may include an
 optional `evidence_reference` object with the original evidence string,
 normalized prefix/target metadata, diagnostic status, optional diagnostic
-category, and diagnostic message. The stable `status` field preserves the
-machine compatibility vocabulary; the optional `category` field exposes the
-human-facing repair bucket (`present`, `missing`, `invalid_local_path`,
-`not_local`, `unknown_prefix`, or `untyped`) without requiring consumers to
-parse diagnostic text.
+category, and diagnostic message. Read `status` and the optional `category`
+to choose a repair without parsing the message. The same values appear in
+`explain` under `evidence_references` and `link_references`.
+
+| Local file status | Category | Action |
+| --- | --- | --- |
+| `local_file_present` | `present` | No path repair needed. Review what the file proves separately. |
+| `local_file_missing` | `missing` | Restore the file or correct the reference. |
+| `local_file_not_inventoried` | `outside_inventory` | The file exists locally. Track it if it belongs in the repository, or cite a tracked file. |
+| `invalid_local_path` | `invalid_local_path` | Use a valid file path relative to the repository root. |
+
+**Migration for v1 readers (#4345).** The source candidate adds
+`local_file_not_inventoried` and `outside_inventory`. Extend exhaustive
+matches and update pinned schemas before consuming these reports. Older
+reports used `local_file_missing` for both absent and uninventoried files.
+Both cases still count as broken links and block `check`. The other
+categories remain `not_local`, `unknown_prefix`, and `untyped`.
+
 This object is evidence metadata; `work_items[].path` remains the source-tree
 path for source-backed work or a local evidence path for broken local evidence
 links.

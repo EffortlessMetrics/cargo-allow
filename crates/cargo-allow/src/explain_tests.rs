@@ -255,7 +255,7 @@ fn explain_spec_system_profile_rejects_include_untracked() {
 }
 
 #[test]
-fn explain_spec_system_profile_rejects_unknown_artifact() {
+fn explain_spec_system_profile_rejects_unknown_artifact() -> Result<(), &'static str> {
     let root = spec_system_fixture_dir();
     write_spec_system_fixture(&root);
 
@@ -273,14 +273,19 @@ fn explain_spec_system_profile_rejects_unknown_artifact() {
 
     fs::remove_dir_all(&root)
         .unwrap_or_else(|err| std::panic::panic_any(format!("remove fixture dir: {err}")));
-    assert!(result.is_err());
-    let Err(err) = result else {
-        return;
-    };
-    assert!(
-        err.to_string()
-            .contains("no spec-system artifact `CARGO-ALLOW-SPEC-9999`")
-    );
+    let err = result.err().ok_or("unknown artifact was accepted")?;
+    if !err
+        .to_string()
+        .contains("no spec-system artifact `CARGO-ALLOW-SPEC-9999`")
+    {
+        return Err("diagnostic must identify the missing artifact");
+    }
+    if !err.next_step().is_some_and(|step| {
+        step.contains("cargo-allow worklist --profile spec-system --format json")
+    }) {
+        return Err("missing spec-system worklist remedy");
+    }
+    Ok(())
 }
 
 #[test]
@@ -617,7 +622,7 @@ fn explain_entry_text_reports_evidence_reference_status() {
 }
 
 #[test]
-fn explain_entry_text_reports_local_evidence_outside_source_tree_inventory_as_missing() {
+fn explain_entry_text_distinguishes_existing_evidence_outside_the_inventory() {
     let root = migrate_fixture_dir();
     fs::create_dir_all(root.join("docs"))
         .unwrap_or_else(|err| std::panic::panic_any(format!("create docs dir: {err}")));
@@ -646,7 +651,11 @@ fn explain_entry_text_reports_local_evidence_outside_source_tree_inventory_as_mi
         allow_report::Style::PLAIN,
     );
 
-    assert!(text.contains("missing: doc:docs/untracked.md (status=local_file_missing"));
+    assert!(
+        text.contains(
+            "outside-inventory: doc:docs/untracked.md (status=local_file_not_inventoried"
+        )
+    );
     assert!(text.contains("not in the default source-tree inventory"));
     assert!(text.contains("action: commit the referenced evidence file"));
     assert!(text.contains("action: or rerun with --include-untracked"));

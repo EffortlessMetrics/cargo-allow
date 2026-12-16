@@ -41,25 +41,25 @@ pub fn parse_emit_formats(raw: &str) -> Result<Vec<RendererFormatV1>, String> {
     Ok(formats)
 }
 
-fn render_one(format: RendererFormatV1, ctx: &ArtifactEmitContext<'_>) -> Result<Vec<u8>, String> {
+fn render_one(format: RendererFormatV1, ctx: &ArtifactEmitContext<'_>) -> Result<String, String> {
     let command = ctx.command;
     let findings = ctx.findings;
     let outcomes = ctx.outcomes;
     let failed = ctx.failed;
     let rc = *ctx.report_context;
     match format {
-        RendererFormatV1::Markdown => {
-            Ok(render_markdown_with_context(command, findings, outcomes, failed, rc).into_bytes())
-        }
-        RendererFormatV1::Json => {
-            Ok(render_json_with_context(command, findings, outcomes, failed, rc).into_bytes())
-        }
-        RendererFormatV1::Sarif => {
-            Ok(render_sarif_with_context(command, findings, outcomes, failed, rc).into_bytes())
-        }
-        RendererFormatV1::Html => {
-            Ok(render_html_with_context(command, findings, outcomes, failed, rc).into_bytes())
-        }
+        RendererFormatV1::Markdown => Ok(render_markdown_with_context(
+            command, findings, outcomes, failed, rc,
+        )),
+        RendererFormatV1::Json => Ok(render_json_with_context(
+            command, findings, outcomes, failed, rc,
+        )),
+        RendererFormatV1::Sarif => Ok(render_sarif_with_context(
+            command, findings, outcomes, failed, rc,
+        )),
+        RendererFormatV1::Html => Ok(render_html_with_context(
+            command, findings, outcomes, failed, rc,
+        )),
         RendererFormatV1::Receipt => {
             // Receipt artifacts are contract-bound to the registered receipt
             // commands; another command (for example audit) must fail the
@@ -80,7 +80,7 @@ fn render_one(format: RendererFormatV1, ctx: &ArtifactEmitContext<'_>) -> Result
                 failed,
                 *receipt_rc,
             );
-            Ok(text.into_bytes())
+            Ok(text)
         }
         _ => Err(format!(
             "format {} is not a report renderer; use the dedicated command",
@@ -94,7 +94,7 @@ fn sha256_bytes(data: &[u8]) -> String {
 }
 
 fn report_context_payload(context: &allow_report::ReportContext<'_>) -> serde_json::Value {
-    serde_json::json!({
+    let mut payload = serde_json::json!({
         "inventory": format!("{:?}", context.inventory),
         "baseline_debt_entries": context.baseline_debt_entries,
         "policy_missing_evidence_entries": context.policy_missing_evidence_entries,
@@ -102,6 +102,10 @@ fn report_context_payload(context: &allow_report::ReportContext<'_>) -> serde_js
         "weak_evidence_references": context.weak_evidence_references,
         "occurrence_headroom_entries": context.occurrence_headroom_entries,
         "mode": context.mode,
+        "lifecycle_posture": context.lifecycle_posture,
+        "denied_classes": context.denied_classes,
+        "partial_coverage_reason": context.partial_coverage_reason,
+        "federation_registry_invalid": context.federation_registry_invalid,
         "enforcement": context.enforcement,
         "policy_config": context.policy_config,
         "tool_version": context.tool_version,
@@ -115,7 +119,11 @@ fn report_context_payload(context: &allow_report::ReportContext<'_>) -> serde_js
         "rust_files_skipped": context.rust_files_skipped,
         "rust_files_considered": context.rust_files_considered,
         "rust_files_with_parse_errors": context.rust_files_with_parse_errors,
-    })
+    });
+    if let (Some(legacy), Some(object)) = (context.legacy_compatibility, payload.as_object_mut()) {
+        object.insert("legacy_compatibility".into(), serde_json::json!(legacy));
+    }
+    payload
 }
 
 fn semantic_result_digest(config: &EmitConfig<'_>, ctx: &ArtifactEmitContext<'_>) -> String {
@@ -262,7 +270,7 @@ pub(crate) fn ensure_artifact_dir_separate(
 /// append the not-yet-existing tail with `.`/`..` folded lexically. Never
 /// pre-folds `..` across an existing symlinked segment — the OS would
 /// resolve that through the link target (#4576 review).
-fn best_effort_canonical(path: &std::path::Path) -> std::path::PathBuf {
+pub(crate) fn best_effort_canonical(path: &std::path::Path) -> std::path::PathBuf {
     let mut missing: Vec<std::ffi::OsString> = Vec::new();
     let mut cursor = path.to_path_buf();
     loop {
@@ -312,8 +320,6 @@ pub fn emit_artifact_set(
 ) -> Result<EvaluationArtifactSetV1, String> {
     let operation = config.operation;
     let formats = config.formats;
-    std::fs::create_dir_all(artifact_dir)
-        .map_err(|error| format!("create artifact dir: {error}"))?;
 
     let mut entries = Vec::new();
     for &format in formats {
@@ -322,13 +328,14 @@ pub fn emit_artifact_set(
 
         let rendered = render_one(format, ctx);
         match rendered {
-            Ok(bytes) => {
-                std::fs::write(&path, &bytes)
+            Ok(text) => {
+                crate::report_outputs::write(&path, &text)
                     .map_err(|error| format!("write {}: {error}", path.display()))?;
+                let bytes = text.as_bytes();
                 entries.push(EvaluationArtifactEntryV1 {
                     format,
                     file_name: file_name.clone(),
-                    content_digest: Some(sha256_bytes(&bytes)),
+                    content_digest: Some(sha256_bytes(bytes)),
                     size_bytes: Some(bytes.len() as u64),
                     status: "Written".to_string(),
                     render_errors: Vec::new(),
@@ -427,7 +434,7 @@ pub fn emit_artifact_set(
     );
     let manifest = render_evaluation_artifact_set_v1(&set)
         .map_err(|error| format!("render manifest: {error}"))?;
-    std::fs::write(artifact_dir.join(&manifest_name), manifest)
+    crate::report_outputs::write(&artifact_dir.join(&manifest_name), &manifest)
         .map_err(|error| format!("write manifest: {error}"))?;
 
     Ok(set)

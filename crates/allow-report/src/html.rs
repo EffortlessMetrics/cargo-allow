@@ -79,6 +79,9 @@ pub fn render_html_with_context(
         render_audit_summary_html(&summary, outcomes, context, &mut out);
     }
     render_non_rust_html(findings, outcomes, &mut out);
+    if let Some(legacy) = context.legacy_compatibility_for(command) {
+        legacy.push_html(&mut out);
+    }
     render_non_matched_html(outcomes, &mut out);
     out.push_str("<h2>Claim Boundary</h2>\n");
     out.push_str(&format!(

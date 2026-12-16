@@ -46,26 +46,39 @@ fn lock_is_released_when_guard_drops() -> Result<(), Box<dyn std::error::Error>>
     let target = root.path().join("policy/allow.toml");
     let first = MutationLock::acquire(&target)?;
     let (ready_tx, ready_rx) = mpsc::channel();
+    let (retry_tx, retry_rx) = mpsc::channel();
+    let (acquired_tx, acquired_rx) = mpsc::channel();
     let (release_tx, release_rx) = mpsc::channel();
     let target_for_thread = target.clone();
     let worker = thread::spawn(move || -> Result<(), String> {
-        ready_tx.send(()).map_err(|error| error.to_string())?;
-        let second =
-            MutationLock::acquire(&target_for_thread).map_err(|error| error.to_string())?;
+        let second = MutationLock::acquire_at_path(
+            lock_path(&target_for_thread),
+            Duration::from_secs(5),
+            |_| {
+                let _ = ready_tx.send(());
+                let _ = retry_rx.recv_timeout(Duration::from_secs(2));
+            },
+        )
+        .map_err(|error| error.to_string())?;
+        acquired_tx.send(()).map_err(|error| error.to_string())?;
         release_rx.recv().map_err(|error| error.to_string())?;
         drop(second);
         Ok(())
     });
     ready_rx.recv_timeout(Duration::from_secs(2))?;
-    thread::sleep(Duration::from_millis(50));
-    if release_tx.send(()).is_err() {
-        return Err("failed to release lock worker".into());
-    }
     drop(first);
+    retry_tx.send(())?;
+    acquired_rx.recv_timeout(Duration::from_secs(2))?;
+    let visible = lock_path(&target).is_file();
+    let third = MutationLock::acquire_with_timeout(&target, Duration::from_millis(20));
+    release_tx.send(())?;
     worker
         .join()
         .map_err(|_| "lock worker panicked")?
         .map_err(Box::<dyn std::error::Error>::from)?;
+    if !visible || third.is_ok() {
+        return Err("a waiter must hold the same visible lock as the next contender".into());
+    }
     let _lock = MutationLock::acquire(&target)?;
     if !lock_path(&target).exists() {
         return Err("lock path was not created".into());
@@ -570,10 +583,80 @@ fn write_file_no_overwrite_replaces_existing_path_with_force()
     let output = root.path().join("policy/allow.toml");
     write_file(&output, "original")?;
 
-    let result = write_file_no_overwrite(&output, "replacement", true);
-
-    assert!(result.is_ok());
+    write_file_no_overwrite(&output, "replacement", true)?;
     assert_eq!(fs::read_to_string(&output)?, "replacement");
+    let backup = output.with_extension("toml.bak");
+    if fs::read(&backup)? != b"original" {
+        return Err("first force lost the original bytes".into());
+    }
+    write_file_no_overwrite(&output, "next", true)?;
+    if fs::read(&backup)? != b"replacement" || fs::read(&output)? != b"next" {
+        return Err("second force did not retain the immediately preceding version".into());
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn forced_replacement_preserves_restricted_permissions() -> Result<(), Box<dyn std::error::Error>> {
+    use std::os::unix::fs::PermissionsExt;
+    let root = TempRoot::new("force-private")?;
+    let output = root.path().join("allow.toml");
+    fs::write(&output, [0xff, 0, 1])?;
+    fs::set_permissions(&output, fs::Permissions::from_mode(0o600))?;
+    write_file_no_overwrite(&output, "replacement", true)?;
+    let backup = output.with_extension("toml.bak");
+    if fs::read(&backup)? != [0xff, 0, 1] {
+        return Err("backup changed the non-UTF-8 contents".into());
+    }
+    for path in [output, backup] {
+        let mode = fs::metadata(&path)?.permissions().mode() & 0o777;
+        if mode != 0o600 {
+            return Err(format!("{} has mode {mode:o}, expected 600", path.display()).into());
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn backup_refusal_preserves_the_primary_and_leaves_no_stages()
+-> Result<(), Box<dyn std::error::Error>> {
+    let root = TempRoot::new("force-blocked-backup")?;
+    let path = root.path().join("allow.toml");
+    let backup = path.with_extension("toml.bak");
+    fs::write(&path, "original")?;
+    fs::create_dir(&backup)?;
+    fs::write(backup.join("keep"), "sentinel")?;
+    let result = write_file_no_overwrite(&path, "candidate", true);
+    if result.is_ok()
+        || fs::read(&path)? != b"original"
+        || fs::read(backup.join("keep"))? != b"sentinel"
+        || fs::read_dir(root.path())?.count() != 2
+    {
+        return Err("a refused backup must retain the original and leave no staging files".into());
+    }
+    Ok(())
+}
+
+#[cfg(windows)]
+#[test]
+fn read_only_force_is_rejected_before_staging() -> Result<(), Box<dyn std::error::Error>> {
+    let root = TempRoot::new("force-readonly")?;
+    let path = root.path().join("allow.toml");
+    fs::write(&path, "original")?;
+    let writable = fs::metadata(&path)?.permissions();
+    let mut readonly = writable.clone();
+    readonly.set_readonly(true);
+    fs::set_permissions(&path, readonly)?;
+    let result = write_file_no_overwrite(&path, "candidate", true);
+    fs::set_permissions(&path, writable)?;
+    if !result.is_err_and(|error| error.as_str().contains("read-only"))
+        || fs::read(&path)? != b"original"
+        || path.with_extension("toml.bak").try_exists()?
+        || fs::read_dir(root.path())?.count() != 1
+    {
+        return Err("read-only target was changed or left a backup or staging file".into());
+    }
     Ok(())
 }
 

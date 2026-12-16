@@ -68,10 +68,14 @@ The JSON worklist is the agent-facing artifact. A useful item should name the
 finding kind, artifact ID when known, path, message, suggested actions, and the
 proof command to rerun the structural profile check.
 
-Inspect one registered artifact and its graph links:
+A new `.allow/artifacts/doc-artifacts.toml` has no registered artifacts.
+After registering an artifact, replace `DEMO-SPEC-0001` with its ID to
+inspect the graph links. In repositories that delegate this profile to
+cargo-intent, use the configured provider. Embedded `explain` is disabled
+there.
 
 ```bash
-cargo-allow explain CARGO-ALLOW-SPEC-0001 \
+cargo-allow explain DEMO-SPEC-0001 \
   --profile spec-system \
   --format json \
   --output target/cargo-allow/spec-system-explain.json
@@ -91,7 +95,7 @@ Start with objective structural repairs:
 Leave lifecycle and judgment-heavy checks advisory until the repo has local
 burn-in:
 
-- stale active goals.
+- stale goals in explicitly selected legacy profiles.
 - missing closeouts.
 - support-tier proof completeness.
 - README or release claim coverage.
@@ -99,9 +103,10 @@ burn-in:
 ## Adoption Posture
 
 Start with `mode = "advisory"` or `mode = "shadow"` in
-`policy/spec-system.toml`. Advisory mode reports findings without failure
-posture. Shadow mode reports failure posture in the profile artifact without
-making the profile part of default cargo-allow behavior.
+`.allow/profiles/spec-system.toml`. Omit `--mode audit` from the profile
+check to use the configured mode. Advisory mode reports findings without
+failure posture. Shadow mode records failure posture in the profile
+artifact while leaving the default source-exception gate unchanged.
 
 Promote only proven, low-noise structural checks later. The profile should not
 block on closeout freshness, support-tier completeness, or README claim coverage

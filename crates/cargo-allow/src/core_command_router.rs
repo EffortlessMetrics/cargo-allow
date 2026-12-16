@@ -9,13 +9,10 @@ use crate::core_command_summary::{
     CoreCommandActionV1, CoreCommandEffectsV1, CoreCommandPostureV1, CoreCommandReasonV1,
     CoreCommandSummaryInputV1, CoreCommandSummaryV1, CoreSourceSubjectKindV1, CoreSourceSubjectV1,
     build_core_command_summary, core_command_summary_from_error, render_core_command_summary_human,
-    render_core_command_summary_json,
+    render_core_command_summary_json, render_enforcing_check_summary_human,
 };
 use crate::reporting::{ReportRenderArgs, SourceTreeReportContext};
 use crate::{OutputFormat, emit_text};
-use effortless_repo_edit::{
-    SingleTargetApplyMode, SingleTargetApplyRequest, apply_single_target_with_target,
-};
 
 /// The base a command resolves one of its own artifact paths against.
 ///
@@ -96,7 +93,15 @@ fn print_report_with_summary_config(
     let summary = build_report_summary(&args)?;
     let detail = render_detail(&args);
     let rendered = if args.format == OutputFormat::Human {
-        format!("{}\n{detail}", render_core_command_summary_human(&summary))
+        let opening = if args.command == "check"
+            && args.output.is_none()
+            && args.enforcement == Some(allow_report::RECEIPT_ENFORCEMENT_ENFORCING)
+        {
+            render_enforcing_check_summary_human(&summary, args.failed)
+        } else {
+            render_core_command_summary_human(&summary)
+        };
+        format!("{opening}\n{detail}")
     } else {
         detail
     };
@@ -138,7 +143,7 @@ pub(crate) fn write_summary_artifact(
 /// success projection its command wrote or this typed failure classification,
 /// never a missing file for a configured run that failed.
 pub(crate) fn write_error_summary_artifact(
-    context: Option<(&'static str, Option<&Path>)>,
+    context: Option<(&'static str, Option<PathBuf>)>,
     error: &CargoAllowError,
 ) {
     let Some((operation, root_override)) = context else {
@@ -150,7 +155,7 @@ pub(crate) fn write_error_summary_artifact(
     let Ok(cwd) = std::env::current_dir() else {
         return;
     };
-    let Ok(root) = allow_inventory::resolve_source_tree_root(root_override, cwd) else {
+    let Ok(root) = allow_inventory::resolve_source_tree_root(root_override.as_deref(), cwd) else {
         return;
     };
     // The failure path holds no rendered detail artifact, so the subject keeps
@@ -291,23 +296,7 @@ fn write_summary_artifact_with_config(
             format!("failed to render core command summary: {error}"),
         )
     })?;
-    // `write_file` returns `RepoEditError` after the effortless-repo-edit
-    // product-neutrality refactor (#3283); `?` coerces it into the command
-    // error type, matching the other call sites.
-    apply_single_target_with_target(
-        SingleTargetApplyRequest {
-            repository_root: root,
-            target: &validated.requested_path,
-            contents: &format!("{json}\n"),
-            caller_reference: Some("cargo-allow:command-summary-output"),
-            lock_identity: Some(validated.target.target_fingerprint().to_string()),
-            mode: SingleTargetApplyMode::AtomicReplace,
-        },
-        &validated.target,
-    )
-    .into_result()
-    .map_err(crate::extraction_repo_edit_runtime::map_repo_edit_error)?;
-    Ok(())
+    crate::report_outputs::write(&validated.requested_path, &format!("{json}\n"))
 }
 
 /// Already-evaluated facts shared by live report projection and retained readback.
@@ -382,7 +371,7 @@ pub(crate) fn build_report_summary_from_facts(
         )
     };
 
-    let root_path = allow_core::normalize_path(facts.root);
+    let root_path = allow_report::source_tree_path_text(facts.root);
     let primary_action = if completeness != CompletenessV1::Complete {
         Some(
             CoreCommandActionV1::command(
@@ -826,6 +815,7 @@ fn render_detail(args: &ReportRenderArgs<'_>) -> String {
     );
     let mut context = source_context.report(Some(args.baseline_debt_entries));
     args.evidence.apply_to(&mut context);
+    context.legacy_compatibility = args.legacy_compatibility;
     context.enforcement = args.enforcement;
     context.denied_classes = args.denied_classes;
     // #4677: an enforcing check that fails only through the completeness gate
@@ -892,6 +882,7 @@ fn render_detail_json(args: &ReportRenderArgs<'_>) -> String {
     );
     let mut context = source_context.report(Some(args.baseline_debt_entries));
     args.evidence.apply_to(&mut context);
+    context.legacy_compatibility = args.legacy_compatibility;
     context.enforcement = args.enforcement;
     allow_report::render_json_with_context(
         args.command,
@@ -916,8 +907,8 @@ fn validate_summary_output_path(
 /// Resolve the operator-requested summary sidecar path (#4363).
 ///
 /// Relative paths resolve against the process working directory — the same
-/// base as `--output` on the working-directory commands (`adopt --output`
-/// and `migrate --out` resolve against the source-tree root instead) — and
+/// base as `--output` on the working-directory commands and `migrate --out`
+/// (`adopt --output` resolves against the source-tree root) — and
 /// absolute paths are kept verbatim. The caller then
 /// fails closed with the `E0002_INVALID_CONFIG` containment error when the
 /// resolved path falls outside the source-tree root, so a sidecar requested

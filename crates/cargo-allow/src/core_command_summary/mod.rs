@@ -24,7 +24,7 @@ pub use adapters_query::{
     core_command_summary_from_explain, core_command_summary_from_why,
     core_command_summary_from_worklist,
 };
-pub(crate) use render::render_argv_for_display;
+pub(crate) use render::{render_argv_for_display, render_enforcing_check_summary_human};
 pub use render::{render_core_command_summary_human, render_core_command_summary_json};
 
 use effortless_repo_protocol::{ClaimBoundaryV1, CompletenessV1, CurrentnessV1, ResultClassV1};
@@ -309,8 +309,8 @@ pub struct CoreCommandSummaryV1 {
 /// root-scoped policy writers) resolve their configuration under the source-tree
 /// root, so a suggested command executed from a scratch working directory would
 /// fail with `E0002` before scanning anything. Suggested argv therefore carries
-/// `--root <root>` explicitly, spelled in the portable forward-slash form that
-/// `allow_core::normalize_path` produces. `--root` goes last because it belongs
+/// `--root <root>` explicitly, preserving native Unix path spellings and
+/// using forward slashes on Windows. `--root` goes last because it belongs
 /// to the subcommand, matching how the CLI test helpers append it.
 pub(crate) fn rooted_command_args(root: &str, args: &[String]) -> Vec<String> {
     let mut argv = Vec::with_capacity(args.len() + 2);

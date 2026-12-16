@@ -44,6 +44,7 @@ pub use artifacts::{
 mod audit_remediation;
 #[cfg(test)]
 mod audit_remediation_tests;
+mod command_display;
 mod contracts;
 #[cfg(test)]
 mod dependency_graph_delta_compiler_tests;
@@ -557,6 +558,7 @@ pub use artifacts::{
     ReleaseExperiencePilotResultV1, ReleaseExperiencePilotV1, ReleaseExperienceResultV1,
     evaluate_release_experience_v1, render_release_experience_v1,
 };
+pub use command_display::render_argv_for_display;
 pub use contracts::{
     ADD_FINDING_PLAN_CLAIM_BOUNDARY, ADD_FINDING_PLAN_SCHEMA_ID, ADD_FINDING_PLAN_SCHEMA_VERSION,
     ADD_PLAN_APPLICATION_CLAIM_BOUNDARY, ADD_PLAN_APPLICATION_SCHEMA_ID,
@@ -669,6 +671,7 @@ pub use summary::{
 pub use why::{render_why_json, render_why_json_with_result_class, render_why_target_scan_json};
 pub use worklist::{render_worklist_human, render_worklist_human_styled, render_worklist_json};
 
+pub use non_rust::LegacyCompatibility;
 pub(crate) use non_rust::{FilePosture, non_rust_file_rows};
 pub(crate) use source_inventory::{
     render_source_inventory_html, render_source_inventory_human, render_source_inventory_json,

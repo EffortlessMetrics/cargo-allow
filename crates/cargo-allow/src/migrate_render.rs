@@ -51,6 +51,22 @@ fn migrate_mutation_receipt<'a>(
     let mut entries = cfg.allow.iter().collect::<Vec<_>>();
     entries.sort_by(|left, right| left.id.cmp(&right.id));
 
+    let mut selection = vec!["--config".to_string(), output.to_string()];
+    if let Some(root) = &context.source_tree_root {
+        selection.extend(["--root".to_string(), root.clone()]);
+    }
+    let next_commands = [vec!["list"], vec!["check", "--mode", "no-new"]]
+        .into_iter()
+        .map(|prefix| {
+            let args = prefix
+                .into_iter()
+                .map(String::from)
+                .chain(selection.iter().cloned())
+                .collect::<Vec<_>>();
+            crate::core_command_summary::render_argv_for_display("cargo-allow", &args)
+        })
+        .collect();
+
     allow_report::MutationReceipt {
         operation: "migrate",
         tool_version: env!("CARGO_PKG_VERSION"),
@@ -64,10 +80,7 @@ fn migrate_mutation_receipt<'a>(
             .map(|entry| Some(allow_core::allow_entry_content_fingerprint(entry)))
             .collect(),
         result: "written",
-        next_commands: vec![
-            format!("git diff -- {}", output.replace('\\', "/")),
-            "cargo-allow check --mode no-new".to_string(),
-        ],
+        next_commands,
     }
 }
 
