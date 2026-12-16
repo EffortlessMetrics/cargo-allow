@@ -203,6 +203,21 @@ pub(crate) fn configure(matches: &ArgMatches, has_root: bool) -> CargoAllowResul
         }
         outputs.push(dest);
     }
+    if name == "diff"
+        && args
+            .try_get_one::<bool>("require_change_note")
+            .ok()
+            .flatten()
+            == Some(&true)
+        && let Some(dir) = path_arg(args, "revisions_dir")
+    {
+        protect_revision_notes(
+            &root,
+            &root.join(dir),
+            text_arg(args, "head").is_none(),
+            &outputs,
+        )?;
+    }
     // A utility such as reference needs no repository, but writing its
     // generated text inside a checkout must still preserve tracked paths.
     let include_untracked =
@@ -217,6 +232,54 @@ pub(crate) fn configure(matches: &ArgMatches, has_root: bool) -> CargoAllowResul
     OUTPUTS
         .set(outputs)
         .map_err(|_| artifact("report outputs already configured"))
+}
+
+// The note reader includes untracked drafts even in a tracked-only diff.
+// Reserve the direct TOML names before any report or error sidecar can
+// overwrite a note or create one containing report data.
+fn protect_revision_notes(
+    root: &Path,
+    dir: &Path,
+    local: bool,
+    outputs: &[Destination],
+) -> CargoAllowResult<()> {
+    let directory = best_effort_canonical(dir);
+    for output in outputs {
+        let path = output.target.normalized_absolute();
+        if directory
+            .ancestors()
+            .any(|ancestor| possible_alias(path, ancestor))
+            || (output.flag != "--write-change-note-template"
+                && path.parent().is_some_and(|p| possible_alias(p, &directory))
+                && path
+                    .extension()
+                    .is_some_and(|ext| possible_alias(Path::new(ext), Path::new("toml"))))
+        {
+            return Err(usage(format!(
+                "{} conflicts with a revision-note input. Choose a report path outside {}",
+                output.flag,
+                dir.display()
+            )));
+        }
+    }
+    // A local note may be a link to an ordinary file anywhere. With --head
+    // the source is Git, so never enumerate the caller's notes.
+    if local {
+        crate::diff::visit_local_note_paths(dir, |note| {
+            if note.is_symlink() {
+                for output in outputs {
+                    reject_input_collision(
+                        root,
+                        output.flag,
+                        output.target.normalized_absolute(),
+                        note,
+                    )?;
+                }
+            }
+            Ok(())
+        })?;
+    }
+    Ok(())
 }
 
 // A nested checkout may contain files that an outer checkout still tracks.

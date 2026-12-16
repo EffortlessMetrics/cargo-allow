@@ -1026,6 +1026,15 @@ fn local_evidence_reference(reference: &str) -> Option<LocalEvidenceReference> {
 
 /// Read only direct TOML children, from one source. Explicit comparisons
 /// use the scan's resolved commit even if a branch moves after the scan.
+fn is_change_note(path: &Path) -> bool {
+    path.extension().is_some_and(|ext| ext == "toml")
+}
+
+fn note_input_error(message: String) -> CargoAllowError {
+    CargoAllowError::with_kind(CargoAllowErrorKind::Inventory, message)
+        .with_next_step("check --revisions-dir and provide readable regular .toml files")
+}
+
 fn visit_change_notes(
     root: &Path,
     revisions_dir: &Path,
@@ -1034,7 +1043,6 @@ fn visit_change_notes(
 ) -> CargoAllowResult<()> {
     use std::path::Component;
 
-    let is_note = |path: &Path| path.extension().is_some_and(|ext| ext == "toml");
     if let Some(scan) = head {
         // Lexical selection only. A directory present at the selected head
         // need not exist (or even be a directory) in the caller's checkout.
@@ -1055,28 +1063,46 @@ fn visit_change_notes(
         }
         return scan.visit_regular_files(
             root,
-            |path| path.parent() == Some(directory.as_path()) && is_note(path),
+            |path| path.parent() == Some(directory.as_path()) && is_change_note(path),
             visit,
         );
     }
 
-    let dir = root.join(revisions_dir);
-    let input_error = |message| {
-        CargoAllowError::with_kind(CargoAllowErrorKind::Inventory, message)
-            .with_next_step("check --revisions-dir and provide readable regular .toml files")
-    };
-    let entries = match fs::read_dir(&dir) {
+    visit_local_note_paths(&root.join(revisions_dir), |path| {
+        // A size cap alone cannot bound opening a named pipe. Preserve
+        // local links to regular files while rejecting special targets.
+        let metadata = fs::metadata(path)
+            .map_err(|error| note_input_error(format!("inspect {}: {error}", path.display())))?;
+        if !metadata.is_file() {
+            return Err(note_input_error(format!(
+                "read revision note {}: expected a regular file",
+                path.display()
+            )));
+        }
+        let text = read_text_file_capped(path)
+            .map_err(|error| note_input_error(format!("read {}: {error}", path.display())))?;
+        visit(path, &text)
+    })
+}
+
+/// The CLI reserves report destinations before dispatch. Protect the same
+/// local inputs a comparison will read, including links and untracked drafts.
+pub(crate) fn visit_local_note_paths(
+    dir: &Path,
+    mut visit: impl FnMut(&Path) -> CargoAllowResult<()>,
+) -> CargoAllowResult<()> {
+    let entries = match fs::read_dir(dir) {
         Ok(entries) => entries,
         Err(error) => {
             // A missing directory means there are no local notes. A
             // dangling link or a file at that path is an input error.
             if error.kind() == std::io::ErrorKind::NotFound
-                && fs::symlink_metadata(&dir)
+                && fs::symlink_metadata(dir)
                     .is_err_and(|meta| meta.kind() == std::io::ErrorKind::NotFound)
             {
                 return Ok(());
             }
-            return Err(input_error(format!(
+            return Err(note_input_error(format!(
                 "read revisions dir {}: {error}",
                 dir.display()
             )));
@@ -1084,22 +1110,10 @@ fn visit_change_notes(
     };
     for entry in entries {
         let path = entry
-            .map_err(|error| input_error(format!("read entry in {}: {error}", dir.display())))?
+            .map_err(|error| note_input_error(format!("read entry in {}: {error}", dir.display())))?
             .path();
-        if is_note(&path) {
-            // A size cap alone cannot bound opening a named pipe. Preserve
-            // local links to regular files while rejecting special targets.
-            let metadata = fs::metadata(&path)
-                .map_err(|error| input_error(format!("inspect {}: {error}", path.display())))?;
-            if !metadata.is_file() {
-                return Err(input_error(format!(
-                    "read revision note {}: expected a regular file",
-                    path.display()
-                )));
-            }
-            let text = read_text_file_capped(&path)
-                .map_err(|error| input_error(format!("read {}: {error}", path.display())))?;
-            visit(&path, &text)?;
+        if is_change_note(&path) {
+            visit(&path)?;
         }
     }
     Ok(())

@@ -915,11 +915,24 @@ still block the gate. Use `--format json --output <path>` to keep the
 detailed report. The receipt and multi-format artifact set only summarize
 the comparison.
 
-To start a local draft, add
-`--write-change-note-template .allow/revisions/my-change.toml` to the
-comparison. Review the proposed fingerprints and record the reason for
-each policy change. Generating the template does not change the result of
-that run.
+To draft a note for the working tree, choose a **new** file relative to the
+repository root.
+
+```bash
+cargo-allow diff --base origin/main --require-change-note \
+  --write-change-note-template .allow/revisions/my-change.toml
+```
+
+Expect exit 1 when this writes a draft. The comparison runs before the
+file is created. Review the proposed fingerprints, record the reason for
+each policy change and rerun the local comparison. Commit the reviewed
+note with the policy change before verifying `--head HEAD`.
+
+Keep reports, receipts and command summaries separate from the notes.
+For example, use `--output target/diff.json` with `--format json`.
+A report cannot take a direct `.toml` name in the selected notes directory
+or overwrite the target of a local note link. This also protects drafts
+that Git does not track.
 
 ### Read saved receipts and diff reports
 

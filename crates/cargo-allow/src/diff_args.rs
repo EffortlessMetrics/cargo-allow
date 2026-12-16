@@ -57,13 +57,14 @@ pub(crate) struct DiffArgs {
     /// exact allow IDs, change kinds and fingerprints still needed.
     #[arg(long)]
     pub(super) require_change_note: bool,
-    /// Directory of revision-note TOML files. With --head, use a directory
-    /// inside that commit, without parent components. Otherwise read local
-    /// files. Match each allow ID and change kind to its exact fingerprints.
+    /// Read .toml files directly in this directory. With --head, use a
+    /// directory inside that commit with no parent components. Otherwise
+    /// read local notes, including untracked drafts.
     #[arg(long, default_value = ".allow/revisions")]
     pub(super) revisions_dir: PathBuf,
-    /// Write a bounded starter revision-note template for missing weakening notes.
-    /// The template is evidence, not approval, and is never written outside the repository root.
+    /// Write a starter TOML file for outstanding notes to a new path relative
+    /// to the repository root. Requires --require-change-note. Review the
+    /// draft and rerun the comparison to check it.
     #[arg(long)]
     pub(super) write_change_note_template: Option<PathBuf>,
 }

@@ -288,6 +288,73 @@ fn unreadable_note_stops_local_and_committed_reviews() -> Result<(), Box<dyn std
 }
 
 #[test]
+fn diff_reports_preserve_untracked_revision_notes() -> Result<(), Box<dyn std::error::Error>> {
+    let root = create_policy_change_fixture("note-outputs", "src/lib.rs");
+    let base = policy_with_occurrence_limit(1);
+    let head = policy_with_occurrence_limit(2);
+    fs::write(root.join("policy/allow.toml"), &base)?;
+    git(&root, &["commit", "--no-gpg-sign", "-am", "base limit"]);
+    let (before, after) = transition_fingerprints(&base, &head);
+    fs::write(root.join("policy/allow.toml"), head)?;
+    fs::create_dir_all(root.join(".allow/revisions"))?;
+    write_revision_note(&root, &before, &after);
+    let notes = root.join(".allow/revisions");
+    let draft = notes.join("transition.toml");
+    let original = fs::read(&draft)?;
+    let review = |args: &[&str]| {
+        cargo_allow_command()
+            .current_dir(&root)
+            .args([
+                "diff",
+                "--base",
+                "HEAD",
+                "--kind",
+                "panic",
+                "--format",
+                "json",
+                "--require-change-note",
+            ])
+            .args(args)
+            .output()
+    };
+    assert_status("untracked note", &review(&[])?, true);
+    let reject = |args: &[&str]| -> Result<(), Box<dyn std::error::Error>> {
+        let output = review(args)?;
+        let error = std::str::from_utf8(&output.stderr)?;
+        if output.status.code() != Some(2)
+            || !output.stdout.is_empty()
+            || !error.contains("E0001_USAGE")
+            || fs::read(&draft)? != original
+        {
+            return Err(format!("expected a safe refusal for {args:?}: {error}").into());
+        }
+        Ok(())
+    };
+    for flag in ["--output", "--receipt", "--command-summary-output"] {
+        reject(&[flag, ".allow/revisions/transition.toml"])?;
+    }
+    // A report created under a fresh note name would poison the next run.
+    reject(&["--output", ".allow/revisions/new.toml"])?;
+    if notes.join("new.toml").exists() {
+        return Err("refused output created a bogus revision note".into());
+    }
+    assert_status(
+        "non-note output in the same directory",
+        &review(&["--output", ".allow/revisions/summary.json"])?,
+        true,
+    );
+    #[cfg(unix)]
+    {
+        let actual = root.join("draft.txt");
+        fs::rename(&draft, &actual)?;
+        std::os::unix::fs::symlink(&actual, &draft)?;
+        reject(&["--output", "draft.txt"])?;
+    }
+    remove_temp_root(root);
+    Ok(())
+}
+
+#[test]
 fn local_note_review_rejects_non_file_inputs() -> Result<(), Box<dyn std::error::Error>> {
     let root = create_policy_change_fixture("note-types", "src/lib.rs");
     let base = policy_with_scope("src/lib.rs");
