@@ -1,6 +1,5 @@
 use allow_core::{
     AllowConfig, AllowEntry, CargoAllowError, CargoAllowErrorKind, CargoAllowResult, Finding,
-    normalize_path,
 };
 use allow_match::{CheckMode, evaluate};
 use allow_policy::validate_policy;
@@ -69,8 +68,7 @@ pub(crate) fn cmd_refresh(args: &RefreshArgs) -> CargoAllowResult<()> {
         "--output must differ from the selected policy output",
     )?;
     let (resolved_mutation_target, mutation_lock) = if args.write {
-        let target = effortless_repo_edit::resolve_mutation_target(&policy_path, &root)
-            .map_err(crate::extraction_repo_edit_runtime::map_repo_edit_error)?;
+        let target = crate::policy_config::policy_mutation_target(&policy_path, &root)?;
         let lock = MutationLock::acquire_for_target(&target)
             .map_err(crate::extraction_repo_edit_runtime::map_repo_edit_error)?;
         (Some(target), Some(lock))
@@ -287,7 +285,7 @@ fn render_and_emit(args: &RefreshArgs, inputs: &[RefreshEmitInput<'_>]) -> Cargo
                 first.inventory_facts.source.as_str()
             ),
             portable_identity: format!("worktree:refresh:{}:{}", policy_path, first.entry.id),
-            root_path: normalize_path(first.root),
+            root_path: allow_report::source_tree_path_text(first.root),
             policy_path,
             allow_id: first.entry.id.clone(),
             write_requested: args.write,

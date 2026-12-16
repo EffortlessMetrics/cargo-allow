@@ -96,6 +96,7 @@
 | cargo-proof | cargo-proof.default | sha2 | normal | false |  | used | retain_with_evidence | implicit retain: exact reference evidence exists in the scanned inputs, so no reviewed row is required |
 | cargo-proof | cargo-proof.default | toml | normal | false |  | used | retain_with_evidence | implicit retain: exact reference evidence exists in the scanned inputs, so no reviewed row is required |
 | effortless-repo-edit | effortless-repo-edit.default | sha2 | normal | false |  | used | retain_with_evidence | implicit retain: exact reference evidence exists in the scanned inputs, so no reviewed row is required |
+| effortless-repo-edit | effortless-repo-edit.default | winapi-util | target_specific | false | cfg(windows) | used | retain_with_evidence | implicit retain: exact reference evidence exists in the scanned inputs, so no reviewed row is required |
 | effortless-repo-protocol | effortless-repo-protocol.default | serde | normal | false |  | used | retain_with_evidence | implicit retain: exact reference evidence exists in the scanned inputs, so no reviewed row is required |
 | effortless-repo-protocol | effortless-repo-protocol.default | serde_json | dev | false |  | used | retain_with_evidence | implicit retain: exact reference evidence exists in the scanned inputs, so no reviewed row is required |
 | effortless-repo-protocol | effortless-repo-protocol.default | serde_json | normal | false |  | used | retain_with_evidence | implicit retain: exact reference evidence exists in the scanned inputs, so no reviewed row is required |

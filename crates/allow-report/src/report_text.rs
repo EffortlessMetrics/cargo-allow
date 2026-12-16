@@ -112,6 +112,9 @@ pub fn render_human_with_context(
         render_audit_summary_human(&summary, outcomes, context, &mut out);
     }
     render_non_rust_human(findings, outcomes, context.style, &mut out);
+    if let Some(legacy) = context.legacy_compatibility_for(command) {
+        legacy.push_human(&mut out);
+    }
     if command != "audit" {
         let signals = ReviewSignals::from_summary(&summary, context);
         append_remediation_roadmap_human(&summary, signals, &mut out);
@@ -437,6 +440,9 @@ pub fn render_markdown_with_context(
         render_advisory_summary_markdown(&summary, context, &mut out);
     }
     render_non_rust_markdown(findings, outcomes, &mut out);
+    if let Some(legacy) = context.legacy_compatibility_for(command) {
+        legacy.push_markdown(&mut out);
+    }
     if command != "audit" {
         let signals = ReviewSignals::from_summary(&summary, context);
         append_remediation_roadmap_markdown(&summary, signals, &mut out);

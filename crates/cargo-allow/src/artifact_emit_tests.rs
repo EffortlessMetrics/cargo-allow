@@ -50,6 +50,46 @@ fn receipt_render_for_unregistered_command_fails_instead_of_panicking() -> Resul
 }
 
 #[test]
+fn digest_identifies_enforcement_but_ignores_per_run_telemetry() -> Result<(), &'static str> {
+    use allow_report::ReportContext;
+    let cfg = config("policy-a", "subject-a");
+    let initial = ReportContext::default();
+    let baseline = semantic_result_digest(&cfg, &context(&initial));
+    let denied = ["review_due".to_string()];
+    for changed in [
+        ReportContext {
+            lifecycle_posture: Some("candidate_mode"),
+            ..initial
+        },
+        ReportContext {
+            denied_classes: Some(&denied),
+            ..initial
+        },
+        ReportContext {
+            federation_registry_invalid: true,
+            ..initial
+        },
+        ReportContext {
+            partial_coverage_reason: Some("skipped one file"),
+            ..initial
+        },
+    ] {
+        if baseline == semantic_result_digest(&cfg, &context(&changed)) {
+            return Err("changed enforcement facts must change the semantic digest");
+        }
+    }
+    let rerun = ReportContext {
+        started_at: Some("2026-11-20T13:00:00Z"),
+        run_id: Some("other-run"),
+        ..initial
+    };
+    if baseline != semantic_result_digest(&cfg, &context(&rerun)) {
+        return Err("run metadata changed the semantic digest");
+    }
+    Ok(())
+}
+
+#[test]
 fn semantic_digest_binds_identity_and_subject() -> Result<(), String> {
     let report = allow_report::ReportContext::default();
     let ctx = context(&report);

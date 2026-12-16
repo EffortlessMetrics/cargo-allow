@@ -1,6 +1,4 @@
-use allow_core::{
-    CargoAllowError, CargoAllowErrorKind, CargoAllowResult, FindingKind, normalize_path,
-};
+use allow_core::{CargoAllowError, CargoAllowErrorKind, CargoAllowResult, FindingKind};
 use allow_inventory::{InventoryOptions, inventory, resolve_source_tree_root};
 use allow_policy::import_bespoke_ledger_at;
 use allow_report::MigrateBaselineDebtProjection;
@@ -51,7 +49,7 @@ pub(super) fn load_single_file_migration_config(
                 SingleFileMigrationSource::BespokeLedger => "bespoke".to_string(),
                 SingleFileMigrationSource::LegacyOrCanonical => "from".to_string(),
             },
-            input_path: normalize_path(from),
+            input_path: allow_report::source_tree_path_text(from),
             legacy_source_files: match source {
                 SingleFileMigrationSource::BespokeLedger => vec![
                     from.file_name()
@@ -82,12 +80,26 @@ fn load_single_file_policy(
     ))
 }
 
+/// A directory named policy selects its own parent when no explicit
+/// root is given. In that case the directory was already caller-relative
+/// and must not be joined to the inferred root a second time.
+pub(super) fn repo_policy_directory(
+    explicit_root: Option<&Path>,
+    repo_policy: &Path,
+) -> CargoAllowResult<PathBuf> {
+    if explicit_root.is_none() && repo_policy.ends_with("policy") {
+        return Ok(current_dir()?.join(repo_policy));
+    }
+    let root = repo_policy_source_tree_root(explicit_root, repo_policy)?;
+    Ok(root_relative_path(&root, repo_policy))
+}
+
 pub(super) fn load_repo_policy_migration_config(
     explicit_root: Option<&Path>,
     repo_policy: &Path,
 ) -> CargoAllowResult<MigrationLoad> {
     let root = repo_policy_source_tree_root(explicit_root, repo_policy)?;
-    let repo_policy = root_relative_path(&root, repo_policy);
+    let repo_policy = repo_policy_directory(explicit_root, repo_policy)?;
     let inventory = inventory(&root, &InventoryOptions::default())?;
     let inventory_source = inventory.source;
     let files_scanned = inventory.files.len();
@@ -114,7 +126,7 @@ pub(super) fn load_repo_policy_migration_config(
             inventory_completeness: Some(inventory_completeness.clone()),
             repository_identity: Some(repository_identity.clone()),
             input_kind: "repo_policy".to_string(),
-            input_path: normalize_path(&repo_policy),
+            input_path: allow_report::source_tree_path_text(&repo_policy),
             legacy_source_files,
             baseline_debt_projection: baseline_debt_projection(&legacy_compat_kinds),
             legacy_compat_kinds,
@@ -125,7 +137,7 @@ pub(super) fn load_repo_policy_migration_config(
     })
 }
 
-fn repo_policy_source_tree_root(
+pub(super) fn repo_policy_source_tree_root(
     explicit_root: Option<&Path>,
     repo_policy: &Path,
 ) -> CargoAllowResult<PathBuf> {
@@ -289,7 +301,10 @@ mod tests {
             "single-file migration should report inventory file count"
         );
         assert_eq!(migration.context.input_kind, "from");
-        assert_eq!(migration.context.input_path, normalize_path(&from));
+        assert_eq!(
+            migration.context.input_path,
+            allow_core::normalize_path(&from)
+        );
         remove_test_dir(&root);
     }
 
@@ -335,7 +350,7 @@ mod tests {
         assert_eq!(migration.context.input_kind, "repo_policy");
         assert_eq!(
             migration.context.input_path,
-            normalize_path(canonical_root.join("policy"))
+            allow_core::normalize_path(canonical_root.join("policy"))
         );
         remove_test_dir(&root);
     }

@@ -10,31 +10,44 @@ stop new unreceipted findings before fixing all existing debt.
 
 Start at the repository root. If you already have a policy, run
 `cargo-allow check --mode no-new` and review the findings before changing
-it. With no ledger yet, inspect the findings and preview a baseline.
+it. With no ledger yet, inspect the findings.
 
 ```bash
 cargo-allow audit
-cargo-allow propose
 ```
 
-Review the proposed owners, reasons, evidence and expiry dates. The default
-limit is 50 new findings. For a larger baseline, [preview all eligible
-entries](../getting-started.md#propose--existing-debt-preview-then-write)
-with `--max 0` and repeat that flag when writing. To save the default
-proposal and a separate JSON summary, run
+Preview a policy without saving it. The TOML goes to stdout. The JSON
+file records the summary for review.
 
 ```bash
 cargo-allow propose \
-  --write policy/allow.toml \
   --summary-format json \
   --summary-output target/cargo-allow/propose.json
 ```
 
-Review the saved policy. In Git, stage it with `git add -- policy/allow.toml`
-so the default scan includes it. Run the gate and check any remaining
-findings, including skipped entries and files outside the original preview.
+By default, `propose` stops after 50 new debt entries. On current main,
+inspect `summary.truncated_new_findings` and
+`summary.unreceiptable_new_findings` in the JSON summary. Resolve omitted
+findings separately or use the same reviewed `--max` value in both preview
+and write. A successful write alone does not establish a passing baseline.
+
+Review the proposed owners, reasons, evidence and expiry dates. To
+[preview all eligible entries](../getting-started.md#propose--existing-debt-preview-then-write),
+use `--max 0` and repeat that flag when writing. For the default limit,
+save the policy and give the new summary a separate filename.
 
 ```bash
+cargo-allow propose --write policy/allow.toml \
+  --summary-format json \
+  --summary-output target/cargo-allow/propose-written.json
+```
+
+Review the saved file. In Git, stage it so the gate sees the ledger itself.
+[Getting started](../getting-started.md#5-run-the-no-new-check) explains the
+difference between published and current starter ledgers.
+
+```bash
+git add -- policy/allow.toml
 cargo-allow check --mode no-new
 ```
 
