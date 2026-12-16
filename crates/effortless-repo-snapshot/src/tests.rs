@@ -10,7 +10,7 @@ use std::process::Command;
 
 #[test]
 fn parity_contracts_load_from_fixtures() -> Result<(), String> {
-    let root = workspace_root();
+    let root = fixture_root();
     for path in crate::parity::revision_parity_contract_paths(&root) {
         let contract = load_parity_contract(&path)?;
         if contract.scenario_id.is_empty() {
@@ -142,7 +142,7 @@ fn resolved_capability_failures_are_typed() -> Result<(), String> {
 
 #[test]
 fn revision_identity_transport_contract() -> Result<(), String> {
-    let root = workspace_root();
+    let root = fixture_root();
     let contract_path = root.join("tests/fixtures/repo-snapshot/parity-committed-head-v1.toml");
     let contract = load_parity_contract(&contract_path)?;
 
@@ -165,7 +165,7 @@ fn revision_identity_transport_contract() -> Result<(), String> {
 
 #[test]
 fn staged_index_contract() -> Result<(), String> {
-    let root = workspace_root();
+    let root = fixture_root();
     let contract_path = root.join("tests/fixtures/repo-snapshot/parity-staged-index-v1.toml");
     let contract = load_staged_contract(&contract_path)?;
 
@@ -187,7 +187,7 @@ fn staged_index_contract() -> Result<(), String> {
 
 #[test]
 fn staged_deletion_negative_fixture_ignores_dirty_replacement() -> Result<(), String> {
-    let root = workspace_root();
+    let root = fixture_root();
     let contract_path = crate::parity::staged_deletion_parity_contract_path(&root);
     let contract = load_staged_deletion_contract(&contract_path)?;
 
@@ -221,7 +221,7 @@ fn staged_deletion_negative_fixture_ignores_dirty_replacement() -> Result<(), St
 
 #[test]
 fn source_view_staged_parity_fixture() -> Result<(), String> {
-    let root = workspace_root();
+    let root = fixture_root();
     let contract_path = crate::parity::source_view_parity_contract_path(&root);
     let contract = load_source_view_contract(&contract_path)?;
 
@@ -349,8 +349,8 @@ fn transport_field_present(
     }
 }
 
-fn workspace_root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
+fn fixture_root() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
 }
 
 fn init_git_repo(label: &str) -> Result<PathBuf, String> {

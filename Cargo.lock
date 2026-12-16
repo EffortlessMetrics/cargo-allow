@@ -518,7 +518,7 @@ dependencies = [
 
 [[package]]
 name = "effortless-repo-edit"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "sha2",
  "winapi-util",
@@ -526,7 +526,7 @@ dependencies = [
 
 [[package]]
 name = "effortless-repo-protocol"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -535,7 +535,7 @@ dependencies = [
 
 [[package]]
 name = "effortless-repo-snapshot"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "effortless-repo-protocol",
  "serde",
