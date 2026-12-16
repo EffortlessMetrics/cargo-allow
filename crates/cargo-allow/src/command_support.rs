@@ -141,6 +141,25 @@ fn write_to_stream(stream: &mut impl std::io::Write, contents: &str) -> CargoAll
     write_bytes_to_stream(stream, b"\n")
 }
 
+thread_local! {
+    static SILENCE_FIXTURE_REPORTS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Nested parity commands run synchronously. Their terminal reports describe
+/// disposable repositories. Keep the outer
+/// evidence stream usable as JSON, including when a nested operation fails.
+pub(crate) fn without_fixture_reports<T>(run: impl FnOnce() -> T) -> T {
+    struct Restore(bool);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            SILENCE_FIXTURE_REPORTS.set(self.0);
+        }
+    }
+
+    let _restore = Restore(SILENCE_FIXTURE_REPORTS.replace(true));
+    run()
+}
+
 /// The same broken-pipe policy for callers that already own their exact
 /// bytes, including their trailing newline. It exists so a `print!` site can
 /// stop panicking on a closed pipe without gaining an extra newline; the
@@ -149,6 +168,9 @@ pub(crate) fn write_bytes_to_stream(
     stream: &mut impl std::io::Write,
     bytes: &[u8],
 ) -> CargoAllowResult<()> {
+    if SILENCE_FIXTURE_REPORTS.get() {
+        return Ok(());
+    }
     match stream.write_all(bytes).and_then(|()| stream.flush()) {
         Ok(()) => Ok(()),
         Err(error) if error.kind() == std::io::ErrorKind::BrokenPipe => Ok(()),
@@ -360,6 +382,21 @@ mod io_tests {
         fn flush(&mut self) -> std::io::Result<()> {
             Ok(())
         }
+    }
+
+    #[test]
+    fn nested_fixture_reports_restore_the_callers_stream_on_error() -> CargoAllowResult<()> {
+        let mut sink = Vec::new();
+        write_bytes_to_stream(&mut sink, b"before")?;
+        let result = without_fixture_reports(|| {
+            without_fixture_reports(|| write_to_stream(&mut sink, "inner"))?;
+            write_bytes_to_stream(&mut sink, b"outer")?;
+            Err::<(), _>(allow_core::CargoAllowError::new("fixture error"))
+        });
+        assert!(result.is_err());
+        write_bytes_to_stream(&mut sink, b" after")?;
+        assert_eq!(sink, b"before after");
+        Ok(())
     }
 
     #[test]

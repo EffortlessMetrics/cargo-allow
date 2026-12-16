@@ -61,3 +61,16 @@ fn serial_replay_accepts_git_output_and_rejects_a_stale_name() -> Result<(), Str
     }
     Ok(())
 }
+
+#[test]
+fn parity_fixtures_run_in_their_own_repositories() -> Result<(), String> {
+    for name in [
+        "extraction_repo_edit_runtime::tests::repo_edit_runtime_covers_current_policy_cases",
+        "extraction_repo_edit_runtime_tests::repo_edit_authorities_are_parity_equivalent",
+        "extraction_parity_command::tests::parity_command_emits_complete_repo_edit_runtime_evidence",
+        "spec_system_workspace::tests::staged_graph_compilation_uses_one_candidate_for_spec_and_subject_inputs",
+    ] {
+        require_isolated_fixture_test(name)?;
+    }
+    Ok(())
+}

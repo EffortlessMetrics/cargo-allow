@@ -50,6 +50,7 @@ mod hooks_tests;
 mod init;
 mod intent_delegate;
 mod intent_provider;
+mod isolated_command;
 mod kind_filter;
 mod list;
 mod migrate;
@@ -280,9 +281,6 @@ mod workspace_lint_ratchets_tests;
 mod config_authority_denominator_tests;
 #[cfg(test)]
 mod fixture_test_support;
-#[cfg(test)]
-#[path = "../tests/support/isolated_command.rs"]
-mod isolated_command;
 #[cfg(test)]
 #[path = "package_topology_enforcement_tests.rs"]
 mod package_topology_enforcement_tests;

@@ -734,6 +734,9 @@ mod tests {
 
     #[test]
     fn compiles_checked_in_self_hosted_graph_from_real_sources() -> Result<(), String> {
+        if crate::fixture_test_support::reran_isolated() {
+            return Ok(());
+        }
         let result =
             compile_self_hosted_graph(workspace_root()).map_err(|error| error.to_string())?;
         if result.file_inventory.files.is_empty() {
@@ -828,6 +831,9 @@ mod tests {
 
     #[test]
     fn missing_exact_subject_is_reported_before_graph_consumers() -> Result<(), String> {
+        if crate::fixture_test_support::reran_isolated() {
+            return Ok(());
+        }
         let inventory = RustTestInventory {
             subjects: Vec::new(),
             status: RustTestInventoryStatus::Complete,
@@ -851,6 +857,9 @@ mod tests {
     #[test]
     fn staged_graph_compilation_uses_one_candidate_for_spec_and_subject_inputs()
     -> Result<(), String> {
+        if crate::fixture_test_support::reran_isolated() {
+            return Ok(());
+        }
         let root = staged_fixture_repository()?;
         fs::write(
             root.join(SELF_HOSTED_RUNTIME_PROMOTION.seams_path),
@@ -900,6 +909,9 @@ mod tests {
     #[test]
     fn paired_graph_compilation_excludes_dirty_worktree_from_parent_and_candidate()
     -> Result<(), String> {
+        if crate::fixture_test_support::reran_isolated() {
+            return Ok(());
+        }
         let root = staged_fixture_repository()?;
         run_git(&root, &["commit", "-qm", "parent"])?;
         let seam_source = ::std::include_str!(::std::concat!(
@@ -960,6 +972,9 @@ mod tests {
 
     #[test]
     fn spec_precommit_change_classes() -> Result<(), String> {
+        if crate::fixture_test_support::reran_isolated() {
+            return Ok(());
+        }
         let root = staged_fixture_repository()?;
         run_git(&root, &["commit", "-qm", "parent"])?;
         let paired = compile_paired_self_hosted_graph(&root).map_err(|error| error.to_string())?;
@@ -982,6 +997,9 @@ mod tests {
 
     #[test]
     fn spec_precommit_brownfield_no_new() -> Result<(), String> {
+        if crate::fixture_test_support::reran_isolated() {
+            return Ok(());
+        }
         let root = staged_fixture_repository()?;
         run_git(&root, &["commit", "-qm", "parent"])?;
         let paired = compile_paired_self_hosted_graph(&root).map_err(|error| error.to_string())?;
@@ -1017,6 +1035,9 @@ mod tests {
 
     #[test]
     fn spec_precommit_proportionate_changes() -> Result<(), String> {
+        if crate::fixture_test_support::reran_isolated() {
+            return Ok(());
+        }
         let root = staged_fixture_repository()?;
         run_git(&root, &["commit", "-qm", "parent"])?;
         let paired = compile_paired_self_hosted_graph(&root).map_err(|error| error.to_string())?;
@@ -1041,6 +1062,9 @@ mod tests {
 
     #[test]
     fn spec_precommit_partial_stage_corpus() -> Result<(), String> {
+        if crate::fixture_test_support::reran_isolated() {
+            return Ok(());
+        }
         let root = staged_fixture_repository()?;
         let _cleanup = FixtureCleanup(root.clone());
         run_git(&root, &["commit", "-qm", "parent"])?;
@@ -1455,6 +1479,9 @@ mod tests {
     /// finding-for-finding.
     #[test]
     fn paired_precommit_evaluation_end_to_end_engine_parity() -> Result<(), String> {
+        if crate::fixture_test_support::reran_isolated() {
+            return Ok(());
+        }
         let root = staged_fixture_repository()?;
         run_git(&root, &["commit", "-qm", "parent"])?;
         let paired = compile_paired_self_hosted_graph(&root).map_err(|error| error.to_string())?;
@@ -1511,6 +1538,9 @@ mod tests {
     /// vacuous).
     #[test]
     fn paired_precommit_movement_bearing_end_to_end_engine_parity() -> Result<(), String> {
+        if crate::fixture_test_support::reran_isolated() {
+            return Ok(());
+        }
         let root = staged_fixture_repository()?;
         run_git(&root, &["commit", "-qm", "parent"])?;
 
@@ -1623,6 +1653,9 @@ mod tests {
     /// authored-fallback arm.
     #[test]
     fn graph_compiler_parity_replays_resolved_subjects() -> Result<(), String> {
+        if crate::fixture_test_support::reran_isolated() {
+            return Ok(());
+        }
         let root = staged_fixture_repository()?;
         run_git(&root, &["commit", "-qm", "parent"])?;
 

@@ -1,3 +1,3 @@
 kind: Fixed
-body: The Just test recipes and local pre-push checks now ignore inherited Git repository settings. Disposable cargo-allow test fixtures keep their commits, policies and hook files out of the calling repository.
+body: The Just test recipes and local pre-push checks now ignore inherited Git repository settings. Disposable cargo-allow test fixtures keep their commits, policies and hook files out of the calling repository. The extraction parity command protects the caller's index and Git config and keeps setup messages out of its JSON.
 time: 2026-12-15T20:06:03.389791138-05:00
