@@ -5,3 +5,21 @@ allow_ids = ["allow-3882-cli-reference-schema"]
 change_kinds = ["added_allow"]
 after_fingerprint = "sha256:v1:cdfa905e8a6141aba7dcd44c98e09f12436c08c4aaeafd3eece92a27f56b1322"
 reason = "Track the exact JSON schema for the installed CLI reference under #3882. Its conformance test checks the binary output, command maturity, and discovery across the supported shells."
+
+[[records]]
+allow_ids = ["allow-0737"]
+change_kinds = ["removed_allow"]
+before_fingerprint = "sha256:v1:5d7ad49afadc4c2fcafae5b788337d59f0d12d4ed284ec3c8901781cf47c9ffc"
+reason = "The malformed-version CLI test now uses the pinned projection helper. This #3831 selector for its former direct expect has no remaining call site."
+
+[[records]]
+allow_ids = ["allow-0741"]
+change_kinds = ["removed_allow"]
+before_fingerprint = "sha256:v1:bf84d0a99adfae309c73f4c90df480db7069ccbe4e9e0c3342bbc5641f2967dc"
+reason = "The malformed-version CLI test now uses the pinned projection helper. This #3832 selector for its former direct expect has no remaining call site."
+
+[[records]]
+allow_ids = ["allow-0808"]
+change_kinds = ["removed_allow"]
+before_fingerprint = "sha256:v1:83fda27b1f699dfa58ba06d16759b24cae7bb45d4d7f6951497652fea20cb1f5"
+reason = "The malformed-version CLI test now uses the pinned projection helper. This #3833 selector for its former direct expect has no remaining call site."
