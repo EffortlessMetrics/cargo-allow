@@ -125,30 +125,29 @@ fn kind_specific_branches_are_deterministic_and_ordered() {
 }
 
 #[test]
-fn string_valued_integers_annotate_not_enforce() {
+fn string_valued_integers_annotate_not_enforce() -> Result<(), String> {
     // Fixture 5 / negative control 5: lexical pattern plus namespaced
     // numeric annotations; never JSON-Schema numeric min/max on strings.
-    let schema = fragment_json_schema(&compiled(PERL_CONFIG));
-    let text = schema.schema_text;
-    assert!(text.contains(r#""type": ["string", "integer"]"#));
-    assert!(text.contains(r#""pattern": "^[+-]?[0-9]+$""#));
-    assert!(text.contains("x-changie-min-int\": 1"));
-    // The honest note is present.
-    assert!(text.contains("annotated, not JSON-Schema-enforced"));
-    // And there is no numeric minimum claim on the string property.
-    let pr_at = text
-        .find("\"PR\"")
-        .unwrap_or_else(|| std::panic::panic_any("PR property missing"));
-    // The PR property ends where the next property or the custom-object
-    // close begins; assert absence over that structural window.
-    let pr_close = text
-        .get(pr_at..)
-        .and_then(|remainder| remainder.find("\n      }"))
-        .map(|offset| pr_at + offset)
-        .unwrap_or(text.len());
-    let pr_block = text.get(pr_at..pr_close).unwrap_or("");
-    assert!(!pr_block.contains("\"minimum\""));
-    assert!(!pr_block.contains("\"maximum\""));
+    let contract = compiled(
+        "changesDir: .changes\nunreleasedDir: .\ncustom:\n  - key: PR\n    type: int\n    minInt: 1\n    maxInt: 500\n",
+    );
+    let text = fragment_json_schema(&contract).schema_text;
+    for expected in [
+        r#""PR": {"#,
+        r#""type": ["string", "integer"]"#,
+        r#""pattern": "^[+-]?[0-9]+$""#,
+        r#""x-changie-min-int": 1"#,
+        r#""x-changie-max-int": 500"#,
+        "annotated, not JSON-Schema-enforced",
+    ] {
+        if !text.contains(expected) {
+            return Err(format!("integer schema missing {expected}"));
+        }
+    }
+    if text.contains("\"minimum\"") || text.contains("\"maximum\"") {
+        return Err("the sensor owns integer bounds".into());
+    }
+    Ok(())
 }
 
 #[test]
