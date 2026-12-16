@@ -1,3 +1,6 @@
+#[path = "support/repository_environment.rs"]
+mod repository_environment;
+
 use serde_json::Value;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -633,8 +636,13 @@ fn proposal_receipt_and_queues_only_target_a_saved_candidate() -> Result<(), Str
     )?;
     git(&root, &["init"])?;
     git(&root, &["add", "--", "src/lib.rs"])?;
-    let output = root.join("target/cargo-allow/proposal.json");
     let propose = |save: bool| -> Result<Value, String> {
+        // The next --include-untracked scan can see the preview. Preserve it.
+        let output = root.join("target/cargo-allow").join(if save {
+            "written.json"
+        } else {
+            "preview.json"
+        });
         let mut command = cargo_allow_command();
         command
             .current_dir(&scratch)
@@ -1103,7 +1111,19 @@ fn write_source(root: &Path, source: &str) -> Result<(), String> {
 }
 
 fn cargo_allow_command() -> Command {
-    Command::new(env!("CARGO_BIN_EXE_cargo-allow"))
+    let mut command = Command::new(env!("CARGO_BIN_EXE_cargo-allow"));
+    repository_environment::isolate_repository(&mut command)
+        .env_remove("CARGO_ALLOW_ROOT")
+        .env_remove("CARGO_ALLOW_CONFIG")
+        .env("NO_COLOR", "1");
+    command
+}
+
+#[test]
+fn adoption_fixtures_leave_the_callers_repository_untouched() -> Result<(), String> {
+    repository_environment::require_isolated_fixture_test(
+        "propose_follow_up_checks_the_written_ledger_and_the_same_inventory",
+    )
 }
 
 fn temp_root(label: &str) -> Result<PathBuf, String> {
@@ -1142,7 +1162,8 @@ fn parse_stdout(output: &Output) -> Result<Value, String> {
 }
 
 fn git(root: &Path, args: &[&str]) -> Result<(), String> {
-    let output = Command::new("git")
+    let output = repository_environment::isolate_repository(&mut Command::new("git"))
+        .args(["-c", "commit.gpgsign=false"])
         .arg("-C")
         .arg(root)
         .args(args)
