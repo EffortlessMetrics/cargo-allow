@@ -87,6 +87,14 @@ pub(crate) fn cmd_init(args: &InitArgs) -> CargoAllowResult<()> {
         let path_existed = (!args.force && path.is_file())
             || crate::policy_config::ledger_file_exists(&path, "--config")?;
         if !path_existed || args.force {
+            // Check known writer refusals without taking locks or touching the
+            // policy. The write path must still recheck under its own locks.
+            let target = crate::policy_config::policy_mutation_target(&path, &root)?;
+            crate::report_outputs::tracked_ledger_digest(&root, target.normalized_absolute())?;
+            if path_existed {
+                let (backup, _) = crate::policy_config::policy_backup_target(&root, &target)?;
+                crate::policy_config::ledger_file_exists(&backup, "policy backup")?;
+            }
             checked_starter_policy(&root, &path, args.strict)?;
         }
         let action = if path_existed && !args.force {

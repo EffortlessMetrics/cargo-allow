@@ -355,6 +355,48 @@ fn bootstrap_requires_a_file_destination_before_offering_a_write() -> Result<(),
     remove_temp_root(root)
 }
 
+#[test]
+fn forced_previews_respect_tracked_sources_and_recovery_files() -> Result<(), String> {
+    let root = temp_root("protected-init-preview")?;
+    write_source(&root, "pub fn value() -> u8 { 1 }\n")?;
+    git(&root, &["init"])?;
+    let config = "team.toml";
+    let policy = root.join(config);
+    let backup = root.join("team.toml.bak");
+    let write = |path: &Path, bytes: &[u8]| fs::write(path, bytes).map_err(|err| err.to_string());
+    let read = |path: &Path| fs::read(path).map_err(|err| err.to_string());
+
+    // A tracked non-policy remains protected even if deleted in the worktree.
+    let source = b"# ordinary document\n";
+    write(&policy, source)?;
+    git(&root, &["add", "--", config, "src/lib.rs"])?;
+    reject_ledger_destination(&root, config)?;
+    require(
+        read(&policy)? == source && !backup.exists(),
+        "forced preview or write touched a source file",
+    )?;
+    fs::remove_file(&policy).map_err(|err| err.to_string())?;
+    reject_ledger_destination(&root, config)?;
+    require(!policy.exists(), "recreated a deleted tracked file")?;
+
+    // Even a real ledger cannot rotate a tracked sibling or a directory.
+    let prior = b"policy = \"cargo-allow\"\n";
+    write(&policy, prior)?;
+    git(&root, &["add", "--", config])?;
+    fs::create_dir(&backup).map_err(|err| err.to_string())?;
+    reject_ledger_destination(&root, config)?;
+    fs::remove_dir(&backup).map_err(|err| err.to_string())?;
+    write(&backup, source)?;
+    // Global ignore files commonly exclude backups.
+    git(&root, &["add", "--force", "--", "team.toml.bak"])?;
+    reject_ledger_destination(&root, config)?;
+    require(
+        read(&policy)? == prior && read(&backup)? == source,
+        "forced preview or write changed a ledger with a protected backup",
+    )?;
+    remove_temp_root(root)
+}
+
 fn reject_ledger_destination(root: &Path, path: &str) -> Result<(), String> {
     for args in [
         ["init", "--dry-run", "--force", "--config"].as_slice(),
@@ -372,7 +414,7 @@ fn reject_ledger_destination(root: &Path, path: &str) -> Result<(), String> {
             !output.status.success()
                 && !String::from_utf8_lossy(&output.stdout).contains("would ")
                 && !error.contains("pass --force to overwrite"),
-            &format!("{args:?} {path} must refuse a non-file target"),
+            &format!("{args:?} {path} must refuse this destination"),
         )?;
     }
     Ok(())

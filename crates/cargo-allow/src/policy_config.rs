@@ -71,13 +71,12 @@ pub(crate) struct BackupLocks {
     _directory: crate::mutation_lock::MutationLock,
 }
 
-/// Two different policy names can share the same .toml.bak sibling. Hold
-/// its lock through the write, including when init explicitly rotates it.
-pub(crate) fn lock_policy_backup(
+/// Resolve and check the backup destination without creating a file or taking a lock.
+/// Retain the requested path for the writer's final identity check.
+pub(crate) fn policy_backup_target(
     root: &Path,
     target: &effortless_repo_edit::MutationTarget,
-) -> CargoAllowResult<BackupLocks> {
-    let directory = lock_backup_directory(root, target)?;
+) -> CargoAllowResult<(PathBuf, effortless_repo_edit::MutationTarget)> {
     let path = target.normalized_absolute().with_extension("toml.bak");
     let backup = policy_mutation_target(&path, root)?;
     crate::report_outputs::protect_new_paths(root, &[backup.normalized_absolute()])?;
@@ -87,6 +86,17 @@ pub(crate) fn lock_policy_backup(
             format!("backup {} aliases another target", path.display()),
         ));
     }
+    Ok((path, backup))
+}
+
+/// Two different policy names can share the same .toml.bak sibling. Hold
+/// its lock through the write, including when init explicitly rotates it.
+pub(crate) fn lock_policy_backup(
+    root: &Path,
+    target: &effortless_repo_edit::MutationTarget,
+) -> CargoAllowResult<BackupLocks> {
+    let directory = lock_backup_directory(root, target)?;
+    let (path, backup) = policy_backup_target(root, target)?;
     let lock = crate::mutation_lock::MutationLock::acquire_for_target(&backup)
         .map_err(crate::extraction_repo_edit_runtime::map_repo_edit_error)?;
     effortless_repo_edit::assert_target_matches_held(&backup, &path, root)
