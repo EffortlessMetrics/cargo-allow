@@ -1,6 +1,9 @@
 #[path = "support/repository_environment.rs"]
 mod repository_environment;
 
+#[path = "support/printed_command.rs"]
+mod printed_command;
+
 use serde_json::Value;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -1263,26 +1266,31 @@ fn adopt_follow_up_can_run_verbatim_outside_the_selected_repository() -> Result<
             && argv.iter().any(|arg| arg == "--include-untracked"),
         "Next, Run and structured argv must keep the selected root, config and inventory",
     )?;
-    let follow = || {
-        cargo_allow_command()
+    let follow = |expected| -> Result<(), String> {
+        let structured = cargo_allow_command()
             .current_dir(&scratch)
             .args(&argv)
             .output()
-            .map_err(|error| error.to_string())
+            .map_err(|error| error.to_string())?;
+        require_exit_code(&structured, expected, "adoption argv")?;
+        // Run the actual display string. Reconstructing it from argv would
+        // miss lost shell quoting around the checkout or selected ledger.
+        let printed = printed_command::run_printed_command(&scratch, run)
+            .map_err(|error| error.to_string())?;
+        require_exit_code(&printed, expected, run)?;
+        require(
+            printed.stdout == structured.stdout && printed.stderr == structured.stderr,
+            &format!("pasting {run} must check the same inventory as structured argv"),
+        )
     };
-    require(
-        follow()?.status.success(),
-        "use the chosen baseline from a foreign cwd",
-    )?;
+    follow(0)?;
     fs::write(
         root.join("src/new.rs"),
         "pub fn new(v: Option<u8>) -> u8 { v.unwrap() }\n",
     )
     .map_err(|error| error.to_string())?;
-    require(
-        follow()?.status.code() == Some(1),
-        "the same suggested check must block new untracked debt in the selected root",
-    )?;
+    // Both forms must block new untracked debt in the selected root.
+    follow(1)?;
     let new = run_adopt(&root, &["--config", config, "--include-untracked"])?;
     let guidance = String::from_utf8(new.stdout).map_err(|error| error.to_string())?;
     require(
