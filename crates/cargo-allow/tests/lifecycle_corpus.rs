@@ -70,7 +70,18 @@ fn explicit_head_uses_only_its_own_revision_notes() -> Result<(), Box<dyn std::e
     let valid = commit("exact note")?;
     fs::create_dir_all(root.join("custom notes"))?;
     fs::rename(&note, root.join("custom notes/transition.toml"))?;
+    // Neither an archived copy nor a link to an otherwise exact note is
+    // a direct regular blob in the selected directory.
+    fs::create_dir_all(root.join(".allow/revisions/archive"))?;
+    fs::copy(
+        root.join("custom notes/transition.toml"),
+        root.join(".allow/revisions/archive/transition.toml"),
+    )?;
+    #[cfg(unix)]
+    std::os::unix::fs::symlink("../../custom notes/transition.toml", &note)?;
     let custom = commit("custom note directory")?;
+    #[cfg(unix)]
+    fs::remove_file(&note)?;
     write_revision_note(&root, "sha256:v1:stale", &after);
     let stale = commit("stale note")?;
     fs::write(&note, "[[malformed")?;
@@ -102,11 +113,48 @@ fn explicit_head_uses_only_its_own_revision_notes() -> Result<(), Box<dyn std::e
     if report.pointer("/diff/missing_change_notes") != Some(&json!([])) {
         return Err("checked and covered changes must report zero missing notes".into());
     }
+    // Repeat the exact pair from a linked checkout with no local notes.
+    git(&root, &["worktree", "add", "--detach", "linked", &base]);
+    let linked = cargo_allow_command()
+        .current_dir(root.join("linked"))
+        .args(["diff", "--base", &base, "--head", &valid, "--kind", "panic"])
+        .args(["--format", "json", "--require-change-note"])
+        .output()?;
+    assert_status("selected pair in linked worktree", &linked, true);
+    let other: Value = serde_json::from_slice(&linked.stdout)?;
+    if report.get("diff") != other.get("diff") || !linked.stderr.is_empty() {
+        return Err("an explicit pair changed across clean checkouts".into());
+    }
+    git(&root, &["worktree", "remove", "linked"]);
     assert_status(
         "custom directory from selected tree",
         &check(&custom, &["--revisions-dir", "./custom notes"])?,
         true,
     );
+    // The local comparison still reads the caller's malformed note. With
+    // unchanged policy, the error must not imply any missing obligations.
+    for (from, requirements) in [(&base, true), (&malformed, false)] {
+        let local = cargo_allow_command()
+            .current_dir(&root)
+            .args([
+                "diff",
+                "--base",
+                from,
+                "--require-change-note",
+                "--format",
+                "json",
+            ])
+            .output()?;
+        let diagnostic = std::str::from_utf8(&local.stderr)?;
+        if local.status.code() != Some(1)
+            || !local.stdout.is_empty()
+            || !diagnostic.contains("E0002_INVALID_CONFIG")
+            || !diagnostic.contains("fix the revision note TOML and retry")
+            || diagnostic.contains("Policy changes requiring revision notes") != requirements
+        {
+            return Err(format!("unexpected local note diagnosis: {diagnostic}").into());
+        }
+    }
     // A locally valid note must not rescue a missing, stale or malformed one.
     write_revision_note(&root, &before, &after);
     for head in [&missing, &custom, &stale] {

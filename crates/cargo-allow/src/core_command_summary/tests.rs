@@ -554,6 +554,16 @@ fn diff_summary_distinguishes_note_failures_from_current_findings() -> Result<()
                 .is_some_and(|action| action.args.iter().any(|arg| arg == "--require-change-note")),
         "the note count cannot erase current failures or the default note check",
     )?;
+    facts.current_failures = 3;
+    let multiple = core_command_summary_from_diff(facts.clone())?;
+    ensure(
+        multiple.reason.message.contains("2 policy changes")
+            && multiple
+                .reason
+                .message
+                .contains("3 current failures remain"),
+        "separate note obligations from multiple current failures",
+    )?;
 
     #[cfg(unix)]
     {
