@@ -18,11 +18,24 @@ By default the command reads the saved worktree. Use `--staged` to
 check the Git index or `--committed HEAD` to check the last commit.
 The `--config` example selects an explicit file when it exists.
 
-The JSON and SARIF reports share an `analysisIdentity`. SARIF links
-encode repository paths as relative URIs and count lines and Unicode
-columns from one. Check the exit status even if `results` is empty.
-Incomplete acquisition sets `executionSuccessful` to `false`. A complete
-run with findings can execute successfully and still exit with code 1.
+For a failing fragment, look for the rule, file position and suggested
+action. For example, an unknown kind points to the configured labels.
+Human reports show the first related setting and escape control characters
+in values and paths so a multiline value cannot add a result line.
+
+The source candidate keeps the original diagnostic text in JSON and SARIF.
+Both reports include the same `analysisIdentity`, suggested actions and
+related settings. Use `diagnostics[].related_config` in JSON or
+`runs[].results[].relatedLocations` in SARIF to jump to the declarations.
+Lines and Unicode columns start at one. When a source position is unknown,
+JSON uses zero and SARIF omits the region. SARIF links encode repository
+paths as relative URIs.
+
+Check the exit status even if `results` is empty. An incomplete scan sets
+`executionSuccessful` to `false`. Read `limitations` and
+`population.omitted_entries` in JSON to see what the scanner could not
+inspect. A complete run with findings can execute successfully and still
+exit with code 1.
 
 ## What it checks
 
@@ -52,6 +65,9 @@ to associate with it.
 cargo-allow changie schema --fragments --output target/changie/fragment.schema.json
 cargo-allow changie schema --fragments --association
 ```
+
+Both commands emit JSON. Use `changie lint --format sarif` to get a report
+for a code review tool. The schema command rejects report-only formats.
 
 For example, in VS Code with the YAML extension, open the repository as
 a single workspace folder and add this mapping to `yaml.schemas` in your

@@ -326,6 +326,62 @@ fn editor_reports_parse_and_preserve_the_source_location() -> Result<(), String>
 }
 
 #[test]
+fn editor_diagnostics_keep_one_verdict_and_the_original_machine_values() -> Result<(), String> {
+    use serde_json::{Value, json};
+    let repo = repo_with(
+        "editor-lines",
+        CONFIG,
+        "kind: \"New\\nResult: clean\\t\\e[31m\"\nbody: reviewed\n",
+    );
+    let result = analyze(&repo.root);
+    let human = render_human(&result);
+    let verdicts = human
+        .lines()
+        .filter(|line| line.starts_with("Result:"))
+        .collect::<Vec<_>>();
+    if !should_fail(&result)
+        || verdicts != ["Result: 1 finding(s)"]
+        || !human.contains("New\\nResult: clean\\t")
+        || human.contains(['\r', '\t', '\x1b'])
+    {
+        return Err(format!("a YAML value changed the report layout: {human:?}"));
+    }
+    let finding = result
+        .report
+        .diagnostics
+        .first()
+        .ok_or("missing diagnostic")?;
+    let related = finding
+        .related_config_ranges
+        .first()
+        .ok_or("missing kind declaration")?;
+    let report: Value = serde_json::from_str(&render_json(&result)).map_err(|e| e.to_string())?;
+    let sarif: Value = serde_json::from_str(&render_sarif(&result)).map_err(|e| e.to_string())?;
+    let row = report
+        .pointer("/diagnostics/0")
+        .ok_or("missing JSON finding")?;
+    let item = sarif
+        .pointer("/runs/0/results/0")
+        .ok_or("missing SARIF finding")?;
+    let location = item
+        .pointer("/relatedLocations/0/physicalLocation")
+        .ok_or("missing related declaration")?;
+    if row.get("message") != Some(&json!(finding.message))
+        || item.pointer("/message/text") != row.get("message")
+        || row.get("column") != Some(&json!(7))
+        || row.pointer("/actions/0") != Some(&json!("choose one configured value"))
+        || item.pointer("/properties/actions") != row.get("actions")
+        || row.pointer("/related_config/0/line") != Some(&json!(related.start.line))
+        || location.pointer("/artifactLocation/uri") != Some(&json!(".changie.yaml"))
+        || location.pointer("/region/startLine") != Some(&json!(related.start.line))
+        || location.pointer("/region/startColumn") != Some(&json!(related.start.column))
+    {
+        return Err(format!("inconsistent editor diagnostics: {row} and {item}"));
+    }
+    Ok(())
+}
+
+#[test]
 fn editor_sarif_never_reports_a_pass_for_incomplete_input() -> Result<(), String> {
     use crate::changie_source_view::ChangieAcquisitionCompleteness::{
         Complete, NotProven, Partial,
@@ -406,25 +462,42 @@ fn sarif_has_physical_locations_and_no_render_claim() {
 }
 
 #[test]
-fn command_help_is_discoverable() {
-    // Discoverability falsifier: the surface must be visible in help
-    // without hidden configuration.
-    let binary = std::env::current_exe().ok().and_then(|path| {
-        path.parent()
-            .and_then(Path::parent)
-            .map(|parent| parent.join("cargo-allow.exe"))
-    });
-    let Some(binary) = binary.filter(|path| path.is_file()) else {
-        return;
+fn command_help_is_discoverable() -> Result<(), String> {
+    use crate::cli::CargoAllowCli;
+    use clap::{Parser, error::ErrorKind};
+    // Exercise the actual parser on every host, even without an installed binary.
+    for (name, options) in [
+        ("lint", ["--staged", "--committed", "--config", "sarif"]),
+        (
+            "schema",
+            ["--fragments", "--association", "--config", "json"],
+        ),
+    ] {
+        let help = CargoAllowCli::try_parse_from(["cargo-allow", "changie", name, "--help"])
+            .err()
+            .ok_or("help did not stop parsing")?;
+        let text = help.to_string();
+        if help.kind() != ErrorKind::DisplayHelp
+            || !options.iter().all(|option| text.contains(option))
+        {
+            return Err(text);
+        }
+    }
+    let parse = |format| {
+        CargoAllowCli::try_parse_from([
+            "cargo-allow",
+            "changie",
+            "schema",
+            "--fragments",
+            "--format",
+            format,
+        ])
     };
-    let output = Command::new(&binary)
-        .args(["changie", "lint", "--help"])
-        .output()
-        .unwrap_or_else(|err| std::panic::panic_any(format!("help: {err}")));
-    assert!(output.status.success(), "help must succeed");
-    let text = String::from_utf8_lossy(&output.stdout);
-    assert!(text.contains("--staged"), "{text}");
-    assert!(text.contains("--committed"), "{text}");
-    assert!(text.contains("--config"), "{text}");
-    assert!(text.contains("sarif"), "{text}");
+    parse("json").map_err(|error| error.to_string())?;
+    for format in ["sarif", "human"] {
+        if parse(format).is_ok() {
+            return Err(format!("schema silently emits JSON for --format {format}"));
+        }
+    }
+    Ok(())
 }

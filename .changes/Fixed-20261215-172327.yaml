@@ -1,3 +1,3 @@
 kind: Fixed
-body: Generated Changie editor schemas accept default timestamps, multibyte text and empty optional choices. They follow per-kind body and custom requirements and match the advertised digest on stdout. Lint reports flag invalid timestamps and produce valid SARIF with correctly positioned links.
+body: Generated Changie editor schemas accept default timestamps, multibyte text and empty optional choices. They follow per-kind requirements and match the advertised digest on stdout. Schema output requires JSON. Lint reports flag invalid timestamps, keep multiline data out of result lines and link to related settings in JSON and SARIF.
 time: 2026-12-15T17:23:27.606162631-05:00

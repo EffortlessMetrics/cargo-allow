@@ -17,6 +17,7 @@ use crate::{CargoAllowResult, current_dir, emit_text, resolve_source_tree_root};
 use allow_files::changie_lint::ChangieDiagnostic;
 use allow_files::changie_lint::ChangieResultClass;
 use allow_files::changie_lint::sensor::ChangieSensor;
+use allow_report::sanitize_terminal_text;
 use clap::{Args, Subcommand, ValueEnum};
 
 use crate::changie_source_view::{
@@ -59,8 +60,9 @@ pub(crate) struct ChangieSchemaArgs {
     /// official config schema.
     #[arg(long, requires = "fragments")]
     pub(crate) association: bool,
-    #[arg(long, value_enum, default_value_t = ChangieFormat::Json)]
-    pub(crate) format: ChangieFormat,
+    /// Schemas and editor associations are JSON. Use 'changie lint' for reports.
+    #[arg(long, value_parser = ["json"], default_value = "json")]
+    pub(crate) format: String,
     /// Write output to a caller-selected file. The source tree is
     /// never mutated.
     #[arg(long)]
@@ -259,14 +261,14 @@ fn should_fail(result: &ChangieAnalysisResultV1) -> bool {
 }
 
 fn usage_error(message: String) -> allow_core::CargoAllowError {
-    allow_core::CargoAllowError::with_kind(allow_core::CargoAllowErrorKind::Usage, message)
+    allow_core::CargoAllowError::with_kind(
+        allow_core::CargoAllowErrorKind::Usage,
+        sanitize_terminal_text(&message),
+    )
 }
 
 fn map_source_error(error: ChangieSourceViewError) -> allow_core::CargoAllowError {
-    allow_core::CargoAllowError::with_kind(
-        allow_core::CargoAllowErrorKind::Usage,
-        format!("changie lint: {error}"),
-    )
+    usage_error(format!("changie lint: {error}"))
 }
 
 fn render_human(result: &ChangieAnalysisResultV1) -> String {
@@ -280,7 +282,7 @@ fn render_human(result: &ChangieAnalysisResultV1) -> String {
     ));
     out.push_str(&format!(
         "  config: {} ({} identity {})\n",
-        result.config_selection.selected_path,
+        sanitize_terminal_text(&result.config_selection.selected_path),
         match result.config_selection.mode {
             ChangieConfigSelectionV1::Explicit(_) => "explicit",
             ChangieConfigSelectionV1::DefaultNames => "default names",
@@ -292,7 +294,7 @@ fn render_human(result: &ChangieAnalysisResultV1) -> String {
     ));
     out.push_str(&format!(
         "  population root: {}  inspected: {}  omitted: {}\n",
-        result.population.root,
+        sanitize_terminal_text(&result.population.root),
         result.population.inspected.len(),
         result.population.omitted.len()
     ));
@@ -306,7 +308,17 @@ fn render_human(result: &ChangieAnalysisResultV1) -> String {
         );
     }
     for limitation in &result.limitations {
-        out.push_str(&format!("  limitation: {limitation}\n"));
+        out.push_str(&format!(
+            "  limitation: {}\n",
+            sanitize_terminal_text(limitation)
+        ));
+    }
+    for (path, reason) in &result.population.omitted {
+        out.push_str(&format!(
+            "  omitted: {} ({})\n",
+            sanitize_terminal_text(path),
+            sanitize_terminal_text(reason),
+        ));
     }
     if result.report.diagnostics.is_empty() {
         out.push_str(match result.completeness {
@@ -327,39 +339,56 @@ fn render_human(result: &ChangieAnalysisResultV1) -> String {
         result.report.diagnostics.len()
     ));
     for diagnostic in &result.report.diagnostics {
-        out.push_str(&render_diagnostic_human(diagnostic));
+        out.push_str(&render_diagnostic_human(
+            diagnostic,
+            &result.config_selection.selected_path,
+        ));
     }
     out
 }
 
-fn render_diagnostic_human(diagnostic: &ChangieDiagnostic) -> String {
+fn diagnostic_actions(diagnostic: &ChangieDiagnostic) -> Vec<&'static str> {
+    diagnostic
+        .actions
+        .iter()
+        .map(|action| action.as_str())
+        .collect()
+}
+
+fn render_diagnostic_human(diagnostic: &ChangieDiagnostic, config: &str) -> String {
+    let path = sanitize_terminal_text(&diagnostic.repo_path);
     let mut line = format!(
         "  {} [{}] {}",
         diagnostic.rule.as_str(),
         class_label(diagnostic.result_class),
-        diagnostic.message
+        sanitize_terminal_text(&diagnostic.message)
     );
     if let Some(range) = diagnostic.range {
         line.push_str(&format!(
-            " ({}:{}:{})",
-            diagnostic.repo_path, range.start.line, range.start.column
+            " ({path}:{}:{})",
+            range.start.line, range.start.column
         ));
     } else {
-        line.push_str(&format!(" ({})", diagnostic.repo_path));
+        line.push_str(&format!(" ({path})"));
     }
     line.push('\n');
     if let Some(expected_actual) = &diagnostic.expected_actual {
         line.push_str(&format!(
             "    expected: {}  actual: {}\n",
-            expected_actual.expected, expected_actual.actual
+            sanitize_terminal_text(&expected_actual.expected),
+            sanitize_terminal_text(&expected_actual.actual)
+        ));
+    }
+    if let Some(range) = diagnostic.related_config_ranges.first() {
+        line.push_str(&format!(
+            "    related setting: {}:{}:{}\n",
+            sanitize_terminal_text(config),
+            range.start.line,
+            range.start.column
         ));
     }
     if !diagnostic.actions.is_empty() {
-        let actions: Vec<&str> = diagnostic
-            .actions
-            .iter()
-            .map(|action| action.as_str())
-            .collect();
+        let actions = diagnostic_actions(diagnostic);
         line.push_str(&format!("    action: {}\n", actions.join("; ")));
     }
     line.push_str(&format!("    provenance: {}\n", diagnostic.provenance()));
@@ -375,66 +404,77 @@ fn class_label(class: ChangieResultClass) -> &'static str {
     }
 }
 
-/// Deterministic machine projection: the canonical sensor serialization
-/// plus the source-view identity envelope. Scripts parse this, never
-/// the human prose.
+/// Preserve the v1 keys and the zero line sentinel when a diagnostic has
+/// no source range. Keep full strings in machine output, even for inputs
+/// that require escaping on the terminal.
 fn render_json(result: &ChangieAnalysisResultV1) -> String {
-    use allow_core::json_escape;
+    use serde_json::json;
+
     let sensor = ChangieSensor;
-    let mut out = String::new();
-    out.push_str("{\n");
-    out.push_str("  \"schema\": \"cargo-allow.changie-analysis.v1\",\n");
-    out.push_str(&format!("  \"generation\": \"{}\",\n", result.generation));
-    out.push_str(&format!(
-        "  \"diagnostic_schema_generation\": {},\n",
-        sensor.diagnostic_schema_generation()
-    ));
-    out.push_str(&format!(
-        "  \"effective_rule_schema_generation\": {},\n",
-        sensor.effective_rule_schema_generation()
-    ));
-    out.push_str(&format!(
-        "  \"view\": {{\"kind\": \"{}\", \"identity\": {}, \"completeness\": \"{}\"}},\n",
-        result.view_kind.as_str(),
-        match &result.view_identity {
-            Some(identity) => format!("\"{}\"", json_escape(identity)),
-            None => "null".to_string(),
-        },
-        result.completeness.as_str()
-    ));
-    out.push_str(&format!(
-        "  \"config\": {{\"selected_path\": \"{}\", \"ambiguous\": {}}},\n",
-        json_escape(&result.config_selection.selected_path),
-        result.config_selection.ambiguous
-    ));
-    out.push_str(&format!(
-        "  \"population\": {{\"root\": \"{}\", \"inspected\": {}, \"omitted\": {}}},\n",
-        json_escape(&result.population.root),
-        result.population.inspected.len(),
-        result.population.omitted.len()
-    ));
-    out.push_str(&format!(
-        "  \"analysisIdentity\": \"{}\",\n",
-        result.analysis_identity
-    ));
-    let rules: Vec<String> = result
+    let config = &result.config_selection.selected_path;
+    let diagnostics = result
         .report
         .diagnostics
         .iter()
         .map(|diagnostic| {
-            format!(
-                "{{\"rule\": \"{}\", \"class\": \"{}\", \"provenance\": \"{}\", \"path\": \"{}\", \"line\": {}}}",
-                diagnostic.rule.as_str(),
-                class_label(diagnostic.result_class),
-                diagnostic.provenance(),
-                json_escape(&diagnostic.repo_path),
-                diagnostic.range.map(|range| range.start.line).unwrap_or(0)
-            )
+            let related = config_positions(diagnostic)
+                .map(|(line, column)| json!({"path": config, "line": line, "column": column}))
+                .collect::<Vec<_>>();
+            json!({
+                "rule": diagnostic.rule.as_str(),
+                "class": class_label(diagnostic.result_class),
+                "provenance": diagnostic.provenance(),
+                "path": diagnostic.repo_path,
+                "line": diagnostic.range.map_or(0, |range| range.start.line),
+                "column": diagnostic.range.map_or(0, |range| range.start.column),
+                "message": diagnostic.message,
+                "actions": diagnostic_actions(diagnostic),
+                "related_config": related,
+            })
         })
-        .collect();
-    out.push_str(&format!("  \"diagnostics\": [{}]\n", rules.join(", ")));
-    out.push_str("}\n");
-    out
+        .collect::<Vec<_>>();
+    let omitted = result
+        .population
+        .omitted
+        .iter()
+        .map(|(path, reason)| json!({"path": path, "reason": reason}))
+        .collect::<Vec<_>>();
+    let document = json!({
+        "schema": "cargo-allow.changie-analysis.v1",
+        "generation": result.generation,
+        "diagnostic_schema_generation": sensor.diagnostic_schema_generation(),
+        "effective_rule_schema_generation": sensor.effective_rule_schema_generation(),
+        "view": {
+            "kind": result.view_kind.as_str(),
+            "identity": result.view_identity,
+            "completeness": result.completeness.as_str(),
+        },
+        "config": {
+            "selected_path": config,
+            "ambiguous": result.config_selection.ambiguous,
+        },
+        "population": {
+            "root": result.population.root,
+            "inspected": result.population.inspected.len(),
+            "omitted": result.population.omitted.len(),
+            "omitted_entries": omitted,
+        },
+        "analysisIdentity": result.analysis_identity,
+        "diagnostics": diagnostics,
+        "limitations": result.limitations,
+    });
+    format!("{document:#}\n")
+}
+
+/// `relatedLocations` must be unique in SARIF. Both formats link to
+/// declarations in source order and use the same one-based coordinates.
+fn config_positions(diagnostic: &ChangieDiagnostic) -> impl Iterator<Item = (u32, u32)> {
+    diagnostic
+        .related_config_ranges
+        .iter()
+        .map(|range| (range.start.line, range.start.column))
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
 }
 
 /// The scanner reports Unicode scalar columns. Mark incomplete acquisition
@@ -444,7 +484,7 @@ fn render_sarif(result: &ChangieAnalysisResultV1) -> String {
         .report
         .diagnostics
         .iter()
-        .map(render_sarif_result)
+        .map(|diagnostic| render_sarif_result(diagnostic, &result.config_selection.selected_path))
         .collect();
     let document = serde_json::json!({
         "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
@@ -463,6 +503,7 @@ fn render_sarif(result: &ChangieAnalysisResultV1) -> String {
                 "analysisIdentity": result.analysis_identity,
                 "compatibilityGeneration": result.generation,
                 "completeness": result.completeness.as_str(),
+                "limitations": result.limitations,
                 "claimBoundary": "static authoring contract only; no render, batch, or merge proof",
             },
             "results": results,
@@ -485,7 +526,7 @@ fn artifact_uri(path: &str) -> String {
     uri
 }
 
-fn render_sarif_result(diagnostic: &ChangieDiagnostic) -> serde_json::Value {
+fn render_sarif_result(diagnostic: &ChangieDiagnostic, config: &str) -> serde_json::Value {
     use serde_json::json;
 
     let (kind, level) = match diagnostic.result_class {
@@ -506,15 +547,25 @@ fn render_sarif_result(diagnostic: &ChangieDiagnostic) -> serde_json::Value {
             }),
         );
     }
+    let related = config_positions(diagnostic)
+        .map(|(line, column)| {
+            json!({"physicalLocation": {
+                "artifactLocation": {"uri": artifact_uri(config)},
+                "region": {"startLine": line, "startColumn": column},
+            }})
+        })
+        .collect::<Vec<_>>();
     json!({
         "ruleId": diagnostic.rule.as_str(),
         "kind": kind,
         "level": level,
         "message": {"text": diagnostic.message},
         "locations": [{"physicalLocation": location}],
+        "relatedLocations": related,
         "properties": {
             "provenance": diagnostic.provenance(),
             "resultClass": class_label(diagnostic.result_class),
+            "actions": diagnostic_actions(diagnostic),
         },
     })
 }
