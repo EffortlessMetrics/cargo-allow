@@ -15,6 +15,16 @@ use allow_core::{Finding, MatchOutcome, MatchStatus, json_escape};
 const HUMAN_NON_MATCHED_OUTCOME_LIMIT: usize = 80;
 const MARKDOWN_NON_MATCHED_OUTCOME_LIMIT: usize = 100;
 const AUDIT_REVIEW_QUEUE_LIMIT: usize = 20;
+const EXAMPLE_SCOPE: &str =
+    "\nRun examples from the repo root. Keep --config and --include-untracked if used.\n";
+const INDEX_SCOPE: &str =
+    "\nThis check reads the Git index. Stage any fixes before repeating the check.\n";
+
+// All commands in the remediation and evidence queues inspect working files.
+// Keep the findings and counts visible without sending staged users to them.
+fn is_staged_check(command: &str, context: ReportContext<'_>) -> bool {
+    command == "check" && context.inventory.source == "git_index_staged_candidate"
+}
 
 pub fn render_human(
     command: &str,
@@ -118,7 +128,9 @@ pub fn render_human_with_context(
     if let Some(legacy) = context.legacy_compatibility_for(command) {
         legacy.push_human(&mut out);
     }
-    if command != "audit" {
+    if is_staged_check(command, context) {
+        out.push_str(INDEX_SCOPE);
+    } else if command != "audit" {
         let signals = ReviewSignals::from_summary(&summary, context);
         append_remediation_roadmap_human(&summary, signals, &mut out);
         append_evidence_repair_queues_human(&summary, signals, &mut out);
@@ -335,6 +347,7 @@ fn render_audit_summary_human(
         "  {:24} {}\n",
         "baseline_debt", signals.baseline_debt
     ));
+    out.push_str(EXAMPLE_SCOPE);
     out.push_str(&audit_recommended_next_step(
         summary,
         signals,
@@ -446,7 +459,9 @@ pub fn render_markdown_with_context(
     if let Some(legacy) = context.legacy_compatibility_for(command) {
         legacy.push_markdown(&mut out);
     }
-    if command != "audit" {
+    if is_staged_check(command, context) {
+        out.push_str(INDEX_SCOPE);
+    } else if command != "audit" {
         let signals = ReviewSignals::from_summary(&summary, context);
         append_remediation_roadmap_markdown(&summary, signals, &mut out);
         append_evidence_repair_queues_markdown(&summary, signals, &mut out);
@@ -617,6 +632,7 @@ fn render_audit_summary_markdown(
         signals.weak_evidence_references
     ));
     out.push_str(&format!("| Baseline debt | {} |\n", signals.baseline_debt));
+    out.push_str(EXAMPLE_SCOPE);
     out.push_str(&audit_recommended_next_step(
         summary,
         signals,
@@ -741,7 +757,8 @@ fn append_remediation_roadmap_human(summary: &Summary, signals: ReviewSignals, o
     if items.is_empty() {
         return;
     }
-    out.push_str("\nRemediation roadmap:\n");
+    out.push_str("\nRemediation roadmap:");
+    out.push_str(EXAMPLE_SCOPE);
     for item in items {
         out.push_str(&format!("  {}: {}\n", item.label, item.command));
     }
@@ -766,8 +783,8 @@ fn unreceipted_ledger_bootstrap_hint(summary: &Summary) -> Option<&'static str> 
         return None;
     }
     Some(
-        "No allow entry matched any finding yet. To baseline an existing tree in one step: \
-         cargo-allow propose (preview), then cargo-allow propose --write policy/allow.toml",
+        "No allow entry matched any finding yet. Preview a baseline with cargo-allow propose. \
+         Review the entries before using --write with your chosen policy path.",
     )
 }
 
@@ -780,7 +797,9 @@ fn append_remediation_roadmap_markdown(
     if items.is_empty() {
         return;
     }
-    out.push_str("\n## Remediation Roadmap\n\n");
+    out.push_str("\n## Remediation Roadmap\n");
+    out.push_str(EXAMPLE_SCOPE);
+    out.push('\n');
     out.push_str("| Signal | Command |\n|---|---|\n");
     for item in items {
         out.push_str(&format!("| {} | `{}` |\n", item.label, item.command));
@@ -1109,8 +1128,8 @@ mod tests {
             "a ledger matching nothing should offer the baseline path: {hint:?}"
         );
         assert!(
-            hint.is_some_and(|text| text.contains("--write policy/allow.toml")),
-            "the baseline path should name the write step: {hint:?}"
+            hint.is_some_and(|text| text.contains("--write") && !text.contains("policy/allow.toml")),
+            "name the write step without choosing a different ledger for the user: {hint:?}"
         );
 
         // Once anything matches, the ledger is in use and the operator wants

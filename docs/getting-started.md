@@ -429,6 +429,9 @@ When you use a custom policy on the source candidate, keep the
 a no-new check that includes the same untracked files. The follow-up
 worklist also uses that policy and inventory. `doctor` checks setup with
 the default inventory and takes no `--include-untracked` flag.
+The detailed report's remediation commands are examples. Run them from
+the selected repository and keep any `--config` and `--include-untracked`
+options from the original check.
 
 Failing after one new in-scope exception includes:
 
@@ -448,6 +451,10 @@ type-checked, or free of all possible exceptions.
 The default check reads working-tree edits. In the source candidate, run
 `cargo-allow check --phase precommit --staged --mode no-new` to check
 the Git index, including the staged policy, without later unstaged edits.
+
+If the staged check fails, review the staged source and policy together.
+`worklist` and `doctor` read the working tree, so they can look clean while
+the staged check fails. Stage any fixes and repeat the same staged check.
 
 For a handoff, review `git diff --cached` and record the `staged_identity`
 from `cargo-allow check --staged-identity-only --format json`. Supply

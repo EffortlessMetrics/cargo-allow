@@ -6,9 +6,9 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use crate::core_command_summary::{
-    CoreCommandEffectsV1, CoreCommandPostureV1, CoreCommandReasonV1, CoreCommandSummaryInputV1,
-    CoreCommandSummaryV1, CoreSourceSubjectKindV1, CoreSourceSubjectV1, build_core_command_summary,
-    core_command_summary_from_error, render_core_command_summary_human,
+    CoreCommandActionV1, CoreCommandEffectsV1, CoreCommandPostureV1, CoreCommandReasonV1,
+    CoreCommandSummaryInputV1, CoreCommandSummaryV1, CoreSourceSubjectKindV1, CoreSourceSubjectV1,
+    build_core_command_summary, core_command_summary_from_error, render_core_command_summary_human,
     render_core_command_summary_json, render_enforcing_check_summary_human,
 };
 use crate::reporting::{ReportRenderArgs, SourceTreeReportContext};
@@ -371,7 +371,22 @@ pub(crate) fn build_report_summary_from_facts(
         )
     };
 
-    let primary_action = if completeness != CompletenessV1::Complete {
+    let primary_action = if posture == CoreCommandPostureV1::Satisfied {
+        None
+    } else if facts.subject.kind == CoreSourceSubjectKindV1::Index {
+        // Neither worklist nor doctor can read the staged snapshot.
+        Some(
+            CoreCommandActionV1::decision(
+                "check.inspect_index",
+                "Review the source and policy in the Git index",
+            )
+            .with_contract(
+                "this check evaluated the Git index, which can differ from the working tree",
+                "the staged files and policy are reviewed together",
+                "a worktree scan cannot establish the staged verdict",
+            ),
+        )
+    } else if completeness != CompletenessV1::Complete {
         Some(
             facts.scope.action(
                 format!("{}.diagnose_coverage", facts.command),
@@ -385,7 +400,7 @@ pub(crate) fn build_report_summary_from_facts(
                 "doctor remains read-only and does not repair or authorize exceptions",
             ),
         )
-    } else if advisory_count > 0 || facts.failed {
+    } else {
         Some(
             facts
                 .scope
@@ -405,8 +420,6 @@ pub(crate) fn build_report_summary_from_facts(
                     "the worklist is guidance and does not mutate source or policy",
                 ),
         )
-    } else {
-        None
     };
 
     let next_proof =
