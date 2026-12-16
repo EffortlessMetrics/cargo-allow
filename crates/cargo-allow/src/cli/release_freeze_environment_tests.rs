@@ -57,8 +57,22 @@ fn child_probe(case: &str) -> TestResult {
     }
 
     if matches!(case, "untracked-local" | "untracked-injected") {
-        let configured_status = fixture_git(&root, &["status", "--porcelain"])?;
-        if !configured_status.trim().is_empty() || !root.join("src/untracked.rs").is_file() {
+        // This read-only control must see the same deliberately injected
+        // status setting as the collector. Fixture setup clears caller config.
+        let mut status = crate::isolated_command::isolated("git");
+        if case == "untracked-injected" {
+            for key in ["GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0"] {
+                status.env(key, std::env::var(key)?);
+            }
+        }
+        let configured_status = status
+            .current_dir(&root)
+            .args(["status", "--porcelain"])
+            .output()?;
+        if !configured_status.status.success()
+            || !configured_status.stdout.is_empty()
+            || !root.join("src/untracked.rs").is_file()
+        {
             return Err("the selected config did not hide the untracked source control".into());
         }
     }
