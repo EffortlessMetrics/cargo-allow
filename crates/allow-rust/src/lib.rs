@@ -131,16 +131,8 @@ pub fn scan_rust_files(
     files: &[PathBuf],
 ) -> CargoAllowResult<RustScanResult> {
     let root = root.as_ref();
-    let mut out = Vec::new();
     let packages = source_package_contexts(root, files)?;
-    let rust_files = files
-        .iter()
-        .filter(|rel| rel.extension().and_then(|e| e.to_str()) == Some("rs"))
-        .collect::<Vec<_>>();
-    let files_considered = rust_files.len();
-    let mut files_skipped = 0usize;
-    let mut files_with_parse_errors = 0usize;
-    let mut file_statuses = Vec::with_capacity(files_considered);
+    let rust_files = rust_paths(files).collect::<Vec<_>>();
     let scanned = rust_files
         .par_iter()
         .map(|rel| {
@@ -159,19 +151,40 @@ pub fn scan_rust_files(
                 }
                 Err(error) => FileScanOutcome::Skipped(error.to_string()),
             };
-            ((*rel).clone(), outcome)
+            (rel.as_path(), outcome)
         })
         .collect::<Vec<_>>();
 
+    Ok(collect_file_scans(root, &packages, scanned.into_iter()))
+}
+
+#[cfg(feature = "syntax")]
+fn rust_paths(files: &[PathBuf]) -> impl Iterator<Item = &PathBuf> {
+    files
+        .iter()
+        .filter(|rel| rel.extension().and_then(|e| e.to_str()) == Some("rs"))
+}
+
+// All three paths share warning order, per-file status and package context.
+// A cache changes how we obtain syntax facts, never why a file was skipped.
+#[cfg(feature = "syntax")]
+fn collect_file_scans<'a>(
+    root: &Path,
+    packages: &[SourcePackageContext],
+    scanned: impl Iterator<Item = (&'a Path, FileScanOutcome)>,
+) -> RustScanResult {
+    let mut out = Vec::new();
+    let mut files_skipped = 0usize;
+    let mut files_with_parse_errors = 0usize;
+    let mut file_statuses = Vec::with_capacity(scanned.size_hint().0);
     for (rel, outcome) in scanned {
-        let path = root.join(&rel);
         match outcome {
             FileScanOutcome::Scanned(scan) => {
                 if scan.has_parse_error {
                     files_with_parse_errors += 1;
                 }
                 file_statuses.push(RustFileScanStatus {
-                    path: rel.clone(),
+                    path: rel.to_path_buf(),
                     outcome: if scan.has_parse_error {
                         RustFileScanOutcome::ParseError
                     } else {
@@ -179,27 +192,30 @@ pub fn scan_rust_files(
                     },
                 });
                 let mut findings = scan.findings;
-                apply_source_package_context(&rel, &packages, &mut findings);
+                apply_source_package_context(rel, packages, &mut findings);
                 out.extend(findings);
             }
             FileScanOutcome::Skipped(error) => {
-                eprintln!("warning: skipping {} (read error: {error})", path.display());
+                eprintln!(
+                    "warning: skipping {} (read error: {error})",
+                    root.join(rel).display()
+                );
                 files_skipped += 1;
                 file_statuses.push(RustFileScanStatus {
-                    path: rel.clone(),
+                    path: rel.to_path_buf(),
                     outcome: RustFileScanOutcome::Skipped { reason: error },
                 });
             }
         }
     }
     file_statuses.sort_by(|left, right| left.path.cmp(&right.path));
-    Ok(RustScanResult {
+    RustScanResult {
         findings: out,
-        files_considered,
+        files_considered: file_statuses.len(),
         files_skipped,
         files_with_parse_errors,
         file_statuses,
-    })
+    }
 }
 
 #[cfg(feature = "syntax")]
@@ -231,67 +247,34 @@ pub fn scan_rust_source_with_completeness(path: impl AsRef<Path>, source: &str) 
     }
 }
 
-/// Scan Rust files with an mtime+size cache for incremental re-evaluation.
-/// On a repeat scan, files whose mtime+size hasn't changed are served from
-/// the cache instead of re-parsing. Falls through to a full re-parse on any
-/// cache miss. Package context is still applied per-file.
+/// Reuse parsed findings from an in-memory [`ScanCache`].
+///
+/// Each scan reads the bounded source. Reuse requires the same relative path,
+/// digest of the text passed to the parser, and identity-redaction mode.
+/// Package context is applied again on every scan. An unreadable file evicts
+/// its previous findings and retains the same skip reason as [`scan_rust_files`].
 #[cfg(feature = "syntax")]
 pub fn scan_rust_files_cached(
     root: impl AsRef<Path>,
     files: &[PathBuf],
     cache: &mut ScanCache,
 ) -> CargoAllowResult<RustScanResult> {
-    let root = root.as_ref();
-    let mut out = Vec::new();
+    scan_cached_files(root.as_ref(), files, cache, None)
+}
+
+#[cfg(feature = "syntax")]
+fn scan_cached_files(
+    root: &Path,
+    files: &[PathBuf],
+    cache: &mut ScanCache,
+    mut store: Option<&mut ScanCacheStore>,
+) -> CargoAllowResult<RustScanResult> {
     let packages = source_package_contexts(root, files)?;
-    let mut files_considered = 0usize;
-    let mut files_skipped = 0usize;
-    let mut files_with_parse_errors = 0usize;
-    let mut file_statuses = Vec::new();
-    for rel in files {
-        if rel.extension().and_then(|e| e.to_str()) != Some("rs") {
-            continue;
-        }
-        files_considered += 1;
-        let path = root.join(rel);
-        // Scan the file via cache; scan_file returns a skipped flag when the
-        // file can't be read (oversized, binary, permission-denied) (#2801).
-        // This eliminates the previous double-read: the probe read at line 140
-        // was redundant with scan_file's own read.
-        let (mut findings, has_parse_error, skipped) = cache.scan_file(root, rel)?;
-        if skipped {
-            files_skipped += 1;
-            eprintln!("warning: skipping {} (read error)", path.display());
-            file_statuses.push(RustFileScanStatus {
-                path: rel.clone(),
-                outcome: RustFileScanOutcome::Skipped {
-                    reason: "read failed, non-UTF-8, or file exceeded the scanner cap".to_string(),
-                },
-            });
-            continue;
-        }
-        if has_parse_error {
-            files_with_parse_errors += 1;
-        }
-        file_statuses.push(RustFileScanStatus {
-            path: rel.clone(),
-            outcome: if has_parse_error {
-                RustFileScanOutcome::ParseError
-            } else {
-                RustFileScanOutcome::Scanned
-            },
-        });
-        apply_source_package_context(rel, &packages, &mut findings);
-        out.extend(findings);
-    }
-    file_statuses.sort_by(|left, right| left.path.cmp(&right.path));
-    Ok(RustScanResult {
-        findings: out,
-        files_considered,
-        files_skipped,
-        files_with_parse_errors,
-        file_statuses,
-    })
+    let scanned = rust_paths(files).map(|rel| {
+        let outcome = cache.scan_evaluated_text(root, rel, store.as_deref_mut());
+        (rel.as_path(), outcome)
+    });
+    Ok(collect_file_scans(root, &packages, scanned))
 }
 
 #[cfg(all(test, feature = "syntax"))]
@@ -346,64 +329,8 @@ pub fn scan_rust_files_cached_with_store(
     cache: &mut ScanCache,
     store: &mut ScanCacheStore,
 ) -> CargoAllowResult<RustScanResult> {
-    use crate::RustFileScanOutcome;
-    let root = root.as_ref();
-    store.retain_paths(
-        &files
-            .iter()
-            .filter(|path| path.extension().and_then(|e| e.to_str()) == Some("rs"))
-            .cloned()
-            .collect::<Vec<_>>(),
-    );
-    let mut out = Vec::new();
-    let packages = source_package_contexts(root, files)?;
-    let mut files_considered = 0usize;
-    let mut files_skipped = 0usize;
-    let mut files_with_parse_errors = 0usize;
-    let mut file_statuses = Vec::new();
-    for rel in files {
-        if rel.extension().and_then(|e| e.to_str()) != Some("rs") {
-            continue;
-        }
-        files_considered += 1;
-        let path = root.join(rel);
-        let (mut findings, has_parse_error, skipped) =
-            cache.scan_file_with_store(root, rel, store)?;
-        if skipped {
-            // Skipped files are never persisted: their bytes were not
-            // evaluated, so there are no facts to reuse.
-            files_skipped += 1;
-            eprintln!("warning: skipping {} (read error)", path.display());
-            file_statuses.push(RustFileScanStatus {
-                path: rel.clone(),
-                outcome: RustFileScanOutcome::Skipped {
-                    reason: "read failed, non-UTF-8, or file exceeded the scanner cap".to_string(),
-                },
-            });
-            continue;
-        }
-        if has_parse_error {
-            files_with_parse_errors += 1;
-        }
-        file_statuses.push(RustFileScanStatus {
-            path: rel.clone(),
-            outcome: if has_parse_error {
-                RustFileScanOutcome::ParseError
-            } else {
-                RustFileScanOutcome::Scanned
-            },
-        });
-        apply_source_package_context(rel, &packages, &mut findings);
-        out.extend(findings);
-    }
-    file_statuses.sort_by(|left, right| left.path.cmp(&right.path));
-    Ok(RustScanResult {
-        findings: out,
-        files_considered,
-        files_skipped,
-        files_with_parse_errors,
-        file_statuses,
-    })
+    store.retain_paths(&rust_paths(files).cloned().collect::<Vec<_>>());
+    scan_cached_files(root.as_ref(), files, cache, Some(store))
 }
 
 /// Scan Rust files through a root-bound durable store.

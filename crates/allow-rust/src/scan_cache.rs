@@ -11,7 +11,7 @@
 //! and lifecycle decisions are evaluated separately on every scan.
 
 #[cfg(feature = "syntax")]
-use crate::scan_rust_source_with_completeness;
+use crate::{FileScanOutcome, RustSourceScan, scan_rust_source_with_completeness};
 use allow_core::{CargoAllowResult, Finding, sha256_v1_bytes};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -43,6 +43,17 @@ struct CacheEntry {
     has_parse_error: bool,
 }
 
+// The public single-file methods expose a skip bit for compatibility.
+// Batch scans use the full outcome so the original read error survives.
+impl FileScanOutcome {
+    fn into_cache_result(self) -> (Vec<Finding>, bool, bool) {
+        match self {
+            Self::Scanned(scan) => (scan.findings, scan.has_parse_error, false),
+            Self::Skipped(_) => (Vec::new(), false, true),
+        }
+    }
+}
+
 impl ScanCache {
     pub fn new() -> Self {
         Self {
@@ -64,17 +75,17 @@ impl ScanCache {
         root: &Path,
         rel: &Path,
     ) -> CargoAllowResult<(Vec<Finding>, bool, bool)> {
-        self.scan_evaluated_text(root, rel, None)
+        Ok(self
+            .scan_evaluated_text(root, rel, None)
+            .into_cache_result())
     }
 
     /// Scan a single Rust file through the in-memory cache and the durable
     /// content-addressed store (#2571).
     ///
-    /// The file is always read (the digest is the invalidation authority), but
-    /// a digest match — in memory or on disk — skips the tree-sitter parse.
-    /// Durable entries are additionally keyed by the identity-redaction mode
-    /// so a warm cache never replays findings produced under the other mode's
-    /// redaction contract (#1920).
+    /// Both caches check the digest of the parser input and the current
+    /// identity-redaction mode before reusing findings (#1920). A hit saves
+    /// the tree-sitter parse. The initial read still checks the file limit.
     /// Returns `(findings, has_parse_error, skipped)` with the same skipped
     /// semantics as [`ScanCache::scan_file`].
     #[cfg(feature = "syntax")]
@@ -84,24 +95,26 @@ impl ScanCache {
         rel: &Path,
         store: &mut ScanCacheStore,
     ) -> CargoAllowResult<(Vec<Finding>, bool, bool)> {
-        self.scan_evaluated_text(root, rel, Some(store))
+        Ok(self
+            .scan_evaluated_text(root, rel, Some(store))
+            .into_cache_result())
     }
 
     #[cfg(feature = "syntax")]
-    fn scan_evaluated_text(
+    pub(super) fn scan_evaluated_text(
         &mut self,
         root: &Path,
         rel: &Path,
         store: Option<&mut ScanCacheStore>,
-    ) -> CargoAllowResult<(Vec<Finding>, bool, bool)> {
+    ) -> FileScanOutcome {
         let text = match allow_core::read_text_file_capped(&root.join(rel)) {
             Ok(text) => text,
-            Err(_) => {
+            Err(error) => {
                 self.entries.remove(rel);
                 if let Some(store) = store {
                     store.remove(rel);
                 }
-                return Ok((Vec::new(), false, true));
+                return FileScanOutcome::Skipped(error.to_string());
             }
         };
         let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
@@ -126,7 +139,10 @@ impl ScanCache {
                     entry.findings.clone(),
                 );
             }
-            return Ok((entry.findings.clone(), entry.has_parse_error, false));
+            return FileScanOutcome::Scanned(RustSourceScan {
+                findings: entry.findings.clone(),
+                has_parse_error: entry.has_parse_error,
+            });
         }
 
         let hit = store
@@ -164,7 +180,10 @@ impl ScanCache {
                 has_parse_error,
             },
         );
-        Ok((findings, has_parse_error, false))
+        FileScanOutcome::Scanned(RustSourceScan {
+            findings,
+            has_parse_error,
+        })
     }
 
     /// Scan multiple files, using the cache for unchanged files.

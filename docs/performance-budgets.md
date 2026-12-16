@@ -392,6 +392,11 @@ a leading BOM. Reuse requires the same path, text digest and identity
 redaction mode. A skipped input evicts old facts. The CLI still evaluates
 inventory, evidence, lifecycle, selectors and occurrence limits on each run.
 
+When a Rust file is skipped, read the warning on stderr. For example, a file
+over the size limit reports its byte count and the cap. Invalid UTF-8 reports
+the decoding error. Disabling persistent caching keeps the same diagnostic.
+In a partial scan, a skipped file can still contain findings.
+
 **Changing the scanner.** The author of a change to findings, identity or
 parse status must bump the semantic epoch in
 [`scan_cache_generation`](../crates/allow-rust/src/lib.rs), even between
@@ -406,6 +411,7 @@ previous-epoch fixture in `scanner_generation_change_invalidates_every_entry`.
 |---|---|---|
 | Was parsing actually skipped? | `persistent_store_round_trips_findings_across_instances` | Test counters distinguish a parse, a reopened-store hit and a memory hit. They do not measure elapsed time. |
 | Can a timestamp hide an edit? | `memory_scans_revalidate_equal_length_edits_even_after_a_durable_scan`, `preserved_mtime_cannot_mask_changed_content`, `mtime_churn_without_content_change_keeps_facts_valid` | Equal-size edit, timestamp-only change and unreadable replacement. |
+| Do skipped files keep their reasons? | `cached_scan_exposes_typed_status_for_each_rust_file` | Compare findings, statuses and read errors for a mix of readable, missing, oversized, non-UTF-8 and malformed sources. |
 | Can stale identities leak? | `redaction_cache_cli`, `scanner_generation_change_invalidates_every_entry` | Both redaction directions and a changed epoch at the same crate version. |
 | Does the gate agree across processes? | `persistent_cache_cli` | Compare exit status, ordered findings, inventory, outcomes and receipt fields except run ID and start time across cold, warm, removed and off runs. Change only the occurrence limit and verify both gate transitions. |
 | Will the CLI touch a tracked cache? | `tracked_scan_cache_is_neither_replaced_nor_restored` | Staged store, alternate index and a tracked file deleted from the working tree. |
