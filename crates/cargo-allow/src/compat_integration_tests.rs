@@ -55,10 +55,13 @@ fn load() {}
     )
     .unwrap_or_else(|err| std::panic::panic_any(format!("rust fixture write: {err}")));
 
-    let (_root, cfg, findings, inventory_facts) =
-        load_compat_world(Some(&dir), None, Some("lint-exception"), false).unwrap_or_else(|err| {
-            std::panic::panic_any(format!("clippy compat world loads: {err}"))
-        });
+    let crate::compat::CompatWorld {
+        cfg,
+        findings,
+        inventory_facts,
+        ..
+    } = load_compat_world(Some(&dir), None, Some("lint-exception"), false)
+        .unwrap_or_else(|err| std::panic::panic_any(format!("clippy compat world loads: {err}")));
     let outcomes = evaluate(
         &cfg,
         &findings,
@@ -122,10 +125,13 @@ container = "read"
     )
     .unwrap_or_else(|err| std::panic::panic_any(format!("rust fixture write: {err}")));
 
-    let (_root, cfg, findings, inventory_facts) =
-        load_compat_world(Some(&dir), None, Some("unsafe"), false).unwrap_or_else(|err| {
-            std::panic::panic_any(format!("unsafe compat world loads: {err}"))
-        });
+    let crate::compat::CompatWorld {
+        cfg,
+        findings,
+        inventory_facts,
+        ..
+    } = load_compat_world(Some(&dir), None, Some("unsafe"), false)
+        .unwrap_or_else(|err| std::panic::panic_any(format!("unsafe compat world loads: {err}")));
     let outcomes = evaluate(
         &cfg,
         &findings,

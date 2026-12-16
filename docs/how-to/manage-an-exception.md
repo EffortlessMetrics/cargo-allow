@@ -78,7 +78,12 @@ cargo-allow propose \
 The supported route for an existing ledger is plan-then-apply. `why --plan`
 writes a versioned, read-only plan for one `New` finding; `add --from-plan
 --update` re-verifies every binding in that plan against the live tree before
-one atomic write:
+one atomic write.
+
+Replace the example coordinates, owner, reason and evidence with your
+reviewed values. Create and track the supporting document in Git **before**
+generating the plan. Tracking a file changes the inventory and can
+invalidate an existing plan.
 
 ```bash
 cargo-allow why \
@@ -144,8 +149,9 @@ to the invocation and use a fresh path for each run. The
 - The final `check` verifies the full repository. Other findings can
   still block this check after a successful targeted recheck.
 
-`--evidence` must resolve. A `doc:` reference to a missing file is rejected
-before any write.
+A missing or untracked `doc:` file causes `add` to refuse the write.
+A newly tracked document can itself need a separate receipt. See the
+[worked example](../getting-started.md#6-understand-and-repair).
 
 Two variants exist and are deliberately not the tutorial path:
 
@@ -193,8 +199,9 @@ rerun `list`, `explain`, and `check` against the changed head.
 
 ## 5. Handle a weakening
 
-A weakening is a policy change that increases accepted scope or posture. Run
-the exact diff with note enforcement:
+A weakening increases accepted scope or relaxes policy. Run the diff with
+note enforcement against the tracked worktree, or supply `--head HEAD` to
+review the committed change.
 
 ```bash
 cargo-allow diff --base origin/main --require-change-note \
@@ -204,10 +211,14 @@ cargo-allow diff --base origin/main --require-change-note \
 
 The command blocks when the transition has no exact note and reports the allow
 ID, change kind, and before/after fingerprints. The generated file is only a
-starter. It is not approval and must not be treated as authored rationale.
+starter. The generated fingerprints can satisfy the matching check on a
+rerun even before anyone reviews the change. Author and review the
+rationale separately.
 
 Inspect the transition, author the repository-owned decision in the revision
-record, and rerun the same diff. For a retained entry, the note must match:
+record, and rerun the same comparison with `--require-change-note` and
+without `--write-change-note-template`. For a retained entry, the note
+must match the exact transition.
 
 ```toml
 [[records]]

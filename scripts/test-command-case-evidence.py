@@ -419,6 +419,23 @@ class TransportTests(unittest.TestCase):
             COLLECT.owned_root(parent / "escape")
         self.assertEqual(target.read_bytes(), b"keep")
 
+    def test_fixture_commit_never_launches_background_maintenance(self):
+        # Observe the real Git child. A worker that outlives setup can remove
+        # objects/maintenance.lock between the two read-only snapshots.
+        root = self.root / "fixture"
+        (root / "src").mkdir(parents=True)
+        (root / "src/lib.rs").write_bytes(b"pub fn example() {}\n")
+        git = git_path()
+        env = COLLECT.child_environment(self.root / "home", git)
+        env["GIT_TRACE"] = "1"
+        store = COLLECT.Store(self.root / "observations")
+        COLLECT.setup_git(root, git, env, 15, store, "setup")
+        command = json.loads((store.root / "setup/git-2.json").read_bytes())
+        trace = (store.root / command["stderr"]["path"]).read_bytes()
+        self.assertIn(b"commit", trace)
+        self.assertNotIn(b"maintenance run --auto", trace)
+        self.assertFalse((root / ".git/objects/maintenance.lock").exists())
+
     def test_child_environment_is_explicit_without_mutating_parent(self):
         parent = dict(os.environ)
         env = COLLECT.child_environment(self.root / "home", git_path())

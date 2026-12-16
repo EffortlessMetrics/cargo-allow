@@ -5,14 +5,16 @@ use crate::{
     load_world_without_policy_after_selection, portable_relative_under_root,
     require_json_summary_output,
 };
-use allow_core::{CargoAllowError, CargoAllowResult, FindingKind, MatchStatus, normalize_path};
+use allow_core::{CargoAllowError, CargoAllowResult, FindingKind, MatchStatus};
 use allow_match::{CheckMode, evaluate};
 use allow_policy::{
     generated_entry_rejection, ledger_self_receipt, receipts_ledger_at, render_policy,
     validate_policy,
 };
 use allow_report::MutationReceipt;
-use effortless_repo_edit::{SingleTargetApplyMode, SingleTargetApplyRequest, apply_single_target};
+use effortless_repo_edit::{
+    SingleTargetApplyMode, SingleTargetApplyRequest, apply_single_target_preserving_backups,
+};
 
 #[path = "propose_args.rs"]
 mod propose_args;
@@ -125,14 +127,17 @@ pub(crate) fn cmd_propose(args: &ProposeArgs) -> CargoAllowResult<()> {
         args.summary_output.as_deref(),
         &collision_targets,
     )?;
-    let _mutation_lock = write_target
+    let resolved_mutation_target = write_target
         .as_ref()
-        .map(|target| {
-            let resolved = effortless_repo_edit::resolve_mutation_target(target, &mutation_root)?;
-            MutationLock::acquire_for_target(&resolved)
-        })
-        .transpose()
-        .map_err(crate::extraction_repo_edit_runtime::map_repo_edit_error)?;
+        .map(|path| crate::policy_config::policy_mutation_target(path, &mutation_root))
+        .transpose()?;
+    let _mutation_lock = if let Some(resolved) = &resolved_mutation_target {
+        let lock = MutationLock::acquire_for_target(resolved)
+            .map_err(crate::extraction_repo_edit_runtime::map_repo_edit_error)?;
+        Some(lock)
+    } else {
+        None
+    };
     let (root, cfg, findings, inventory_facts, _federation) = match selection {
         Ok((policy_path, federation)) => {
             let (cfg, policy_digest) = crate::policy_config::load_policy_at_path_with_digest(
@@ -346,7 +351,22 @@ pub(crate) fn cmd_propose(args: &ProposeArgs) -> CargoAllowResult<()> {
             )));
         }
         let target = portable_relative_under_root(&root, absolute_target)?;
-        let mode = if args.force {
+        let held = resolved_mutation_target.as_ref().ok_or_else(|| {
+            CargoAllowError::with_kind(
+                allow_core::CargoAllowErrorKind::Internal,
+                "internal error: proposal target was not resolved",
+            )
+        })?;
+        let expected = crate::report_outputs::tracked_ledger_digest(
+            &mutation_root,
+            held.normalized_absolute(),
+        )?;
+        let backup_lock = if args.force {
+            crate::policy_config::reserve_fresh_backup(&mutation_root, absolute_target, held)?
+        } else {
+            None
+        };
+        let mode = if backup_lock.is_some() {
             SingleTargetApplyMode::ReplaceWithBackup
         } else {
             SingleTargetApplyMode::CreateNewOnly
@@ -358,18 +378,22 @@ pub(crate) fn cmd_propose(args: &ProposeArgs) -> CargoAllowResult<()> {
         } else {
             rendered
         };
-        apply_single_target(SingleTargetApplyRequest {
-            repository_root: &root,
-            target: &target,
-            contents: &contents,
-            caller_reference: Some("cargo-allow:propose"),
-            lock_identity: Some(
-                target
-                    .to_string_lossy()
-                    .replace(std::path::MAIN_SEPARATOR, "/"),
-            ),
-            mode,
-        })
+        apply_single_target_preserving_backups(
+            SingleTargetApplyRequest {
+                repository_root: &root,
+                target: &target,
+                contents: &contents,
+                caller_reference: Some("cargo-allow:propose"),
+                lock_identity: Some(
+                    target
+                        .to_string_lossy()
+                        .replace(std::path::MAIN_SEPARATOR, "/"),
+                ),
+                mode,
+            },
+            held,
+            expected.as_deref(),
+        )
         .into_result()
         .map_err(crate::extraction_repo_edit_runtime::map_repo_edit_error)?;
         let _ = path;
@@ -411,7 +435,7 @@ pub(crate) fn cmd_propose(args: &ProposeArgs) -> CargoAllowResult<()> {
                 "worktree:propose:{}",
                 write_path.as_deref().unwrap_or("stdout")
             ),
-            root_path: normalize_path(&root),
+            root_path: allow_report::source_tree_path_text(&root),
             write_path,
             force: args.force,
             completeness: crate::core_command_router::summary_completeness(&inventory_facts),

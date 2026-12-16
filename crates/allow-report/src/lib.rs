@@ -44,6 +44,7 @@ pub use artifacts::{
 mod audit_remediation;
 #[cfg(test)]
 mod audit_remediation_tests;
+mod command_display;
 mod contracts;
 #[cfg(test)]
 mod dependency_graph_delta_compiler_tests;
@@ -557,6 +558,7 @@ pub use artifacts::{
     ReleaseExperiencePilotResultV1, ReleaseExperiencePilotV1, ReleaseExperienceResultV1,
     evaluate_release_experience_v1, render_release_experience_v1,
 };
+pub use command_display::render_argv_for_display;
 pub use contracts::{
     ADD_FINDING_PLAN_CLAIM_BOUNDARY, ADD_FINDING_PLAN_SCHEMA_ID, ADD_FINDING_PLAN_SCHEMA_VERSION,
     ADD_PLAN_APPLICATION_CLAIM_BOUNDARY, ADD_PLAN_APPLICATION_SCHEMA_ID,
@@ -568,9 +570,9 @@ pub use contracts::{
     EXPLAIN_SCHEMA_VERSION, INVENTORY_SCANNER_POLICY_MIGRATION, INVENTORY_SCANNER_SOURCE_SYNTAX,
     INVENTORY_SCANNER_SOURCE_TREE_GRAPH, INVENTORY_SCOPE_SOURCE_TREE, INVENTORY_SOURCE_UNKNOWN,
     InventoryContext, LIST_SCHEMA_ID, LIST_SCHEMA_VERSION, MIGRATE_SCHEMA_ID,
-    MIGRATE_SCHEMA_VERSION, PROPOSE_SCHEMA_ID, PROPOSE_SCHEMA_VERSION, PRUNE_SCHEMA_ID,
-    PRUNE_SCHEMA_VERSION, RECEIPT_COMMAND_CHECK, RECEIPT_COMMAND_DIFF, RECEIPT_COMMANDS,
-    RECEIPT_ENFORCEMENT_ADVISORY, RECEIPT_ENFORCEMENT_ENFORCING,
+    MIGRATE_SCHEMA_VERSION, MissingChangeNote, PROPOSE_SCHEMA_ID, PROPOSE_SCHEMA_VERSION,
+    PRUNE_SCHEMA_ID, PRUNE_SCHEMA_VERSION, RECEIPT_COMMAND_CHECK, RECEIPT_COMMAND_DIFF,
+    RECEIPT_COMMANDS, RECEIPT_ENFORCEMENT_ADVISORY, RECEIPT_ENFORCEMENT_ENFORCING,
     RECEIPT_LIFECYCLE_POSTURE_CALENDAR_EXPIRY_BLOCKING, RECEIPT_LIFECYCLE_POSTURE_CANDIDATE_MODE,
     RECEIPT_SCHEMA_ID, RECEIPT_SCHEMA_VERSION, RECEIPT_STATUSES, REFRESH_SCHEMA_ID,
     REFRESH_SCHEMA_VERSION, REPORT_COMMAND_AUDIT, REPORT_COMMAND_CHECK, REPORT_COMMAND_DIFF,
@@ -639,7 +641,10 @@ pub use receipt::{
     render_receipt_with_context_and_inventory,
 };
 pub use refresh::{render_refresh_human, render_refresh_human_styled, render_refresh_json};
-pub use report_json::{render_json, render_json_with_context, render_json_with_context_and_diff};
+pub use report_json::{
+    render_diff_json_with_notes, render_json, render_json_with_context,
+    render_json_with_context_and_diff,
+};
 pub use report_text::{
     render_human, render_human_with_context, render_markdown, render_markdown_with_context,
 };
@@ -669,6 +674,7 @@ pub use summary::{
 pub use why::{render_why_json, render_why_json_with_result_class, render_why_target_scan_json};
 pub use worklist::{render_worklist_human, render_worklist_human_styled, render_worklist_json};
 
+pub use non_rust::LegacyCompatibility;
 pub(crate) use non_rust::{FilePosture, non_rust_file_rows};
 pub(crate) use source_inventory::{
     render_source_inventory_html, render_source_inventory_human, render_source_inventory_json,

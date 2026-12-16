@@ -10,14 +10,14 @@ mod adapters_query;
 mod render;
 
 pub use adapters::{
-    AddPlanSummaryFactsV1, AddSummaryFactsV1, DiffSummaryFactsV1, DoctorSummaryFactsV1,
-    InitSummaryFactsV1, MigrateSummaryFactsV1, ProposeSummaryFactsV1, PruneSummaryFactsV1,
-    RefreshSummaryFactsV1, core_command_summary_from_add, core_command_summary_from_add_plan,
-    core_command_summary_from_adoption_plan, core_command_summary_from_diff,
-    core_command_summary_from_doctor, core_command_summary_from_error,
-    core_command_summary_from_init, core_command_summary_from_migrate,
-    core_command_summary_from_propose, core_command_summary_from_prune,
-    core_command_summary_from_refresh,
+    AddPlanSummaryFactsV1, AddSummaryFactsV1, DiffSelection, DiffSummaryFactsV1,
+    DoctorSummaryFactsV1, InitSummaryFactsV1, MigrateSummaryFactsV1, ProposeSummaryFactsV1,
+    PruneSummaryFactsV1, RefreshSummaryFactsV1, core_command_summary_from_add,
+    core_command_summary_from_add_plan, core_command_summary_from_adoption_plan,
+    core_command_summary_from_diff, core_command_summary_from_doctor,
+    core_command_summary_from_error, core_command_summary_from_init,
+    core_command_summary_from_migrate, core_command_summary_from_propose,
+    core_command_summary_from_prune, core_command_summary_from_refresh,
 };
 pub use adapters_query::{
     ExplainSummaryFactsV1, WhySummaryFactsV1, WorklistSummaryFactsV1, WorklistSummaryItemV1,
@@ -309,8 +309,8 @@ pub struct CoreCommandSummaryV1 {
 /// root-scoped policy writers) resolve their configuration under the source-tree
 /// root, so a suggested command executed from a scratch working directory would
 /// fail with `E0002` before scanning anything. Suggested argv therefore carries
-/// `--root <root>` explicitly, spelled in the portable forward-slash form that
-/// `allow_core::normalize_path` produces. `--root` goes last because it belongs
+/// `--root <root>` explicitly, preserving native Unix path spellings and
+/// using forward slashes on Windows. `--root` goes last because it belongs
 /// to the subcommand, matching how the CLI test helpers append it.
 pub(crate) fn rooted_command_args(root: &str, args: &[String]) -> Vec<String> {
     let mut argv = Vec::with_capacity(args.len() + 2);

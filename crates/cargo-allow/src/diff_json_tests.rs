@@ -20,6 +20,7 @@ fn rendered_diff_rows_validate_against_report_schema() -> Result<(), String> {
         allow_report::ReportContext::default(),
         1,
         &ledger,
+        None,
     );
     let artifact: Value =
         serde_json::from_str(&rendered).map_err(|error| format!("rendered diff JSON: {error}"))?;
@@ -483,7 +484,7 @@ fn json_report_includes_diff_summary_evidence_health() {
         &[],
         allow_report::DiffAnalysisContext::default(),
     );
-    let json = render_diff_json_report(&[], &[], true, context, 1, &ledger);
+    let json = render_diff_json_report(&[], &[], true, context, 1, &ledger, None);
     let value = parse_json("diff report", &json);
 
     assert_eq!(

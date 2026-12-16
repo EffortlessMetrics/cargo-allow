@@ -11,8 +11,8 @@
  "msrv": "1.95",
  "toolchain": "1.95.0",
  "target": "host:x86_64-unknown-linux-gnu",
- "manifest_set_digest": "18db841f212518f4d9575251c764300c2962c7bbba0d96f72a68745a0698f8db",
- "lock_digest": "dc3ac229ab8277b7328ed82d72a67cebb926e3f07781cab1e799b11e15b3896a",
+ "manifest_set_digest": "3e5ed7aee25f676112eb2ab78a9c214e06b67bb6ac5d2feb3d65565acf583d8c",
+ "lock_digest": "b5d0627af7c416f0427ec18650ee1660b22db4095fe1dfe7d9735db1ac029dba",
  "rows": [
   {
    "package": "serde",
@@ -73,13 +73,13 @@
   "cargo update -p <dep>@<locked-version> --precise <floor> (bare name only while bootstrapping an absent lock row)",
   "cargo check --locked --target x86_64-unknown-linux-gnu -p effortless-repo-edit -p effortless-repo-protocol -p effortless-repo-snapshot -p effortless-rust-source-index"
  ],
- "floor_lock_digest": "sha256:v1:ba526999057bf795c39d7390051b8ada2f73f4bb74041f1e99e0bb9e7d95d64a",
+ "floor_lock_digest": "sha256:v1:0671b71f94516660949722ea3352defa84270b23c4fb5f4b0b12d3ae351c7c98",
  "execution_provenance": {
   "command": "bash scripts/proof-direct-floors.sh",
   "working_directory": "/home/runner/work/cargo-allow/cargo-allow",
-  "source_commit": "1b34f545c1809f31b2c820ff611b62134987fb13",
-  "source_tree": "224ff8b8d1c2cd17bcd994ed6d414cc2d1b6faef",
-  "selected_source_digest": "34fa0d2a44fd6b71909c7252fb66474a28d43b84f869eaea15bccb69c483f855",
+  "source_commit": "cf3e6bce6114f91f8ec676d7409de8e60ce2887c",
+  "source_tree": "c745451e84c08938112c99f8d0defc3efdf4892d",
+  "selected_source_digest": "4558679334226e1df87ca77ff669a7a65b18fc221bf9759b4b78df26cd3b3656",
   "selected_source_scope": [
    "crates/**/*.rs: every workspace Rust source, CR-stripped, framed path<NUL>content<NUL> in sorted path order"
   ],
@@ -100,8 +100,8 @@
   "dev-dependencies are exercised by the test class but are not certified floors",
   "the certified set is the closure's default-feature compile set: optional dependencies enabled by a default feature are certified; optional dependencies no default feature enables stay outside it",
   "observed rustc 1.95.0; cargo 1.95.0; rustdoc 1.95.0; host x86_64-unknown-linux-gnu; every selected class explicitly targets that host using the observed tool paths; collector-owned RUSTC/RUSTDOC override inherited and configured tool selection, and compiler wrappers are disabled",
-  "product workspace projection: cargo-allow.direct-floor-product-workspace.v1; manifest sha256:v1:fb753f33a2a92034a78d45bcf7f3ca4eafd9d82d18378fdea9e73d99207c2ac7; certified members crates/effortless-repo-protocol, crates/effortless-repo-snapshot, crates/effortless-repo-edit, crates/effortless-rust-source-index; execution members crates/effortless-repo-protocol, crates/effortless-repo-snapshot, crates/effortless-repo-edit, crates/effortless-rust-source-index",
-  "local floor subject: source c8bc931bfcde8fe486194d59356adcd67e28d87d; executed commit 1b34f545c1809f31b2c820ff611b62134987fb13; tree 224ff8b8d1c2cd17bcd994ed6d414cc2d1b6faef; only the deterministic root workspace projection and floor lock differ; this local derived candidate is not an upstream commit"
+  "product workspace projection: cargo-allow.direct-floor-product-workspace.v1; manifest sha256:v1:3fc82a98145d68f8296227a1eba2223c12a3eb235547bf618c6ea31b5d6eb298; certified members crates/effortless-repo-protocol, crates/effortless-repo-snapshot, crates/effortless-repo-edit, crates/effortless-rust-source-index; execution members crates/effortless-repo-protocol, crates/effortless-repo-snapshot, crates/effortless-repo-edit, crates/effortless-rust-source-index",
+  "local floor subject: source 628bc8f08206bf27866f33b602c390eb6e5d9ae9; executed commit cf3e6bce6114f91f8ec676d7409de8e60ce2887c; tree c745451e84c08938112c99f8d0defc3efdf4892d; only the deterministic root workspace projection and floor lock differ; this local derived candidate is not an upstream commit"
  ],
  "claim_boundary": "Advisory, report-only proof of the shared package closure's declared direct dependency floors at the claimed MSRV under the bounded classes: check. Test and package enforcement requires the owning package-family authority; these rows never gate the cargo-allow release set. Transitive minimal combinations are not certified."
 }

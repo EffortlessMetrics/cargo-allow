@@ -632,6 +632,11 @@ and the exact `cargo-allow worklist --item-kind ... --format json` command for
 each repair queue. When `unsafe_count` is non-zero, queue rows may also include
 an `unsafe_command` with the corresponding `--kind unsafe` worklist route.
 Current migration repair queues use `route_kind = "worklist_item_kind"`.
+In the source candidate, rendered worklist and closeout commands include
+`--config` for the output ledger and `--root` when the source root is known.
+The no-new suggestion writes to stdout. A consumer replaying an older
+summary should check `output.path` and `inventory.root` before selecting
+a ledger.
 
 The shared report schema is emitted by `audit`, `check`, and `diff`, but the
 top-level `diff` posture extension is valid only on reports whose
@@ -664,6 +669,23 @@ scan the safe structural subset without losing lifecycle context. Work items
 also include optional `blocking_eligible` and `blocking_reason` fields so agents
 can route objective repairs separately from judgment-heavy lifecycle checks,
 which remain advisory.
+
+With `diff --require-change-note --format json`, the detailed report
+includes `diff.missing_change_notes` (#4221). Each row gives the `allow_id`,
+`change_kind`, `severity` (`review` or `fail`), `before_fingerprint` and
+`after_fingerprint` needed for a matching note. A fingerprint is `null`
+when that side has no entry. An empty array means the check found no
+outstanding notes. When the check was disabled, or when reading an older
+report, the field is absent. Always inspect the overall result too, since
+other checks can still fail. Strict v1 consumers should update their pinned
+report schema before enabling this option.
+
+For a complete comparison with outstanding notes, the command summary
+uses reason code `diff.missing_change_notes`. Its read-only follow-up
+keeps `--require-change-note` and any custom `--revisions-dir`. Use the
+detailed JSON report for the individual transitions. The receipt and
+`--emit json` artifact do not contain the detailed `diff` object.
+
 Diff reports may include optional `diff.summary.broken_evidence_links`,
 `diff.summary.missing_evidence`, and `diff.summary.weak_evidence_references`
 when the compared head policy has evidence-health signals. These duplicate the
