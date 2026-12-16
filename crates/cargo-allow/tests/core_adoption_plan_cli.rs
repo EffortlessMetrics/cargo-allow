@@ -1620,6 +1620,101 @@ fn cargo_allow_command() -> Command {
     command
 }
 
+#[test]
+fn summary_identity_survives_the_loss_of_copyable_commands() -> Result<(), String> {
+    let scratch = temp_root("summary-replay")?;
+    let mut original: Option<Vec<String>> = None;
+    let unsafe_name = if cfg!(windows) {
+        "no%replay%"
+    } else {
+        "no\treplay"
+    };
+    for name in ["team's repo", unsafe_name] {
+        let root = scratch.join(name);
+        write_source(&root, "pub fn f(v: Option<u8>) -> u8 { v.unwrap() }\n")?;
+        git(&root, &["init"])?;
+        git(&root, &["add", "src/lib.rs"])?;
+        let mut identities = Vec::new();
+        let commands: [(&str, &[&str]); 4] = [
+            ("doctor", &[]),
+            ("worklist", &[]),
+            ("explain", &["allow-0001"]),
+            (
+                "why",
+                &["--kind", "panic", "--path", "src/lib.rs", "--line", "1"],
+            ),
+        ];
+        for (command, flags) in commands {
+            let sidecar = root.join(format!("target/{command}.json"));
+            let output = cargo_allow_command()
+                .current_dir(&scratch)
+                .arg(command)
+                .args(flags)
+                .args(["--format", "json", "--root"])
+                .arg(&root)
+                .arg("--command-summary-output")
+                .arg(&sidecar)
+                .output()
+                .map_err(|e| e.to_string())?;
+            require_exit_code(&output, 0, command)?;
+            let summary: Value =
+                serde_json::from_slice(&fs::read(sidecar).map_err(|e| e.to_string())?)
+                    .map_err(|e| e.to_string())?;
+            identities.push(
+                summary
+                    .pointer("/subject/repository_identity")
+                    .and_then(Value::as_str)
+                    .ok_or("missing repository identity")?
+                    .to_string(),
+            );
+            if command == "doctor" {
+                let proposed = cargo_allow_command()
+                    .current_dir(&root)
+                    .args(["propose", "--write", "policy/allow.toml"])
+                    .output()
+                    .map_err(|e| e.to_string())?;
+                require_exit_code(&proposed, 0, "write a baseline")?;
+                git(&root, &["add", "policy/allow.toml"])?;
+            } else if matches!(command, "worklist" | "explain") {
+                let report = parse_stdout(&output)?;
+                let row = report
+                    .pointer(if command == "worklist" {
+                        "/work_items/0"
+                    } else {
+                        "/next"
+                    })
+                    .ok_or("missing maintenance advice")?;
+                let omitted = row
+                    .get("proof_commands")
+                    .and_then(Value::as_array)
+                    .ok_or("missing proofs")?
+                    .is_empty();
+                let manual = row
+                    .get("suggested_actions")
+                    .and_then(Value::as_array)
+                    .ok_or("missing actions")?
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .any(|s| s.contains("policy manually"));
+                require(
+                    omitted == (name == unsafe_name) && manual == omitted,
+                    "omitted commands require manual advice",
+                )?;
+            }
+        }
+        if let Some(previous) = original {
+            require(
+                previous == identities,
+                &format!(
+                    "local command availability changed the subject: {previous:?} vs {identities:?}"
+                ),
+            )?;
+        }
+        original = Some(identities);
+    }
+    remove_temp_root(scratch)
+}
+
 #[cfg(unix)]
 #[test]
 fn setup_hints_preserve_the_checkout_and_cannot_forge_a_prompt() -> Result<(), String> {

@@ -569,6 +569,26 @@ fn semantic_identity_ignores_checkout_quoting_in_proof_commands() -> Result<(), 
 }
 
 #[test]
+fn semantic_identity_keeps_the_content_behind_local_guidance() -> Result<(), String> {
+    let root = Path::new("/repo");
+    let reports = |id: &str| {
+        [
+            serde_json::json!({"schema_id": allow_report::WORKLIST_SCHEMA_ID, "work_items": [{"allow_id": id}]}),
+            serde_json::json!({"schema_id": allow_report::WHY_SCHEMA_ID, "outcome": {"allow_id": id}}),
+            serde_json::json!({"schema_id": allow_report::EXPLAIN_SCHEMA_ID, "entry": {"id": id}}),
+            serde_json::json!({"schema_id": allow_report::DOCTOR_SCHEMA_ID, "config": {"policy_digest": id}}),
+        ]
+    };
+    for (first, second) in reports("a").into_iter().zip(reports("b")) {
+        require(
+            identity(&first.to_string(), root)? != identity(&second.to_string(), root)?,
+            format!("local guidance filtering lost a meaningful change: {first}"),
+        )?;
+    }
+    Ok(())
+}
+
+#[test]
 fn semantic_identity_still_separates_different_content() -> Result<(), String> {
     // Root redaction must not flatten genuinely different repositories into
     // one identity.

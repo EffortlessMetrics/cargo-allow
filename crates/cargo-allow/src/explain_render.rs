@@ -102,8 +102,11 @@ pub(super) fn render_explain_report<R>(
             diagnostic.status == EvidenceReferenceStatus::LocalFileNotInventoried
         }),
     };
-    let (suggested_actions, proof_commands) =
+    let (mut suggested_actions, proof_commands) =
         explain_next_steps(context.proofs, entry, findings, outcomes, references);
+    if !suggested_actions.is_empty() && proof_commands.is_empty() {
+        crate::worklist::note_manual_selection(&mut suggested_actions);
+    }
     let normalized_targets = evidence_diagnostics
         .iter()
         .map(evidence_reference_target_text)

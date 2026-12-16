@@ -175,7 +175,11 @@ Consumers should rely on these properties:
   currently per command, not per repository, and is **design-pending**
   (#4393): most commands derive the digest from their own rendered detail
   (equal for re-runs of the same command on the same content, from any
-  checkout location). The documented non-digest identities are: `init` and
+  checkout location). The `doctor`, `why`, `explain` and `worklist` digests
+  exclude local follow-up instructions. A checkout name can change shell
+  quoting or require manual selection without changing any finding. Use the
+  actual report for follow-ups and a file digest to verify its exact bytes.
+  The documented non-digest identities are: `init` and
   `diff` — and the hard-error sidecars below, which hold no rendered detail
   to digest — emit the unresolved placeholder `local-repository:current`;
   successful `add` and `propose` summaries also emit

@@ -580,6 +580,7 @@ pub(crate) fn canonical_semantic_identity(
             format!("failed to parse report identity input: {error}"),
         )
     })?;
+    scrub_local_guidance(&mut value);
     scrub_non_semantic_fields(&mut value);
     if let Some(root) = redact_root {
         redact_root_text(&mut value, root);
@@ -592,6 +593,38 @@ pub(crate) fn canonical_semantic_identity(
         )
     })?;
     Ok(allow_core::sha256_v1_bytes(&bytes))
+}
+
+/// A checkout name can change a command's quoting or suppress it entirely.
+/// Hash the observations that produced the advice, even when the operator
+/// has to select the repository manually. Only edit the digest input.
+fn scrub_local_guidance(report: &mut Value) {
+    fn remove_actions(section: &mut Value) {
+        if let Some(fields) = section.as_object_mut() {
+            for key in ["suggested_actions", "proof_commands", "proof_plans"] {
+                fields.remove(key);
+            }
+        }
+    }
+
+    match report.get("schema_id").and_then(Value::as_str) {
+        Some(allow_report::WHY_SCHEMA_ID | allow_report::EXPLAIN_SCHEMA_ID) => {
+            if let Some(next) = report.get_mut("next") {
+                remove_actions(next);
+            }
+        }
+        Some(allow_report::WORKLIST_SCHEMA_ID) => {
+            if let Some(items) = report.get_mut("work_items").and_then(Value::as_array_mut) {
+                items.iter_mut().for_each(remove_actions);
+            }
+        }
+        Some(allow_report::DOCTOR_SCHEMA_ID) => {
+            if let Some(config) = report.get_mut("config").and_then(Value::as_object_mut) {
+                config.remove("suggested_init_command");
+            }
+        }
+        _ => {}
+    }
 }
 
 fn scrub_non_semantic_fields(value: &mut Value) {

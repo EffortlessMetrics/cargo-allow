@@ -139,7 +139,12 @@ pub(crate) fn cmd_worklist(args: &WorklistArgs) -> CargoAllowResult<()> {
         total: items.len(),
         unfiltered_total,
     };
-    let items = page_work_items(items, paging);
+    let mut items = page_work_items(items, paging);
+    for item in &mut items {
+        if item.proof_commands.is_empty() {
+            note_manual_selection(&mut item.suggested_actions);
+        }
+    }
     let source_context = SourceTreeReportContext::new(&root, inventory_facts);
     let context = WorklistContext {
         inventory: source_context.inventory(),
@@ -220,6 +225,14 @@ pub(crate) fn cmd_worklist(args: &WorklistArgs) -> CargoAllowResult<()> {
 /// flags (#4477 slice 2; mirrors the `list` bound).
 const DEFAULT_HUMAN_WORKLIST_PAGE: usize = 20;
 
+const MANUAL_SELECTION: &str =
+    "Select the same repository and policy manually. The path cannot be pasted safely.";
+
+pub(crate) fn note_manual_selection(actions: &mut Vec<String>) {
+    // Both human renderers show two actions. Keep the ranked step first.
+    actions.insert(actions.len().min(1), MANUAL_SELECTION.to_string());
+}
+
 /// Build the common operator summary from the queue worklist already ranked.
 ///
 /// The relocation-stable semantic identity comes from worklist's own JSON
@@ -245,6 +258,9 @@ fn worklist_summary(
         format!("local-repository:{semantic_identity}"),
         format!("worktree:{inventory_source}:current-unpinned"),
     );
+    if items.iter().any(|item| item.proof_commands.is_empty()) {
+        subject.limitations.push(MANUAL_SELECTION.to_string());
+    }
     subject.limitations.push(
         "the current worktree result is not bound to a commit, tree, or Git-index identity"
             .to_string(),
