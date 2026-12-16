@@ -5,19 +5,7 @@ use std::path::PathBuf;
 use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-pub fn isolate_repository(command: &mut Command) -> &mut Command {
-    for name in [
-        "GIT_DIR",
-        "GIT_WORK_TREE",
-        "GIT_INDEX_FILE",
-        "GIT_COMMON_DIR",
-        "GIT_OBJECT_DIRECTORY",
-        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
-    ] {
-        command.env_remove(name);
-    }
-    command
-}
+pub use crate::isolated_command::{isolate_repository, isolated};
 
 struct Canary(PathBuf);
 
@@ -27,19 +15,44 @@ impl Drop for Canary {
     }
 }
 
+/// Run an exact test in a child. A stale name must fail, even though libtest
+/// exits successfully when the filter selects zero tests.
+pub fn run_fixture_test(
+    test_name: &str,
+    configure: impl FnOnce(&mut Command),
+) -> Result<(), String> {
+    let executable = std::env::current_exe().map_err(|error| error.to_string())?;
+    let mut command = Command::new(executable);
+    isolate_repository(&mut command);
+    command.args(["--exact", test_name, "--color", "never"]);
+    configure(&mut command);
+    let output = command.output().map_err(|error| error.to_string())?;
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let passed = format!("test {test_name} ... ok");
+    if !output.status.success() || !stdout.lines().any(|line| line == passed) {
+        return Err(format!(
+            "fixture {test_name} did not pass: {stdout}\n{}",
+            String::from_utf8_lossy(&output.stderr),
+        ));
+    }
+    Ok(())
+}
+
 /// Re-run an actual fixture test with hostile variables on that child only.
 /// The index-only case reproduces `git -C` staging into a foreign index; the
-/// full case also redirects repository, worktree, and object-store selection.
+/// full case also redirects the repository, worktree, object store and policy.
 pub fn require_isolated_fixture_test(test_name: &str) -> Result<(), String> {
     let unique = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_err(|error| error.to_string())?
         .as_nanos();
-    let canary = Canary(std::env::temp_dir().join(format!(
+    let root = std::env::temp_dir().join(format!(
         "cargo-allow-git-environment-canary-{}-{unique}",
         std::process::id(),
-    )));
-    fs::create_dir_all(canary.0.join("src")).map_err(|error| error.to_string())?;
+    ));
+    fs::create_dir(&root).map_err(|error| error.to_string())?;
+    let canary = Canary(root);
+    fs::create_dir(canary.0.join("src")).map_err(|error| error.to_string())?;
     for path in ["src/subject.rs", "src/lib.rs"] {
         fs::write(canary.0.join(path), b"// external index canary\n")
             .map_err(|error| error.to_string())?;
@@ -51,11 +64,12 @@ pub fn require_isolated_fixture_test(test_name: &str) -> Result<(), String> {
         vec!["add", "src"],
         vec!["-c", "commit.gpgsign=false", "commit", "-q", "-m", "canary"],
     ] {
-        let mut command = Command::new("git");
-        command.arg("-C").arg(&canary.0).args(&args);
-        let output = isolate_repository(&mut command)
-            .output()
-            .map_err(|error| error.to_string())?;
+        let mut command = isolated("git");
+        command
+            .args(["-c", "maintenance.auto=false", "-C"])
+            .arg(&canary.0)
+            .args(&args);
+        let output = command.output().map_err(|error| error.to_string())?;
         if !output.status.success() {
             return Err(format!(
                 "canary git {args:?}: {}",
@@ -65,38 +79,70 @@ pub fn require_isolated_fixture_test(test_name: &str) -> Result<(), String> {
     }
     let git_dir = canary.0.join(".git");
     let index = git_dir.join("index");
-    let index_before = fs::read(&index).map_err(|error| error.to_string())?;
-    let head_before = fs::read(git_dir.join("HEAD")).map_err(|error| error.to_string())?;
+    let snapshot = || -> Result<_, String> {
+        // HEAD is normally symbolic. A commit can move its branch without
+        // changing the HEAD file or the final contents of the index.
+        let git = |args: &[&str]| -> Result<_, String> {
+            let output = isolated("git")
+                .current_dir(&canary.0)
+                .args(args)
+                .output()
+                .map_err(|error| error.to_string())?;
+            if !output.status.success() {
+                return Err(format!(
+                    "cannot inspect the canary repository with git {args:?}"
+                ));
+            }
+            Ok(output.stdout)
+        };
+        let read = |path| fs::read(path).map_err(|error| error.to_string());
+        Ok((
+            read(index.clone())?,
+            read(git_dir.join("HEAD"))?,
+            git(&["rev-parse", "--verify", "HEAD"])?,
+            git(&[
+                "cat-file",
+                "--batch-all-objects",
+                "--batch-check=%(objectname)",
+            ])?,
+            read(git_dir.join("config"))?,
+            read(canary.0.join("src/lib.rs"))?,
+            read(canary.0.join("src/subject.rs"))?,
+            canary
+                .0
+                .join("policy")
+                .try_exists()
+                .map_err(|error| error.to_string())?,
+            git_dir
+                .join("hooks/pre-commit")
+                .try_exists()
+                .map_err(|error| error.to_string())?,
+        ))
+    };
+    let before = snapshot()?;
     for index_only in [true, false] {
-        let executable = std::env::current_exe().map_err(|error| error.to_string())?;
-        let mut command = Command::new(executable);
-        isolate_repository(&mut command);
-        command
-            .args(["--exact", test_name, "--nocapture", "--color", "never"])
-            .env("GIT_INDEX_FILE", &index);
-        if !index_only {
-            command
-                .env("GIT_DIR", &git_dir)
-                .env("GIT_WORK_TREE", &canary.0)
-                .env("GIT_COMMON_DIR", &git_dir)
-                .env("GIT_OBJECT_DIRECTORY", git_dir.join("objects"))
-                .env("GIT_ALTERNATE_OBJECT_DIRECTORIES", git_dir.join("objects"));
-        }
-        let output = command.output().map_err(|error| error.to_string())?;
-        if fs::read(&index).map_err(|error| error.to_string())? != index_before
-            || fs::read(git_dir.join("HEAD")).map_err(|error| error.to_string())? != head_before
-        {
+        let result = run_fixture_test(test_name, |command| {
+            command.env("GIT_INDEX_FILE", &index);
+            if !index_only {
+                command
+                    .env("GIT_DIR", &git_dir)
+                    .env("GIT_WORK_TREE", &canary.0)
+                    .env("GIT_COMMON_DIR", &git_dir)
+                    .env("GIT_CONFIG", git_dir.join("config"))
+                    .env("GIT_OBJECT_DIRECTORY", git_dir.join("objects"))
+                    .env("GIT_ALTERNATE_OBJECT_DIRECTORIES", git_dir.join("objects"))
+                    .env("CARGO_ALLOW_ROOT", &canary.0)
+                    .env("CARGO_ALLOW_CONFIG", canary.0.join("foreign.toml"))
+                    .env("CARGO_ALLOW_MODE", "foreign-invalid-mode")
+                    .env("CARGO_ALLOW_QUIET", "1");
+            }
+        });
+        if snapshot()? != before {
             return Err(format!(
                 "fixture {test_name} changed the external canary (index_only={index_only})"
             ));
         }
-        let stdout = String::from_utf8_lossy(&output.stdout);
-        if !output.status.success() || !stdout.contains(&format!("test {test_name} ... ok")) {
-            return Err(format!(
-                "isolated fixture {test_name} did not pass (index_only={index_only}): {stdout}\n{}",
-                String::from_utf8_lossy(&output.stderr),
-            ));
-        }
+        result.map_err(|error| format!("index_only={index_only}: {error}"))?;
     }
     Ok(())
 }

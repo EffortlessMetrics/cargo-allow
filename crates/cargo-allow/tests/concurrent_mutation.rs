@@ -1,3 +1,6 @@
+#[path = "support/isolated_command.rs"]
+mod isolated_command;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
@@ -17,7 +20,7 @@ fn concurrent_adds_reload_policy_under_the_mutation_lock() -> Result<(), Box<dyn
         "pub fn b() -> u32 { let value: Option<u32> = None; value.unwrap() }\n",
     )?;
     fs::write(root.path().join("policy/allow.toml"), base_policy())?;
-    let git_init = Command::new("git")
+    let git_init = isolated_command::isolated("git")
         .arg("init")
         .arg("--quiet")
         .current_dir(root.path())
@@ -25,7 +28,7 @@ fn concurrent_adds_reload_policy_under_the_mutation_lock() -> Result<(), Box<dyn
     if !git_init.success() {
         return Err("git init failed".into());
     }
-    let git_add = Command::new("git")
+    let git_add = isolated_command::isolated("git")
         .args(["add", "src", "policy/allow.toml"])
         .current_dir(root.path())
         .status()?;
@@ -46,7 +49,7 @@ fn concurrent_adds_reload_policy_under_the_mutation_lock() -> Result<(), Box<dyn
 }
 
 fn add_command(root: &TempRoot, glob: &str) -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_cargo-allow"));
+    let mut command = isolated_command::isolated(env!("CARGO_BIN_EXE_cargo-allow"));
     command
         .arg("add")
         .arg("--root")

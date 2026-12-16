@@ -339,15 +339,9 @@ fn prune_summary_apply_preserves_untracked_inventory() -> TestResult {
             ["init", "--quiet"].as_slice(),
             ["add", "--", "policy/allow.toml"].as_slice(),
         ] {
-            let output = std::process::Command::new("git")
+            let output = crate::isolated_command::isolated("git")
                 .args(args)
                 .current_dir(&fixture.root)
-                .env_remove("GIT_DIR")
-                .env_remove("GIT_WORK_TREE")
-                .env_remove("GIT_INDEX_FILE")
-                .env_remove("GIT_COMMON_DIR")
-                .env_remove("GIT_OBJECT_DIRECTORY")
-                .env_remove("GIT_ALTERNATE_OBJECT_DIRECTORIES")
                 .output()?;
             if !output.status.success() {
                 return Err(format!(

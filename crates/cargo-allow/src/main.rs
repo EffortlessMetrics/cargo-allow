@@ -274,6 +274,9 @@ mod workspace_lint_ratchets_tests;
 #[cfg(test)]
 mod config_authority_denominator_tests;
 #[cfg(test)]
+#[path = "../tests/support/isolated_command.rs"]
+mod isolated_command;
+#[cfg(test)]
 #[path = "package_topology_enforcement_tests.rs"]
 mod package_topology_enforcement_tests;
 #[cfg(test)]

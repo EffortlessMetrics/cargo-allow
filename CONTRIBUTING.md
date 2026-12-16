@@ -164,6 +164,35 @@ for real-binary, temporary-repository, lifecycle, saved-artifact, and
 first-hour targets. The hosted workflow retains both classes and the full
 workspace union; neither class is a replacement for the release gate.
 
+If you run tests from a Git hook or a shell with a custom index, use
+`just test-fast`, `just test-contract` or `just test`. The recipes clear the
+inherited Git repository and cargo-allow policy settings for the test process.
+`just pre-push` also resolves `origin/main` in this checkout. These commands
+leave the calling shell unchanged. Raw Cargo tests inherit your environment,
+including when the test calls the snapshot library in process. To run a
+focused test without Just, use a subshell in Bash or Git Bash.
+
+```bash
+(
+  unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
+  unset GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
+  unset GIT_CONFIG GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT GIT_IMPLICIT_WORK_TREE
+  unset GIT_GRAFT_FILE GIT_NO_REPLACE_OBJECTS GIT_REPLACE_REF_BASE GIT_PREFIX GIT_SHALLOW_FILE
+  unset CARGO_ALLOW_ROOT CARGO_ALLOW_CONFIG CARGO_ALLOW_MODE CARGO_ALLOW_QUIET
+  cargo test -p cargo-allow --locked --test spec_precommit_conformance
+)
+```
+
+When a test creates a Git repository, isolate both the setup commands and the
+CLI under test. A hook can pass `GIT_INDEX_FILE` to its children. Changing the
+current directory alone can still stage the fixture in the caller's index.
+`GIT_CONFIG` can also redirect writes to the caller's Git configuration.
+Use `support::isolated("git")` and `support::cargo_allow_command()`, or import
+[`isolated_command`](crates/cargo-allow/tests/support/isolated_command.rs)
+in a standalone test. Set intentional overrides on the returned command.
+The pre-commit fixture shows how to exercise a real test under a second
+repository's environment and verify that repository stays unchanged.
+
 If the change affects CLI output or source-tree posture, also run the relevant
 local `cargo run -p cargo-allow -- ...` command and include any generated
 review artifacts in the PR discussion when useful.

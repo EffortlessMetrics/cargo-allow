@@ -6,7 +6,7 @@ use crate::changie_source_view::*;
 use effortless_repo_snapshot::RepositorySourceView;
 use std::fs;
 use std::path::PathBuf;
-use std::process::{Command, Output};
+use std::process::Output;
 
 struct FixtureRepo {
     root: PathBuf,
@@ -37,7 +37,7 @@ impl FixtureRepo {
     }
 
     fn git(&self, args: &[&str]) -> Output {
-        Command::new("git")
+        crate::repository_environment::isolated("git")
             .arg("-C")
             .arg(&self.root)
             .args(args)

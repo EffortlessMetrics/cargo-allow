@@ -1,3 +1,6 @@
+#[path = "support/isolated_command.rs"]
+mod isolated_command;
+
 use serde_json::Value;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -417,7 +420,7 @@ fn write_source(root: &Path, source: &str) -> Result<(), String> {
 }
 
 fn cargo_allow_command() -> Command {
-    Command::new(env!("CARGO_BIN_EXE_cargo-allow"))
+    isolated_command::isolated(env!("CARGO_BIN_EXE_cargo-allow"))
 }
 
 fn temp_root(label: &str) -> Result<PathBuf, String> {
@@ -456,7 +459,7 @@ fn parse_stdout(output: &Output) -> Result<Value, String> {
 }
 
 fn git(root: &Path, args: &[&str]) -> Result<(), String> {
-    let output = Command::new("git")
+    let output = isolated_command::isolated("git")
         .arg("-C")
         .arg(root)
         .args(args)

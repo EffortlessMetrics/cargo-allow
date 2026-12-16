@@ -39,7 +39,7 @@ impl FixtureRepo {
     }
 
     fn git(&self, args: &[&str]) -> Output {
-        Command::new("git")
+        crate::repository_environment::isolated("git")
             .arg("-C")
             .arg(&self.root)
             .args(args)

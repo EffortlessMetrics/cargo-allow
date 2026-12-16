@@ -419,13 +419,13 @@ fn control_11_semantic_identity_is_root_and_volatile_free() {
 /// Control 12: the command never writes source, policy, Git state, tags,
 /// registry, or GitHub state.
 #[test]
-fn control_12_projection_is_read_only() {
+fn control_12_projection_is_read_only() -> std::io::Result<()> {
     let root = workspace_root();
-    let status_before = git_text(&root, &["status", "--porcelain"]);
-    let head_before = git_text(&root, &["rev-parse", "HEAD"]);
+    let status_before = git_text(&root, &["status", "--porcelain"])?;
+    let head_before = git_text(&root, &["rev-parse", "HEAD"])?;
     let _ = live_preparation_result("0.2.0");
-    let status_after = git_text(&root, &["status", "--porcelain"]);
-    let head_after = git_text(&root, &["rev-parse", "HEAD"]);
+    let status_after = git_text(&root, &["status", "--porcelain"])?;
+    let head_after = git_text(&root, &["rev-parse", "HEAD"])?;
     assert_eq!(status_before, status_after, "projection mutated git state");
     assert_eq!(head_before, head_after, "projection mutated the head");
 
@@ -460,6 +460,7 @@ fn control_12_projection_is_read_only() {
             "command source contains mutating git verb {mutating:?}"
         );
     }
+    Ok(())
 }
 
 /// Acceptance: the live topology projects the exact final transition with
@@ -594,15 +595,19 @@ fn live_preparation_result(version: &str) -> allow_report::CandidatePreparationR
     .expect("live preparation must not be a process error")
 }
 
-fn git_text(root: &std::path::Path, args: &[&str]) -> String {
-    let output = std::process::Command::new("git")
+fn git_text(root: &std::path::Path, args: &[&str]) -> std::io::Result<String> {
+    let output = crate::repository_environment::isolated("git")
         .arg("-C")
         .arg(root)
         .args(args)
-        .output()
-        .expect("git runs");
-    assert!(output.status.success(), "git {:?} failed", args);
-    String::from_utf8_lossy(&output.stdout).trim().to_string()
+        .output()?;
+    if !output.status.success() {
+        return Err(std::io::Error::other(format!(
+            "git {args:?} failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        )));
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
 }
 
 /// The hidden command parses through the real clap surface and the
@@ -1038,8 +1043,6 @@ fn mutation_target_collisions_are_detected() {
 /// matrices, changie corpus, policy, and a version-derived reference.
 #[cfg(test)]
 fn fixture_apply_repo(tag: &str) -> std::path::PathBuf {
-    use std::process::Command as Process;
-
     let root = std::env::temp_dir().join(format!(
         "cargo-allow-apply-fixture-{tag}-{}",
         std::process::id()
@@ -1097,17 +1100,8 @@ fn fixture_apply_repo(tag: &str) -> std::path::PathBuf {
     .expect("github note");
 
     let git = |args: &[&str]| {
-        let output = Process::new("git")
-            .arg("-C")
-            .arg(&root)
-            .args(args)
-            .output()
-            .expect("git runs");
-        assert!(
-            output.status.success(),
-            "git {args:?} failed: {}",
-            String::from_utf8_lossy(&output.stderr)
-        );
+        let result = git_text(&root, args);
+        assert!(result.is_ok(), "git {args:?} failed: {result:?}");
     };
     git(&["init", "-b", "main"]);
     git(&["config", "user.email", "fixture@example.test"]);

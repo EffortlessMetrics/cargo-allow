@@ -1720,7 +1720,7 @@ mod tests {
     }
 
     fn run_test_git(root: &Path, args: &[&str]) -> Result<(), String> {
-        let output = Command::new("git")
+        let output = crate::repository_environment::isolated("git")
             .arg("-C")
             .arg(root)
             .args(args)

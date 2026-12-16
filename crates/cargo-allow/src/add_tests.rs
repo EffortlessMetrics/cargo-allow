@@ -6,7 +6,6 @@ use allow_policy::render_policy;
 use clap::Parser;
 use std::fs;
 use std::path::Path;
-use std::process::Command;
 
 // Non-lifecycle add fixtures use a fixed future review date so current-day
 // creation cannot become invalid after a calendar rollover. Actual review
@@ -1489,7 +1488,7 @@ fn count_line_endings(bytes: &[u8]) -> (usize, usize) {
 }
 
 fn git(root: &std::path::Path, args: &[&str]) {
-    let mut cmd = Command::new("git");
+    let mut cmd = crate::repository_environment::isolated("git");
     cmd.arg("-C").arg(root);
     if args == ["init"] {
         cmd.args(["init", "--template="]);

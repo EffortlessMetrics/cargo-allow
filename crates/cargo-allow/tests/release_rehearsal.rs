@@ -1,3 +1,8 @@
+#[path = "support/isolated_command.rs"]
+mod isolated_command;
+#[path = "support/repository_environment.rs"]
+mod repository_environment;
+
 use sha2::{Digest, Sha256};
 use std::error::Error;
 use std::io::{self, Write};
@@ -361,7 +366,7 @@ impl Drop for FixtureOwner {
 #[test]
 fn rehearsal_candidate_selection_controls() -> Result<(), Box<dyn Error>> {
     let root = repo_root()?;
-    let output = Command::new("python")
+    let output = isolated_command::isolated("python")
         .arg(root.join("scripts/test-release-rehearsal.py"))
         .arg("TestCandidateIdentity")
         .arg("TestReceiptOutput")
@@ -392,7 +397,7 @@ fn rehearsal_characterization_fails_closed() -> Result<(), Box<dyn Error>> {
     let candidate_digest = format!("sha256:v1:{digest}");
     eprintln!("rehearsal candidate: {candidate_digest}");
 
-    let output = Command::new("python")
+    let output = isolated_command::isolated("python")
         .arg(&script)
         .arg("--commit")
         .arg("HEAD")
@@ -717,7 +722,7 @@ fn run_rehearsal_in_fixture(
         .map(|byte| format!("{byte:02x}"))
         .collect();
     let candidate_digest = format!("sha256:v1:{digest}");
-    let output = Command::new("python")
+    let output = isolated_command::isolated("python")
         .arg(&script)
         .arg("--commit")
         .arg("HEAD")
@@ -1121,19 +1126,14 @@ fn copy_directory(source: &Path, destination: &Path) -> Result<(), Box<dyn Error
     Ok(())
 }
 
-/// A `git` command for the committed fixture, stripped of the inherited
-/// repository-selection variables (#4377): an ambient `GIT_DIR`,
-/// `GIT_WORK_TREE`, or `GIT_INDEX_FILE` would otherwise aim the fixture's
-/// object store at a foreign repository before the rehearsal entrypoint
-/// rejects the environment.
+/// Isolate setup before the rehearsal entrypoint can reject an inherited
+/// environment (#4377). A common directory or object store can redirect
+/// writes even when the worktree and index have been cleared.
 fn fixture_git_command() -> Command {
-    let mut command = Command::new("git");
+    let mut command = isolated_command::isolated("git");
     // The fixture owns the foreground Git command, not detached maintenance.
     // This removes a lifetime hazard without claiming it caused a CI failure.
     command.args(["-c", "maintenance.auto=false"]);
-    for variable in ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"] {
-        command.env_remove(variable);
-    }
     command
 }
 
@@ -1154,12 +1154,16 @@ fn git_in(root: &Path, args: &[&str]) -> Result<(), Box<dyn Error>> {
 
 #[test]
 fn fixture_git_commands_strip_inherited_repository_selection() -> Result<(), Box<dyn Error>> {
-    // #4377 negative control: the fixture git helper must explicitly remove
-    // the inherited repository-selection variables, so a hostile ambient
-    // GIT_DIR/GIT_WORK_TREE/GIT_INDEX_FILE cannot aim the fixture's object
-    // store at a foreign repository.
+    // Keep this list independent of the shared command constructor.
     let command = fixture_git_command();
-    for variable in ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"] {
+    for variable in [
+        "GIT_DIR",
+        "GIT_WORK_TREE",
+        "GIT_INDEX_FILE",
+        "GIT_COMMON_DIR",
+        "GIT_OBJECT_DIRECTORY",
+        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    ] {
         require(
             command
                 .get_envs()
@@ -1167,6 +1171,9 @@ fn fixture_git_commands_strip_inherited_repository_selection() -> Result<(), Box
             &format!("fixture git commands must remove the inherited {variable}"),
         )?;
     }
+    repository_environment::require_isolated_fixture_test(
+        "rehearsal_fixture_git_commands_disable_automatic_maintenance",
+    )?;
     Ok(())
 }
 
@@ -1537,7 +1544,7 @@ fn rehearsal_admission_rejects_a_dirty_fixture() -> Result<(), Box<dyn Error>> {
         .iter()
         .map(|byte| format!("{byte:02x}"))
         .collect();
-    let output = Command::new("python")
+    let output = isolated_command::isolated("python")
         .arg(&script)
         .arg("--commit")
         .arg("HEAD")
@@ -1614,7 +1621,7 @@ fn rehearsal_packaging_law_fails_on_a_corrupted_candidate_row() -> Result<(), Bo
 /// script itself uses. CARGO_NET_OFFLINE turns any network reach into a
 /// failure, keeping the fixture variants provably offline.
 fn run_publisher_cargo_shape(root: &Path, args: &[&str]) -> Result<String, Box<dyn Error>> {
-    let output = Command::new("python")
+    let output = isolated_command::isolated("python")
         .arg("-c")
         .arg(
             "import subprocess, sys\n\
@@ -1987,7 +1994,7 @@ fn rehearsal_registry_dependency_and_packaged_content_laws() -> Result<(), Box<d
     let package_set_path = target_dir.join("fixture-package-set.json");
     std::fs::write(&package_set_path, serde_json::to_string(&package_set)?)?;
     let surface_path = target_dir.join("fixture-packaged-surface.json");
-    let output = Command::new("python")
+    let output = isolated_command::isolated("python")
         .arg(root.join("scripts/final-packaged-surface.py"))
         .arg("--package-set-receipt")
         .arg(&package_set_path)

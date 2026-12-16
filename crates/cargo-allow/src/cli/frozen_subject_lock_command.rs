@@ -443,10 +443,9 @@ mod check_fixture_tests {
     use super::changed_paths;
     use super::cmd_check;
     use std::path::{Path, PathBuf};
-    use std::process::Command;
 
     fn git(root: &Path, args: &[&str]) -> String {
-        let output = Command::new("git")
+        let output = crate::repository_environment::isolated("git")
             .args(args)
             .current_dir(root)
             .output()

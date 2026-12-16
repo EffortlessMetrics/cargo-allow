@@ -7,7 +7,6 @@ use clap::Parser;
 use serde_json::Value;
 use std::fs;
 use std::path::Path;
-use std::process::Command;
 
 fn argv(items: Vec<&str>) -> Vec<String> {
     items.into_iter().map(String::from).collect()
@@ -1635,7 +1634,7 @@ fn support_tiers() -> &'static str {
 }
 
 fn git(root: &std::path::Path, args: &[&str]) {
-    let output = Command::new("git")
+    let output = crate::repository_environment::isolated("git")
         .arg("-C")
         .arg(root)
         .args(args)

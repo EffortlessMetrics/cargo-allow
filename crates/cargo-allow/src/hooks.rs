@@ -2992,7 +2992,7 @@ mod tests {
 
     fn init_git_fixture(root: &Path) -> Result<(), String> {
         let git = |args: &[&str]| -> Result<(), String> {
-            let output = std::process::Command::new("git")
+            let output = crate::repository_environment::isolated("git")
                 .args(args)
                 .current_dir(root)
                 .output()

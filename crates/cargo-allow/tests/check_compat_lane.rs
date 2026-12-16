@@ -1,6 +1,8 @@
+#[path = "support/isolated_command.rs"]
+mod isolated_command;
+
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 fn unique_root(label: &str) -> PathBuf {
     let root = std::env::temp_dir().join(format!("{label}-{}", std::process::id()));
@@ -58,7 +60,7 @@ fn check_compat_binds_legacy_policy_digest_and_guards_the_selected_policy() {
 
     // Digest + guard: the emit succeeds with the legacy policy's own digest
     // bound, and the collision guard protects the legacy file itself.
-    let output = Command::new(env!("CARGO_BIN_EXE_cargo-allow"))
+    let output = isolated_command::isolated(env!("CARGO_BIN_EXE_cargo-allow"))
         .arg("check")
         .arg("--compat")
         .arg("--kind")
@@ -96,7 +98,7 @@ fn check_compat_binds_legacy_policy_digest_and_guards_the_selected_policy() {
 
     // Safe artifact dir: the emit succeeds with the legacy policy digest
     // bound in both the manifest identity and the receipt provenance.
-    let output = Command::new(env!("CARGO_BIN_EXE_cargo-allow"))
+    let output = isolated_command::isolated(env!("CARGO_BIN_EXE_cargo-allow"))
         .arg("check")
         .arg("--compat")
         .arg("--kind")
@@ -154,7 +156,7 @@ fn git_init(root: &std::path::Path) {
         &["commit", "-m", "compat fixture"],
     ];
     for git_args in git_invocations {
-        let output = std::process::Command::new("git")
+        let output = isolated_command::isolated("git")
             .args(git_args)
             .current_dir(root)
             .output()
@@ -214,7 +216,7 @@ expires = "permanent"
     // tests; its legacy fixture needs a generator row, so it is not
     // duplicated here.
     for kind in ["UNSAFE", "NETWORK"] {
-        let output = Command::new(env!("CARGO_BIN_EXE_cargo-allow"))
+        let output = isolated_command::isolated(env!("CARGO_BIN_EXE_cargo-allow"))
             .arg("audit")
             .arg("--compat")
             .arg("--kind")
