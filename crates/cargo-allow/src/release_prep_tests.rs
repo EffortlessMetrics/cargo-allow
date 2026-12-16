@@ -937,9 +937,9 @@ fn release_packages_use_crate_local_readmes() {
         workspace_manifest_contains(
             &workspace_manifest,
             "[workspace.package]",
-            r#"readme = "README.md""#
-        ),
-        "workspace package metadata should keep the root product README"
+            r#"homepage = "https://github.com/EffortlessMetrics/cargo-allow#readme""#
+        ) && !read_workspace_file(&root, "README.md").trim().is_empty(),
+        "the shared homepage should lead to the root product README"
     );
     for (package, (manifest_path, manifest)) in package_manifests {
         let readme_relative = package_table_value(&manifest, "readme").unwrap_or_else(|| {
