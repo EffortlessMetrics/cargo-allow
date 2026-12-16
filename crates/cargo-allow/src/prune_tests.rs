@@ -177,7 +177,7 @@ fn removed_toml_blocks_ignore_allow_headers_inside_string_values() {
 }
 
 #[test]
-fn cmd_prune_write_reports_missing_policy_config_with_exact_error() {
+fn cmd_prune_write_reports_missing_policy_config_with_exact_error() -> Result<(), String> {
     let root = prune_fixture_dir();
 
     let err = cmd_prune(&PruneArgs {
@@ -193,14 +193,24 @@ fn cmd_prune_write_reports_missing_policy_config_with_exact_error() {
         format: HumanJsonFormat::Human,
         output: None,
     })
-    .expect_err("prune write without policy config should fail");
+    .err()
+    .ok_or("prune write without policy config should fail")?;
 
-    assert_eq!(err.kind(), allow_core::CargoAllowErrorKind::InvalidConfig);
-    assert_eq!(err.code(), "E0002_INVALID_CONFIG");
-    assert!(err.to_string().contains("cargo-allow init"));
-
-    fs::remove_dir_all(&root)
-        .unwrap_or_else(|err| std::panic::panic_any(format!("remove fixture dir: {err}")));
+    let created = root.join("policy/allow.toml").exists();
+    fs::remove_dir_all(&root).map_err(|error| error.to_string())?;
+    let next = err.next_step().ok_or("missing recovery guidance")?;
+    if err.kind() != allow_core::CargoAllowErrorKind::InvalidConfig
+        || err.code() != "E0002_INVALID_CONFIG"
+        || err.message() != "no policy config found"
+        || !next.contains("cargo-allow init --dry-run --root")
+        || !next.contains("cargo-allow-cli-prune-")
+        || created
+    {
+        return Err(format!(
+            "unexpected prune recovery: {err}, {next}, created={created}"
+        ));
+    }
+    Ok(())
 }
 
 #[test]
