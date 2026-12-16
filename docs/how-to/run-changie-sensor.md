@@ -1,29 +1,37 @@
 # Run the Changie static sensor
 
-`cargo allow changie lint` runs cargo-allow's Rust-native static analysis
-of your [Changie](https://changie.dev/) configuration and fragment
-population. It checks the statically checkable authoring contract your
-configuration declares — nothing more, nothing less.
+Use the source candidate for this guide. Published `0.1.11` lacks `changie`.
+
+Run `cargo allow changie lint` to check your [Changie](https://changie.dev/)
+configuration and change notes. In a Git checkout it reads saved changes
+to **tracked** fragments by default. Check the inspected count before
+relying on a clean result. If you just created a note, review and stage
+that file, then run `cargo allow changie lint --staged`.
 
 ```bash
 cargo allow changie lint
 cargo allow changie lint --staged
 cargo allow changie lint --committed HEAD
-cargo allow changie lint --config .changie.yml
+cargo allow changie lint --config .changie.yaml
 cargo allow changie lint --format json
 cargo allow changie lint --format sarif --output target/changie/lint.sarif
 ```
 
-By default the command reads the saved worktree. Use `--staged` to
-check the Git index or `--committed HEAD` to check the last commit.
-The `--config` example selects an explicit file when it exists.
+Use `--staged` to check the Git index or `--committed HEAD` to check
+the last commit. Set `--config` to the repository-relative path of
+your configuration file.
+
+Save reports and schemas under `target/changie/`. Both commands refuse
+`.yaml` and `.yml` outputs inside the selected fragment directory, even
+for new files or ignored drafts. This keeps a generated file from
+replacing a note or becoming a fragment on the next scan.
 
 For a failing fragment, look for the rule, file position and suggested
 action. For example, an unknown kind points to the configured labels.
 Human reports show the first related setting and escape control characters
 in values and paths so a multiline value cannot add a result line.
 
-The source candidate keeps the original diagnostic text in JSON and SARIF.
+JSON and SARIF keep the original diagnostic text.
 Both reports include the same `analysisIdentity`, suggested actions and
 related settings. Use `diagnostics[].related_config` in JSON or
 `runs[].results[].relatedLocations` in SARIF to jump to the declarations.
@@ -179,7 +187,7 @@ type, or security proof.
 ## Supported versions and upgrades
 
 The checked support record is
-[`policy/changie-compatibility-matrix.toml`](../policy/changie-compatibility-matrix.toml).
+[`policy/changie-compatibility-matrix.toml`](../../policy/changie-compatibility-matrix.toml).
 It states exactly which upstream Changie releases are supported, the
 artifact identities behind each claim, the per-dimension results
 (official schema / config load / `new` authoring / batch / Rust static

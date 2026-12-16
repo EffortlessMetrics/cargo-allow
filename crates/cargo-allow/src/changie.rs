@@ -43,7 +43,8 @@ pub(crate) struct ChangieArgs {
 
 #[derive(Debug, Clone, Subcommand)]
 pub(crate) enum ChangieCommand {
-    /// Run the Rust-native Changie static sensor over one exact source subject.
+    /// Lint tracked working-tree fragments by default. Stage new notes and use
+    /// --staged to check the exact index.
     Lint(ChangieLintArgs),
     /// Emit the repository's config-derived fragment JSON Schema (#3613).
     Schema(ChangieSchemaArgs),
@@ -63,8 +64,7 @@ pub(crate) struct ChangieSchemaArgs {
     /// Schemas and editor associations are JSON. Use 'changie lint' for reports.
     #[arg(long, value_parser = ["json"], default_value = "json")]
     pub(crate) format: String,
-    /// Write output to a caller-selected file. The source tree is
-    /// never mutated.
+    /// Write JSON to a file. Keep YAML outputs outside the fragment directory.
     #[arg(long)]
     pub(crate) output: Option<PathBuf>,
     /// Select an explicit repository-relative Changie config path.
@@ -87,7 +87,7 @@ pub(crate) struct ChangieLintArgs {
     pub(crate) config: Option<String>,
     #[arg(long, value_enum, default_value_t = ChangieFormat::Human)]
     pub(crate) format: ChangieFormat,
-    /// Write output to a file instead of stdout.
+    /// Write a report to a file. Keep YAML outputs outside the fragment directory.
     #[arg(long)]
     pub(crate) output: Option<PathBuf>,
 }
@@ -114,9 +114,9 @@ fn cmd_changie_schema(args: &ChangieArgs, schema: &ChangieSchemaArgs) -> CargoAl
     let compiled = sensor
         .compile_contract(&config)
         .map_err(|error| usage_error(format!("changie schema: config not compiled: {error:?}")))?;
+    let root_dir = crate::changie_source_view::population_root(&config);
     let projection = sensor.fragment_schema(&compiled);
     let text = if schema.association {
-        let root_dir = crate::changie_source_view::population_root(&config);
         let association = allow_files::changie_lint::fragment_schema::fragment_schema_association(
             &compiled,
             &projection,
@@ -127,16 +127,7 @@ fn cmd_changie_schema(args: &ChangieArgs, schema: &ChangieSchemaArgs) -> CargoAl
     } else {
         projection.schema_text
     };
-    // Both documents already end with a newline. Preserve the exact schema
-    // bytes named by the association even when an editor reads a pipe.
-    if let Some(path) = schema.output.as_deref() {
-        emit_text(Some(path), &text)
-    } else {
-        crate::command_support::write_bytes_to_stream(
-            &mut std::io::stdout().lock(),
-            text.as_bytes(),
-        )
-    }
+    emit_document(schema.output.as_deref(), &root, &root_dir, &text)
 }
 
 fn render_association(
@@ -245,11 +236,53 @@ fn cmd_changie_lint(args: &ChangieArgs, lint: &ChangieLintArgs) -> CargoAllowRes
         ChangieFormat::Json => render_json(&result),
         ChangieFormat::Sarif => render_sarif(&result),
     };
-    emit_text(lint.output.as_deref(), &text)?;
+    emit_document(
+        lint.output.as_deref(),
+        &root,
+        &result.population.root,
+        &text,
+    )?;
     if failed {
         std::process::exit(1);
     }
     Ok(())
+}
+
+/// New, untracked and ignored notes need protection even when invisible
+/// to Git. Compare against the destination held before dispatch, using
+/// the fragment root from the selected view. Never reread a staged config.
+fn emit_document(
+    output: Option<&Path>,
+    root: &Path,
+    fragments: &str,
+    text: &str,
+) -> CargoAllowResult<()> {
+    let Some(path) = output else {
+        // Renderers include the final newline. Preserve the same bytes
+        // on a pipe, including the schema digest used by editors.
+        return crate::command_support::write_bytes_to_stream(
+            &mut std::io::stdout().lock(),
+            text.as_bytes(),
+        );
+    };
+    let name = path
+        .file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .to_ascii_lowercase();
+    if name.ends_with(".yaml") || name.ends_with(".yml") {
+        crate::report_outputs::protect_plan_input(path, &root.join(fragments)).map_err(|err| {
+            if err.kind() == allow_core::CargoAllowErrorKind::Usage {
+                usage_error(
+                    "--output must keep YAML files outside the Changie fragment directory".into(),
+                )
+                .with_next_step("Choose a different destination or omit --output to use stdout.")
+            } else {
+                err
+            }
+        })?;
+    }
+    emit_text(Some(path), text)
 }
 
 /// Exit posture: only a complete, finding-free analysis exits 0. Partial
@@ -570,7 +603,7 @@ fn render_sarif_result(diagnostic: &ChangieDiagnostic, config: &str) -> serde_js
     })
 }
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 #[cfg(test)]
 #[path = "changie_command_tests.rs"]
