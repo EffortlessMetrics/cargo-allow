@@ -100,7 +100,7 @@ fn editor_documents(config: &str) -> Result<(jsonschema::Validator, serde_json::
         &compiled,
         &doc,
         config.source.repo_path(),
-        &crate::changie_source_view::population_root(&config),
+        &crate::changie_source_view::population_root(&config).map_err(|err| err.to_string())?,
     );
     let metadata = serde_json::from_str(&super::render_association(&association))
         .map_err(|err| format!("association: {err}"))?;
@@ -265,6 +265,29 @@ fn editor_association_preserves_paths_and_encodes_the_literal_uri_prefix() -> Re
             return Err(format!(
                 "editor path and URI disagree for {path}: {metadata}"
             ));
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn editor_roots_match_discovery_and_reject_invalid_directories() -> Result<(), String> {
+    let (_, association) =
+        editor_documents("changesDir: drafts/../notes\nunreleasedDir: old/../next\n")?;
+    for field in ["fragment_path_patterns", "fragment_uri_patterns"] {
+        if association.get(field) != Some(&serde_json::json!(["notes/next/*.yaml"])) {
+            return Err(format!("incorrect editor directory: {association}"));
+        }
+    }
+    for config in [
+        "unreleasedDir: .\n",
+        "changesDir: /notes\nunreleasedDir: .\n",
+        "changesDir: notes\nunreleasedDir: ../other\n",
+        "changesDir: notes\nunreleasedDir: null\n",
+        "changesDir: notes/..\nunreleasedDir: .\n",
+    ] {
+        if editor_documents(config).is_ok() {
+            return Err(format!("published an invalid association for {config:?}"));
         }
     }
     Ok(())

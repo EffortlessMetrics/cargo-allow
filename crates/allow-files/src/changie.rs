@@ -46,6 +46,16 @@ pub struct ChangieRepoPath(String);
 impl ChangieRepoPath {
     pub fn from_repo_relative(path: impl Into<String>) -> Result<Self, String> {
         let raw = path.into();
+        let normalized = Self::normalize_directory(&raw)?;
+        if normalized.is_empty() {
+            return Err(format!("path {raw:?} has no effective segments"));
+        }
+        Ok(Self(normalized))
+    }
+
+    /// A directory setting may resolve to the repository root (`.`).
+    /// In a Git view, resolve parents lexically without consulting disk.
+    pub(crate) fn normalize_directory(raw: &str) -> Result<String, String> {
         if raw.is_empty() {
             return Err("repository-relative path must be non-empty".into());
         }
@@ -55,7 +65,7 @@ impl ChangieRepoPath {
             ));
         }
         let mut parts = Vec::new();
-        for segment in raw.replace('\\', "/").split('/') {
+        for segment in raw.split(['/', '\\']) {
             match segment {
                 "" | "." => {}
                 ".." => {
@@ -64,13 +74,10 @@ impl ChangieRepoPath {
                     }
                     parts.pop();
                 }
-                other => parts.push(other.to_string()),
+                other => parts.push(other),
             }
         }
-        if parts.is_empty() {
-            return Err(format!("path {raw:?} has no effective segments"));
-        }
-        Ok(Self(parts.join("/")))
+        Ok(parts.join("/"))
     }
 
     pub fn as_str(&self) -> &str {

@@ -101,6 +101,23 @@ fn unknown_fields_and_paths_get_stable_rule_ids() {
 }
 
 #[test]
+fn fragment_root_resolves_internal_parents_in_both_fields() -> Result<(), String> {
+    let expected = "notes/next/Fixed.yaml";
+    let decoy = "drafts/notes/old/next/Fixed.yaml";
+    let report = lint(ChangieLintCandidate {
+        config: config_doc("changesDir: drafts/../notes\nunreleasedDir: old/../next\n"),
+        entries: vec![
+            entry(expected, ChangieEntryState::File),
+            entry(decoy, ChangieEntryState::File),
+        ],
+    });
+    if report.discovered != [expected] || report.not_discovered != [decoy] {
+        return Err(format!("wrong note selected: {report:?}"));
+    }
+    Ok(())
+}
+
+#[test]
 fn normalization_collisions_relate_both_declarations() {
     let report = lint(ChangieLintCandidate {
         config: config_doc(

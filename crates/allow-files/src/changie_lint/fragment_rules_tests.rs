@@ -248,6 +248,43 @@ fn time_is_required_only_when_timeformat_is_configured() {
 }
 
 #[test]
+fn insertion_advice_is_reserved_for_absent_keys() -> Result<(), String> {
+    let config = "changesDir: .changes\nunreleasedDir: .\nkinds:\n  - label: Fixed\ntimeFormat: RFC3339\ncustom:\n  - key: PR\n    type: int\n";
+    let missing = lint_with(config, "kind: Fixed\nbody: an update\n");
+    for rule in [
+        ChangieRule::FragmentTimeMissing,
+        ChangieRule::FragmentCustomMissing,
+    ] {
+        if !missing
+            .diagnostics
+            .iter()
+            .any(|d| d.rule == rule && d.actions.contains(&ChangieAction::InsertMissingField))
+        {
+            return Err(format!("missing insertion advice for {rule:?}"));
+        }
+    }
+    for fragment in [
+        "kind: null\nbody: ''\ntime: null\ncustom: {PR: ''}\n",
+        "kind: Fixed\nbody: '  '\ntime: yesterday\ncustom: {PR: text}\n",
+        "kind: Fixed\nbody: []\ntime: {}\ncustom: {PR: 1}\n",
+    ] {
+        let report = lint_with(config, fragment);
+        if report.diagnostics.is_empty()
+            || report
+                .diagnostics
+                .iter()
+                .any(|d| d.actions.contains(&ChangieAction::InsertMissingField))
+        {
+            return Err(format!(
+                "unexpected correction for {fragment:?}: {:?}",
+                report.diagnostics
+            ));
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn optional_time_checks_supplied_values_without_requiring_a_clock() -> Result<(), String> {
     let config = "changesDir: .changes\nunreleasedDir: .\nkinds:\n  - label: Fixed\n";
     for value in [
@@ -288,8 +325,11 @@ fn optional_time_checks_supplied_values_without_requiring_a_clock() -> Result<()
             d.rule == ChangieRule::FragmentTimeInvalid
                 && d.field_path == Some(ChangieFieldPath(vec!["time".into()]))
                 && d.range.is_some()
+                && !d.actions.contains(&ChangieAction::InsertMissingField)
         }) {
-            return Err(format!("expected a located time finding for {value}"));
+            return Err(format!(
+                "check the existing time without inserting a second one: {value}"
+            ));
         }
     }
     Ok(())

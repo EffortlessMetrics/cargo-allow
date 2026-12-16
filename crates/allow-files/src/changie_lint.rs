@@ -11,7 +11,7 @@
 
 use crate::changie::{
     CHANGIE_COMPATIBILITY_GENERATION, ChangieConfigDocument, ChangieFieldPath,
-    ChangieFragmentDocument, ChangieNode, ChangieSourceRange, ChangieValue,
+    ChangieFragmentDocument, ChangieNode, ChangieRepoPath, ChangieSourceRange, ChangieValue,
 };
 
 // ---------------------------------------------------------------------------
@@ -312,7 +312,7 @@ pub fn lint(candidate: ChangieLintCandidate) -> ChangieLintReport {
             related_config_ranges: Vec::new(),
             expected_actual: None,
             message: diagnostic.message.clone(),
-            actions: vec![ChangieAction::InsertMissingField],
+            actions: Vec::new(),
         });
     }
     // Duplicates preserved by the parser become rule-identified findings.
@@ -484,7 +484,7 @@ fn field_is_present(config: &ChangieConfigDocument, key: &str) -> bool {
 }
 
 /// Repository-relative safety for configured paths: non-empty strings,
-/// no absolute paths, no parent traversal, no drive letters, and a
+/// no absolute paths, no escapes, no drive letters, and a
 /// normalization-collision check across the path-bearing fields.
 fn validate_config_paths(config: &ChangieConfigDocument, diagnostics: &mut Vec<ChangieDiagnostic>) {
     let path_fields = [
@@ -520,24 +520,26 @@ fn validate_config_paths(config: &ChangieConfigDocument, diagnostics: &mut Vec<C
             });
             continue;
         };
-        if let Err(reason) = safe_repo_relative(raw) {
-            diagnostics.push(ChangieDiagnostic {
-                rule: ChangieRule::ConfigPathInvalid,
-                result_class: ChangieResultClass::Finding,
-                repo_path: config.source.repo_path().to_string(),
-                field_path: Some(ChangieFieldPath(vec![field.to_string()])),
-                range: Some(node.range),
-                related_config_ranges: Vec::new(),
-                expected_actual: Some(ChangieExpectedActual {
-                    expected: "repository-relative path".into(),
-                    actual: raw.clone(),
-                }),
-                message: format!("`{field}` is not a safe repository-relative path: {reason}"),
-                actions: vec![ChangieAction::OpenRelatedConfigValue],
-            });
-            continue;
-        }
-        let canonical = normalize_repo_relative(raw);
+        let canonical = match ChangieRepoPath::normalize_directory(raw) {
+            Ok(path) => path,
+            Err(reason) => {
+                diagnostics.push(ChangieDiagnostic {
+                    rule: ChangieRule::ConfigPathInvalid,
+                    result_class: ChangieResultClass::Finding,
+                    repo_path: config.source.repo_path().to_string(),
+                    field_path: Some(ChangieFieldPath(vec![field.to_string()])),
+                    range: Some(node.range),
+                    related_config_ranges: Vec::new(),
+                    expected_actual: Some(ChangieExpectedActual {
+                        expected: "repository-relative path".into(),
+                        actual: raw.clone(),
+                    }),
+                    message: format!("`{field}` is not a safe repository-relative path: {reason}"),
+                    actions: vec![ChangieAction::OpenRelatedConfigValue],
+                });
+                continue;
+            }
+        };
         if let Some((prior_field, _)) = normalized
             .iter()
             .find(|(field_name, path)| field_name != field && path == &canonical)
@@ -594,7 +596,7 @@ fn validate_config_paths(config: &ChangieConfigDocument, diagnostics: &mut Vec<C
                         actual: "null".into(),
                     }),
                     message: format!("`{required}` is authored null"),
-                    actions: vec![ChangieAction::InsertMissingField],
+                    actions: vec![ChangieAction::OpenRelatedConfigValue],
                 })
             }
             _ => {}
@@ -602,42 +604,24 @@ fn validate_config_paths(config: &ChangieConfigDocument, diagnostics: &mut Vec<C
     }
 }
 
-fn safe_repo_relative(raw: &str) -> Result<(), String> {
-    if raw.is_empty() {
-        return Err("empty path".into());
+/// Resolve the fragment directory once for discovery, editor associations
+/// and output selection. Each setting is relative to its own parent, so a
+/// leading `..` in unreleasedDir cannot climb out of changesDir.
+pub fn fragment_root(config: &ChangieConfigDocument) -> Result<String, String> {
+    let directory = |key: &str| {
+        let Some(ChangieValue::String(raw)) = field_node(config, key).map(|n| &n.value) else {
+            return Err(format!("expected a directory in `{key}`"));
+        };
+        ChangieRepoPath::normalize_directory(raw).map_err(|err| format!("`{key}` {err}"))
+    };
+    let changes = directory("changesDir")?;
+    let unreleased = directory("unreleasedDir")?;
+    match (changes.is_empty(), unreleased.is_empty()) {
+        (true, true) => Err("choose a fragment directory below the repository root".into()),
+        (true, false) => Ok(unreleased),
+        (false, true) => Ok(changes),
+        (false, false) => Ok(format!("{changes}/{unreleased}")),
     }
-    if raw.starts_with('/') || raw.starts_with('\\') {
-        return Err("absolute path".into());
-    }
-    if raw.contains(':') {
-        return Err("drive letter or scheme separator".into());
-    }
-    let mut depth: i64 = 0;
-    for segment in raw.replace('\\', "/").split('/') {
-        match segment {
-            "" | "." => {}
-            ".." => {
-                depth -= 1;
-                if depth < 0 {
-                    return Err("escapes the repository root".into());
-                }
-            }
-            _ => depth += 1,
-        }
-    }
-    Ok(())
-}
-
-fn normalize_repo_relative(raw: &str) -> String {
-    let owned = raw.replace("\\", "/");
-    let mut parts: Vec<&str> = Vec::new();
-    for segment in owned.split('/') {
-        match segment {
-            "" | "." | ".." => {}
-            other => parts.push(other),
-        }
-    }
-    parts.join("/")
 }
 
 fn validate_components(config: &ChangieConfigDocument, diagnostics: &mut Vec<ChangieDiagnostic>) {
@@ -1133,18 +1117,16 @@ fn classify_entries(
     discovered: &mut Vec<String>,
     not_discovered: &mut Vec<String>,
 ) {
-    let changes_dir = string_field(config, "changesDir").unwrap_or_default();
-    let unreleased_dir = string_field(config, "unreleasedDir").unwrap_or_default();
-    let root = normalize_repo_relative(&format!("{changes_dir}/{unreleased_dir}"));
+    let prefix = fragment_root(config).map(|root| format!("{root}/")).ok();
     for entry in entries {
-        let normalized = normalize_repo_relative(&entry.repo_path);
-        let in_root = normalized != root && normalized.starts_with(&format!("{root}/"));
-        let remainder = normalized
-            .strip_prefix(&format!("{root}/"))
+        let normalized = ChangieRepoPath::normalize_directory(&entry.repo_path);
+        let remainder = prefix
+            .as_deref()
+            .and_then(|prefix| normalized.as_deref().ok()?.strip_prefix(prefix))
             .unwrap_or_default();
         let direct_child = !remainder.contains('/');
         let exact_extension = remainder.ends_with(".yaml");
-        let under_discovery_root = in_root && !remainder.is_empty();
+        let under_discovery_root = !remainder.is_empty();
         match (
             &entry.state,
             under_discovery_root,
@@ -1217,7 +1199,7 @@ fn classify_entries(
                     related_config_ranges: Vec::new(),
                     expected_actual: None,
                     message: diagnostic.message.clone(),
-                    actions: vec![ChangieAction::InsertMissingField],
+                    actions: Vec::new(),
                 });
             }
         }
@@ -1238,13 +1220,6 @@ fn not_discovered_diagnostic(entry: &ChangieCandidateEntry, reason: String) -> C
             entry.repo_path
         ),
         actions: vec![ChangieAction::ShowStaticVersusRenderLimitation],
-    }
-}
-
-fn string_field(config: &ChangieConfigDocument, key: &str) -> Option<String> {
-    match field_node(config, key).map(|node| &node.value) {
-        Some(ChangieValue::String(value)) => Some(value.clone()),
-        _ => None,
     }
 }
 

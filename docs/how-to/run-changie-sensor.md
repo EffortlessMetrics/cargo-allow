@@ -21,6 +21,13 @@ Use `--staged` to check the Git index or `--committed HEAD` to check
 the last commit. Set `--config` to the repository-relative path of
 your configuration file.
 
+Both commands use the folder named by `changesDir` and `unreleasedDir`.
+For example, `changesDir: notes` with `unreleasedDir: .` selects
+`notes/*.yaml`. A path such as `drafts/../notes` selects the same folder.
+Keep each setting inside its own parent and choose a folder below the
+repository root. If a directory setting is missing or invalid, fix it
+before using the output. A previous schema can still be on disk.
+
 Save reports and schemas under `target/changie/`. Both commands refuse
 `.yaml` and `.yml` outputs inside the selected fragment directory, even
 for new files or ignored drafts. This keeps a generated file from
@@ -28,6 +35,9 @@ replacing a note or becoming a fragment on the next scan.
 
 For a failing fragment, look for the rule, file position and suggested
 action. For example, an unknown kind points to the configured labels.
+For an invalid `time`, correct the existing field. If there is no safe
+action to suggest, the message explains what needs attention and the
+machine-readable actions list is empty.
 Human reports show the first related setting and escape control characters
 in values and paths so a multiline value cannot add a result line.
 

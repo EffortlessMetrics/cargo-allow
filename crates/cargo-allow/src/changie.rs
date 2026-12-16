@@ -115,7 +115,8 @@ fn cmd_changie_schema(args: &ChangieArgs, schema: &ChangieSchemaArgs) -> CargoAl
     let compiled = sensor
         .compile_contract(&config)
         .map_err(|error| usage_error(format!("changie schema: config not compiled: {error:?}")))?;
-    let root_dir = crate::changie_source_view::population_root(&config);
+    let root_dir = crate::changie_source_view::population_root(&config)
+        .map_err(|err| usage_error(format!("changie schema: {err}")))?;
     let projection = sensor.fragment_schema(&compiled);
     let text = if schema.association {
         let association = allow_files::changie_lint::fragment_schema::fragment_schema_association(

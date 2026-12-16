@@ -34,8 +34,8 @@ pub(super) fn validate_fragment(
                 range: fragment.root.as_ref().map(|n| n.range),
                 related_config_ranges: Vec::new(),
                 expected_actual: None,
-                message: "fragment root is not a mapping".into(),
-                actions: vec![ChangieAction::InsertMissingField],
+                message: "use a YAML mapping for the fragment".into(),
+                actions: Vec::new(),
             });
             return;
         }
@@ -100,11 +100,15 @@ fn resolve_kind(
             result_class: ChangieResultClass::Finding,
             repo_path: entry.repo_path.clone(),
             field_path: Some(ChangieFieldPath(vec!["kind".into()])),
-            range: None,
+            range: kind_node.map(|node| node.range),
             related_config_ranges: related,
             expected_actual: None,
-            message: "fragment `kind` is required but absent".into(),
-            actions: vec![ChangieAction::InsertMissingField],
+            message: "fragment `kind` is required".into(),
+            actions: if kind_node.is_some() {
+                vec![ChangieAction::ChooseConfiguredValue]
+            } else {
+                vec![ChangieAction::InsertMissingField]
+            },
         });
         return None;
     };
@@ -320,8 +324,8 @@ fn validate_body(
                 range: body.map(|n| n.range),
                 related_config_ranges: Vec::new(),
                 expected_actual: None,
-                message: "fragment `body` is required but absent".into(),
-                actions: vec![ChangieAction::InsertMissingField],
+                message: "fragment `body` requires a non-empty string".into(),
+                actions: insert_if_absent(body),
             });
             return;
         }
@@ -338,7 +342,7 @@ fn validate_body(
                     actual: "empty".into(),
                 }),
                 message: "fragment `body` is authored empty".into(),
-                actions: vec![ChangieAction::InsertMissingField],
+                actions: Vec::new(),
             });
             return;
         }
@@ -355,7 +359,7 @@ fn validate_body(
                     actual: "whitespace-only".into(),
                 }),
                 message: "fragment `body` is authored whitespace-only".into(),
-                actions: vec![ChangieAction::InsertMissingField],
+                actions: Vec::new(),
             });
             return;
         }
@@ -373,7 +377,7 @@ fn validate_body(
                     actual: shape(other).into(),
                 }),
                 message: "fragment `body` must be a string".into(),
-                actions: vec![ChangieAction::InsertMissingField],
+                actions: Vec::new(),
             });
             return;
         }
@@ -421,6 +425,16 @@ fn validate_body(
     }
 }
 
+/// Null and empty values can violate requirements but already have a key.
+/// Offering an insertion in that case would create duplicate YAML fields.
+fn insert_if_absent(node: Option<&ChangieNode>) -> Vec<ChangieAction> {
+    if node.is_none() {
+        vec![ChangieAction::InsertMissingField]
+    } else {
+        Vec::new()
+    }
+}
+
 /// An explicit format requires a timestamp. In either mode validate any
 /// supplied value instead of dropping the field from the analysis.
 fn validate_time(
@@ -446,7 +460,7 @@ fn validate_time(
                 message: format!(
                     "fragment `time` is required while timeFormat `{time_format}` is configured"
                 ),
-                actions: vec![ChangieAction::InsertMissingField],
+                actions: insert_if_absent(time),
             });
             return;
         }
@@ -463,8 +477,9 @@ fn validate_time(
                     expected: "timestamp string".into(),
                     actual: shape(other).into(),
                 }),
-                message: "fragment `time` must be a string".into(),
-                actions: vec![ChangieAction::InsertMissingField],
+                message: "use a timestamp string for `time`, for example 2026-12-15T12:00:00Z"
+                    .into(),
+                actions: Vec::new(),
             });
             return;
         }
@@ -501,7 +516,7 @@ fn validate_time(
             message: format!(
                 "expected {expected} for fragment `time`, for example 2026-12-15T12:00:00Z"
             ),
-            actions: vec![ChangieAction::InsertMissingField],
+            actions: Vec::new(),
         });
     }
 }
@@ -662,7 +677,7 @@ fn validate_custom_values(
                     related_config_ranges: vec![choice.declaration_range],
                     expected_actual: None,
                     message: format!("required custom choice `{}` is absent or empty", choice.key),
-                    actions: vec![ChangieAction::InsertMissingField],
+                    actions: insert_if_absent(value),
                 });
             }
             continue;
@@ -739,7 +754,7 @@ fn validate_int_choice(
                 "custom choice `{}` is not a parseable base-10 integer",
                 choice.key
             ),
-            actions: vec![ChangieAction::InsertMissingField],
+            actions: vec![ChangieAction::OpenRelatedConfigValue],
         });
         return;
     };
@@ -853,7 +868,7 @@ fn validate_string_choice(
                     actual: shape(other).into(),
                 }),
                 message: format!("custom choice `{}` must be a string", choice.key),
-                actions: vec![ChangieAction::InsertMissingField],
+                actions: vec![ChangieAction::OpenRelatedConfigValue],
             });
             return;
         }

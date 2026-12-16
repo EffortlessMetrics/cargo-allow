@@ -570,7 +570,7 @@ fn changie_outputs_preserve_untracked_and_ignored_drafts() -> Result<(), Box<dyn
     fs::write(root.join(".gitignore"), "ignored.yml\n")?;
     fs::write(
         root.join(".changie.yaml"),
-        "changesDir: notes here\nunreleasedDir: next\nkinds:\n  - label: Fixed\n",
+        "changesDir: drafts/../notes here\nunreleasedDir: old/../next\nkinds:\n  - label: Fixed\n",
     )?;
     let draft = "kind: Added\nbody: work in progress\n";
     fs::write(queue.join("draft.yaml"), draft)?;
@@ -578,6 +578,15 @@ fn changie_outputs_preserve_untracked_and_ignored_drafts() -> Result<(), Box<dyn
     for args in [
         ["init", "-q"].as_slice(),
         &["add", "--", ".changie.yaml", ".gitignore"],
+        &[
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.invalid",
+            "commit",
+            "-qm",
+            "config",
+        ],
     ] {
         writer_checks::require(
             isolated("git")
@@ -595,9 +604,18 @@ fn changie_outputs_preserve_untracked_and_ignored_drafts() -> Result<(), Box<dyn
             .args(args)
             .output()
     };
+    let index = || {
+        isolated("git")
+            .current_dir(&root)
+            .args(["ls-files", "--stage"])
+            .output()
+    };
+    let before = index()?;
+    writer_checks::require(before.status.success(), "could not read fixture index")?;
     for command in [
         "lint",
         "lint --staged",
+        "lint --committed HEAD",
         "schema --fragments",
         "schema --fragments --association",
     ] {
@@ -631,6 +649,23 @@ fn changie_outputs_preserve_untracked_and_ignored_drafts() -> Result<(), Box<dyn
             )?;
         }
     }
+    writer_checks::equal(
+        &before.stdout,
+        &index()?.stdout,
+        "index after refused writes",
+    )?;
+    let association = run(&[
+        "schema",
+        "--fragments",
+        "--association",
+        "--config",
+        "./.changie.yaml",
+    ])?;
+    writer_checks::require(
+        association.status.success()
+            && String::from_utf8_lossy(&association.stdout).contains("notes%20here/next/*.yaml"),
+        "a relative config must select the same directory as lint",
+    )?;
     for path in [
         "repo/target/schema.json",
         "repo/notes here/next/report.json",
