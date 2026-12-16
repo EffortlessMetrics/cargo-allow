@@ -1167,6 +1167,61 @@ fn propose_does_not_count_the_tracked_ledger_as_truncated_debt() -> Result<(), S
 }
 
 #[test]
+fn positive_proposal_cap_counts_only_truncated_debt() -> Result<(), String> {
+    // Rust findings precede the tracked non-Rust files. The cap covers
+    // a.rs, the selected ledger gets its own receipt, and only the final
+    // .gitignore should be reported as truncated.
+    for extra in [false, true] {
+        let root = temp_root("propose-ledger-at-cap")?;
+        let config = "allow.toml";
+        fs::write(
+            root.join(config),
+            "schema_version = \"0.1\"\npolicy = \"cargo-allow\"\n",
+        )
+        .map_err(|e| e.to_string())?;
+        fs::write(
+            root.join("a.rs"),
+            "pub fn f(v: Option<u8>) -> u8 { v.unwrap() }\n",
+        )
+        .map_err(|e| e.to_string())?;
+        git(&root, &["init"])?;
+        git(&root, &["add", "--", config, "a.rs"])?;
+        if extra {
+            fs::create_dir(root.join("z")).map_err(|e| e.to_string())?;
+            fs::write(root.join("z/.gitignore"), "target/\n").map_err(|e| e.to_string())?;
+            git(&root, &["add", "--", "z/.gitignore"])?;
+        }
+        let output = cargo_allow_command()
+            .current_dir(&root)
+            .args(["propose", "--write", config, "--force", "--max", "1"])
+            .output()
+            .map_err(|e| e.to_string())?;
+        require_exit_code(&output, 0, "write a capped proposal")?;
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        require(
+            stderr.matches("truncated:").count() == usize::from(extra)
+                && (!extra || stderr.contains("truncated: 1 more new finding ")),
+            &format!("only ordinary debt beyond the cap is truncated: {stderr}"),
+        )?;
+        let saved = allow_policy::load_policy(&root.join(config)).map_err(|e| e.to_string())?;
+        let has_receipt = |path: &str, classification: &str| {
+            saved.allow.iter().any(|entry| {
+                entry.path.as_deref() == Some(Path::new(path))
+                    && entry.classification == classification
+            })
+        };
+        require(
+            saved.allow.len() == 2
+                && has_receipt("a.rs", "baseline_debt")
+                && has_receipt(config, "source_exception_policy"),
+            "expected the capped source proposal and durable ledger receipt",
+        )?;
+        remove_temp_root(root)?;
+    }
+    Ok(())
+}
+
+#[test]
 fn adopt_follow_up_can_run_verbatim_outside_the_selected_repository() -> Result<(), String> {
     let scratch = temp_root("adopt-elsewhere")?;
     let root = scratch.join("project & tests");

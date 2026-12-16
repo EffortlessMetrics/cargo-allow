@@ -793,6 +793,8 @@ expires_or_review_after_required = true
     )
     .unwrap_or_else(|err| std::panic::panic_any(format!("write policy: {err}")));
 
+    let ledger = root.join("policy/allow.toml");
+    let before = fs::read(&ledger)?;
     let mut preview = cargo_allow_command();
     preview.current_dir(&root).args([
         "add",
@@ -809,6 +811,9 @@ expires_or_review_after_required = true
         "--dry-run",
     ]);
     let output = preview.output()?;
+    if fs::read(&ledger)? != before {
+        return Err("bare dry-run changed the policy".into());
+    }
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
         output.status.success(),
@@ -833,6 +838,9 @@ expires_or_review_after_required = true
             "target/action.json",
         ])
         .output()?;
+    if fs::read(&ledger)? != before {
+        return Err("saving preview summaries changed the policy".into());
+    }
     if !detail.status.success() {
         return Err(String::from_utf8_lossy(&detail.stderr).into_owned().into());
     }
