@@ -4,11 +4,11 @@
   "repository": "EffortlessMetrics/cargo-allow",
   "pr_number": 4874,
   "base_ref": "main",
-  "base_sha": "35656b11e68d54ea9fe953a55bd66805504a2f68",
+  "base_sha": "a5bf8e08f23ceefdd264684ff9e1a3c9f13cf517",
   "head_ref": "fix/protect-report-destinations",
-  "head_sha": "6897ad0b1c783d330ed4f0b1a9b737566a17d162",
-  "merge_base": "35656b11e68d54ea9fe953a55bd66805504a2f68",
-  "reviewed_diff_digest": "sha256:v2:c94e4dec5c4ae6c79906de99b9a4af50d5233a9754d73bdd66d63957ef3432d0",
+  "head_sha": "ba1f1cfda2dbe9d196ae73dc410f7e1d756e2e3e",
+  "merge_base": "a5bf8e08f23ceefdd264684ff9e1a3c9f13cf517",
+  "reviewed_diff_digest": "sha256:v2:eda6178f62347b6594f728193d2e64f4e685320f5c73b5412b79e798461dc2ac",
   "review_protocol": "review-current-head-gen1",
   "actor_class": "same_maintainer",
   "reviewer_identity": "Codex, author-side directed review in the same active thread. Paused writing to inspect the current diff, consumers and counterexamples.",
@@ -16,14 +16,15 @@
   "claimed_verdict": "review_clean",
   "findings": [],
   "threads_inspected": [
-    "Inspected the 124 paths and the 15 paths changed by the repair. The patch identity stayed the same across #4872. The effective base includes its new policy entries and pre-push checks. No Rust or manifest changed between the hosted proof input and this source.",
-    "Replayed all eleven unsafe migration guide commands across checkouts. They selected the intended draft even with spaces and apostrophes. Final no-new failed on remaining debt. The fresh-consumer dogfood smoke retained a blocking staged report and receipt.",
-    "Sixteen command probes passed. The previous code overwrote an alternate index through error receipts and summaries and replaced separate Git metadata. The repaired code rejected those destinations, allowed neighboring files and refreshed standalone provider descriptors. Eight additional nested-checkout probes preserved parent policies and backups.",
-    "Traced CLI dispatch, inventory selection, report writers, paired receipts, policy and bootstrap writes and hooks. Only the selected checkout should use ambient Git overrides. Destination inventories read their own index. The six-variable hostile environment suite passed 35 tests. Forced initialization reserves the first backup even before a policy exists.",
-    "Cleanup tests use an actual report. They distinguish a changed file and a new inode with identical bytes from the unchanged stale report. Existing untracked exports can still be replaced by explicit selection. Late errors can leave earlier outputs in place. Windows GNU cross-checking does not establish native execution.",
-    "Shared editor primitives and a single output guard keep dispatch and cleanup aligned. No policy exception change or release qualification here. The published 0.1.0 editor already lacks required APIs on main. A compatible supplier remains a release blocker.",
-    "Run 49660625904 regenerated all four dependency floors from ebad6748. Verified the artifact digest, 35 selections, all eight files, the live drift check and both regression tests. Package baseline, changie, diff with change note and no-new passed on the merged base. The scan reported 17,716 findings, zero new, stale or expired, 1,201 reviews due and 12 location changes.",
-    "Inspected both Conversation comments, all 12 submitted reviews including replies and all ten inline threads. Verified the dispositions with reproductions and read back zero unresolved threads. Provider quota skips give no further assurance. No remaining review blocker. Workspace, required admission and actual merge group results must still be checked separately."
+    "Reviewed 128 paths against a5bf8e08 (also the merge base), including the queued CLI work from #4873. Followed the five-path gitlink and invocation-directory fix, the eight-file generated floor update and two fixture scripts. No Rust or manifest changed after the tested 270534a7 source.",
+    "Executed the guide's three-output check. The enforcing report and receipt passed. The summary still showed 1,235 advisory or review outcomes. Replayed the eleven unsafe migration commands with a custom path containing spaces and a quote. The last check failed on remaining debt and the separate example ledger stayed untouched. The fresh-consumer exercise kept the staged blocking report and evidence.",
+    "An earlier version wrote inside an uninitialized gitlink, including behind a misleading empty .git. A fresh clone now refuses exports and bootstrap at all three tested destinations. Submodule initialization still succeeds, its tracked bytes stay protected and three adjacent reports succeed. The new caller-relative check also accepts ../target from a child directory and rejects root escapes. Thirty containment tests passed.",
+    "Traced successful, staged and failed check paths through dispatch and the held output. Followed the alternate index, separate metadata, markerless checkout, each enclosing worktree, emitted artifacts, policy backup and hook routes. Replayed 23 Git controls, 16 report and metadata cases, eight nested cases and 36 writer cases including deleted paths, first adds, unrecognized tracked files, valid old settings and fresh candidates.",
+    "Cleanup only recognizes check reports and rechecks their held identity and digest. Changed bytes and replacement inodes survive. An explicitly chosen untracked export can still replace arbitrary bytes. A later failure can leave earlier outputs installed. No multi-file atomicity or protection from arbitrary races is claimed. Windows GNU cross-check passed on Rust 1.95. Native execution needs separate proof.",
+    "Reused the shared editor for conditional writes and backup reservation, and the same destination guard before dispatch and at emission. No exception ledger adjustment. Current main already requires an API missing in effortless-repo-edit 0.1.0. Registry consumption is still a release blocker and outside this repair.",
+    "Verified run 49680348720 from 270534a7, its SHA-256, eight retained files and 35 dependency selections. All four live drift checks passed. Package baseline, formatting and workspace Clippy passed. No-new reported 17,722 findings, zero new, stale or expired, 1,207 reviews due and 12 location changes. Required change note passed.",
+    "The first workspace run caught a transient change in the first read-only check fixture. Reproduced a disappearing .git/objects/maintenance.lock by delaying Git cleanup. The old commit spawned detached maintenance. The new regression failed before the fix and passed afterward. Replayed the same delay without the mismatch and ran 83 collector tests (81 passed, two platform skips). Only Git inside fixture setup gets process-local options. Both native routes still compare the complete before and after snapshots.",
+    "Inspected all four conversation posts, 30 submitted reviews including replies and 20 inline threads. Read back zero open threads and checked the three provider-closed items against the adjacent provider export, alternate index protection and real report cleanup cases. Provider quota skips add no assurance. Neither the existing results nor this author review stand in for the remaining workspace run, admission checks, native merge group or release proof. No blocking review issue remains."
   ],
   "required_ci": {
     "owner": "Delivery lead checks required GitHub results on the exact admission head and the native merge group separately.",
@@ -31,5 +32,5 @@
   },
   "evidence_class": "current_observation",
   "scope_claim_boundary": "pull-request:4874",
-  "reviewed_at_utc": "2026-12-15T22:39:54Z"
+  "reviewed_at_utc": "2026-12-16T00:31:42Z"
 }
