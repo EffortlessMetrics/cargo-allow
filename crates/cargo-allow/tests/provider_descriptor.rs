@@ -6,7 +6,9 @@ use serde_json::{Value, json};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::time::{SystemTime, UNIX_EPOCH};
+
+#[path = "support/command_root.rs"]
+mod command_root;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
@@ -14,12 +16,7 @@ struct Fixture(PathBuf);
 
 impl Fixture {
     fn new(label: &str) -> Result<Self, Box<dyn std::error::Error>> {
-        let nonce = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
-        let path = std::env::temp_dir().join(format!(
-            "cargo-allow-provider-{label}-{}-{nonce}",
-            std::process::id()
-        ));
-        fs::create_dir(&path)?;
+        let path = command_root::create(&format!("provider-{label}"))?;
         Ok(Self(path))
     }
 }

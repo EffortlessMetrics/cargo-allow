@@ -124,18 +124,11 @@ fn assert_json_string_array_eq(value: &Value, field: &str, expected: &[&str], ar
     assert_eq!(actual, expected, "{artifact} {field}");
 }
 
+mod command_root;
+
 pub fn temp_root(label: &str) -> PathBuf {
-    let unique = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_else(|err| std::panic::panic_any(format!("system clock: {err}")))
-        .as_nanos();
-    let root = std::env::temp_dir().join(format!(
-        "cargo-allow-{label}-{}-{unique}",
-        std::process::id()
-    ));
-    fs::create_dir_all(&root)
-        .unwrap_or_else(|err| std::panic::panic_any(format!("create temp root: {err}")));
-    root
+    command_root::create(label)
+        .unwrap_or_else(|err| std::panic::panic_any(format!("create temp root: {err}")))
 }
 
 pub fn remove_temp_root(root: PathBuf) {

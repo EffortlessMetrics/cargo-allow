@@ -1692,17 +1692,11 @@ fn adoption_fixtures_leave_the_callers_repository_untouched() -> Result<(), Stri
     )
 }
 
+#[path = "support/command_root.rs"]
+mod command_root;
+
 fn temp_root(label: &str) -> Result<PathBuf, String> {
-    let unique = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_err(|error| format!("system clock: {error}"))?
-        .as_nanos();
-    let root = std::env::temp_dir().join(format!(
-        "cargo-allow-{label}-{}-{unique}",
-        std::process::id()
-    ));
-    fs::create_dir_all(&root).map_err(|error| format!("create temp root: {error}"))?;
-    Ok(root)
+    command_root::create(label).map_err(|error| format!("create temp root: {error}"))
 }
 
 fn remove_temp_root(root: PathBuf) -> Result<(), String> {
