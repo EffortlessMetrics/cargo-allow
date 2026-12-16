@@ -248,6 +248,29 @@ fn editor_schema_requires_global_choices_without_kinds() -> Result<(), String> {
 }
 
 #[test]
+fn editor_association_preserves_paths_and_encodes_the_literal_uri_prefix() -> Result<(), String> {
+    use serde_json::json;
+    for (config, path, uri) in [
+        (CONFIG, ".changes/*.yaml", ".changes/*.yaml"),
+        (
+            "changesDir: 'notes [β]'\nunreleasedDir: 'next#1%20*?'\nkinds:\n  - label: Fixed\n",
+            "notes [β]/next#1%20*?/*.yaml",
+            "notes%20%5B%CE%B2%5D/next%231%2520%2A%3F/*.yaml",
+        ),
+    ] {
+        let (_, metadata) = editor_documents(config)?;
+        if metadata.get("fragment_path_patterns") != Some(&json!([path]))
+            || metadata.get("fragment_uri_patterns") != Some(&json!([uri]))
+        {
+            return Err(format!(
+                "editor path and URI disagree for {path}: {metadata}"
+            ));
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn editor_documents_round_trip_config_strings_and_limitations() -> Result<(), String> {
     use serde_json::json;
     let (schema, metadata) = editor_documents(

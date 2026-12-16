@@ -1,3 +1,3 @@
 kind: Fixed
-body: Changie editor schemas accept default timestamps, multibyte text and optional choices. They follow per-kind requirements and emit JSON with the advertised digest. Lint reports explain tracked scope, flag invalid timestamps and link to settings in JSON and SARIF. YAML outputs cannot replace drafts in the selected fragment directory.
+body: Changie editor schemas accept default timestamps, multibyte text and optional choices. They follow per-kind requirements and emit JSON with the advertised digest. VS Code associations handle spaces and special characters in directory names. Lint reports explain tracked scope, flag invalid timestamps and link to settings in JSON and SARIF. YAML outputs cannot replace drafts in the selected fragment directory.
 time: 2026-12-15T17:23:27.606162631-05:00

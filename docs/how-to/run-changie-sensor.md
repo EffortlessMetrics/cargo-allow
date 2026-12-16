@@ -90,10 +90,17 @@ the patterns returned by this repository's configuration.
 }
 ```
 
-Replace the array with your own `fragment_path_patterns`. Keep the
-official Changie schema for `.changie.yaml` itself. Open a matching
-fragment and request completion after `kind: ` to see the configured
-choices. A misspelled field such as `tmie` should trigger a warning.
+Copy the `fragment_uri_patterns` array from `--association` into this
+mapping. VS Code sends a document URI to YAML Language Server. For
+example, a directory named `release notes` needs `release%20notes/*.yaml`.
+Keep the percent escapes, including those for literal `*` and `[` in
+directory names. Editors that match filesystem paths can use
+`fragment_path_patterns` and their own rules for escaping glob characters.
+
+Keep the official Changie schema for `.changie.yaml` itself. Open a
+matching fragment and request completion after `kind: ` to see the
+configured choices. A misspelled field such as `tmie` should trigger a
+warning.
 
 If you have per-kind custom fields, select a kind before asking for
 completion under `custom`. The editor can then offer the choices for

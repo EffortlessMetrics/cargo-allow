@@ -58,7 +58,8 @@ pub(crate) struct ChangieSchemaArgs {
     /// Emit the schema-association descriptor for schema-aware editors
     /// (YAML Language Server, VS Code YAML, coc-yaml) instead of the
     /// schema itself. Config documents stay associated with Changie's
-    /// official config schema.
+    /// official config schema. Use fragment_uri_patterns for editors
+    /// that match the encoded document URI.
     #[arg(long, requires = "fragments")]
     pub(crate) association: bool,
     /// Schemas and editor associations are JSON. Use 'changie lint' for reports.
@@ -167,6 +168,20 @@ fn render_association(
     out.push_str(&format!(
         "  \"fragment_path_patterns\": [{}],\n",
         strings(&association.fragment_path_patterns)
+    ));
+    // YAML Language Server matches the editor's document URI. Encode only
+    // the literal directory so a '*' there cannot widen the file pattern.
+    let uri_patterns = association
+        .fragment_path_patterns
+        .iter()
+        .map(|pattern| match pattern.rsplit_once('/') {
+            Some((root, files)) => format!("{}/{files}", artifact_uri(root)),
+            None => pattern.clone(),
+        })
+        .collect::<Vec<_>>();
+    out.push_str(&format!(
+        "  \"fragment_uri_patterns\": [{}],\n",
+        strings(&uri_patterns)
     ));
     out.push_str(&format!(
         "  \"source_subject\": \"{}\",\n",

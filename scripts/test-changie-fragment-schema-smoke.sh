@@ -30,6 +30,7 @@ import json
 import re
 import sys
 from pathlib import Path
+from urllib.parse import quote
 
 schema_bytes = Path(sys.argv[1]).read_bytes()
 schema = json.loads(schema_bytes)
@@ -72,11 +73,16 @@ for field in (
     "config_path",
     "schema_digest",
     "fragment_path_patterns",
+    "fragment_uri_patterns",
     "source_subject",
     "completeness",
 ):
     assert field in association, f"association missing {field}"
 assert association["fragment_path_patterns"], "no fragment patterns"
+assert association["fragment_uri_patterns"] == [
+    quote(pattern.removesuffix("*.yaml")) + "*.yaml"
+    for pattern in association["fragment_path_patterns"]
+]
 assert association["config_path"].startswith(".changie"), association["config_path"]
 assert association["schema_id"] == schema["$id"]
 # Recompute ChangieContentIdentity independently on the raw editor file.
