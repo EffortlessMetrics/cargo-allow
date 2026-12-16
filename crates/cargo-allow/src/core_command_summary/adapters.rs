@@ -66,15 +66,54 @@ impl<'a> CommandScope<'a> {
         super::try_render_argv_for_display("cargo-allow", &args).ok()
     }
 
-    pub(super) fn command_args(self, mut args: Vec<String>) -> Option<Vec<String>> {
-        // A lossy path, or normalizing a literal backslash on Unix, can
-        // select a different checkout. Keep the native spelling there.
+    pub(crate) fn inspection_commands(self, id: &str) -> Vec<String> {
+        [
+            self.display_command(vec!["explain".to_string(), id.to_string()]),
+            self.display_command(vec![
+                "check".to_string(),
+                "--mode".to_string(),
+                "no-new".to_string(),
+            ]),
+        ]
+        .into_iter()
+        .flatten()
+        .collect()
+    }
+
+    fn root_text(self) -> Option<String> {
+        // A lossy path or a literal Unix backslash must never redirect a command.
         let root = self.root.to_str()?;
-        let root = if cfg!(windows) {
+        Some(if cfg!(windows) {
             allow_report::source_tree_path_text(self.root)
         } else {
             root.to_string()
-        };
+        })
+    }
+
+    /// Git pathspecs still interpret wildcards after shell quoting and "--".
+    /// The recovery diff must name only the actual repository-relative file.
+    pub(crate) fn git_diff_args(self) -> Option<Vec<String>> {
+        Some(vec![
+            "-C".to_string(),
+            self.root_text()?,
+            "--literal-pathspecs".to_string(),
+            "diff".to_string(),
+            "--".to_string(),
+            self.config?
+                .to_str()?
+                .replace(std::path::MAIN_SEPARATOR, "/"),
+        ])
+    }
+
+    fn recovery_diff(self, id: &str, title: &str) -> CoreCommandActionV1 {
+        match self.git_diff_args() {
+            Some(args) => CoreCommandActionV1::command(id, title, "git", args),
+            None => CoreCommandActionV1::decision(id, "Inspect the selected policy diff manually"),
+        }
+    }
+
+    pub(super) fn command_args(self, mut args: Vec<String>) -> Option<Vec<String>> {
+        let root = self.root_text()?;
         // An allow ID can look like a flag (even "--help"). Put such an
         // ID after the option terminator, with all scope options before it.
         let positional = match args.as_slice() {
@@ -82,12 +121,7 @@ impl<'a> CommandScope<'a> {
             _ => None,
         };
         if let Some(config) = self.config {
-            let config = config.to_str()?;
-            if config.starts_with('-') {
-                args.push(format!("--config={config}"));
-            } else {
-                args.extend(["--config".to_string(), config.to_string()]);
-            }
+            allow_report::push_option_value(&mut args, "--config", config.to_str()?);
         }
         if self.include_untracked
             && !matches!(args.first().map(String::as_str), Some("init" | "doctor"))
@@ -431,12 +465,10 @@ pub fn core_command_summary_from_propose(
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct AddSummaryFactsV1 {
+pub struct AddSummaryFactsV1<'a> {
     pub repository_identity: String,
     pub portable_identity: String,
-    /// Source-tree root in portable display form, so suggested argv can name
-    /// `--root` and stay executable from any working directory (#4393).
-    pub root_path: String,
+    pub selection: CommandScope<'a>,
     pub write_path: Option<String>,
     pub live_update: bool,
     pub candidate_write: bool,
@@ -448,12 +480,12 @@ pub struct AddSummaryFactsV1 {
 }
 
 pub fn core_command_summary_from_add(
-    facts: AddSummaryFactsV1,
+    facts: AddSummaryFactsV1<'_>,
 ) -> Result<CoreCommandSummaryV1, String> {
     let AddSummaryFactsV1 {
         repository_identity,
         portable_identity,
-        root_path,
+        selection,
         write_path,
         live_update,
         candidate_write,
@@ -465,17 +497,18 @@ pub fn core_command_summary_from_add(
     } = facts;
     let complete = completeness == CompletenessV1::Complete;
     let mut primary_action = if live_update && !dry_run {
-        CoreCommandActionV1::command(
-            "add.explain_entry",
-            "Inspect the newly retained entry",
-            "cargo-allow",
-            super::rooted_command_args(&root_path, &["explain".to_string(), entry_id.clone()]),
-        )
-        .with_contract(
-            "add records the selected typed finding as one policy entry",
-            "the entry's selector, evidence, ownership, and lifecycle fields are shown",
-            "entry inspection does not prove the repository passes the no-new gate",
-        )
+        selection
+            .action(
+                "add.explain_entry",
+                "Inspect the newly retained entry",
+                "cargo-allow",
+                vec!["explain".to_string(), entry_id.clone()],
+            )
+            .with_contract(
+                "add records the selected typed finding as one policy entry",
+                "the entry's selector, evidence, ownership, and lifecycle fields are shown",
+                "entry inspection does not prove the repository passes the no-new gate",
+            )
     } else if dry_run && live_update {
         // #4571: the live-update preview's old primary kept the explain
         // argv, which fails verbatim until the entry is persisted; the
@@ -500,7 +533,7 @@ pub fn core_command_summary_from_add(
             "the summary does not establish that the exception is justified",
         )
     };
-    if dry_run {
+    if dry_run && (live_update || candidate_write) {
         let write_posture = if live_update {
             CoreCommandWritePostureV1::LiveMutation
         } else {
@@ -535,48 +568,28 @@ pub fn core_command_summary_from_add(
         // the preview's Next: names the persist step, after which the
         // enforcing check is verbatim-runnable and proves the retained
         // entry.
-        Some(
-            CoreCommandActionV1::command(
-                "add.full_no_new_check",
-                "Run the enforcing no-new check",
-                "cargo-allow",
-                super::rooted_command_args(
-                    &root_path,
-                    &[
-                        "check".to_string(),
-                        "--mode".to_string(),
-                        "no-new".to_string(),
-                    ],
-                ),
-            )
-            .with_contract(
-                "entry inspection is targeted confirmation, not full repository proof",
-                "the current source tree is evaluated under the no-new gate",
-                "source-syntax evaluation does not prove compiled or runtime correctness",
-            ),
-        )
+        Some(selection.no_new_check(
+            "add",
+            "entry inspection is targeted confirmation, not full repository proof",
+        ))
     } else if candidate_write {
-        write_path.clone().map(|path| {
-            CoreCommandActionV1::command(
-                "add.targeted_no_new_check",
-                "Run the no-new check against the candidate policy",
-                "cargo-allow",
-                super::rooted_command_args(
-                    &root_path,
-                    &[
+        write_path.as_ref().map(|_| {
+            selection
+                .action(
+                    "add.targeted_no_new_check",
+                    "Run the no-new check against the candidate policy",
+                    "cargo-allow",
+                    vec![
                         "check".to_string(),
                         "--mode".to_string(),
                         "no-new".to_string(),
-                        "--config".to_string(),
-                        path,
                     ],
-                ),
-            )
-            .with_contract(
-                "candidate generation and review do not prove policy posture",
-                "the source tree is evaluated against the written candidate policy",
-                "source-syntax evaluation does not prove compiled or runtime correctness",
-            )
+                )
+                .with_contract(
+                    "candidate generation and review do not prove policy posture",
+                    "the source tree is evaluated against the written candidate policy",
+                    "source-syntax evaluation does not prove compiled or runtime correctness",
+                )
         })
     } else {
         // Nothing was persisted and no write target was requested; the
@@ -780,12 +793,10 @@ pub fn core_command_summary_from_add_plan(
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RefreshSummaryFactsV1 {
+pub struct RefreshSummaryFactsV1<'a> {
     pub repository_identity: String,
     pub portable_identity: String,
-    /// Source-tree root in portable display form, so suggested argv can name
-    /// `--root` and stay executable from any working directory (#4393).
-    pub root_path: String,
+    pub selection: CommandScope<'a>,
     pub policy_path: String,
     pub allow_id: String,
     pub write_requested: bool,
@@ -794,43 +805,37 @@ pub struct RefreshSummaryFactsV1 {
 }
 
 pub fn core_command_summary_from_refresh(
-    facts: RefreshSummaryFactsV1,
+    facts: RefreshSummaryFactsV1<'_>,
 ) -> Result<CoreCommandSummaryV1, String> {
     let RefreshSummaryFactsV1 {
         repository_identity,
         portable_identity,
-        root_path,
+        selection,
         policy_path,
         allow_id,
         write_requested,
         dry_run: _,
         completeness,
     } = facts;
-    let apply_action = CoreCommandActionV1::command(
-        "refresh.apply",
-        "Apply the reviewed location refresh",
-        "cargo-allow",
-        super::rooted_command_args(
-            &root_path,
-            &[
-                "refresh".to_string(),
-                "--allow-id".to_string(),
-                allow_id.clone(),
-                "--config".to_string(),
-                policy_path.clone(),
-                "--write".to_string(),
-            ],
-        ),
-    )
-    .with_write_posture(
-        CoreCommandWritePostureV1::LiveMutation,
-        vec![policy_path.clone()],
-    )
-    .with_contract(
-        "the preview records the selected location-drift refresh only",
-        "the selected entry's last_seen location is updated in the named policy",
-        "refresh does not approve human ownership or prove repository-wide posture",
-    );
+    let mut apply_args = vec!["refresh".to_string()];
+    allow_report::push_option_value(&mut apply_args, "--allow-id", &allow_id);
+    apply_args.push("--write".to_string());
+    let apply_action = selection
+        .action(
+            "refresh.apply",
+            "Apply the reviewed location refresh",
+            "cargo-allow",
+            apply_args,
+        )
+        .with_write_posture(
+            CoreCommandWritePostureV1::LiveMutation,
+            vec![policy_path.clone()],
+        )
+        .with_contract(
+            "the preview records the selected location-drift refresh only",
+            "the selected entry's last_seen location is updated in the named policy",
+            "refresh does not approve human ownership or prove repository-wide posture",
+        );
     let complete = completeness == CompletenessV1::Complete;
     let (result_class, posture, primary_action, effects, next_proof) = if write_requested {
         (
@@ -845,20 +850,18 @@ pub fn core_command_summary_from_refresh(
                 CoreCommandPostureV1::Blocking
             },
             Some(
-                CoreCommandActionV1::command(
-                    "refresh.inspect_entry",
-                    "Inspect the refreshed entry",
-                    "cargo-allow",
-                    super::rooted_command_args(
-                        &root_path,
-                        &["explain".to_string(), allow_id.clone()],
+                selection
+                    .action(
+                        "refresh.inspect_entry",
+                        "Inspect the refreshed entry",
+                        "cargo-allow",
+                        vec!["explain".to_string(), allow_id.clone()],
+                    )
+                    .with_contract(
+                        "refresh confirms one selected location-drift update",
+                        "the entry's retained metadata and refreshed location are shown",
+                        "entry inspection does not prove the repository passes no-new",
                     ),
-                )
-                .with_contract(
-                    "refresh confirms one selected location-drift update",
-                    "the entry's retained metadata and refreshed location are shown",
-                    "entry inspection does not prove the repository passes no-new",
-                ),
             ),
             CoreCommandEffectsV1 {
                 reads_repository: true,
@@ -870,26 +873,10 @@ pub fn core_command_summary_from_refresh(
                     "does not execute repository code or external evidence tools".to_string(),
                 ],
             },
-            Some(
-                CoreCommandActionV1::command(
-                    "refresh.full_no_new_check",
-                    "Run the enforcing no-new check",
-                    "cargo-allow",
-                    super::rooted_command_args(
-                        &root_path,
-                        &[
-                            "check".to_string(),
-                            "--mode".to_string(),
-                            "no-new".to_string(),
-                        ],
-                    ),
-                )
-                .with_contract(
-                    "targeted entry inspection is not full repository proof",
-                    "the current source tree is evaluated under the no-new gate",
-                    "source-syntax evaluation does not prove compiled or runtime correctness",
-                ),
-            ),
+            Some(selection.no_new_check(
+                "refresh",
+                "targeted entry inspection is not full repository proof",
+            )),
         )
     } else {
         (
@@ -965,33 +952,28 @@ pub fn core_command_summary_from_refresh(
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PruneSummaryFactsV1 {
+pub struct PruneSummaryFactsV1<'a> {
     pub repository_identity: String,
     pub portable_identity: String,
-    /// Source-tree root in portable display form, so suggested argv can name
-    /// `--root` (or `git -C`) and stay executable from any working directory
-    /// (#4393).
-    pub root_path: String,
+    pub selection: CommandScope<'a>,
     pub policy_path: String,
     pub candidate_count: usize,
     pub allow_id: Option<String>,
-    pub include_untracked: bool,
     pub write_requested: bool,
     pub dry_run: bool,
     pub completeness: CompletenessV1,
 }
 
 pub fn core_command_summary_from_prune(
-    facts: PruneSummaryFactsV1,
+    facts: PruneSummaryFactsV1<'_>,
 ) -> Result<CoreCommandSummaryV1, String> {
     let PruneSummaryFactsV1 {
         repository_identity,
         portable_identity,
-        root_path,
+        selection,
         policy_path,
         candidate_count,
         allow_id,
-        include_untracked,
         write_requested,
         dry_run: _,
         completeness,
@@ -1000,55 +982,37 @@ pub fn core_command_summary_from_prune(
     let changed = write_requested && candidate_count > 0;
     let primary_action = if changed {
         Some(
-            CoreCommandActionV1::command(
-                "prune.recover_diff",
-                "Inspect the policy diff for recovery",
-                "git",
-                vec![
-                    "-C".to_string(),
-                    root_path.clone(),
-                    "diff".to_string(),
-                    "--".to_string(),
-                    policy_path.clone(),
-                ],
-            )
-            .with_contract(
-                "prune removed only the selected stale policy entries",
-                "the exact policy diff shows the recoverable removal",
-                "the diff does not prove the repository passes no-new",
-            ),
+            selection
+                .recovery_diff("prune.recover_diff", "Inspect the policy diff for recovery")
+                .with_contract(
+                    "prune removed only the selected stale policy entries",
+                    "the exact policy diff shows the recoverable removal",
+                    "the diff does not prove the repository passes no-new",
+                ),
         )
     } else if candidate_count > 0 {
-        let mut args = vec![
-            "prune".to_string(),
-            "--stale".to_string(),
-            "--config".to_string(),
-            policy_path.clone(),
-        ];
+        let mut args = vec!["prune".to_string(), "--stale".to_string()];
         if let Some(id) = allow_id {
             args.push(format!("--allow-id={id}"));
         }
-        if include_untracked {
-            args.push("--include-untracked".to_string());
-        }
         args.push("--write".to_string());
-        let args = super::rooted_command_args(&root_path, &args);
         Some(
-            CoreCommandActionV1::command(
-                "prune.apply",
-                "Apply the reviewed stale-entry removal",
-                "cargo-allow",
-                args,
-            )
-            .with_write_posture(
-                CoreCommandWritePostureV1::LiveMutation,
-                vec![policy_path.clone()],
-            )
-            .with_contract(
-                "the preview identifies stale entries without changing policy bytes",
-                "the selected stale entries are removed from the named policy",
-                "prune does not approve human ownership or prove repository-wide posture",
-            ),
+            selection
+                .action(
+                    "prune.apply",
+                    "Apply the reviewed stale-entry removal",
+                    "cargo-allow",
+                    args,
+                )
+                .with_write_posture(
+                    CoreCommandWritePostureV1::LiveMutation,
+                    vec![policy_path.clone()],
+                )
+                .with_contract(
+                    "the preview identifies stale entries without changing policy bytes",
+                    "the selected stale entries are removed from the named policy",
+                    "prune does not approve human ownership or prove repository-wide posture",
+                ),
         )
     } else {
         None
@@ -1082,26 +1046,10 @@ pub fn core_command_summary_from_prune(
         ])
     };
     let next_proof = if changed {
-        Some(
-            CoreCommandActionV1::command(
-                "prune.full_no_new_check",
-                "Run the enforcing no-new check",
-                "cargo-allow",
-                super::rooted_command_args(
-                    &root_path,
-                    &[
-                        "check".to_string(),
-                        "--mode".to_string(),
-                        "no-new".to_string(),
-                    ],
-                ),
-            )
-            .with_contract(
-                "policy diff inspection is not full repository proof",
-                "the current source tree is evaluated under the no-new gate",
-                "source-syntax evaluation does not prove compiled or runtime correctness",
-            ),
-        )
+        Some(selection.no_new_check(
+            "prune",
+            "policy diff inspection is not full repository proof",
+        ))
     } else {
         None
     };
@@ -1169,12 +1117,11 @@ pub fn core_command_summary_from_prune(
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct MigrateSummaryFactsV1 {
+pub struct MigrateSummaryFactsV1<'a> {
     pub repository_identity: String,
     pub portable_identity: String,
-    pub root_path: String,
+    pub selection: CommandScope<'a>,
     pub output_path: String,
-    pub portable_output: bool,
     pub input_path: String,
     pub entry_count: usize,
     pub update: bool,
@@ -1183,14 +1130,13 @@ pub struct MigrateSummaryFactsV1 {
 }
 
 pub fn core_command_summary_from_migrate(
-    facts: MigrateSummaryFactsV1,
+    facts: MigrateSummaryFactsV1<'_>,
 ) -> Result<CoreCommandSummaryV1, String> {
     let MigrateSummaryFactsV1 {
         repository_identity,
         portable_identity,
-        root_path,
+        selection,
         output_path,
-        portable_output,
         input_path,
         entry_count,
         update,
@@ -1198,6 +1144,7 @@ pub fn core_command_summary_from_migrate(
         complete_inventory,
     } = facts;
     let live = update || force;
+    let portable_output = selection.config.is_some();
     let repository_write = live && portable_output;
     let completeness = if complete_inventory {
         CompletenessV1::Complete
@@ -1206,66 +1153,36 @@ pub fn core_command_summary_from_migrate(
     };
     let primary_action = if repository_write {
         Some(
-            CoreCommandActionV1::command(
-                "migrate.recover_diff",
-                "Inspect the migrated policy diff",
-                "git",
-                vec![
-                    "-C".to_string(),
-                    root_path.clone(),
-                    "diff".to_string(),
-                    "--".to_string(),
-                    output_path.clone(),
-                ],
-            )
-            .with_contract(
-                "migration wrote the named policy target",
-                "the exact diff shows the recoverable migration change",
-                "the diff does not prove migrated entries are correct or owned",
-            ),
+            selection
+                .recovery_diff("migrate.recover_diff", "Inspect the migrated policy diff")
+                .with_contract(
+                    "migration wrote the named policy target",
+                    "the exact diff shows the recoverable migration change",
+                    "the diff does not prove migrated entries are correct or owned",
+                ),
         )
     } else if portable_output {
         Some(
-            CoreCommandActionV1::command(
-                "migrate.review_candidate",
-                "Review the generated candidate policy",
-                "cargo-allow",
-                vec![
-                    "list".to_string(),
-                    "--config".to_string(),
-                    output_path.clone(),
-                    "--root".to_string(),
-                    root_path.clone(),
-                ],
-            )
-            .with_contract(
-                "migration created a candidate policy without live replacement",
-                "the candidate is reviewed before adoption",
-                "candidate review does not authorize or update the live ledger",
-            ),
+            selection
+                .action(
+                    "migrate.review_candidate",
+                    "Review the generated candidate policy",
+                    "cargo-allow",
+                    vec!["list".to_string()],
+                )
+                .with_contract(
+                    "migration created a candidate policy without live replacement",
+                    "the candidate is reviewed before adoption",
+                    "candidate review does not authorize or update the live ledger",
+                ),
         )
     } else {
         None
     };
     let next_proof = (repository_write && complete_inventory).then(|| {
-        CoreCommandActionV1::command(
-            "migrate.full_no_new_check",
-            "Run the enforcing no-new check",
-            "cargo-allow",
-            vec![
-                "check".to_string(),
-                "--mode".to_string(),
-                "no-new".to_string(),
-                "--config".to_string(),
-                output_path.clone(),
-                "--root".to_string(),
-                root_path.clone(),
-            ],
-        )
-        .with_contract(
+        selection.no_new_check(
+            "migrate",
             "migration summary and diff inspection are not full repository proof",
-            "the current source tree is evaluated under the no-new gate",
-            "source-syntax evaluation does not prove compiled or runtime correctness",
         )
     });
     build_core_command_summary(CoreCommandSummaryInputV1 {

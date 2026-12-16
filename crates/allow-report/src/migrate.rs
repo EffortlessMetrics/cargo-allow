@@ -30,7 +30,7 @@ pub(crate) fn scoped_queue_command(report: MigrateReport<'_>, command: &str) -> 
         .skip(1)
         .map(str::to_owned)
         .collect::<Vec<_>>();
-    args.extend(["--config".to_owned(), report.output_path.to_owned()]);
+    crate::push_option_value(&mut args, "--config", report.output_path);
     if let Some(root) = report.inventory.root {
         args.extend(["--root".to_owned(), root.to_owned()]);
     }

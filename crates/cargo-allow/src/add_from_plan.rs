@@ -748,9 +748,8 @@ fn full_check_argv(root: &str, policy_path: &str, include_untracked: bool) -> Ve
         "no-new".to_string(),
         "--root".to_string(),
         root.to_string(),
-        "--config".to_string(),
-        policy_path.to_string(),
     ];
+    allow_report::push_option_value(&mut argv, "--config", policy_path);
     if include_untracked {
         argv.push("--include-untracked".to_string());
     }

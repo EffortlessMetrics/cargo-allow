@@ -236,12 +236,20 @@ fn core_command_summary_propose_distinguishes_candidate_output_and_write() -> Re
     )
 }
 
+fn retained_policy(root: &'static str, path: &'static str) -> CommandScope<'static> {
+    CommandScope {
+        root: std::path::Path::new(root),
+        config: Some(std::path::Path::new(path)),
+        include_untracked: false,
+    }
+}
+
 #[test]
 fn core_command_summary_add_distinguishes_preview_candidate_and_live_entry() -> Result<(), String> {
     let candidate = core_command_summary_from_add(AddSummaryFactsV1 {
         repository_identity: "local-repository:test".to_string(),
         portable_identity: "worktree:add:policy/allow.proposed.toml".to_string(),
-        root_path: "F:/fixture-root".to_string(),
+        selection: retained_policy("F:/fixture-root", "policy/allow.proposed.toml"),
         write_path: Some("policy/allow.proposed.toml".to_string()),
         live_update: false,
         candidate_write: true,
@@ -262,7 +270,7 @@ fn core_command_summary_add_distinguishes_preview_candidate_and_live_entry() -> 
     let live = core_command_summary_from_add(AddSummaryFactsV1 {
         repository_identity: "local-repository:test".to_string(),
         portable_identity: "worktree:add:policy/allow.toml".to_string(),
-        root_path: "F:/fixture-root".to_string(),
+        selection: CommandScope::for_test(std::path::Path::new("F:/fixture-root")),
         write_path: Some("policy/allow.toml".to_string()),
         live_update: true,
         candidate_write: false,
@@ -330,7 +338,7 @@ fn core_command_summary_refresh_separates_preview_and_live_write() -> Result<(),
     let preview = core_command_summary_from_refresh(RefreshSummaryFactsV1 {
         repository_identity: "local-repository:test".to_string(),
         portable_identity: "worktree:refresh:policy/allow.toml:allow-0001".to_string(),
-        root_path: "F:/fixture-root".to_string(),
+        selection: retained_policy("F:/fixture-root", "policy/allow.toml"),
         policy_path: "policy/allow.toml".to_string(),
         allow_id: "allow-0001".to_string(),
         write_requested: false,
@@ -346,9 +354,9 @@ fn core_command_summary_refresh_separates_preview_and_live_write() -> Result<(),
                         "refresh",
                         "--allow-id",
                         "allow-0001",
+                        "--write",
                         "--config",
                         "policy/allow.toml",
-                        "--write",
                         "--root",
                         "F:/fixture-root",
                     ])
@@ -358,7 +366,7 @@ fn core_command_summary_refresh_separates_preview_and_live_write() -> Result<(),
     let live = core_command_summary_from_refresh(RefreshSummaryFactsV1 {
         repository_identity: "local-repository:test".to_string(),
         portable_identity: "worktree:refresh:policy/allow.toml:allow-0001".to_string(),
-        root_path: "F:/fixture-root".to_string(),
+        selection: retained_policy("F:/fixture-root", "policy/allow.toml"),
         policy_path: "policy/allow.toml".to_string(),
         allow_id: "allow-0001".to_string(),
         write_requested: true,
@@ -370,7 +378,16 @@ fn core_command_summary_refresh_separates_preview_and_live_write() -> Result<(),
             && live.operation_effects.writes_repository
             && live.operation_effects.write_paths == vec!["policy/allow.toml"]
             && live.next_proof.as_ref().is_some_and(|action| {
-                action.args == strings(&["check", "--mode", "no-new", "--root", "F:/fixture-root"])
+                action.args
+                    == strings(&[
+                        "check",
+                        "--mode",
+                        "no-new",
+                        "--config",
+                        "policy/allow.toml",
+                        "--root",
+                        "F:/fixture-root",
+                    ])
             }),
         "live refresh must name its policy write and full proof",
     )
@@ -381,11 +398,10 @@ fn core_command_summary_prune_distinguishes_preview_write_and_noop() -> Result<(
     let preview = core_command_summary_from_prune(PruneSummaryFactsV1 {
         repository_identity: "local-repository:test".to_string(),
         portable_identity: "worktree:prune:policy/allow.toml:1".to_string(),
-        root_path: "F:/fixture-root".to_string(),
+        selection: retained_policy("F:/fixture-root", "policy/allow.toml"),
         policy_path: "policy/allow.toml".to_string(),
         candidate_count: 1,
         allow_id: None,
-        include_untracked: false,
         write_requested: false,
         dry_run: true,
         completeness: CompletenessV1::Complete,
@@ -398,9 +414,9 @@ fn core_command_summary_prune_distinguishes_preview_write_and_noop() -> Result<(
                     == strings(&[
                         "prune",
                         "--stale",
+                        "--write",
                         "--config",
                         "policy/allow.toml",
-                        "--write",
                         "--root",
                         "F:/fixture-root",
                     ])
@@ -410,11 +426,10 @@ fn core_command_summary_prune_distinguishes_preview_write_and_noop() -> Result<(
     let live = core_command_summary_from_prune(PruneSummaryFactsV1 {
         repository_identity: "local-repository:test".to_string(),
         portable_identity: "worktree:prune:policy/allow.toml:1".to_string(),
-        root_path: "F:/fixture-root".to_string(),
+        selection: retained_policy("F:/fixture-root", "policy/allow.toml"),
         policy_path: "policy/allow.toml".to_string(),
         candidate_count: 1,
         allow_id: None,
-        include_untracked: false,
         write_requested: true,
         dry_run: false,
         completeness: CompletenessV1::Complete,
@@ -423,18 +438,26 @@ fn core_command_summary_prune_distinguishes_preview_write_and_noop() -> Result<(
         live.posture == CoreCommandPostureV1::Satisfied
             && live.operation_effects.writes_repository
             && live.next_proof.as_ref().is_some_and(|action| {
-                action.args == strings(&["check", "--mode", "no-new", "--root", "F:/fixture-root"])
+                action.args
+                    == strings(&[
+                        "check",
+                        "--mode",
+                        "no-new",
+                        "--config",
+                        "policy/allow.toml",
+                        "--root",
+                        "F:/fixture-root",
+                    ])
             }),
         "prune write must name its policy mutation and full proof",
     )?;
     let noop = core_command_summary_from_prune(PruneSummaryFactsV1 {
         repository_identity: "local-repository:test".to_string(),
         portable_identity: "worktree:prune:policy/allow.toml:0".to_string(),
-        root_path: "F:/fixture-root".to_string(),
+        selection: retained_policy("F:/fixture-root", "policy/allow.toml"),
         policy_path: "policy/allow.toml".to_string(),
         candidate_count: 0,
         allow_id: None,
-        include_untracked: false,
         write_requested: true,
         dry_run: false,
         completeness: CompletenessV1::Complete,
@@ -452,9 +475,8 @@ fn core_command_summary_migrate_distinguishes_candidate_and_update() -> Result<(
     let candidate = core_command_summary_from_migrate(MigrateSummaryFactsV1 {
         repository_identity: "local-repository:test".to_string(),
         portable_identity: "worktree:migrate:policy/allow.toml".to_string(),
-        root_path: "/repo".to_string(),
+        selection: retained_policy("/repo", "policy/allow.toml"),
         output_path: "policy/allow.toml".to_string(),
-        portable_output: true,
         input_path: "legacy/allow.toml".to_string(),
         entry_count: 2,
         update: false,
@@ -474,9 +496,8 @@ fn core_command_summary_migrate_distinguishes_candidate_and_update() -> Result<(
     let update = core_command_summary_from_migrate(MigrateSummaryFactsV1 {
         repository_identity: "local-repository:test".to_string(),
         portable_identity: "worktree:migrate:policy/allow.toml".to_string(),
-        root_path: "/repo".to_string(),
+        selection: retained_policy("/repo", "policy/allow.toml"),
         output_path: "policy/allow.toml".to_string(),
-        portable_output: true,
         input_path: "legacy/allow.toml".to_string(),
         entry_count: 2,
         update: true,
@@ -508,9 +529,8 @@ fn core_command_summary_migrate_blocks_on_partial_inventory() -> Result<(), Stri
     let summary = core_command_summary_from_migrate(MigrateSummaryFactsV1 {
         repository_identity: "local-repository:test".to_string(),
         portable_identity: "worktree:migrate:policy/allow.toml".to_string(),
-        root_path: "/repo".to_string(),
+        selection: retained_policy("/repo", "policy/allow.toml"),
         output_path: "policy/allow.toml".to_string(),
-        portable_output: true,
         input_path: "legacy/allow.toml".to_string(),
         entry_count: 2,
         update: true,
@@ -531,9 +551,8 @@ fn core_command_summary_migrate_omits_external_output_from_portable_actions() ->
     let summary = core_command_summary_from_migrate(MigrateSummaryFactsV1 {
         repository_identity: "local-repository:test".to_string(),
         portable_identity: "worktree:migrate:external-output".to_string(),
-        root_path: "C:/repo".to_string(),
+        selection: CommandScope::for_test(std::path::Path::new("C:/repo")),
         output_path: "external-output".to_string(),
-        portable_output: false,
         input_path: "legacy/allow.toml".to_string(),
         entry_count: 2,
         update: true,

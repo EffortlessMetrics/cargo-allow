@@ -803,6 +803,103 @@ fn follow_ups_from_a_custom_ledger_keep_the_selected_inventory() -> Result<(), S
 }
 
 #[test]
+fn maintenance_after_bootstrap_replays_the_selected_ledger_and_entry() -> Result<(), String> {
+    let scratch = temp_root("maintenance-follow-ups")?;
+    let root = scratch.join("team project");
+    let source = "pub fn read(x: Option<u8>) -> u8 { x.unwrap() }\n";
+    write_source(&root, source)?;
+    git(&root, &["init"])?;
+    let sequence = std::cell::Cell::new(0);
+    let run = |argv: &[String]| -> Result<Value, String> {
+        sequence.set(sequence.get() + 1);
+        let sidecar = root.join(format!("target/cargo-allow/step-{}.json", sequence.get()));
+        let out = cargo_allow_command()
+            .current_dir(&scratch)
+            .arg("--command-summary-output")
+            .arg(&sidecar)
+            .args(argv)
+            .output()
+            .map_err(|e| e.to_string())?;
+        require_exit_code(
+            &out,
+            0,
+            &format!("replay {argv:?}: {}", String::from_utf8_lossy(&out.stderr)),
+        )?;
+        let bytes =
+            fs::read(&sidecar).map_err(|e| format!("{argv:?} did not save a summary: {e}"))?;
+        serde_json::from_slice(&bytes).map_err(|e| e.to_string())
+    };
+    let config = "--config=-team.toml";
+    let selected = |args: &[&str]| -> Result<Value, String> {
+        let mut argv: Vec<_> = args.iter().map(|arg| arg.to_string()).collect();
+        argv.extend([
+            config.to_string(),
+            "--root".to_string(),
+            root.to_string_lossy().into_owned(),
+        ]);
+        if args.first() != Some(&"init") {
+            argv.push("--include-untracked".to_string());
+        }
+        run(&argv)
+    };
+    // Only the ledger is tracked. Dropping the untracked inventory would
+    // hide the finding during refresh or make the new receipt appear stale.
+    selected(&["init"])?;
+    git(&root, &["add", "--", "-team.toml"])?;
+    let added = selected(&[
+        "add",
+        "--kind",
+        "panic",
+        "--path",
+        "src/lib.rs",
+        "--line",
+        "1",
+        "--id=--help",
+        "--owner",
+        "fixture",
+        "--reason",
+        "reviewed fixture",
+        "--update",
+    ])?;
+    let verify = |summary: &Value, inspect: bool| -> Result<(), String> {
+        if inspect {
+            let explain = run(&primary_args(summary)?)?;
+            require(
+                explain.get("operation").and_then(Value::as_str) == Some("explain"),
+                "inspect the selected entry instead of showing help",
+            )?;
+        }
+        let check = action_args(summary, "next_proof")?;
+        require(
+            check.iter().any(|arg| arg == config)
+                && check.iter().any(|arg| arg == "--include-untracked"),
+            &format!("wrong follow-up gate: {check:?}"),
+        )?;
+        run(&check)?;
+        Ok(())
+    };
+    verify(&added, true)?;
+    write_source(&root, &format!("{}{source}", "\n".repeat(10)))?;
+    let refresh = selected(&["refresh", "--allow-id=--help"])?;
+    let refresh_write = primary_args(&refresh)?;
+    require(
+        refresh_write.iter().any(|arg| arg == "--include-untracked"),
+        "refresh must replay the same inventory",
+    )?;
+    verify(&run(&refresh_write)?, true)?;
+    write_source(&root, "pub fn read() -> u8 { 1 }\n")?;
+    let prune = selected(&["prune", "--stale", "--allow-id=--help"])?;
+    verify(&run(&primary_args(&prune)?)?, false)?;
+    require(
+        !fs::read_to_string(root.join("-team.toml"))
+            .map_err(|e| e.to_string())?
+            .contains("--help"),
+        "prune must remove the selected stale entry",
+    )?;
+    remove_temp_root(scratch)
+}
+
+#[test]
 fn proposal_receipt_and_queues_only_target_a_saved_candidate() -> Result<(), String> {
     let scratch = temp_root("propose-queues")?;
     let root = scratch.join("selected repository");

@@ -463,7 +463,18 @@ issue-first lifecycle in [Manage an exception](how-to/manage-an-exception.md):
 | Refresh one location | `refresh --allow-id <id>` | Preview with `--dry-run`. Apply with `--write`. |
 | Refresh all drifted locations (source candidate) | `refresh --all` | Preview with `--dry-run`. Apply with `--write`. |
 | Remove stale entries | `prune --stale` | Preview with `--dry-run`. Apply with `--write`. |
-| repair the source instead of policy | edit code, then rerun `check` | no policy mutation |
+| Repair the source | Edit the code, then rerun `check` | Leaves policy unchanged. |
+
+On the **source candidate**, running `add` without `--write` or `--update`
+prints a candidate to stdout, even if you drop `--dry-run`. Choose a new
+path with `--write` to save it for review. The suggested check uses that
+file. If you included untracked files, keep `--include-untracked` when
+you follow the instructions to inspect, refresh or prune an entry.
+
+Keep the option separators in copied commands. For a policy called
+`-team.toml` and an entry called `--help`, run
+`cargo-allow explain --config=-team.toml -- --help`. The final argument
+is the entry ID.
 
 Published-channel diagnosis:
 

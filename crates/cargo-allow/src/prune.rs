@@ -155,12 +155,20 @@ pub(crate) fn cmd_prune(args: &PruneArgs) -> CargoAllowResult<()> {
                 .map(|entry| Some(allow_core::allow_entry_content_fingerprint(entry)))
         })
         .collect::<CargoAllowResult<Vec<_>>>()?;
-    let repo_root = root.display().to_string();
-    let config_source =
-        crate::policy_config::git_relative_selected_config_path(&root, &policy_path)?
-            .to_string_lossy()
-            .replace('\\', "/");
-    let recovery_command = format!("git diff -- {config_source}");
+    let repo_root = allow_report::source_tree_path_text(&root);
+    let relative = crate::policy_config::git_relative_selected_config_path(&root, &policy_path)?;
+    let config_source = relative
+        .to_string_lossy()
+        .replace(std::path::MAIN_SEPARATOR, "/");
+    let selection = crate::core_command_summary::CommandScope {
+        root: &root,
+        config: Some(&relative),
+        include_untracked: args.include_untracked,
+    };
+    let recovery = selection
+        .git_diff_args()
+        .and_then(|args| allow_report::try_render_argv_for_display("git", &args).ok());
+    let check = selection.display_command(vec!["check".into(), "--mode".into(), "no-new".into()]);
     let mutation_receipt = MutationReceipt {
         operation: "prune",
         tool_version: env!("CARGO_PKG_VERSION"),
@@ -178,10 +186,7 @@ pub(crate) fn cmd_prune(args: &PruneArgs) -> CargoAllowResult<()> {
         } else {
             "stdout"
         },
-        next_commands: vec![
-            recovery_command,
-            "cargo-allow check --mode no-new".to_string(),
-        ],
+        next_commands: recovery.into_iter().chain(check).collect(),
     };
     let rendered_policy = (!candidates.is_empty()).then(|| render_policy(&cfg));
     let removed_toml_blocks = rendered_policy
@@ -244,11 +249,10 @@ pub(crate) fn cmd_prune(args: &PruneArgs) -> CargoAllowResult<()> {
         crate::core_command_summary::PruneSummaryFactsV1 {
             repository_identity: format!("local-repository:{}", inventory_facts.source.as_str()),
             portable_identity: format!("worktree:prune:{}:{}", policy_path, candidates.len()),
-            root_path: allow_report::source_tree_path_text(&root),
+            selection,
             policy_path,
             candidate_count: candidates.len(),
             allow_id: args.allow_id.clone(),
-            include_untracked: args.include_untracked,
             write_requested: args.write,
             dry_run: args.dry_run,
             completeness: crate::core_command_router::summary_completeness(&inventory_facts),

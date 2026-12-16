@@ -247,7 +247,7 @@ fn cmd_prune_rejects_output_aliasing_selected_policy_before_read_or_write() -> R
 }
 
 #[test]
-fn cmd_prune_write_removes_only_stale_entries_from_policy_file() {
+fn cmd_prune_write_removes_only_stale_entries_from_policy_file() -> Result<(), String> {
     let root = prune_fixture_dir();
     let policy_dir = root.join("policy");
     let docs_dir = root.join("docs");
@@ -300,7 +300,7 @@ fn cmd_prune_write_removes_only_stale_entries_from_policy_file() {
         "prune write artifact must remain valid JSON"
     );
     let Some(parsed) = parsed.ok() else {
-        return;
+        return Err("missing parsed prune receipt".into());
     };
     assert_eq!(
         parsed
@@ -320,12 +320,15 @@ fn cmd_prune_write_removes_only_stale_entries_from_policy_file() {
             .and_then(serde_json::Value::as_str),
         Some("written")
     );
-    assert_eq!(
-        parsed
-            .pointer("/mutation_receipt/next_commands/0")
-            .and_then(serde_json::Value::as_str),
-        Some("git diff -- policy/allow.toml")
-    );
+    let recovery = parsed
+        .pointer("/mutation_receipt/next_commands/0")
+        .and_then(serde_json::Value::as_str)
+        .ok_or("missing recovery command")?;
+    if !recovery.starts_with("git -C ")
+        || !recovery.ends_with(" --literal-pathspecs diff -- policy/allow.toml")
+    {
+        return Err(format!("unexpected recovery command: {recovery}"));
+    }
     assert_eq!(
         parsed
             .pointer("/mutation_receipt/changed_allow_ids/0")
@@ -346,6 +349,7 @@ fn cmd_prune_write_removes_only_stale_entries_from_policy_file() {
 
     fs::remove_dir_all(&root)
         .unwrap_or_else(|err| std::panic::panic_any(format!("remove fixture dir: {err}")));
+    Ok(())
 }
 
 #[test]

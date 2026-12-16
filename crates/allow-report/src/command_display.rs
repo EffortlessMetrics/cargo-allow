@@ -1,5 +1,15 @@
 //! Command rendering shared by source-tree reports and the operator summary.
 
+/// Append one long option without letting a flag-shaped value change the
+/// command. Use the familiar separate form for ordinary values.
+pub fn push_option_value(args: &mut Vec<String>, option: &str, value: &str) {
+    if value.starts_with('-') {
+        args.push(format!("{option}={value}"));
+    } else {
+        args.extend([option.to_string(), value.to_string()]);
+    }
+}
+
 /// Format an argument vector for the current platform. When the arguments
 /// cannot be safely pasted, return a diagnostic in place of the command.
 /// Structured arguments remain authoritative for programmatic use.

@@ -183,6 +183,12 @@ pub(crate) fn cmd_refresh(args: &RefreshArgs) -> CargoAllowResult<()> {
     };
     let repo_root = allow_core::strip_win32_verbatim_prefix(&root.display().to_string());
     let config_source = allow_core::strip_win32_verbatim_prefix(&policy_path.display().to_string());
+    let relative = portable_relative_under_root(&root, &policy_path)?;
+    let command_scope = crate::core_command_summary::CommandScope {
+        root: &root,
+        config: Some(&relative),
+        include_untracked: args.include_untracked,
+    };
     let emit_inputs = selections
         .iter()
         .zip(&originals)
@@ -202,10 +208,7 @@ pub(crate) fn cmd_refresh(args: &RefreshArgs) -> CargoAllowResult<()> {
                     preview_entry,
                 ))],
                 result: if args.write { "written" } else { "stdout" },
-                next_commands: vec![
-                    format!("cargo-allow explain {}", original_entry.id),
-                    "cargo-allow check --mode no-new".to_string(),
-                ],
+                next_commands: command_scope.inspection_commands(&original_entry.id),
             };
             let entry = if args.write {
                 selected_refresh_entry(&cfg, selection.0)?
@@ -217,8 +220,8 @@ pub(crate) fn cmd_refresh(args: &RefreshArgs) -> CargoAllowResult<()> {
                 finding: selected_refresh_finding(&findings, selection.1)?,
                 previous_last_seen: original_entry.last_seen.clone(),
                 drift_message: &selection.2,
-                root: &root,
-                policy_path: &policy_path,
+                selection: command_scope,
+                policy_path: &relative,
                 inventory_facts,
                 written_path: written_path.as_deref(),
                 mutation_receipt,
@@ -271,11 +274,12 @@ fn render_and_emit(args: &RefreshArgs, inputs: &[RefreshEmitInput<'_>]) -> Cargo
             "internal error: refresh produced no selections to render",
         )
     })?;
-    let source_context = SourceTreeReportContext::new(first.root, first.inventory_facts);
+    let source_context = SourceTreeReportContext::new(first.selection.root, first.inventory_facts);
     // One routing summary per invocation (#4651): with `--all` it names the
     // first refreshed entry, and each per-entry report below carries its own
     // mutation receipt with the complete per-entry change set.
-    let policy_path = portable_relative_under_root(first.root, first.policy_path)?
+    let policy_path = first
+        .policy_path
         .to_string_lossy()
         .replace(std::path::MAIN_SEPARATOR, "/");
     let core_summary = crate::core_command_summary::core_command_summary_from_refresh(
@@ -285,7 +289,7 @@ fn render_and_emit(args: &RefreshArgs, inputs: &[RefreshEmitInput<'_>]) -> Cargo
                 first.inventory_facts.source.as_str()
             ),
             portable_identity: format!("worktree:refresh:{}:{}", policy_path, first.entry.id),
-            root_path: allow_report::source_tree_path_text(first.root),
+            selection: first.selection,
             policy_path,
             allow_id: first.entry.id.clone(),
             write_requested: args.write,
@@ -299,7 +303,7 @@ fn render_and_emit(args: &RefreshArgs, inputs: &[RefreshEmitInput<'_>]) -> Cargo
             format!("failed to build refresh command summary: {error}"),
         )
     })?;
-    crate::core_command_router::write_summary_artifact(first.root, &core_summary)?;
+    crate::core_command_router::write_summary_artifact(first.selection.root, &core_summary)?;
     if args.format == HumanJsonFormat::Human {
         crate::command_support::write_bytes_to_stream(
             &mut std::io::stderr().lock(),

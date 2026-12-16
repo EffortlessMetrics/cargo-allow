@@ -558,7 +558,9 @@ pub use artifacts::{
     ReleaseExperiencePilotResultV1, ReleaseExperiencePilotV1, ReleaseExperienceResultV1,
     evaluate_release_experience_v1, render_release_experience_v1,
 };
-pub use command_display::{render_argv_for_display, try_render_argv_for_display};
+pub use command_display::{
+    push_option_value, render_argv_for_display, try_render_argv_for_display,
+};
 pub use contracts::{
     ADD_FINDING_PLAN_CLAIM_BOUNDARY, ADD_FINDING_PLAN_SCHEMA_ID, ADD_FINDING_PLAN_SCHEMA_VERSION,
     ADD_PLAN_APPLICATION_CLAIM_BOUNDARY, ADD_PLAN_APPLICATION_SCHEMA_ID,
