@@ -15,9 +15,11 @@
 #
 # On pushes to the base branch (no pull_request event fires), the
 # adapter iterates ALL open pull requests and republishes each
-# readiness result bound to the new merge base; base changes through a
-# PR edit are recomputed through the `edited` event with the base
-# change flag. Acquisition and final readback reject observed source
+# readiness result bound to the new merge base. The worktree holds the
+# base, so read each PR's disposition data from the fetched head without
+# checking out or executing that head. Base changes through a PR edit
+# are recomputed through the `edited` event with the base change flag.
+# Acquisition and final readback reject observed source
 # movement; neither provides an atomic lock against later changes or
 # concurrent publishers. Acquisition failure does not invalidate an
 # already existing check. Aggregate ordering remains separate (#3839).
@@ -255,6 +257,50 @@ validate_projection() {
   ' "$1" >/dev/null 2>&1
 }
 
+# The push checkout can predate a perfectly current review (for example
+# when the publisher is retried). Read only direct JSON blobs. Never use
+# a path from the PR as a local filename or interpret it as a Git option.
+# Return 2 for invalid input and 1 for an acquisition failure.
+snapshot_push_ledger() {
+  local head="$1" dir="$2" row path name mode kind oid size count=0
+  if ! git ls-tree -z -l --full-tree "$head" -- "${LEDGER_DIR}/" >"$dir/tree" 2>/dev/null; then
+    return 1
+  fi
+  while IFS= read -r -d '' row; do
+    [[ "$row" = *$'\t'* ]] || return 1
+    path="${row#*$'\t'}"
+    name="${path#"$LEDGER_DIR"/}"
+    [[ "$path" != "$name" ]] || return 1
+    [[ "$name" == *.json && "$name" != .* && "$name" != */* ]] || continue
+    read -r mode kind oid size <<<"${row%%$'\t'*}" || return 1
+    valid_commit "$oid" || return 1
+    # Keep the repository's 8 MiB source read bound. A link, submodule
+    # or oversized record cannot supply review evidence.
+    if [[ "$mode" != 100644 && "$mode" != 100755 ]] || [ "$kind" != blob ] ||
+      ! [[ "$size" =~ ^[0-9]+$ ]] || [ "$size" -gt 8388608 ]; then
+      return 2
+    fi
+    # Keep duplicate files distinct, even if they carry the same blob.
+    # Include the object ID in diagnostics without echoing PR filenames.
+    count=$((count + 1))
+    if ! git cat-file blob "$oid" >"$dir/record-$count-$oid.json" 2>/dev/null; then
+      return 1
+    fi
+  done <"$dir/tree"
+}
+
+# Keep each push input private to one PR. The subshell also scopes cleanup
+# across early returns without affecting merge-group publication state.
+project_push_pr() (
+  local snapshot
+  if ! snapshot="$(mktemp -d 2>/dev/null)"; then
+    echo 'review-readiness: instrument failure: could not allocate PR review directory' >&2
+    return 1
+  fi
+  trap 'rm -f -- "$snapshot/tree" "$snapshot"/record-*.json; rmdir -- "$snapshot"' EXIT
+  project_pr "$1" base_moved "$snapshot"
+)
+
 # project <pr_number> <event> -> publishes the check run for the PR.
 # Returns 0 when a success conclusion is published, 2 when a typed
 # Failure conclusion is published (the PR's own required context now
@@ -419,29 +465,56 @@ project_pr() {
     return 1
   fi
 
+  local ledger="$LEDGER_DIR"
+  if [ "$GITHUB_EVENT_NAME" = push ]; then
+    ledger="$3"
+    if snapshot_push_ledger "$head_sha" "$ledger"; then
+      :
+    else
+      input_status=$?
+      rm -f "$live_file"
+      if [ "$input_status" -eq 2 ]; then
+        publish "$head_sha" failure \
+          "a PR review record must be a regular JSON file of at most 8 MiB. Invalid evidence fails closed" \
+          "$base_sha" "$merge_base" "$diff_digest" "$pr_number" "$pr_json" || return 1
+        return 2
+      fi
+      echo 'review-readiness: instrument failure: could not acquire PR review records' >&2
+      return 1
+    fi
+  fi
+
   # Disposition discovery: one exact-head record first; then one
   # unique ancestor-bound record (the retained-review-ledger
   # bootstrap). Ambiguity fails closed; no match is the explicit
   # missing-disposition case.
   local exact_matches=() ancestor_matches=() unreachable=() malformed=() candidate bound_head
-  if [ -d "${LEDGER_DIR}" ]; then
-    for candidate in "${LEDGER_DIR}"/*.json; do
+  if [ -d "$ledger" ]; then
+    for candidate in "$ledger"/*.json; do
       [ -f "$candidate" ] || continue
       # An unreadable or malformed retained record is review evidence
       # that fails closed; it must never degrade to a missing review.
-      if ! jq -e . "$candidate" >/dev/null 2>&1; then
+      if ! jq -es 'length == 1 and .[0]' "$candidate" >/dev/null 2>&1; then
         malformed+=("$candidate")
         continue
       fi
       if ! bound_head="$(jq -r --arg repository "${GITHUB_REPOSITORY}" \
         --argjson pr "${pr_number}" \
-        'select(.repository == $repository and .pr_number == $pr) | .head_sha // ""' \
+        'select(.repository == $repository and .pr_number == $pr)
+         | .head_sha | if type == "string" and (length == 40 or length == 64)
+           then . else "invalid" end' \
         "$candidate" 2>/dev/null)"; then
         echo "review-readiness: instrument failure: could not read candidate disposition binding" >&2
         rm -f "${live_file}"
         return 1
       fi
       [ -n "${bound_head}" ] || continue
+      # A review identifies an immutable commit. Reject symbolic names
+      # and expressions before passing any PR-provided value to Git.
+      if ! valid_commit "$bound_head"; then
+        malformed+=("$candidate")
+        continue
+      fi
       if [ "${bound_head}" = "${head_sha}" ]; then
         exact_matches+=("$candidate")
         continue
@@ -509,12 +582,13 @@ project_pr() {
   if [ -n "${selected}" ]; then
     echo "review-readiness: retained disposition ${selected}"
     disposition_args=(--disposition "${selected}")
-    if ! bound_head="$(jq -r '.head_sha // ""' "${selected}" 2>/dev/null)"; then
+    if ! bound_head="$(jq -r '.head_sha // ""' "${selected}" 2>/dev/null)" ||
+      ! valid_commit "$bound_head"; then
       echo "review-readiness: instrument failure: could not read selected disposition binding" >&2
       rm -f "${live_file}"
       return 1
     fi
-    if [ -n "${bound_head}" ] && [ "${bound_head}" != "${head_sha}" ]; then
+    if [ "${bound_head}" != "${head_sha}" ]; then
       # The retained-review-ledger bootstrap: pass the complete delta
       # so the projection can prove the head movement is disposition
       # records only and reject anything else.
@@ -712,7 +786,7 @@ if [ "${GITHUB_EVENT_NAME}" = "push" ]; then
     # instrument or publish failure (1) makes this job red. The job
     # status reports adapter health, not aggregate PR readiness.
     pr_status=0
-    project_pr "$open_pr" "base_moved" || pr_status=$?
+    project_push_pr "$open_pr" || pr_status=$?
     if [ "${pr_status}" -eq 1 ]; then
       overall=1
     fi

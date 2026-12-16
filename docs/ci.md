@@ -377,6 +377,34 @@ This is reviewer guidance for source-syntax and policy-ledger posture. It does
 not claim macro expansion, type information, build awareness, proof adequacy, or
 coverage.
 
+### Why review readiness can change after a push
+
+A push to `main` rechecks every open PR. The job can start or retry after
+you have reviewed a newer head. For each PR, the
+[review publisher](../scripts/project-review-readiness.sh) reads the live
+base and head and checks the merge base and diff digest again. It reads
+the review records from the fetched **PR head**. The push checkout supplies
+the publisher and projector. The job never checks out the PR to read its
+records.
+
+Keep the disposition in a regular JSON file directly under
+`.allow/review-dispositions/`. Use one JSON document per file and a full
+commit ID in `head_sha`. A branch name such as `main` can move and cannot
+identify the reviewed source. The push reader rejects links and records
+larger than 8 MiB. A missing, stale, malformed or ambiguous review fails
+the PR check. A temporary name like `record-2-<object-id>.json` identifies
+a blob. Run `git ls-tree <head-sha> -- .allow/review-dispositions/` to find
+its path. Compare the base, merge base and digest in the check summary
+with the reviewed pair. If the source or base moved, review the new pair
+and retain the updated decision. A fresh record alone cannot make a stale
+review current.
+
+A green push job means the publisher completed its work. Check the
+`review-readiness` result on the exact PR head before enqueue. If the
+publisher could not read the inputs or observed the PR changing, it can
+leave an older check in place. Verify the current head and the most recent
+publisher run before relying on that result.
+
 ## Mainline
 
 Use the check workflow on `main`:

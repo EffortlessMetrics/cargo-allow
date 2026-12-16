@@ -100,6 +100,31 @@ case "${rest[0]}" in
     else printf '%s\n' "${3%\^\{commit\}}"; fi
     exit "${FIXTURE_OBJECT_STATUS}"
     ;;
+  ls-tree)
+    # The push checkout is the base, not the source of a PR's review.
+    [ "$*" = "ls-tree -z -l --full-tree $(printf '%040d' "$head") -- .allow/review-dispositions/" ] || exit 95
+    printf 'private-tree-canary\n' >&2
+    file="${FIXTURE_STATE}/head-${pr}.json"
+    if [ -f "$file" ]; then
+      mode=100644
+      size="$(wc -c <"$file")"
+      case "${FIXTURE_PUSH_INPUT:-}" in
+        link) mode=120000 ;;
+        oversized) size=8388609 ;;
+      esac
+      printf '%s blob %040d %s\t.allow/review-dispositions/pr %s.json\0' "$mode" "$head" "$size" "$pr"
+      if [ "${FIXTURE_PUSH_INPUT:-}" = duplicate ]; then
+        printf '%s blob %040d %s\t.allow/review-dispositions/duplicate.json\0' "$mode" "$head" "$size"
+      fi
+    fi
+    if [ "${FIXTURE_PUSH_INPUT:-}" = partial_tree ]; then exit 29; fi
+    ;;
+  cat-file)
+    [ "$*" = "cat-file blob $(printf '%040d' "$head")" ] || exit 96
+    printf 'private-blob-canary\n' >&2
+    cat "${FIXTURE_STATE}/head-${pr}.json"
+    if [ "${FIXTURE_PUSH_INPUT:-}" = partial_blob ]; then exit 27; fi
+    ;;
   merge-tree)
     printf '%s\n' "$*" >"${FIXTURE_STATE}/merge-tree-args"
     printf '%040d\n' "${FIXTURE_MERGE_TREE}"
@@ -305,6 +330,12 @@ run_case() {
   elif [ "${FIXTURE_LEDGER}" = wrong_subject ]; then
     printf '{"repository":"EffortlessMetrics/other","pr_number":4165,"head_sha":"%040d"}\n' 2 \
       >"${work}/repo/.allow/review-dispositions/fixture.json"
+  elif [ "${FIXTURE_LEDGER}" = symbolic ]; then
+    printf '{"repository":"EffortlessMetrics/cargo-allow","pr_number":4165,"head_sha":"HEAD"}\n' \
+      >"${work}/repo/.allow/review-dispositions/fixture.json"
+  elif [ "${FIXTURE_LEDGER}" = multi_document ]; then
+    printf '{"repository":"EffortlessMetrics/cargo-allow","pr_number":4165,"head_sha":"%040d"}\n{}\n' 2 \
+      >"${work}/repo/.allow/review-dispositions/fixture.json"
   elif [ "${FIXTURE_LEDGER}" = malformed ]; then
     printf '{' >"${work}/repo/.allow/review-dispositions/fixture.json"
   elif [ "${FIXTURE_LEDGER}" = ambiguous ]; then
@@ -321,6 +352,20 @@ run_case() {
       >"${work}/repo/.allow/review-dispositions/second.json"
   else
     rm -f "${work}/repo/.allow/review-dispositions/fixture.json"
+  fi
+  if [ "$GITHUB_EVENT_NAME" = push ]; then
+    local ledger="${work}/repo/.allow/review-dispositions"
+    if [ -f "$ledger/fixture.json" ]; then
+      cp "$ledger/fixture.json" "${FIXTURE_STATE}/head-4165.json"
+    fi
+    if [ -f "$ledger/second.json" ]; then
+      cp "$ledger/second.json" "${FIXTURE_STATE}/head-4166.json"
+    fi
+    case "${FIXTURE_PUSH_INPUT:-}" in
+      base_only) rm -f "${FIXTURE_STATE}/head-4165.json" ;;
+      head_only) rm -f "$ledger/fixture.json" ;;
+      conflicting_base) printf '{' >"$ledger/fixture.json" ;;
+    esac
   fi
   (
     cd "${work}/repo"
@@ -392,7 +437,7 @@ run_case() {
     grep -Fxq '.allow/review-dispositions/fixture.json' "${FIXTURE_STATE}/projector-args" || fail "missing renamed record path"
     grep -Fxq 'src.rs' "${FIXTURE_STATE}/projector-args" || fail "decomposed rename source path was dropped"
   fi
-  [ -z "$(find "${work}/tmp" -type f -print -quit)" ] || fail "temporary projection leaked"
+  [ -z "$(find "${work}/tmp" -mindepth 1 -print -quit)" ] || fail "temporary projection leaked"
   printf 'ok %s\n' "${case_name}"
 }
 
@@ -423,6 +468,15 @@ for event in pull_request push; do
     check_runs='{"check_runs":[{"name":"review-readiness","id":42,"conclusion":"failure"}]}'
     EXPECTED_CONCLUSION=failure run_case "${event}_${ledger}_preserves_failure" "$expected" PATCH 'updated run 42 -> failure'
     check_runs='{"check_runs":[]}'
+  done
+  # Treat the PR ledger as data. Git must never interpret a record's
+  # revision expression or a second JSON document as a reviewed commit.
+  for ledger in symbolic multi_document; do
+    FIXTURE_LEDGER="$ledger"
+    EXPECTED_CONCLUSION=failure run_case "${event}_${ledger}_binding" "$expected" POST 'published failure'
+    grep -Fq 'malformed review evidence' "${FIXTURE_STATE}/mutation-args" || fail "missing invalid binding diagnosis"
+    [ ! -e "${FIXTURE_STATE}/probe-count" ] || fail "Git probed a non-commit binding"
+    [ ! -e "${FIXTURE_STATE}/projector-called" ] || fail "invalid binding reached projector"
   done
 done
 GITHUB_EVENT_NAME=pull_request FIXTURE_LEDGER=exact
@@ -549,6 +603,29 @@ GITHUB_EVENT_NAME=push FIXTURE_WRITE_STATUS=22
 run_case push_publication_failure 1 POST 'POST failed (exit 22)'
 FIXTURE_WRITE_STATUS=0
 run_case push_success 0 POST 'published success'
+# A delayed or retried push can observe a newly reviewed head. The record
+# must come from that head, even if the checkout is missing it or disagrees.
+export FIXTURE_PUSH_INPUT=head_only
+run_case push_head_record 0 POST 'published success'
+FIXTURE_PUSH_INPUT=conflicting_base
+run_case push_ignores_checkout 0 POST 'published success'
+FIXTURE_PUSH_INPUT=duplicate
+EXPECTED_CONCLUSION=failure run_case push_duplicate_blobs 0 POST 'published failure'
+grep -Fq 'ambiguous retained dispositions' "${FIXTURE_STATE}/mutation-args" || fail "identical blobs collapsed"
+grep -Fq "record-2-$(printf '%040d' 2).json" "${FIXTURE_STATE}/mutation-args" || fail "missing blob identity"
+FIXTURE_PUSH_INPUT=base_only
+EXPECTED_CONCLUSION=failure run_case push_rejects_base_record 0 POST 'published failure'
+for input in link oversized; do
+  FIXTURE_PUSH_INPUT="$input"
+  EXPECTED_CONCLUSION=failure run_case "push_invalid_$input" 0 POST 'published failure'
+  grep -Fq 'regular JSON file of at most 8 MiB' "${FIXTURE_STATE}/mutation-args" || fail "missing size and type diagnostic"
+  if grep -Fxq cat-file "${FIXTURE_STATE}/git-args-4165"; then fail "read invalid blob"; fi
+done
+for input in partial_tree partial_blob; do
+  FIXTURE_PUSH_INPUT="$input"
+  run_case "input_push_$input" 1 none 'could not acquire PR review records'
+done
+unset FIXTURE_PUSH_INPUT
 # #4837: a push to main must not fail the job for a per-PR typed
 # failure. The PR's own published context still carries failure.
 GITHUB_EVENT_NAME=push FIXTURE_CONCLUSION=failure FIXTURE_CARGO_STATUS=1
