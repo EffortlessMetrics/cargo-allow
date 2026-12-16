@@ -201,6 +201,13 @@ pub fn analyze_source_view(
     let view_kind = view_kind_of(view);
     let view_identity = view.source_identity().map(str::to_string);
     let mut limitations: Vec<String> = view.limitations().to_vec();
+    if view_kind == ChangieSourceViewKind::SavedWorktree
+        && view.inventory().source == effortless_repo_snapshot::SourceInventorySource::GitTracked
+    {
+        limitations.push(
+            "Saved worktree scans Git-tracked fragments only. To check an untracked note, stage it and rerun with --staged.".into(),
+        );
+    }
     let mut completeness = ChangieAcquisitionCompleteness::Complete;
 
     // --- config selection ---------------------------------------------------
