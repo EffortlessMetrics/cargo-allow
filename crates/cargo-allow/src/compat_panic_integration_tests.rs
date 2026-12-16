@@ -40,10 +40,13 @@ count = 1
     )
     .unwrap_or_else(|err| std::panic::panic_any(format!("rust fixture write: {err}")));
 
-    let (_root, cfg, findings, inventory_facts) =
-        load_compat_world(Some(&dir), None, Some("panic"), false).unwrap_or_else(|err| {
-            std::panic::panic_any(format!("panic compat world loads: {err}"))
-        });
+    let crate::compat::CompatWorld {
+        cfg,
+        findings,
+        inventory_facts,
+        ..
+    } = load_compat_world(Some(&dir), None, Some("panic"), false)
+        .unwrap_or_else(|err| std::panic::panic_any(format!("panic compat world loads: {err}")));
     let outcomes = evaluate(
         &cfg,
         &findings,
@@ -107,10 +110,14 @@ callee = "Option/Result::unwrap"
     )
     .unwrap_or_else(|err| std::panic::panic_any(format!("rust fixture write: {err}")));
 
-    let (_root, cfg, findings, inventory_facts) =
-        load_compat_world(Some(&dir), None, Some("no-panic-allowlist"), false).unwrap_or_else(
-            |err| std::panic::panic_any(format!("no-panic allowlist world loads: {err}")),
-        );
+    let crate::compat::CompatWorld {
+        cfg,
+        findings,
+        inventory_facts,
+        ..
+    } = load_compat_world(Some(&dir), None, Some("no-panic-allowlist"), false).unwrap_or_else(
+        |err| std::panic::panic_any(format!("no-panic allowlist world loads: {err}")),
+    );
     let outcomes = evaluate(
         &cfg,
         &findings,

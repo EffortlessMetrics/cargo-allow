@@ -15,5 +15,9 @@ publish = true
 [dependencies]
 sha2.workspace = true
 
+[target.'cfg(windows)'.dependencies]
+# Read the volume and file index from an open handle on stable Rust.
+winapi-util = "0.1.11"
+
 [lints]
 workspace = true

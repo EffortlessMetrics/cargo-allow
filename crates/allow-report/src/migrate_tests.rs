@@ -59,7 +59,7 @@ fn migrate_json_renderer_records_io_summary_and_notes() {
     assert!(json.contains("\"item_kind\": \"baseline_debt\""));
     assert!(
         json.contains(
-            "\"command\": \"cargo-allow worklist --item-kind baseline_debt --format json\""
+            "\"command\": \"cargo-allow worklist --item-kind baseline_debt --format json --config policy/allow.toml --root H:/Code/Rust/cargo-allow\""
         )
     );
     assert!(json.contains("\"evidence_repair_queues\""));
@@ -71,16 +71,16 @@ fn migrate_json_renderer_records_io_summary_and_notes() {
     assert!(json.contains("\"label\": \"weak evidence references\""));
     assert!(json.contains("\"item_kind\": \"weak_evidence_reference\""));
     assert!(json.contains(
-        "\"command\": \"cargo-allow worklist --item-kind broken_evidence_link --format json\""
+        "\"command\": \"cargo-allow worklist --item-kind broken_evidence_link --format json --config policy/allow.toml --root H:/Code/Rust/cargo-allow\""
     ));
     assert!(json.contains(
-        "\"command\": \"cargo-allow worklist --item-kind weak_evidence_reference --format json\""
+        "\"command\": \"cargo-allow worklist --item-kind weak_evidence_reference --format json --config policy/allow.toml --root H:/Code/Rust/cargo-allow\""
     ));
     assert!(json.contains(
-        "\"unsafe_command\": \"cargo-allow worklist --item-kind broken_evidence_link --kind unsafe --format json\""
+        "\"unsafe_command\": \"cargo-allow worklist --item-kind broken_evidence_link --kind unsafe --format json --config policy/allow.toml --root H:/Code/Rust/cargo-allow\""
     ));
     assert!(json.contains(
-        "\"unsafe_command\": \"cargo-allow worklist --item-kind weak_evidence_reference --kind unsafe --format json\""
+        "\"unsafe_command\": \"cargo-allow worklist --item-kind weak_evidence_reference --kind unsafe --format json --config policy/allow.toml --root H:/Code/Rust/cargo-allow\""
     ));
     assert!(json.contains("\"closeout\""));
     assert!(json.contains("\"legacy_retirement\""));
@@ -294,7 +294,7 @@ fn migrate_repair_queues_omit_unsafe_command_without_unsafe_count() {
         "migration JSON without baseline debt should not emit follow-up queues"
     );
     assert!(json.contains(
-        "\"command\": \"cargo-allow worklist --item-kind broken_evidence_link --format json\""
+        "\"command\": \"cargo-allow worklist --item-kind broken_evidence_link --format json --config policy/allow.toml --root H:/Code/Rust/cargo-allow\""
     ));
     assert!(
         !json.contains("\"unsafe_command\""),
@@ -345,7 +345,7 @@ fn migrate_repair_queues_normalize_unsafe_subset_counts() {
     assert!(json.contains("\"count\": 1"));
     assert!(json.contains("\"unsafe_count\": 1"));
     assert!(json.contains(
-        "\"unsafe_command\": \"cargo-allow worklist --item-kind broken_evidence_link --kind unsafe --format json\""
+        "\"unsafe_command\": \"cargo-allow worklist --item-kind broken_evidence_link --kind unsafe --format json --config policy/allow.toml --root H:/Code/Rust/cargo-allow\""
     ));
 }
 
