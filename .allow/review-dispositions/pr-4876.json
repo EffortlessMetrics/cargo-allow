@@ -4,31 +4,31 @@
   "repository": "EffortlessMetrics/cargo-allow",
   "pr_number": 4876,
   "base_ref": "main",
-  "base_sha": "a5bf8e08f23ceefdd264684ff9e1a3c9f13cf517",
+  "base_sha": "8ca7de8cb7c35c27ac57d6165ea54a98100d58c9",
   "head_ref": "codex/revision-note-feedback",
-  "head_sha": "5c7aacfba30a55ef738cd8ee2fa541054cec3c7e",
-  "merge_base": "a5bf8e08f23ceefdd264684ff9e1a3c9f13cf517",
+  "head_sha": "3e05a13bebd931a3280058be31402dc651576fa1",
+  "merge_base": "8ca7de8cb7c35c27ac57d6165ea54a98100d58c9",
   "review_protocol": "review-current-head-gen1",
   "scope_claim_boundary": "pull-request:4876",
-  "reviewed_diff_digest": "sha256:v2:fe8c1e9e0f9cac23e70ba9f3fd298cd370328bb5dd6dd94d0947dd5481ec3f0b",
+  "reviewed_diff_digest": "sha256:v2:a1638c1813efb34f05fe8446d5dc7767f21b04e4eeda71a5505ff325477aea7e",
   "actor_class": "same_maintainer",
   "reviewer_identity": "Codex, directed author review in the same thread. I wrote this change and paused editing to review the live diff, consumers and negative controls. No separate independent review was sought or claimed.",
   "independent_review": "not_retained",
   "claimed_verdict": "review_clean",
   "findings": [],
   "threads_inspected": [
-    "Intent. For #4220 and #4221 the same explicit pair must check the same notes and name every outstanding transition. I ran both documented workflows. The Bash pipe to jq retained exit 1 before the note and returned 0 after it was committed. Drafts still count in working-tree comparisons.",
-    "Counterexample. I replayed 1e5023ad..407a659d from both checkouts. The old binary returned 1 and 0. The candidate returned 0 from both, with identical detailed diffs. Selecting an empty directory returned 1 with exactly the two historical fingerprints. The lifecycle regression failed on the old reader and on the old projection. The 13-addition control identified exactly the five stale notes in reverse file order.",
-    "Consumers. Traced cmd_diff through revision Git reads, matching, report, core summary, receipt, artifact set and the three schema copies. With the gate disabled, 11,469 bytes of JSON matched main exactly. With it enabled, a covered comparison reports an empty list. Human and Markdown retain the exact diagnostic. Receipts and artifact summaries remain distinct. Strict v1 readers should update their schemas.",
-    "Risk. The explicit reader selects direct regular Git blobs at the scan commit. Trace2 counted one extra batch for 13 notes. Missing, stale, malformed, symlink, wrong kind, bad bytes and oversized inputs do not grant coverage. A malformed input interrupts evaluation. A suggested comparison preserves the note requirement and excludes writes. I replayed the independent no-new check under a conflicting environment and both diff routes still blocked the new finding.",
-    "Scope. Reused the capped revision reader, existing transition authority and public report adapter. Three added inventory rows are two Changie files and a test assertion, with three earlier test assertions removed. No ledger edit. Enforcing check and required notes passed. Verified eight original receipt files from run 49678664291 and all 35 rows. All 1,917 CLI binary tests passed. The floor harness skips a Windows junction control on this Linux host.",
-    "Feedback. Reviewed all 30 files and checked submitted reviews, inline threads and Conversation. There were no reviews or threads. Gemini and CodeRabbit reported limits. Neither is independent review. Run 49682355386 explicitly reported no retained disposition for this source and digest.",
-    "Decision. No blocking finding on this pair. A changed base, new material feedback or a different selection on replay reopens review. The separate audit follow-up still needs its own fix. Source CI is in progress. Recheck the record-only delta, external feedback and all required jobs on the final head and actual group. No release verdict."
+    "Intent. #4220 and #4221 call for the same committed notes and actionable JSON from either checkout. I ran the guide against this source with the default 1.95 profile. The Bash and jq example kept exit 1 for a local-only draft and reached 0 once committed. Local comparisons still accept drafts.",
+    "Counterexample. For 1e5023ad..407a659d, the old command exited 1 and 0 in different checkouts. The new command exited 0 in both with the same detailed diff. An empty directory produced both exact obligations. The real Git controls still rejected a stale transition, wrong kind, link, bad bytes and oversize content. Reversing 13 additions identified the five stale notes. A syntax error stopped the comparison and named the first three requirements.",
+    "Consumers. I traced the CLI, revision reader, matcher, core summary, receipt, JSON renderer and all three schema copies. Disabled output matched all 11,469 bytes of the #4874 control. A covered gate emits an empty list. The missing-note reason survives alongside current failures. A suggested rerun preserves the gate and inputs without repeating a write. Strict v1 validators need the updated schema. Receipts and artifact summaries keep their separate shapes.",
+    "Risk. The selected commit supplies regular blobs through one extra Git batch for 13 notes. Local checks refused a FIFO and protected untracked drafts and their targets. All five nested output destinations failed before creating even a directory. I repeated all 20 lifecycle tests with seven external Git settings. The disposable checkout kept its HEAD, index, config, objects and all other files byte-for-byte. This does not cover arbitrary environment overrides or concurrent replacement.",
+    "Scope. I reviewed all 33 paths. The existing revision reader, transition authority and public report adapter own the work. No exception or policy edits. The four inventory additions are two Changie fragments, this disposition and a test assertion. Three older assertions leave the inventory. Both enforcing comparisons passed. I matched eight files from run 49716271397 to the retained ZIP and checked all 35 rows. The 1,926 binary tests and 12 local pre-push checks passed.",
+    "Feedback. I checked both controlling issues and the combined scope allowed in #4221. There were no submitted reviews or inline conversations. Gemini and CodeRabbit reported limits and the Devin trial had expired. Code coverage is an external signal. None supplies independent source review. The prior disposition names 5c7aacf, a different head. Run 49722583400 rejected that stale record. Local projection confirmed all four moved dimensions including the merge base and diff digest.",
+    "Decision. No blocking source issue on this pair. A different base, input-selection mismatch, failed qualification or new material feedback reopens the decision. Hosted source CI is running. Verify the review-record-only delta and all required checks for the final head and the actual native group. Separate audit and proof work remains outside this verdict. No release approval."
   ],
   "evidence_class": "current_observation",
   "required_ci": {
     "owner": "Delivery lead verifies the review-only delta and all four required checks on the final PR head and the actual native merge group. Source review alone cannot qualify a merge or release.",
-    "observation_ref": "https://github.com/EffortlessMetrics/cargo-allow/actions/runs/49682355857"
+    "observation_ref": "https://github.com/EffortlessMetrics/cargo-allow/actions/runs/49722583476"
   },
-  "reviewed_at_utc": "2026-12-16T00:22:15Z"
+  "reviewed_at_utc": "2026-12-16T05:02:55Z"
 }
