@@ -7,17 +7,17 @@ they are local activation witnesses, not a complete cross-crate feature graph.
 - Product: cargo-intent
 - Package roots: cargo-intent
 - Selected closure: cargo-intent, effortless-repo-protocol, effortless-repo-snapshot, effortless-rust-source-index, intent-compiler, intent-model, intent-protocol
-- Starting source commit: c8bc931bfcde8fe486194d59356adcd67e28d87d
+- Starting source commit: 59349a3f0a8becd07939ea3b63499c2a6affb060
 - Workspace projection: cargo-allow.direct-floor-product-workspace.v1
 - Projected manifest digest: sha256:v1:a49e484f401abb31a0fb66c602225c488a5969cfd5e7d16df5eb37329aa6e6db
 - Certified member paths: crates/effortless-repo-protocol, crates/effortless-repo-snapshot, crates/effortless-rust-source-index, crates/intent-model, crates/intent-protocol, crates/intent-engine, crates/cargo-intent
 - Execution member paths: crates/effortless-repo-protocol, crates/effortless-repo-snapshot, crates/effortless-rust-source-index, crates/intent-model, crates/intent-protocol, crates/intent-engine, crates/cargo-intent
-- Executed floor commit: 08d1c2ba6cf3d01ce848f1fa241257f5e292d7c0
-- Executed floor tree: fb4326981e99cbcca03ac2c2499e9c1d95a9fb93
+- Executed floor commit: c8bdd9b3a9bb21a788623ff479b066e6c7b5d98f
+- Executed floor tree: 0e201f6737a649e07c067420213c80bb9b4f3853
 - Receipt: direct-floor-proof-cargo-intent-v1.json
-- Receipt SHA-256: sha256:v1:01503cf4e7d855f5d4bbeead4c37f41527f6d49fdaba62cea4d58ffee47a958c
-- Manifest-set digest: 18db841f212518f4d9575251c764300c2962c7bbba0d96f72a68745a0698f8db
-- Starting lock digest: dc3ac229ab8277b7328ed82d72a67cebb926e3f07781cab1e799b11e15b3896a
+- Receipt SHA-256: sha256:v1:8ff66698530079716400aa19bbbb6df09f27857b596a43f22a625070e60f242a
+- Manifest-set digest: 7dbc9ea9374b5d1087412478eb99c63da483c4665c8269e6e85f5135be8688ed
+- Starting lock digest: 5091ef4390c42021dd6ed5133d5da6fb9094d7d563b765f9ca86101983632023
 - Executed floor-lock digest: sha256:v1:86e69daf51a62d7e016be5174596deca1a76ff6c245c73b6d69e8ed407c3cfff
 
 | Owner | Table | Optional dependency | Disposition | Reason | Activation witnesses |
