@@ -193,10 +193,9 @@ fn doctor_json_renderer_records_config_provenance_without_claiming_validation() 
     assert!(!json.contains("\"valid\": true"));
 }
 
-#[test]
-fn doctor_human_renderer_records_root_config_and_inventory() {
-    let text = render_doctor_human(DoctorReport {
-        source_tree_root: "H:/Code/Rust/cargo-allow",
+fn missing_policy_report(source_tree_root: &str) -> DoctorReport<'_> {
+    DoctorReport {
+        source_tree_root,
         root_discovery: "nearest_git_root",
         config_path: None,
         config_schema_version: None,
@@ -231,7 +230,12 @@ fn doctor_human_renderer_records_root_config_and_inventory() {
         federation_divergences: None,
         file_family_rules: &[],
         file_family_conflicts: &[],
-    });
+    }
+}
+
+#[test]
+fn doctor_human_renderer_records_root_config_and_inventory() {
+    let text = render_doctor_human(missing_policy_report("H:/Code/Rust/cargo-allow"));
 
     assert!(text.contains("source tree root: H:/Code/Rust/cargo-allow"));
     assert!(text.contains("root discovery: nearest_git_root"));
@@ -248,44 +252,25 @@ fn doctor_human_renderer_records_root_config_and_inventory() {
 }
 
 #[test]
+fn doctor_omits_commands_for_a_lossy_root() -> Result<(), Box<dyn std::error::Error>> {
+    let report = missing_policy_report("repo/team-\u{fffd}");
+    let value: serde_json::Value = serde_json::from_str(&render_doctor_json(report))?;
+    if value.pointer("/config/suggested_init_command").is_some() {
+        return Err("a lossy root must not produce an executable setup hint".into());
+    }
+    let human = render_doctor_human(report);
+    if human.contains("cargo-allow init")
+        || human.contains("cargo-allow audit")
+        || !human.contains("Verify the selected root and policy path")
+    {
+        return Err(format!("expected manual root verification, got {human}").into());
+    }
+    Ok(())
+}
+
+#[test]
 fn doctor_json_renderer_suggests_init_when_config_is_missing() {
-    let json = render_doctor_json(DoctorReport {
-        source_tree_root: "H:/Code/Rust/cargo-allow",
-        root_discovery: "nearest_git_root",
-        config_path: None,
-        config_schema_version: None,
-        config_policy: None,
-        config_owner: None,
-        config_status: None,
-        config_provenance: None,
-        config_valid: None,
-        config_diagnostic: None,
-        broken_evidence_links: None,
-        weak_evidence_references: None,
-        inventory_source: "filesystem_fallback",
-        inventory_completeness: "fallback",
-        files_scanned: 7,
-        empty_git_tracked: false,
-        deleted_tracked_files: 0,
-        git_inventory_error: None,
-        skipped_paths: 0,
-        submodule_paths: 0,
-        reparse_skipped_paths: 0,
-        rust_scanner_completeness: "unknown",
-        rust_files_considered: 0,
-        rust_files_scanned: 0,
-        rust_files_skipped: 0,
-        rust_files_with_parse_errors: 0,
-        rust_files_skipped_by_read_or_unsupported: 0,
-        federation_config_path: None,
-        federation_config_found: false,
-        federation_config_valid: None,
-        configured_ledgers: None,
-        federation_diagnostics: None,
-        federation_divergences: None,
-        file_family_rules: &[],
-        file_family_conflicts: &[],
-    });
+    let json = render_doctor_json(missing_policy_report("H:/Code/Rust/cargo-allow"));
 
     assert!(json.contains("\"found\": false"));
     let value = serde_json::from_str::<serde_json::Value>(&json)

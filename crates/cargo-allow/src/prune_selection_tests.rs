@@ -52,21 +52,21 @@ impl Fixture {
 
     fn apply_action(&self, args: &[String]) -> TestResult {
         use clap::Parser;
-        let mut argv = vec!["cargo-allow".to_owned()];
-        argv.extend_from_slice(args);
-        // The projected argv already carries the root its summary suggested
-        // (#4393), and these fixtures build that root from this fixture, so a
-        // second `--root` would be a duplicate argument, not an override.
-        if !args.iter().any(|arg| arg == "--root") {
-            argv.extend([
-                "--root".to_owned(),
-                self.root.to_string_lossy().into_owned(),
-            ]);
-        }
+        let argv = std::iter::once("cargo-allow").chain(args.iter().map(String::as_str));
         let parsed = crate::CargoAllowCli::try_parse_from(argv)?;
         let Some(crate::CargoAllowCommand::Prune(args)) = parsed.command else {
             return Err("summary action did not parse as prune".into());
         };
+        // Replay only the suggested argv. Check the checkout before any write.
+        let root = args
+            .root
+            .root
+            .as_deref()
+            .ok_or("prune action lost --root")?;
+        require(
+            root.is_absolute() && root.canonicalize()? == self.root.canonicalize()?,
+            "prune action must select the fixture checkout from any working directory",
+        )?;
         cmd_prune(&args)?;
         Ok(())
     }
@@ -266,7 +266,6 @@ fn prune_selection_preview_limits_json_human_and_receipt() -> TestResult {
 fn prune_selection_summary_apply_command_retains_selected_id() -> TestResult {
     use crate::core_command_summary::{PruneSummaryFactsV1, core_command_summary_from_prune};
     with_fixture(|fixture| {
-        let root_path = fixture.root.to_string_lossy().into_owned();
         let summary = core_command_summary_from_prune(PruneSummaryFactsV1 {
             repository_identity: "local-repository:test".to_owned(),
             portable_identity: "worktree:prune:policy/allow.toml:1".to_owned(),
@@ -288,11 +287,14 @@ fn prune_selection_summary_apply_command_retains_selected_id() -> TestResult {
             "policy/allow.toml".to_owned(),
             // The suggested command names its root so it runs from any cwd (#4393).
             "--root".to_owned(),
-            root_path,
+            allow_report::source_tree_path_text(&fixture.root),
         ];
         require(
             action.args == expected,
-            "summary apply command widened selected preview to bulk removal",
+            &format!(
+                "expected selected prune action {expected:?}, got {:?}",
+                action.args
+            ),
         )?;
         let mut unselected = load_policy(&fixture.policy)?;
         unselected.allow.retain(|entry| entry.id != "allow-stale-a");

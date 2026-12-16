@@ -1525,12 +1525,17 @@ fn cargo_allow_command() -> Command {
 #[cfg(unix)]
 #[test]
 fn setup_hints_preserve_the_checkout_and_cannot_forge_a_prompt() -> Result<(), String> {
-    use std::os::unix::ffi::OsStrExt;
     let caller = temp_root("setup-hints")?;
     for component in [
         std::ffi::OsStr::new("team's $HOME"),
         std::ffi::OsStr::new("team\nRun: WRONG"),
-        std::ffi::OsStr::from_bytes(b"team-\xff"),
+        // APFS rejects malformed UTF-8 at mkdir. The report tests also
+        // exercise the lossy display path without creating a directory.
+        #[cfg(not(target_vendor = "apple"))]
+        {
+            use std::os::unix::ffi::OsStrExt;
+            std::ffi::OsStr::from_bytes(b"team-\xff")
+        },
     ] {
         let root = caller.join(component);
         write_source(&root, "pub fn value() -> u8 { 1 }\n")?;
