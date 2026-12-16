@@ -6,9 +6,9 @@
   "base_ref": "main",
   "base_sha": "a5bf8e08f23ceefdd264684ff9e1a3c9f13cf517",
   "head_ref": "fix/protect-report-destinations",
-  "head_sha": "ba1f1cfda2dbe9d196ae73dc410f7e1d756e2e3e",
+  "head_sha": "b80ceb1da6456ad706fdadb96d54dcaa3d40b3fa",
   "merge_base": "a5bf8e08f23ceefdd264684ff9e1a3c9f13cf517",
-  "reviewed_diff_digest": "sha256:v2:eda6178f62347b6594f728193d2e64f4e685320f5c73b5412b79e798461dc2ac",
+  "reviewed_diff_digest": "sha256:v2:a95885ff1c59d1e931c23b5828f568680fe66ea636c9a611d26b6fda4d21e92f",
   "review_protocol": "review-current-head-gen1",
   "actor_class": "same_maintainer",
   "reviewer_identity": "Codex, author-side directed review in the same active thread. Paused writing to inspect the current diff, consumers and counterexamples.",
@@ -24,7 +24,9 @@
     "Reused the shared editor for conditional writes and backup reservation, and the same destination guard before dispatch and at emission. No exception ledger adjustment. Current main already requires an API missing in effortless-repo-edit 0.1.0. Registry consumption is still a release blocker and outside this repair.",
     "Verified run 49680348720 from 270534a7, its SHA-256, eight retained files and 35 dependency selections. All four live drift checks passed. Package baseline, formatting and workspace Clippy passed. No-new reported 17,722 findings, zero new, stale or expired, 1,207 reviews due and 12 location changes. Required change note passed.",
     "The first workspace run caught a transient change in the first read-only check fixture. Reproduced a disappearing .git/objects/maintenance.lock by delaying Git cleanup. The old commit spawned detached maintenance. The new regression failed before the fix and passed afterward. Replayed the same delay without the mismatch and ran 83 collector tests (81 passed, two platform skips). Only Git inside fixture setup gets process-local options. Both native routes still compare the complete before and after snapshots.",
-    "Inspected all four conversation posts, 30 submitted reviews including replies and 20 inline threads. Read back zero open threads and checked the three provider-closed items against the adjacent provider export, alternate index protection and real report cleanup cases. Provider quota skips add no assurance. Neither the existing results nor this author review stand in for the remaining workspace run, admission checks, native merge group or release proof. No blocking review issue remains."
+    "Compared b80ceb1d against ba1f1cfd. The only delta was the review record for this PR. The exact head passed 6,087 workspace tests with seven ignored and run 49684284184 completed 32 jobs successfully. Only the queue-specific job was skipped. This preserves the consumer and failure-path results for the reviewed source.",
+    "Checked all five conversation posts, 30 submitted reviews including replies and all 20 threads. The three provider-closed findings were checked against provider export, alternate index protection and report cleanup. No open thread. Quota skips provide no independent review. The updated Codecov report measured 92.99 percent of patch lines. Checked the platform-specific command renderer and the late backup, conditional write and destination refusal paths. A Windows cross-check only proves compilation.",
+    "The cancelled Review contracts suite and raced publisher each passed on attempt 2. The latest check and required contexts showed success, yet GitHub declined queue admission for b80ceb1d. Recheck admission on the new head. No code finding remains. Require fresh queue proof before landing. No release authorization."
   ],
   "required_ci": {
     "owner": "Delivery lead checks required GitHub results on the exact admission head and the native merge group separately.",
@@ -32,5 +34,5 @@
   },
   "evidence_class": "current_observation",
   "scope_claim_boundary": "pull-request:4874",
-  "reviewed_at_utc": "2026-12-16T00:31:42Z"
+  "reviewed_at_utc": "2026-12-16T01:16:22Z"
 }
