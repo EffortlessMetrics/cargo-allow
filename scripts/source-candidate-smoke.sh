@@ -559,21 +559,34 @@ if status != "passed":
 step_final_check_exit=0
 
 log "step policy rollback after prune (git restore from baseline)"
-python3 - "${prune_write}" <<'PY'
-import json, sys
+policy_rel="${policy_path#"${consumer_dir}/"}"
+python3 - "${prune_write}" "${consumer_dir}" "${policy_rel}" <<'PY'
+import json, os, shlex, sys
 from pathlib import Path
+
+# Compare arguments without executing receipt text. A bare git diff can
+# inspect the invoking repository instead of the consumer that was pruned.
+def arguments(command):
+    lexer = shlex.shlex(command, posix=True)
+    lexer.whitespace_split = True
+    lexer.commenters = ""
+    if os.name == "nt":
+        # The Windows renderer uses double quotes and native separators.
+        lexer.quotes = '"'
+        lexer.escape = ""
+    return list(lexer)
+
 report = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
 next_commands = (report.get("mutation_receipt") or {}).get("next_commands") or []
-if not any(isinstance(cmd, str) and cmd.startswith("git diff -- ") for cmd in next_commands):
-    raise SystemExit(
-        f"prune write mutation_receipt.next_commands missing git recovery hint: {next_commands!r}"
-    )
-if not any(
-    isinstance(cmd, str) and "check --mode no-new" in cmd for cmd in next_commands
-):
-    raise SystemExit(
-        f"prune write mutation_receipt.next_commands missing check recovery hint: {next_commands!r}"
-    )
+if not isinstance(next_commands, list) or not all(isinstance(cmd, str) for cmd in next_commands):
+    raise SystemExit(f"invalid prune recovery commands: {next_commands!r}")
+root = Path(sys.argv[2]).resolve(strict=True).as_posix()
+policy = Path(sys.argv[3])
+commands = [arguments(cmd) for cmd in next_commands]
+if ["git", "-C", root, "--literal-pathspecs", "diff", "--", policy.as_posix()] not in commands:
+    raise SystemExit(f"missing scoped git recovery hint for {policy}: {next_commands!r}")
+if ["cargo-allow", "check", "--mode", "no-new", "--config", str(policy), "--root", root] not in commands:
+    raise SystemExit(f"missing scoped check recovery hint for {policy}: {next_commands!r}")
 PY
 post_prune_list="$("${cargo_bin}" list --root "${consumer_dir}" --config "${policy_path}" --kind panic --format json)"
 printf '%s\n' "${post_prune_list}" | ALLOW_ID="${allow_id}" python3 -c '
@@ -586,7 +599,6 @@ if allow_id in ids:
     raise SystemExit(f"expected allow {allow_id!r} absent after prune, still present")
 '
 # Baseline commit predates prune write; restore the ledger file from HEAD.
-policy_rel="${policy_path#"${consumer_dir}/"}"
 git -C "${consumer_dir}" checkout HEAD -- "${policy_rel}"
 [[ -f "${policy_path}" ]] || fail "policy rollback did not restore ${policy_path}"
 restored_list="$("${cargo_bin}" list --root "${consumer_dir}" --config "${policy_path}" --kind panic --format json)"

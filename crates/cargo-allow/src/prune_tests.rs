@@ -177,7 +177,7 @@ fn removed_toml_blocks_ignore_allow_headers_inside_string_values() {
 }
 
 #[test]
-fn cmd_prune_write_reports_missing_policy_config_with_exact_error() {
+fn cmd_prune_write_reports_missing_policy_config_with_exact_error() -> Result<(), String> {
     let root = prune_fixture_dir();
 
     let err = cmd_prune(&PruneArgs {
@@ -193,14 +193,24 @@ fn cmd_prune_write_reports_missing_policy_config_with_exact_error() {
         format: HumanJsonFormat::Human,
         output: None,
     })
-    .expect_err("prune write without policy config should fail");
+    .err()
+    .ok_or("prune write without policy config should fail")?;
 
-    assert_eq!(err.kind(), allow_core::CargoAllowErrorKind::InvalidConfig);
-    assert_eq!(err.code(), "E0002_INVALID_CONFIG");
-    assert!(err.to_string().contains("cargo-allow init"));
-
-    fs::remove_dir_all(&root)
-        .unwrap_or_else(|err| std::panic::panic_any(format!("remove fixture dir: {err}")));
+    let created = root.join("policy/allow.toml").exists();
+    fs::remove_dir_all(&root).map_err(|error| error.to_string())?;
+    let next = err.next_step().ok_or("missing recovery guidance")?;
+    if err.kind() != allow_core::CargoAllowErrorKind::InvalidConfig
+        || err.code() != "E0002_INVALID_CONFIG"
+        || err.message() != "no policy config found"
+        || !next.contains("cargo-allow init --dry-run --root")
+        || !next.contains("cargo-allow-cli-prune-")
+        || created
+    {
+        return Err(format!(
+            "unexpected prune recovery: {err}, {next}, created={created}"
+        ));
+    }
+    Ok(())
 }
 
 #[test]
@@ -247,7 +257,7 @@ fn cmd_prune_rejects_output_aliasing_selected_policy_before_read_or_write() -> R
 }
 
 #[test]
-fn cmd_prune_write_removes_only_stale_entries_from_policy_file() {
+fn cmd_prune_write_removes_only_stale_entries_from_policy_file() -> Result<(), String> {
     let root = prune_fixture_dir();
     let policy_dir = root.join("policy");
     let docs_dir = root.join("docs");
@@ -300,7 +310,7 @@ fn cmd_prune_write_removes_only_stale_entries_from_policy_file() {
         "prune write artifact must remain valid JSON"
     );
     let Some(parsed) = parsed.ok() else {
-        return;
+        return Err("missing parsed prune receipt".into());
     };
     assert_eq!(
         parsed
@@ -320,12 +330,15 @@ fn cmd_prune_write_removes_only_stale_entries_from_policy_file() {
             .and_then(serde_json::Value::as_str),
         Some("written")
     );
-    assert_eq!(
-        parsed
-            .pointer("/mutation_receipt/next_commands/0")
-            .and_then(serde_json::Value::as_str),
-        Some("git diff -- policy/allow.toml")
-    );
+    let recovery = parsed
+        .pointer("/mutation_receipt/next_commands/0")
+        .and_then(serde_json::Value::as_str)
+        .ok_or("missing recovery command")?;
+    if !recovery.starts_with("git -C ")
+        || !recovery.ends_with(" --literal-pathspecs diff -- policy/allow.toml")
+    {
+        return Err(format!("unexpected recovery command: {recovery}"));
+    }
     assert_eq!(
         parsed
             .pointer("/mutation_receipt/changed_allow_ids/0")
@@ -346,6 +359,7 @@ fn cmd_prune_write_removes_only_stale_entries_from_policy_file() {
 
     fs::remove_dir_all(&root)
         .unwrap_or_else(|err| std::panic::panic_any(format!("remove fixture dir: {err}")));
+    Ok(())
 }
 
 #[test]

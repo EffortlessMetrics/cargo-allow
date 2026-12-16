@@ -282,6 +282,86 @@ def compatible_surface_projection(data: dict, keys: tuple[str, ...], label: str)
 
 
 ADDITIVE_GUIDANCE_FIELDS = ("proof_commands", "suggested_actions")
+LIST_DUE = "cargo-allow list --review-due --format json"
+LIST_DRIFT = "cargo-allow list --location-drift --format json"
+
+
+def upgrade_worklist_expectation(worklist: dict, drift_ids: list[str]) -> dict:
+    # 0.1.11 used the queue name as a list filter, hiding moved entries.
+    # Correct only that exact command for independently verified drift IDs.
+    # Keep the original snapshot intact for the 0.1.11 rollback comparison.
+    items = []
+    for item in worklist["work_items"]:
+        if (
+            item.get("kind") == "review_due" and item.get("status") == "location_drift"
+            and item.get("allow_id") in drift_ids
+        ):
+            commands = item["proof_commands"]
+            if commands.count(LIST_DUE) != 1:
+                fail("unexpected 0.1.11 list guidance for location drift")
+            item = {**item, "proof_commands": [LIST_DRIFT if c == LIST_DUE else c for c in commands]}
+        items.append(item)
+    return {**worklist, "work_items": items}
+
+
+def candidate_worklist_projection(worklist: dict, repo: Path) -> dict:
+    """Verify the candidate scope before comparing ordered guidance."""
+    import shlex
+    from pathlib import PureWindowsPath
+
+    policy = repo / "policy/allow.toml"
+    scope = ["--config", str(policy.relative_to(repo)), "--root", repo.as_posix()]
+    forbidden = {"--config", "--root", "--write", "--update", "--include-untracked"}
+
+    def original_command(command: str, allow_id: str) -> str:
+        # Never execute report text. Only the known fixture suffix and the
+        # item-specific selector on the two stale previews may be projected out.
+        if not isinstance(command, str):
+            fail("candidate:worklist: non-string proof command")
+        lexer = shlex.shlex(command, posix=True)
+        lexer.whitespace_split = True
+        lexer.commenters = ""
+        if isinstance(repo, PureWindowsPath):
+            lexer.quotes = '"'
+            lexer.escape = ""
+        try:
+            args = list(lexer)
+        except ValueError as error:
+            fail(f"candidate:worklist: malformed proof command: {error}")
+        prefix = args[:-len(scope)]
+        # All pre-scope arguments in this fixed fixture are plain words.
+        # Joining parsed arguments alone could hide a change in argument count.
+        if (
+            args[-len(scope):] != scope
+            or len(prefix) < 2 or prefix[0] != "cargo-allow"
+            or command.partition(" --config ")[0] != " ".join(prefix)
+            or any(arg.partition("=")[0] in forbidden for arg in prefix)
+        ):
+            fail(f"candidate:worklist: unexpected proof scope or write: {command!r}")
+        previews = (["--dry-run"], ["--format", "json"])
+        selector = ["--allow-id", allow_id]
+        if prefix[1] == "refresh":
+            if prefix[2:4] != selector or prefix[4:] not in previews:
+                fail(f"candidate:worklist: expected refresh preview for {allow_id}: {command!r}")
+        if prefix[1] == "prune":
+            if prefix[2:3] != ["--stale"] or prefix[3:-2] not in previews or prefix[-2:] != selector:
+                fail(f"candidate:worklist: expected stale preview for {allow_id}: {command!r}")
+            prefix = prefix[:-2]
+        return " ".join(prefix)
+
+    items = []
+    for item in worklist["work_items"]:
+        if not isinstance(item, dict):
+            fail("candidate:worklist: expected a work item object")
+        commands = item.get("proof_commands")
+        allow_id = item.get("allow_id")
+        if not isinstance(commands, list) or not isinstance(allow_id, str) or not allow_id:
+            fail("candidate:worklist: missing proof commands or allow_id")
+        projected = [original_command(c, allow_id) for c in commands]
+        if item.get("status") == "location_drift" and LIST_DUE in projected:
+            fail(f"candidate:worklist: review-date filter hides drifted entry {allow_id}")
+        items.append({**item, "proof_commands": projected})
+    return {**worklist, "work_items": items}
 
 
 def compare_ordered_subsequence(label: str, expected: list, actual: list) -> None:
@@ -306,16 +386,20 @@ def compare_compatible_projection(label: str, expected: object, actual: object) 
     Version-additive object fields are ignored, but every shared scalar, list
     length, and list element must agree. The only exception is the guidance
     lists (proof_commands, suggested_actions): the candidate may insert
-    additional commands/actions while retaining every 0.1.11 entry in its
-    original order. This makes the ReadWithCompatibleProjection claim
-    observable instead of accepting an empty object or a passed status alone.
+    additional commands/actions while retaining the projected 0.1.11 entries
+    in order. Rollback compares the original lists exactly.
     """
     if isinstance(expected, dict) and isinstance(actual, dict):
+        if "proof_commands" in expected:
+            required = {"id", "kind", "status", "allow_id", *ADDITIVE_GUIDANCE_FIELDS}
+            missing = (required & expected.keys()) - actual.keys()
+            if missing:
+                fail(f"{label}: dropped worklist fields {sorted(missing)}")
         for key in sorted(set(expected) & set(actual)):
             compare_compatible_projection(f"{label}.{key}", expected[key], actual[key])
         return
     if isinstance(expected, list) and isinstance(actual, list):
-        if label.rsplit(".", 1)[-1] in ADDITIVE_GUIDANCE_FIELDS:
+        if not label.startswith("rollback:") and label.rsplit(".", 1)[-1] in ADDITIVE_GUIDANCE_FIELDS:
             compare_ordered_subsequence(label, expected, actual)
             return
         if len(expected) != len(actual):
@@ -457,6 +541,14 @@ def run_readonly_suite(binary: Path, leg: str, label: str) -> dict:
     p_lst = run_cmd([str(binary), "list", "--root", str(repo), "--config", str(stateful_policy), "--format", "json"], repo, env)
     lst = parse_json_output(p_lst, f"{label}:list")
     snap = extract_list_snapshot(lst)
+    # Run a known argv, never a command taken from the report.
+    drift = run_cmd([
+        str(binary), "list", "--location-drift", "--root", str(repo),
+        "--config", str(stateful_policy), "--format", "json",
+    ], repo, env)
+    selected = extract_list_snapshot(parse_json_output(drift, f"{label}:list --location-drift"))
+    if selected["allow_ids"] != snap["location_drift_ids"]:
+        fail(f"{label}:list --location-drift did not select the moved entries")
     steps.append({"leg": leg, "id": f"{label}:list", "exit_code": p_lst.returncode})
 
     p_exp = run_cmd([str(binary), "explain", "allow-0001", "--root", str(repo), "--config", str(stateful_policy), "--format", "json"], repo, env)
@@ -517,11 +609,12 @@ if candidate_snap["location_drift_ids"] != from_snap["location_drift_ids"]:
 if candidate_snap["stale_ids"] != from_snap["stale_ids"]:
     fail(f"0.2.0 stale detection drifted: {candidate_snap['stale_ids']}")
 for surface in ("audit", "worklist", "diff"):
-    compare_compatible_projection(
-        f"candidate:{surface}",
-        from_snap["projections"][surface],
-        candidate_snap["projections"][surface],
-    )
+    expected = from_snap["projections"][surface]
+    actual = candidate_snap["projections"][surface]
+    if surface == "worklist":
+        expected = upgrade_worklist_expectation(expected, from_snap["location_drift_ids"])
+        actual = candidate_worklist_projection(actual, repo)
+    compare_compatible_projection(f"candidate:{surface}", expected, actual)
 post_readonly_policy_sha = sha256_file(repo / "policy/allow.toml")
 
 # Negative control: shallow / missing-base diff must fail closed without mutating policy.
@@ -1114,7 +1207,7 @@ receipt = {
             "category": "command",
             "disposition": "ReadWithCompatibleProjection",
             "evidence_step_ids": ["old-0.1.11:worklist", "candidate-0.2.0:worklist", "rollback-0.1.11:worklist"],
-            "notes": "Generates bounded JSON worklist without mutating repository state.",
+            "notes": "Checks ordered guidance with root, policy and entry scope. For verified drift, the candidate corrects the 0.1.11 list filter to --location-drift. Rollback uses the original guidance.",
         },
         {
             "surface": "diff",

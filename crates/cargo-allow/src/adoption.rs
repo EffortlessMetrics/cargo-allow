@@ -15,6 +15,10 @@ use std::path::{Path, PathBuf};
 mod adoption_args;
 pub(crate) use adoption_args::AdoptionArgs;
 
+use crate::core_command_summary::{
+    CommandScope, CoreCommandSummaryV1, core_command_summary_from_adoption_plan,
+    try_render_argv_for_display,
+};
 use crate::policy_config::discover_config_path;
 use crate::{
     EvidenceReportSummary, EvidenceValidationMode, HumanJsonFormat, InventoryFacts, RootArgs,
@@ -89,14 +93,18 @@ pub(crate) fn cmd_adopt_with_summary_disposition(
     // Common operator grammar (#3149). The adoption plan remains authoritative
     // for its full semantics; this projection is additive and derived from the
     // same in-memory plan without re-inspecting the repository.
+    let scope = CommandScope {
+        root: &inspection.root,
+        config: args.config.as_deref(),
+        include_untracked: args.include_untracked,
+    };
     let summary =
-        crate::core_command_summary::core_command_summary_from_adoption_plan(&artifact.plan)
-            .map_err(|error| {
-                CargoAllowError::with_kind(
-                    CargoAllowErrorKind::Internal,
-                    format!("failed to build core command summary: {error}"),
-                )
-            })?;
+        core_command_summary_from_adoption_plan(&artifact.plan, scope).map_err(|error| {
+            CargoAllowError::with_kind(
+                CargoAllowErrorKind::Internal,
+                format!("failed to build core command summary: {error}"),
+            )
+        })?;
     crate::core_command_router::write_summary_artifact(&inspection.root, &summary)?;
 
     let rendered = match args.format {
@@ -109,7 +117,7 @@ pub(crate) fn cmd_adopt_with_summary_disposition(
             format!(
                 "{}\n{}",
                 crate::core_command_summary::render_core_command_summary_human(&summary),
-                render_human(&artifact.plan, style)
+                render_human(&artifact.plan, &summary, scope, style)
             )
         }
         HumanJsonFormat::Json => json,
@@ -239,7 +247,8 @@ fn inspect(args: &AdoptionArgs) -> CargoAllowResult<Inspection> {
     {
         Some(path) => {
             match crate::policy_config::load_policy_at_path_with_digest(
-                path.to_path_buf(),
+                &root,
+                path,
                 EvidenceValidationMode::ReportOnly,
             ) {
                 Ok((cfg, digest)) => (cfg, Some(digest), allow_report::PolicyState::Valid, None),
@@ -852,13 +861,69 @@ fn disposition_text(disposition: allow_report::BootstrapDisposition) -> &'static
     }
 }
 
-fn render_human(plan: &allow_report::CoreAdoptionPlanV1, style: allow_report::Style) -> String {
+fn action_instruction(
+    kind: allow_report::AdoptionActionKind,
+    summary: &CoreCommandSummaryV1,
+    scope: CommandScope<'_>,
+) -> (&'static str, String) {
+    use crate::core_command_summary::CoreCommandActionKindV1;
+    use allow_report::AdoptionActionKind;
+
+    // Use the same command/decision boundary as the Next line. The portable
+    // plan can contain placeholders such as <finding>, which a shell would
+    // interpret as redirection if we printed the raw template after Run.
+    if let Some(action) = &summary.primary_action
+        && action.kind == CoreCommandActionKindV1::Command
+        && let Some(program) = action.program.as_deref()
+    {
+        return match try_render_argv_for_display(program, &action.args) {
+            Ok(command) => ("Run:", command),
+            Err(_) => (
+                "Input needed:",
+                "The path is unsafe to paste. Use primary_action from --command-summary-output."
+                    .into(),
+            ),
+        };
+    }
+    let (guidance, lookup) = match kind {
+        AdoptionActionKind::InspectNewFinding => (
+            "Choose a finding. See cargo-allow why --help for location and plan options.",
+            vec!["worklist".into(), "--status".into(), "new".into()],
+        ),
+        AdoptionActionKind::InspectAllow | AdoptionActionKind::PreviewRefresh => {
+            ("Choose an entry ID.", vec!["list".into()])
+        }
+        AdoptionActionKind::ApplyStaleSafeFindingPlan => (
+            "Review the stale entry. This inspection did not create an update plan.",
+            vec!["worklist".into(), "--status".into(), "stale".into()],
+        ),
+        _ => {
+            return (
+                "Input needed:",
+                "Select the same repository and policy manually.".into(),
+            );
+        }
+    };
+    let lookup = scope.display_command(lookup);
+    let instruction = match lookup {
+        Some(command) => format!("{guidance}\nInspect: {command}"),
+        None => format!("{guidance} Select the same repository and policy manually."),
+    };
+    ("Input needed:", instruction)
+}
+
+pub(super) fn render_human(
+    plan: &allow_report::CoreAdoptionPlanV1,
+    summary: &CoreCommandSummaryV1,
+    scope: CommandScope<'_>,
+    style: allow_report::Style,
+) -> String {
     let primary = &plan.primary_action;
-    let run = primary.argv.join(" ");
+    let (label, instruction) = action_instruction(primary.kind, summary, scope);
     let writes = if plan.may_write_paths.is_empty() {
         "nothing".to_string()
     } else {
-        plan.may_write_paths.join(", ")
+        allow_report::sanitize_terminal_text(&plan.may_write_paths.join(", "))
     };
     let then = plan
         .follow_up_actions
@@ -873,12 +938,12 @@ fn render_human(plan: &allow_report::CoreAdoptionPlanV1, style: allow_report::St
         plan.ci_example_path.clone()
     };
     format!(
-        "{} {}\n{} {}\n{} {run}\n{} {writes}\n{} {}\n{} {then}\n{} {ci}\n{} {}\n{} {}\n{} {}",
+        "{} {}\n{} {}\n{} {instruction}\n{} {writes}\n{} {}\n{} {then}\n{} {ci}\n{} {}\n{} {}\n{} {}",
         style.strong("Repository state:"),
         disposition_text(plan.bootstrap_disposition),
         style.strong("Recommended next step:"),
         primary.kind.as_str(),
-        style.strong("Run:"),
+        style.strong(label),
         style.strong("Writes:"),
         style.strong("Why:"),
         primary.reason,
@@ -896,6 +961,7 @@ fn render_human(plan: &allow_report::CoreAdoptionPlanV1, style: allow_report::St
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::adoption_tests::{require, sample_plan};
 
     #[test]
     fn bootstrap_failure_error_maps_every_disposition_to_its_registry_class() -> Result<(), String>
@@ -940,46 +1006,6 @@ mod tests {
             );
         }
         Ok(())
-    }
-
-    fn require(condition: bool, message: &str) -> Result<(), String> {
-        condition.then_some(()).ok_or_else(|| message.to_string())
-    }
-
-    fn sample_plan() -> allow_report::CoreAdoptionPlanV1 {
-        let facts = allow_report::AdoptionFacts {
-            tool_version: "0.1.11".to_string(),
-            repository_identity: "sha256:v1:test-repository".to_string(),
-            selected_root: "C:\\repo".to_string(),
-            channel: "source-preview".to_string(),
-            executable_identity: "sha256:v1:test-executable".to_string(),
-            inventory: allow_report::AdoptionInventoryFacts {
-                mode: allow_report::InventoryMode::GitTracked,
-                completeness: allow_report::InventoryCompleteness::Complete,
-                limitations: Vec::new(),
-            },
-            policy: allow_report::AdoptionPolicyFacts {
-                state: allow_report::PolicyState::Absent,
-                path: None,
-                schema_version: None,
-                digest: None,
-                total_findings: 0,
-                new_unreceipted_findings: 0,
-                stale_entries: 0,
-                location_drift_entries: 0,
-                broken_evidence_entries: 0,
-                review_due_entries: 0,
-                expired_entries: 0,
-                occurrence_headroom_entries: 0,
-                mirror_divergence: false,
-            },
-            policy_config_diagnostic: None,
-            unsupported_repository_state: false,
-            instrument_failure: None,
-            strict_gate_requested: false,
-            ci_guidance_completed: false,
-        };
-        allow_report::recommend_core_adoption_plan(&facts)
     }
 
     fn inventory(source: InventorySource, completeness: InventoryCompleteness) -> Inventory {
@@ -1194,7 +1220,13 @@ mod tests {
     fn human_rendering_covers_write_then_and_ready_ci_variants() -> Result<(), String> {
         let mut plan = sample_plan();
         plan.follow_up_actions.clear();
-        let plain = render_human(&plan, allow_report::Style::PLAIN);
+        let scope = CommandScope {
+            root: Path::new("/fixture"),
+            config: None,
+            include_untracked: false,
+        };
+        let summary = core_command_summary_from_adoption_plan(&plan, scope)?;
+        let plain = render_human(&plan, &summary, scope, allow_report::Style::PLAIN);
         require(
             plain.contains("Writes: nothing"),
             "empty write posture should be explicit",
@@ -1210,9 +1242,15 @@ mod tests {
 
         plan.policy.state = allow_report::PolicyState::Valid;
         plan.primary_action.kind = allow_report::AdoptionActionKind::RunNoNewCheck;
-        plan.primary_action.argv.clear();
+        plan.primary_action.argv = vec![
+            "cargo-allow".into(),
+            "check".into(),
+            "--mode".into(),
+            "no-new".into(),
+        ];
         plan.may_write_paths = vec!["policy/allow.toml".to_string()];
-        let ready = render_human(&plan, allow_report::Style::PLAIN);
+        let summary = core_command_summary_from_adoption_plan(&plan, scope)?;
+        let ready = render_human(&plan, &summary, scope, allow_report::Style::PLAIN);
         require(
             ready.contains("ready (docs/how-to/adopt-cargo-allow.md"),
             "ready ci state should be labeled",
@@ -1221,7 +1259,7 @@ mod tests {
             ready.contains("Writes: policy/allow.toml"),
             "write paths should be rendered",
         )?;
-        let ansi = render_human(&plan, allow_report::Style::ANSI);
+        let ansi = render_human(&plan, &summary, scope, allow_report::Style::ANSI);
         require(
             ansi.contains("\u{1b}"),
             "ansi output should use the selected style",

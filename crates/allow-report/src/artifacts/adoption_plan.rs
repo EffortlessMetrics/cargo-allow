@@ -324,7 +324,7 @@ fn action(kind: AdoptionActionKind, facts: &AdoptionFacts) -> AdoptionAction {
             "an advisory report is produced and repository bytes remain unchanged".into(),
         ),
         AdoptionActionKind::PreviewInit => (
-            vec!["cargo-allow".into(), "init".into(), "--dry-run".into()],
+            vec!["cargo-allow".into(), "init".into(), "--dry-run".into(), "--strict".into()],
             "inventory is clean and a strict empty gate was explicitly requested".into(),
             WritePosture::PreviewOnly,
             "the empty-policy preview is reviewable without creating a policy".into(),
@@ -370,7 +370,7 @@ fn action(kind: AdoptionActionKind, facts: &AdoptionFacts) -> AdoptionAction {
                 "<plan>".into(),
                 "--update".into(),
             ],
-            "a stale finding has an exact safe plan; apply only that plan, then run the full check"
+            "a stale entry needs review. Verify that a plan still applies before updating policy, then run the full check"
                 .into(),
             WritePosture::MayWrite,
             "only the selected policy entry may change, followed by a full check".into(),

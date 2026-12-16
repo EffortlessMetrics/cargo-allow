@@ -6,7 +6,9 @@ use serde_json::{Value, json};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::time::{SystemTime, UNIX_EPOCH};
+
+#[path = "support/command_root.rs"]
+mod command_root;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
@@ -14,12 +16,7 @@ struct Fixture(PathBuf);
 
 impl Fixture {
     fn new(label: &str) -> Result<Self, Box<dyn std::error::Error>> {
-        let nonce = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
-        let path = std::env::temp_dir().join(format!(
-            "cargo-allow-provider-{label}-{}-{nonce}",
-            std::process::id()
-        ));
-        fs::create_dir(&path)?;
+        let path = command_root::create(&format!("provider-{label}"))?;
         Ok(Self(path))
     }
 }
@@ -121,12 +118,9 @@ fn capabilities_with_absolute_default_policy_path_gets_the_init_remedy() -> Test
         stderr.contains("error[E0003_INVALID_POLICY]"),
         "the typed policy error must render: {stderr}"
     );
-    assert!(
-        stderr.contains(
-            "Next: run `cargo-allow init` to create the starter policy, then rerun this command."
-        ),
-        "the absolute default spelling must get the init remedy: {stderr}"
-    );
+    if !stderr.contains("cargo-allow init --dry-run --root") {
+        return Err(format!("a missing absolute default needs a scoped preview: {stderr}").into());
+    }
     assert!(
         !stderr.contains("create a cargo-allow policy at the reported path"),
         "the create-or-repoint remedy must not replace init for the default path: {stderr}"
@@ -167,10 +161,9 @@ fn capabilities_with_missing_custom_policy_names_the_path_remedy() -> TestResult
         stderr.contains("create a cargo-allow policy at the reported path"),
         "the nondefault remedy must direct at the reported path: {stderr}"
     );
-    assert!(
-        !stderr.contains("run `cargo-allow init` to create the starter policy"),
-        "init would not create the custom path, so it must not be suggested: {stderr}"
-    );
+    if stderr.contains("cargo-allow init") {
+        return Err(format!("a custom path must keep its own remedy: {stderr}").into());
+    }
     Ok(())
 }
 
@@ -206,12 +199,9 @@ fn capabilities_with_explicit_policy_before_adoption_fails_e0003() -> TestResult
     );
     // #4545: the Next line must send the operator to §4's init, not to
     // repairing a policy entry at a path that does not exist yet.
-    assert!(
-        stderr.contains(
-            "Next: run `cargo-allow init` to create the starter policy, then rerun this command."
-        ),
-        "the pre-adoption remedy must be typed as init: {stderr}"
-    );
+    if !stderr.contains("cargo-allow init --dry-run --root") {
+        return Err(format!("a missing relative default needs a scoped preview: {stderr}").into());
+    }
     assert!(
         !stderr.contains("repair the policy entry"),
         "the generic policy-entry remedy must not misdirect pre-adoption recovery: {stderr}"

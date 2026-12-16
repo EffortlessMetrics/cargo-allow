@@ -154,7 +154,11 @@ pub(crate) fn cmd_why(args: &WhyArgs) -> CargoAllowResult<()> {
         );
         let summary = why_target_summary(
             &detail_json,
-            scoped_root,
+            crate::core_command_summary::CommandScope {
+                root: scoped_root,
+                config: args.config.as_deref(),
+                include_untracked: args.include_untracked,
+            },
             &source_context,
             &target_path_text,
             args.line,
@@ -310,21 +314,29 @@ pub(crate) fn cmd_why(args: &WhyArgs) -> CargoAllowResult<()> {
     // The JSON artifact is rendered for every format: it supplies the
     // relocation-stable semantic identity the summary reports, and it is the
     // command's own artifact when JSON was requested.
+    let scope = crate::core_command_summary::CommandScope {
+        root: &root,
+        config: args.config.as_deref(),
+        include_untracked: args.include_untracked,
+    };
     let detail_json = render_why_json_with_evaluation_and_scanner_completeness(
         source_context.inventory(),
         evaluation,
         finding,
         &outcome,
         &candidates,
-        scanner_completeness,
-        line_targeting,
+        WhyRenderMetadata {
+            scope: Some(scope),
+            scanner_completeness,
+            line_targeting,
+        },
     );
     // Common operator grammar (#3149). The detailed why artifact remains
     // authoritative; this projection is additive and derived from the same
     // in-memory evaluation without re-evaluating the finding.
     let summary = why_summary(
         &detail_json,
-        &root,
+        scope,
         &source_context,
         WhyFindingFacts {
             finding,
@@ -353,6 +365,7 @@ pub(crate) fn cmd_why(args: &WhyArgs) -> CargoAllowResult<()> {
                     style,
                     evaluation,
                     WhyRenderMetadata {
+                        scope: Some(scope),
                         scanner_completeness,
                         line_targeting,
                     },
@@ -389,12 +402,12 @@ struct WhyFindingFacts<'a> {
 /// rescans source or re-evaluates the finding to describe itself.
 fn why_summary(
     detail_json: &str,
-    root: &std::path::Path,
+    scope: crate::core_command_summary::CommandScope<'_>,
     source_context: &SourceTreeReportContext,
     facts: WhyFindingFacts<'_>,
 ) -> CargoAllowResult<crate::core_command_summary::CoreCommandSummaryV1> {
     let semantic_identity =
-        crate::core_command_router::canonical_semantic_identity(detail_json, Some(root))?;
+        crate::core_command_router::canonical_semantic_identity(detail_json, Some(scope.root))?;
     let completeness = crate::core_command_router::summary_completeness(&facts.inventory_facts);
     let coverage_limitation = (completeness != effortless_repo_protocol::CompletenessV1::Complete)
         .then(|| crate::core_command_router::partial_coverage_reason(&facts.inventory_facts));
@@ -429,12 +442,13 @@ fn why_summary(
             .to_string(),
     );
 
-    let next = why_render::why_next_steps(facts.finding, facts.outcome, facts.candidates);
+    let next = why_render::why_next_steps(facts.finding, facts.outcome, facts.candidates)
+        .with_scope(Some(scope));
     crate::core_command_summary::core_command_summary_from_why(
         crate::core_command_summary::WhySummaryFactsV1 {
             tool_version: env!("CARGO_PKG_VERSION").to_string(),
             subject,
-            root_path: allow_report::source_tree_path_text(root),
+            scope,
             completeness,
             coverage_limitation,
             location,
@@ -467,14 +481,14 @@ fn why_summary(
 
 fn why_target_summary(
     detail_json: &str,
-    root: &std::path::Path,
+    scope: crate::core_command_summary::CommandScope<'_>,
     source_context: &SourceTreeReportContext,
     target_path: &str,
     queried_line: u32,
     inventory_facts: crate::InventoryFacts,
 ) -> CargoAllowResult<crate::core_command_summary::CoreCommandSummaryV1> {
     let semantic_identity =
-        crate::core_command_router::canonical_semantic_identity(detail_json, Some(root))?;
+        crate::core_command_router::canonical_semantic_identity(detail_json, Some(scope.root))?;
     let completeness = crate::core_command_router::summary_completeness(&inventory_facts);
     let coverage_limitation = (completeness != effortless_repo_protocol::CompletenessV1::Complete)
         .then(|| crate::core_command_router::partial_coverage_reason(&inventory_facts));
@@ -505,7 +519,7 @@ fn why_target_summary(
         crate::core_command_summary::WhySummaryFactsV1 {
             tool_version: env!("CARGO_PKG_VERSION").to_string(),
             subject,
-            root_path: allow_report::source_tree_path_text(root),
+            scope,
             completeness,
             coverage_limitation: None,
             location,

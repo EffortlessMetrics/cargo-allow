@@ -87,6 +87,9 @@ fn record_unreceiptable_reason(current: &mut Option<&'static str>, next: &'stati
 
 pub(crate) fn cmd_propose(args: &ProposeArgs) -> CargoAllowResult<()> {
     require_json_summary_output(args.summary_format, args.summary_output.as_deref())?;
+    if let Some(path) = args.write.as_deref() {
+        crate::policy_config::require_ledger_filename(path, "--write")?;
+    }
     let cwd = current_dir()?;
     let write_target = args.write.as_deref().map(|path| {
         if path.is_absolute() {
@@ -141,7 +144,8 @@ pub(crate) fn cmd_propose(args: &ProposeArgs) -> CargoAllowResult<()> {
     let (root, cfg, findings, inventory_facts, _federation) = match selection {
         Ok((policy_path, federation)) => {
             let (cfg, policy_digest) = crate::policy_config::load_policy_at_path_with_digest(
-                policy_path,
+                &mutation_root,
+                &policy_path,
                 EvidenceValidationMode::ReportOnly,
             )?;
             load_world_from_resolved_policy_with_options(
@@ -170,10 +174,7 @@ pub(crate) fn cmd_propose(args: &ProposeArgs) -> CargoAllowResult<()> {
         CheckMode::Audit,
         allow_core::SimpleDate::today_utc_approx(),
     );
-    let new_findings_total = outcomes
-        .iter()
-        .filter(|o| o.status == MatchStatus::New)
-        .count();
+    let mut truncated_new_findings = 0;
     let mut proposed = cfg.clone();
     // Compute the starting ID suffix from the highest existing numeric
     // allow-NNNN id, not the entry count. Using len()+1 collides when the
@@ -195,39 +196,32 @@ pub(crate) fn cmd_propose(args: &ProposeArgs) -> CargoAllowResult<()> {
     let expires = args.expires.clone().unwrap_or_else(default_baseline_expiry);
     // The ledger about to be written gets a durable receipt below, so it must
     // never also be proposed as expiring debt (#3032).
-    let ledger_rel = match (&args.write, &write_target) {
-        (Some(write_path), target) => {
-            let absolute = target.clone().unwrap_or_else(|| root.join(write_path));
-            Some(
-                portable_relative_under_root(&root, &absolute)?
-                    .to_string_lossy()
-                    .replace(std::path::MAIN_SEPARATOR, "/"),
-            )
-        }
-        _ => None,
-    };
+    let ledger_rel = write_target
+        .as_deref()
+        .map(|target| crate::policy_config::ledger_receipt_path(&root, target, "--write"))
+        .transpose()?;
     for (n, outcome) in outcomes
         .iter()
         .filter(|o| o.status == MatchStatus::New)
         .enumerate()
     {
-        // --max limits the number of proposed entries to avoid overwhelming
-        // first-hour adopters on noisy codebases (#1815). --max 0 means
-        // unlimited.
-        if args.max > 0 && n >= args.max {
-            break;
-        }
         if let Some(finding) = outcome.finding_index.and_then(|idx| findings.get(idx)) {
-            let entry = entry_from_finding(finding, start + n, &expires);
-            // An already-tracked ledger shows up as its own finding. Leave it
-            // to the durable self-receipt below instead of stamping expiring
-            // `baseline_debt` on the file that records the policy (#3032).
-            if ledger_rel
-                .as_deref()
-                .is_some_and(|ledger| receipts_ledger_at(&entry, ledger))
+            // A tracked ledger gets a durable self-receipt (#3032). It is
+            // neither expiring debt nor a reason to rerun with --max 0.
+            if finding.kind == FindingKind::NonRustFile
+                && ledger_rel
+                    .as_deref()
+                    .is_some_and(|ledger| finding.path == std::path::Path::new(ledger))
             {
                 continue;
             }
+            // Keep the same positions and cap as the preview. Skipping the
+            // ledger on write must not pull in a new, unreviewed finding.
+            if args.max > 0 && n >= args.max {
+                truncated_new_findings += 1;
+                continue;
+            }
+            let entry = entry_from_finding(finding, start + n, &expires);
             // Never propose an entry this policy's own requirements forbid.
             // Doing so made `validate_policy` below fail on a generated id the
             // operator cannot find in their file, so `init` followed by
@@ -251,11 +245,8 @@ pub(crate) fn cmd_propose(args: &ProposeArgs) -> CargoAllowResult<()> {
     // fails on `policy/allow.toml` rather than on their code (#3032). Only when
     // the operator is persisting a policy, and never over an existing receipt.
     if let Some(ledger_rel) = &ledger_rel {
-        // Look at the operator's own entries, not `proposed`: when the ledger
-        // is already tracked and unreceipted, the loop above will have just
-        // generated expiring `baseline_debt` for it, and treating that as an
-        // existing receipt would leave the exact wrong lifecycle on the file.
-        // Those generated entries were dropped, so re-check the source config.
+        // Preserve any receipt supplied by the operator. The proposal loop
+        // above deliberately skips the new policy's own tracked file.
         if !cfg
             .allow
             .iter()
@@ -269,11 +260,17 @@ pub(crate) fn cmd_propose(args: &ProposeArgs) -> CargoAllowResult<()> {
                 .clone()
                 .filter(|owner| owner.trim() != "unowned" && !owner.trim().is_empty())
                 .unwrap_or_else(|| "core/policy".into());
-            proposed.allow.push(ledger_self_receipt(
-                &next_allow_id(&proposed.allow),
-                ledger_rel,
-                &owner,
-            ));
+            let mut receipt =
+                ledger_self_receipt(&next_allow_id(&proposed.allow), ledger_rel, &owner);
+            // Keep draft destinations outside the inventory available.
+            // Only a new self-receipt for a scannable file needs its family.
+            if let Some(finding) = crate::policy_config::tracked_ledger_finding(
+                &proposed.workspace,
+                std::path::Path::new(ledger_rel),
+            ) {
+                receipt.family = finding.family;
+            }
+            proposed.allow.push(receipt);
         }
     }
     // Validate the complete policy before writing, matching add/prune/refresh (#2832 audit).
@@ -298,14 +295,25 @@ pub(crate) fn cmd_propose(args: &ProposeArgs) -> CargoAllowResult<()> {
         .map(|path| crate::policy_config::git_relative_selected_config_path(&root, path))
         .transpose()?
         .map(|path| path.display().to_string());
-    let write_path = write_target
-        .as_ref()
-        .map(|path| portable_relative_under_root(&root, path))
-        .transpose()?
-        .map(|path| {
-            path.to_string_lossy()
-                .replace(std::path::MAIN_SEPARATOR, "/")
-        });
+    let write_path = ledger_rel;
+    // A preview has no on-disk candidate to inspect. When saving, base
+    // every suggested command on the output, even if --config selected a
+    // different input policy and --write was relative to the caller.
+    let display = |argv: &[&str]| {
+        crate::core_command_summary::CommandScope {
+            root: &root,
+            config: Some(std::path::Path::new(write_path.as_deref()?)),
+            include_untracked: args.include_untracked,
+        }
+        .display_command(argv.iter().map(|arg| (*arg).to_string()).collect())
+    };
+    let worklists = allow_report::ProposeWorklistCommands::from_args(display);
+    let next_commands = worklists
+        .baseline_debt
+        .iter()
+        .cloned()
+        .chain(display(&["check", "--mode", "no-new"]))
+        .collect();
     let mutation_receipt = MutationReceipt {
         operation: "propose",
         tool_version: env!("CARGO_PKG_VERSION"),
@@ -320,36 +328,12 @@ pub(crate) fn cmd_propose(args: &ProposeArgs) -> CargoAllowResult<()> {
         } else {
             "stdout"
         },
-        next_commands: vec![
-            "cargo-allow worklist --baseline-debt --format json".to_string(),
-            "cargo-allow check --mode no-new".to_string(),
-        ],
+        next_commands,
     };
     if let Some(path) = &args.write {
         let absolute_target = write_target_after_containment(write_target.as_deref())?;
-        // Name the actual fix for the common baseline flow (writing over the
-        // existing policy): the generic Artifact Next line (writable/parent)
-        // contradicts this failure (#4481). Plain regular files only, judged
-        // by the leaf's own metadata: a directory cannot be force-overwritten
-        // and the apply layer refuses symlink leaves on replace, so both keep
-        // its own refusal. The apply below keeps its create-new-only refusal
-        // as the race-safe backstop.
-        let plain_file_target = std::fs::symlink_metadata(absolute_target)
-            .map(|metadata| metadata.file_type().is_file())
-            .unwrap_or(false);
-        if !args.force && plain_file_target {
-            return Err(CargoAllowError::with_kind(
-                allow_core::CargoAllowErrorKind::Artifact,
-                format!(
-                    "{} already exists; use --force to overwrite",
-                    absolute_target.display()
-                ),
-            )
-            .with_next_step(format!(
-                "pass --force to overwrite {}, choose a different --write path, or preview without --write first.",
-                absolute_target.display()
-            )));
-        }
+        // Preserve a preexisting backup diagnostic for either spelling.
+        // Reserve the name before checking the leaf. Neither step writes it.
         let target = portable_relative_under_root(&root, absolute_target)?;
         let held = resolved_mutation_target.as_ref().ok_or_else(|| {
             CargoAllowError::with_kind(
@@ -366,6 +350,25 @@ pub(crate) fn cmd_propose(args: &ProposeArgs) -> CargoAllowResult<()> {
         } else {
             None
         };
+        // Name the actual fix for the common baseline flow (writing over the
+        // existing policy): the generic Artifact Next line (writable/parent)
+        // contradicts this failure (#4481). Check the original leaf before
+        // passing a resolved path to the writer, even on a forced write.
+        let plain_file_target =
+            crate::policy_config::ledger_file_exists(absolute_target, "--write")?;
+        if !args.force && plain_file_target {
+            return Err(CargoAllowError::with_kind(
+                allow_core::CargoAllowErrorKind::Artifact,
+                format!(
+                    "{} already exists; use --force to overwrite",
+                    absolute_target.display()
+                ),
+            )
+            .with_next_step(format!(
+                "pass --force to overwrite {}, choose a different --write path, or preview without --write first.",
+                absolute_target.display()
+            )));
+        }
         let mode = if backup_lock.is_some() {
             SingleTargetApplyMode::ReplaceWithBackup
         } else {
@@ -413,13 +416,9 @@ pub(crate) fn cmd_propose(args: &ProposeArgs) -> CargoAllowResult<()> {
     let context = ProposeContext {
         inventory: source_context.inventory(),
         kind_filter: args.kind.as_deref(),
+        worklists,
         mutation_receipt,
     };
-    // Skipped-because-forbidden findings are not truncation: `--max 0` will
-    // never propose them, so they must not be folded into that count (#3023).
-    let truncated_new_findings = new_findings_total
-        .saturating_sub(proposed_entries)
-        .saturating_sub(unreceiptable_new_findings);
     let counts = propose_render::ProposeCounts {
         findings_scanned: findings.len(),
         proposed_entries,
@@ -435,7 +434,8 @@ pub(crate) fn cmd_propose(args: &ProposeArgs) -> CargoAllowResult<()> {
                 "worktree:propose:{}",
                 write_path.as_deref().unwrap_or("stdout")
             ),
-            root_path: allow_report::source_tree_path_text(&root),
+            root: &root,
+            include_untracked: args.include_untracked,
             write_path,
             force: args.force,
             completeness: crate::core_command_router::summary_completeness(&inventory_facts),
@@ -514,6 +514,7 @@ pub(crate) fn sample_propose_json_for_contract_test() -> String {
         Some(Path::new("policy/allow.proposed.toml")),
         true,
         ProposeContext {
+            worklists: allow_report::ProposeWorklistCommands::templates(),
             inventory: allow_report::InventoryContext::source_syntax(
                 "git_tracked",
                 Some("H:/Code/Rust/cargo-allow"),

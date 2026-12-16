@@ -111,10 +111,16 @@ fn completed_summary_rejects_partial_coverage() -> Result<(), String> {
 
 #[test]
 fn core_command_summary_init_distinguishes_preview_and_live_write() -> Result<(), String> {
+    let scope = CommandScope {
+        root: std::path::Path::new("F:/fixture-root"),
+        config: Some(std::path::Path::new("policy/allow.toml")),
+        include_untracked: false,
+    };
     let preview = core_command_summary_from_init(InitSummaryFactsV1 {
         repository_identity: "local-repository:test".to_string(),
         portable_identity: "worktree:init:policy/allow.toml".to_string(),
-        root_path: "F:/fixture-root".to_string(),
+        scope,
+        strict: false,
         config_path: "policy/allow.toml".to_string(),
         dry_run: true,
         force: true,
@@ -129,9 +135,9 @@ fn core_command_summary_init_distinguishes_preview_and_live_write() -> Result<()
                     && action.args
                         == vec![
                             "init",
+                            "--force",
                             "--config",
                             "policy/allow.toml",
-                            "--force",
                             "--root",
                             "F:/fixture-root",
                         ]
@@ -142,7 +148,8 @@ fn core_command_summary_init_distinguishes_preview_and_live_write() -> Result<()
     let applied = core_command_summary_from_init(InitSummaryFactsV1 {
         repository_identity: "local-repository:test".to_string(),
         portable_identity: "worktree:init:policy/allow.toml".to_string(),
-        root_path: "F:/fixture-root".to_string(),
+        scope,
+        strict: false,
         config_path: "policy/allow.toml".to_string(),
         dry_run: false,
         force: false,
@@ -152,7 +159,16 @@ fn core_command_summary_init_distinguishes_preview_and_live_write() -> Result<()
         applied.operation_effects.writes_repository
             && applied.operation_effects.write_paths == vec!["policy/allow.toml"]
             && applied.primary_action.as_ref().is_some_and(|action| {
-                action.args == vec!["check", "--mode", "no-new", "--root", "F:/fixture-root"]
+                action.args
+                    == vec![
+                        "check",
+                        "--mode",
+                        "no-new",
+                        "--config",
+                        "policy/allow.toml",
+                        "--root",
+                        "F:/fixture-root",
+                    ]
             }),
         "init apply must name the written path and enforcing follow-up",
     )
@@ -163,7 +179,8 @@ fn core_command_summary_propose_distinguishes_candidate_output_and_write() -> Re
     let stdout_candidate = core_command_summary_from_propose(ProposeSummaryFactsV1 {
         repository_identity: "local-repository:test".to_string(),
         portable_identity: "worktree:propose:stdout".to_string(),
-        root_path: "F:/fixture-root".to_string(),
+        root: std::path::Path::new("F:/fixture-root"),
+        include_untracked: false,
         write_path: None,
         force: false,
         completeness: CompletenessV1::Complete,
@@ -189,7 +206,8 @@ fn core_command_summary_propose_distinguishes_candidate_output_and_write() -> Re
     let written_candidate = core_command_summary_from_propose(ProposeSummaryFactsV1 {
         repository_identity: "local-repository:test".to_string(),
         portable_identity: "worktree:propose:policy/allow.proposed.toml".to_string(),
-        root_path: "F:/fixture-root".to_string(),
+        root: std::path::Path::new("F:/fixture-root"),
+        include_untracked: false,
         write_path: Some("policy/allow.proposed.toml".to_string()),
         force: true,
         completeness: CompletenessV1::Complete,
@@ -218,12 +236,20 @@ fn core_command_summary_propose_distinguishes_candidate_output_and_write() -> Re
     )
 }
 
+fn retained_policy(root: &'static str, path: &'static str) -> CommandScope<'static> {
+    CommandScope {
+        root: std::path::Path::new(root),
+        config: Some(std::path::Path::new(path)),
+        include_untracked: false,
+    }
+}
+
 #[test]
 fn core_command_summary_add_distinguishes_preview_candidate_and_live_entry() -> Result<(), String> {
     let candidate = core_command_summary_from_add(AddSummaryFactsV1 {
         repository_identity: "local-repository:test".to_string(),
         portable_identity: "worktree:add:policy/allow.proposed.toml".to_string(),
-        root_path: "F:/fixture-root".to_string(),
+        selection: retained_policy("F:/fixture-root", "policy/allow.proposed.toml"),
         write_path: Some("policy/allow.proposed.toml".to_string()),
         live_update: false,
         candidate_write: true,
@@ -244,7 +270,7 @@ fn core_command_summary_add_distinguishes_preview_candidate_and_live_entry() -> 
     let live = core_command_summary_from_add(AddSummaryFactsV1 {
         repository_identity: "local-repository:test".to_string(),
         portable_identity: "worktree:add:policy/allow.toml".to_string(),
-        root_path: "F:/fixture-root".to_string(),
+        selection: CommandScope::for_test(std::path::Path::new("F:/fixture-root")),
         write_path: Some("policy/allow.toml".to_string()),
         live_update: true,
         candidate_write: false,
@@ -312,7 +338,7 @@ fn core_command_summary_refresh_separates_preview_and_live_write() -> Result<(),
     let preview = core_command_summary_from_refresh(RefreshSummaryFactsV1 {
         repository_identity: "local-repository:test".to_string(),
         portable_identity: "worktree:refresh:policy/allow.toml:allow-0001".to_string(),
-        root_path: "F:/fixture-root".to_string(),
+        selection: retained_policy("F:/fixture-root", "policy/allow.toml"),
         policy_path: "policy/allow.toml".to_string(),
         allow_id: "allow-0001".to_string(),
         write_requested: false,
@@ -328,9 +354,9 @@ fn core_command_summary_refresh_separates_preview_and_live_write() -> Result<(),
                         "refresh",
                         "--allow-id",
                         "allow-0001",
+                        "--write",
                         "--config",
                         "policy/allow.toml",
-                        "--write",
                         "--root",
                         "F:/fixture-root",
                     ])
@@ -340,7 +366,7 @@ fn core_command_summary_refresh_separates_preview_and_live_write() -> Result<(),
     let live = core_command_summary_from_refresh(RefreshSummaryFactsV1 {
         repository_identity: "local-repository:test".to_string(),
         portable_identity: "worktree:refresh:policy/allow.toml:allow-0001".to_string(),
-        root_path: "F:/fixture-root".to_string(),
+        selection: retained_policy("F:/fixture-root", "policy/allow.toml"),
         policy_path: "policy/allow.toml".to_string(),
         allow_id: "allow-0001".to_string(),
         write_requested: true,
@@ -352,7 +378,16 @@ fn core_command_summary_refresh_separates_preview_and_live_write() -> Result<(),
             && live.operation_effects.writes_repository
             && live.operation_effects.write_paths == vec!["policy/allow.toml"]
             && live.next_proof.as_ref().is_some_and(|action| {
-                action.args == strings(&["check", "--mode", "no-new", "--root", "F:/fixture-root"])
+                action.args
+                    == strings(&[
+                        "check",
+                        "--mode",
+                        "no-new",
+                        "--config",
+                        "policy/allow.toml",
+                        "--root",
+                        "F:/fixture-root",
+                    ])
             }),
         "live refresh must name its policy write and full proof",
     )
@@ -363,11 +398,10 @@ fn core_command_summary_prune_distinguishes_preview_write_and_noop() -> Result<(
     let preview = core_command_summary_from_prune(PruneSummaryFactsV1 {
         repository_identity: "local-repository:test".to_string(),
         portable_identity: "worktree:prune:policy/allow.toml:1".to_string(),
-        root_path: "F:/fixture-root".to_string(),
+        selection: retained_policy("F:/fixture-root", "policy/allow.toml"),
         policy_path: "policy/allow.toml".to_string(),
         candidate_count: 1,
         allow_id: None,
-        include_untracked: false,
         write_requested: false,
         dry_run: true,
         completeness: CompletenessV1::Complete,
@@ -380,9 +414,9 @@ fn core_command_summary_prune_distinguishes_preview_write_and_noop() -> Result<(
                     == strings(&[
                         "prune",
                         "--stale",
+                        "--write",
                         "--config",
                         "policy/allow.toml",
-                        "--write",
                         "--root",
                         "F:/fixture-root",
                     ])
@@ -392,11 +426,10 @@ fn core_command_summary_prune_distinguishes_preview_write_and_noop() -> Result<(
     let live = core_command_summary_from_prune(PruneSummaryFactsV1 {
         repository_identity: "local-repository:test".to_string(),
         portable_identity: "worktree:prune:policy/allow.toml:1".to_string(),
-        root_path: "F:/fixture-root".to_string(),
+        selection: retained_policy("F:/fixture-root", "policy/allow.toml"),
         policy_path: "policy/allow.toml".to_string(),
         candidate_count: 1,
         allow_id: None,
-        include_untracked: false,
         write_requested: true,
         dry_run: false,
         completeness: CompletenessV1::Complete,
@@ -405,18 +438,26 @@ fn core_command_summary_prune_distinguishes_preview_write_and_noop() -> Result<(
         live.posture == CoreCommandPostureV1::Satisfied
             && live.operation_effects.writes_repository
             && live.next_proof.as_ref().is_some_and(|action| {
-                action.args == strings(&["check", "--mode", "no-new", "--root", "F:/fixture-root"])
+                action.args
+                    == strings(&[
+                        "check",
+                        "--mode",
+                        "no-new",
+                        "--config",
+                        "policy/allow.toml",
+                        "--root",
+                        "F:/fixture-root",
+                    ])
             }),
         "prune write must name its policy mutation and full proof",
     )?;
     let noop = core_command_summary_from_prune(PruneSummaryFactsV1 {
         repository_identity: "local-repository:test".to_string(),
         portable_identity: "worktree:prune:policy/allow.toml:0".to_string(),
-        root_path: "F:/fixture-root".to_string(),
+        selection: retained_policy("F:/fixture-root", "policy/allow.toml"),
         policy_path: "policy/allow.toml".to_string(),
         candidate_count: 0,
         allow_id: None,
-        include_untracked: false,
         write_requested: true,
         dry_run: false,
         completeness: CompletenessV1::Complete,
@@ -434,9 +475,8 @@ fn core_command_summary_migrate_distinguishes_candidate_and_update() -> Result<(
     let candidate = core_command_summary_from_migrate(MigrateSummaryFactsV1 {
         repository_identity: "local-repository:test".to_string(),
         portable_identity: "worktree:migrate:policy/allow.toml".to_string(),
-        root_path: "/repo".to_string(),
+        selection: retained_policy("/repo", "policy/allow.toml"),
         output_path: "policy/allow.toml".to_string(),
-        portable_output: true,
         input_path: "legacy/allow.toml".to_string(),
         entry_count: 2,
         update: false,
@@ -456,9 +496,8 @@ fn core_command_summary_migrate_distinguishes_candidate_and_update() -> Result<(
     let update = core_command_summary_from_migrate(MigrateSummaryFactsV1 {
         repository_identity: "local-repository:test".to_string(),
         portable_identity: "worktree:migrate:policy/allow.toml".to_string(),
-        root_path: "/repo".to_string(),
+        selection: retained_policy("/repo", "policy/allow.toml"),
         output_path: "policy/allow.toml".to_string(),
-        portable_output: true,
         input_path: "legacy/allow.toml".to_string(),
         entry_count: 2,
         update: true,
@@ -490,9 +529,8 @@ fn core_command_summary_migrate_blocks_on_partial_inventory() -> Result<(), Stri
     let summary = core_command_summary_from_migrate(MigrateSummaryFactsV1 {
         repository_identity: "local-repository:test".to_string(),
         portable_identity: "worktree:migrate:policy/allow.toml".to_string(),
-        root_path: "/repo".to_string(),
+        selection: retained_policy("/repo", "policy/allow.toml"),
         output_path: "policy/allow.toml".to_string(),
-        portable_output: true,
         input_path: "legacy/allow.toml".to_string(),
         entry_count: 2,
         update: true,
@@ -513,9 +551,8 @@ fn core_command_summary_migrate_omits_external_output_from_portable_actions() ->
     let summary = core_command_summary_from_migrate(MigrateSummaryFactsV1 {
         repository_identity: "local-repository:test".to_string(),
         portable_identity: "worktree:migrate:external-output".to_string(),
-        root_path: "C:/repo".to_string(),
+        selection: CommandScope::for_test(std::path::Path::new("C:/repo")),
         output_path: "external-output".to_string(),
-        portable_output: false,
         input_path: "legacy/allow.toml".to_string(),
         entry_count: 2,
         update: true,
@@ -847,9 +884,79 @@ fn mutation_summary_names_live_target_and_full_check() -> Result<(), String> {
     )
 }
 
+fn adoption_scope() -> CommandScope<'static> {
+    CommandScope::for_test(std::path::Path::new("/repo"))
+}
+
+#[test]
+fn adoption_scope_preserves_explicit_selection_for_supported_commands() -> Result<(), String> {
+    let scope = CommandScope {
+        config: Some(std::path::Path::new("-custom.toml")),
+        include_untracked: true,
+        ..adoption_scope()
+    };
+    let summary = core_command_summary_from_adoption_plan(&adoption_plan(), scope)?;
+    let proof = summary.next_proof.ok_or("missing check proof")?;
+    ensure(
+        proof.args
+            == [
+                "check",
+                "--mode",
+                "no-new",
+                "--config=-custom.toml",
+                "--include-untracked",
+                "--root",
+                "/repo",
+            ],
+        "the proof must keep the same selection and a hyphen-leading config as a single argument",
+    )?;
+    for command in ["init", "doctor"] {
+        ensure(
+            scope.command_args(strings(&[command]))
+                == Some(strings(&[
+                    command,
+                    "--config=-custom.toml",
+                    "--root",
+                    "/repo",
+                ])),
+            format!("{command} does not accept --include-untracked"),
+        )?;
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn adoption_scope_never_retargets_non_utf8_paths() -> Result<(), String> {
+    use std::os::unix::ffi::OsStrExt;
+    let path = std::path::Path::new(std::ffi::OsStr::from_bytes(b"/bad-\xff"));
+    for scope in [
+        CommandScope {
+            root: path,
+            ..adoption_scope()
+        },
+        CommandScope {
+            config: Some(path),
+            ..adoption_scope()
+        },
+    ] {
+        let summary = core_command_summary_from_adoption_plan(&adoption_plan(), scope)?;
+        for action in [summary.primary_action, summary.next_proof] {
+            let action = action.ok_or("missing adoption action")?;
+            ensure(
+                action.kind == CoreCommandActionKindV1::Decision
+                    && action.program.is_none()
+                    && action.args.is_empty(),
+                "an unrepresentable path must never become lossy executable argv",
+            )?;
+        }
+    }
+    Ok(())
+}
+
 #[test]
 fn adoption_adapter_reuses_typed_primary_action() -> Result<(), String> {
-    let summary = core_command_summary_from_adoption_plan(&adoption_plan())?;
+    let summary = core_command_summary_from_adoption_plan(&adoption_plan(), adoption_scope())?;
     ensure(
         summary.result_class == ResultClassV1::Findings,
         "findings/no-policy must remain a findings result",
@@ -868,7 +975,7 @@ fn adoption_adapter_reuses_typed_primary_action() -> Result<(), String> {
                 .args
                 .iter()
                 .map(String::as_str)
-                .eq(["check", "--mode", "no-new"])
+                .eq(["check", "--mode", "no-new", "--root", "/repo"])
         }),
         "adoption follow-up should expose the full check",
     )?;
@@ -888,7 +995,7 @@ fn adoption_adapter_counts_only_unpromoted_follow_ups() -> Result<(), String> {
         write_posture: allow_report::WritePosture::ReadOnly,
         expected_result: "the checked CI contract is available".to_string(),
     });
-    let summary = core_command_summary_from_adoption_plan(&plan)?;
+    let summary = core_command_summary_from_adoption_plan(&plan, adoption_scope())?;
     ensure(
         summary.additional_action_count == 1,
         format!(
@@ -921,7 +1028,7 @@ fn adoption_adapter_demotes_placeholder_argv_to_a_decision() -> Result<(), Strin
         expected_result: "only the selected policy entry may change".to_string(),
     };
     plan.may_write_paths = vec!["policy/allow.toml".to_string()];
-    let summary = core_command_summary_from_adoption_plan(&plan)?;
+    let summary = core_command_summary_from_adoption_plan(&plan, adoption_scope())?;
     let primary = summary
         .primary_action
         .as_ref()
@@ -953,7 +1060,7 @@ fn adoption_adapter_demotes_placeholder_argv_to_a_decision() -> Result<(), Strin
                     .args
                     .iter()
                     .map(String::as_str)
-                    .eq(["check", "--mode", "no-new"])
+                    .eq(["check", "--mode", "no-new", "--root", "/repo"])
         }),
         "the placeholder-free follow-up stays an executable next proof",
     )
@@ -975,7 +1082,7 @@ fn adoption_adapter_demotes_a_placeholder_embedded_in_a_larger_arg() -> Result<(
         expected_result: "only the selected policy entry may change".to_string(),
     };
     plan.may_write_paths = vec!["policy/allow.toml".to_string()];
-    let summary = core_command_summary_from_adoption_plan(&plan)?;
+    let summary = core_command_summary_from_adoption_plan(&plan, adoption_scope())?;
     let primary = summary
         .primary_action
         .as_ref()
@@ -1015,7 +1122,7 @@ fn adoption_adapter_keeps_concrete_composed_args_executable() -> Result<(), Stri
         expected_result: "only the selected policy entry may change".to_string(),
     };
     plan.may_write_paths = vec!["policy/allow.toml".to_string()];
-    let summary = core_command_summary_from_adoption_plan(&plan)?;
+    let summary = core_command_summary_from_adoption_plan(&plan, adoption_scope())?;
     let primary = summary
         .primary_action
         .as_ref()
@@ -1030,6 +1137,8 @@ fn adoption_adapter_keeps_concrete_composed_args_executable() -> Result<(), Stri
                 "add",
                 "--from-plan=plan.json",
                 "--update",
+                "--root",
+                "/repo",
             ]),
         format!(
             "the concrete argv must survive projection: {} {:?}",
@@ -1050,7 +1159,7 @@ fn adoption_adapter_rejects_unknown_live_mutation_target() -> Result<(), String>
         expected_result: "the selected ledger entry is updated".to_string(),
     };
     plan.may_write_paths.clear();
-    match core_command_summary_from_adoption_plan(&plan) {
+    match core_command_summary_from_adoption_plan(&plan, adoption_scope()) {
         Ok(_) => Err("MayWrite without a target must fail".to_string()),
         Err(error) => ensure(
             error.contains("policy.path-derived may_write_paths"),
@@ -1176,14 +1285,14 @@ fn command_display_falls_back_for_control_text() -> Result<(), String> {
     )
 }
 
-fn doctor_facts() -> DoctorSummaryFactsV1 {
+fn doctor_facts() -> DoctorSummaryFactsV1<'static> {
     DoctorSummaryFactsV1 {
         tool_version: "0.2.0".to_string(),
         subject: CoreSourceSubjectV1::worktree(
             "local-repository:sha256:v1:test",
             "worktree:git_tracked:current-unpinned",
         ),
-        root_path: "F:/fixture-root".to_string(),
+        scope: CommandScope::for_test(std::path::Path::new("F:/fixture-root")),
         completeness: CompletenessV1::Complete,
         coverage_limitation: None,
         config_present: true,
@@ -1197,7 +1306,7 @@ fn doctor_facts() -> DoctorSummaryFactsV1 {
 
 #[test]
 fn adoption_adapter_describes_its_subject_in_the_shared_grammar() -> Result<(), String> {
-    let summary = core_command_summary_from_adoption_plan(&adoption_plan())?;
+    let summary = core_command_summary_from_adoption_plan(&adoption_plan(), adoption_scope())?;
     // `audit`, `check`, and `doctor` all name the evaluated subject as
     // `worktree:<inventory mode>:current-unpinned`. Adoption must not invent a
     // second spelling for the same concept (#3149).
@@ -1384,7 +1493,7 @@ fn doctor_adapter_separates_broken_from_weak_evidence_posture() -> Result<(), St
     )
 }
 
-fn explain_facts() -> ExplainSummaryFactsV1 {
+fn explain_facts() -> ExplainSummaryFactsV1<'static> {
     ExplainSummaryFactsV1 {
         tool_version: "0.2.0".to_string(),
         subject: CoreSourceSubjectV1 {
@@ -1397,7 +1506,7 @@ fn explain_facts() -> ExplainSummaryFactsV1 {
             paths: strings(&["src/lib.rs"]),
             limitations: Vec::new(),
         },
-        root_path: "F:/fixture-root".to_string(),
+        scope: CommandScope::for_test(std::path::Path::new("F:/fixture-root")),
         completeness: CompletenessV1::Complete,
         coverage_limitation: None,
         allow_id: "allow-0001".to_string(),
@@ -1410,7 +1519,7 @@ fn explain_facts() -> ExplainSummaryFactsV1 {
     }
 }
 
-fn why_facts() -> WhySummaryFactsV1 {
+fn why_facts() -> WhySummaryFactsV1<'static> {
     WhySummaryFactsV1 {
         tool_version: "0.2.0".to_string(),
         subject: CoreSourceSubjectV1 {
@@ -1423,7 +1532,7 @@ fn why_facts() -> WhySummaryFactsV1 {
             paths: strings(&["src/lib.rs:42"]),
             limitations: Vec::new(),
         },
-        root_path: "F:/fixture-root".to_string(),
+        scope: CommandScope::for_test(std::path::Path::new("F:/fixture-root")),
         completeness: CompletenessV1::Complete,
         coverage_limitation: None,
         location: "src/lib.rs:42".to_string(),
@@ -1438,14 +1547,14 @@ fn why_facts() -> WhySummaryFactsV1 {
     }
 }
 
-fn worklist_facts() -> WorklistSummaryFactsV1 {
+fn worklist_facts() -> WorklistSummaryFactsV1<'static> {
     WorklistSummaryFactsV1 {
         tool_version: "0.2.0".to_string(),
         subject: CoreSourceSubjectV1::worktree(
             "local-repository:sha256:v1:test",
             "worktree:git_tracked:current-unpinned",
         ),
-        root_path: "F:/fixture-root".to_string(),
+        scope: CommandScope::for_test(std::path::Path::new("F:/fixture-root")),
         completeness: CompletenessV1::Complete,
         coverage_limitation: None,
         items: Vec::new(),

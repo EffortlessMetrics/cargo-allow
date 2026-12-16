@@ -119,8 +119,9 @@ pub(crate) fn cmd_add(args: &AddArgs) -> CargoAllowResult<()> {
         {
             return Err(CargoAllowError::with_kind(
                 CargoAllowErrorKind::InvalidConfig,
-                "no policy config found to update; run `cargo-allow init` or pass --config",
-            ));
+                "no policy config found to update",
+            )
+            .with_next_step("select the existing policy to update with --config and retry."));
         }
         Err(error) => return Err(error),
     };
@@ -167,7 +168,8 @@ pub(crate) fn cmd_add(args: &AddArgs) -> CargoAllowResult<()> {
         .map_err(crate::extraction_repo_edit_runtime::map_repo_edit_error)?;
     let (selected_cfg, selected_policy_digest) =
         crate::policy_config::load_policy_at_path_with_digest(
-            selected_policy_path.clone(),
+            &mutation_root,
+            &selected_policy_path,
             crate::EvidenceValidationMode::Abort,
         )?;
     if args.update
@@ -193,7 +195,23 @@ pub(crate) fn cmd_add(args: &AddArgs) -> CargoAllowResult<()> {
     let id = args.id.clone().unwrap_or_else(|| next_allow_id(&cfg));
     ensure_unique_allow_id(cfg.allow.iter().map(|entry| entry.id.as_str()), &id)?;
     let source_context = SourceTreeReportContext::new(&root, inventory_facts);
+    // A separate --write path is relative to the caller's working directory.
+    // Follow the candidate itself, not the policy it was drafted from.
+    let relative_target = mutation_target
+        .as_deref()
+        .map(|path| portable_relative_under_root(&root, path))
+        .transpose()?;
+    let selection = crate::core_command_summary::CommandScope {
+        root: &root,
+        config: if args.write.is_some() {
+            relative_target.as_deref()
+        } else {
+            args.config.as_deref()
+        },
+        include_untracked: args.include_untracked,
+    };
     let context = AddContext {
+        selection,
         inventory: source_context.inventory(),
         repo_root: Some(allow_report::source_tree_path_text(&root)),
         config_source: Some(allow_report::source_tree_path_text(&selected_policy_path)),
@@ -524,15 +542,10 @@ pub(crate) fn cmd_add(args: &AddArgs) -> CargoAllowResult<()> {
         render_policy(&cfg)
     };
     let live_policy_target = args.update.then_some(selected_policy_path.clone());
-    let common_write_path = live_policy_target
-        .as_deref()
-        .or(mutation_target.as_deref())
-        .map(|path| portable_relative_under_root(&root, path))
-        .transpose()?
-        .map(|path| {
-            path.to_string_lossy()
-                .replace(std::path::MAIN_SEPARATOR, "/")
-        });
+    let common_write_path = relative_target.as_deref().map(|path| {
+        path.to_string_lossy()
+            .replace(std::path::MAIN_SEPARATOR, "/")
+    });
     if args.dry_run {
         // --dry-run: compute and validate the entry, print it, but skip the
         // write/replace (#3189). The candidate goes to stdout; --summary-output
@@ -643,7 +656,7 @@ pub(crate) fn cmd_add(args: &AddArgs) -> CargoAllowResult<()> {
                 "worktree:add:{}",
                 common_write_path.as_deref().unwrap_or("stdout")
             ),
-            root_path: allow_report::source_tree_path_text(&root),
+            selection,
             write_path: common_write_path,
             live_update: args.update,
             candidate_write: args.write.is_some(),
@@ -886,6 +899,11 @@ pub(crate) fn sample_add_json_for_contract_test() -> String {
         false,
         false,
         AddContext {
+            selection: crate::core_command_summary::CommandScope {
+                root: std::path::Path::new("H:/Code/Rust/cargo-allow"),
+                config: Some(std::path::Path::new("policy/allow.proposed.toml")),
+                include_untracked: false,
+            },
             inventory: allow_report::InventoryContext::source_syntax(
                 "git_tracked",
                 Some("H:/Code/Rust/cargo-allow"),

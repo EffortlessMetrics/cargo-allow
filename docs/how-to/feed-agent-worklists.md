@@ -22,8 +22,9 @@ cargo-allow worklist --broken-evidence --format json
 cargo-allow worklist --allow-id allow-0042 --format json
 ```
 
-Page long queues so one agent session stays bounded: `--limit` caps the
-emitted slice and `--offset` skips ahead in the ranked queue.
+On the **source candidate**, use `--limit` to cap the number of items
+and `--offset` to skip ahead in the ranked queue. Published `0.1.11`
+has neither pagination flag.
 
 ```bash
 cargo-allow worklist --limit 10 --offset 20 --format json
@@ -51,6 +52,34 @@ in [performance budgets](../performance-budgets.md#payload-budgets). The
 intended cheap targeted reads are `--status new` (2 items, 4,862 B measured)
 and `--allow-id` for one entry's queue. To bound any queue's payload, page it
 with `--limit`/`--offset` as shown above.
+
+## Follow one item
+
+On the **source candidate**, keep the `--root`, `--config` and inventory
+options in an item's `proof_commands`. The suggested commands can point
+at a candidate policy even if a different ledger is active in your terminal.
+When handing off work to another checkout, select the corresponding root
+there and verify the policy before running the commands.
+
+When [upgrading from 0.1.11](upgrade-and-rollback-0.1.11-to-0.2.0.md),
+compare the work item and its allow ID before comparing command text.
+The candidate can add previews between existing steps. It also scopes
+stale previews to one ID where `0.1.11` suggested checking every stale entry.
+Treat these strings as review guidance. Never execute them automatically.
+
+`worklist --item-kind review_due` groups moved findings and scheduled
+reviews. Check the item's `status` to find it in `list`. For a moved finding,
+use `list --location-drift` even if a `0.1.11` report suggests
+`list --review-due`. The latter selects entries due for review by date.
+
+- For a new finding, inspect it with `why`. Replace the example owner,
+  reason and `test:<test-name>` evidence in the `add` preview with real
+  values. Review the result before choosing `--update`.
+- For location drift, review `refresh --allow-id <id> --dry-run`.
+  Refresh changes the recorded location only. If a review date is due,
+  reassess the exception and its evidence.
+- For a stale entry, preview `prune --stale --allow-id <id> --dry-run`.
+  Keep the ID when applying an individual removal with `--write`.
 
 ## Route Migration Closeout
 

@@ -4,7 +4,7 @@ use allow_core::{CargoAllowError, CargoAllowErrorKind, CargoAllowResult};
 use clap::{Command, CommandFactory, Parser};
 use clap_complete::Shell;
 
-use crate::cli::CargoAllowCli;
+use crate::cli::{CargoAllowCli, discovery::visible_subcommands};
 use crate::emit_text;
 
 /// Generate a shell completion script for cargo-allow.
@@ -55,7 +55,15 @@ fn render_completions(shell: Shell) -> CargoAllowResult<String> {
     // `generate` writes shell script text, so this conversion does not fail in
     // practice. Kept fallible rather than unwrapped: this is a panic-scanning
     // tool, and a "cannot happen" is not a reason to panic in its own binary.
-    String::from_utf8(buffer).map_err(completion_render_error)
+    let script = String::from_utf8(buffer).map_err(completion_render_error)?;
+    if matches!(shell, Shell::Bash) {
+        // clap_complete 4.6.11 encodes the binary's hyphen as "__" in
+        // Bash dispatch but as a subcommand boundary in the option tables.
+        // Align only the latter prefix. Preserve the registration name,
+        // actual subcommand boundaries and hyphens inside flag names.
+        return Ok(script.replace("cargo__subcmd__allow__subcmd__", "cargo__allow__subcmd__"));
+    }
+    Ok(script)
 }
 
 fn completion_render_error(error: std::string::FromUtf8Error) -> CargoAllowError {
@@ -94,12 +102,7 @@ fn visible_command(command: &Command) -> Command {
                 .cloned(),
         )
         .groups(command.get_groups().cloned())
-        .subcommands(
-            command
-                .get_subcommands()
-                .filter(|subcommand| !subcommand.is_hide_set())
-                .map(visible_command),
-        )
+        .subcommands(visible_subcommands(command).map(visible_command))
         .allow_external_subcommands(command.is_allow_external_subcommands_set())
         .disable_help_subcommand(command.is_disable_help_subcommand_set())
         .subcommand_required(command.is_subcommand_required_set())

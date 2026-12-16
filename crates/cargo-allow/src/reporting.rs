@@ -73,7 +73,7 @@ pub(crate) struct ReportRenderArgs<'a> {
     pub(crate) outcomes: &'a [MatchOutcome],
     pub(crate) failed: bool,
     pub(crate) output: Option<&'a Path>,
-    pub(crate) root: &'a Path,
+    pub(crate) scope: crate::core_command_summary::CommandScope<'a>,
     pub(crate) inventory_facts: InventoryFacts,
     pub(crate) inventory_source_identity: Option<&'a str>,
     /// `"enforcing"` or `"advisory"`, so the rendered result line states the
@@ -212,7 +212,7 @@ fn style_for(format: OutputFormat, output: Option<&Path>) -> allow_report::Style
 
 pub(crate) fn print_report(args: ReportRenderArgs<'_>) -> CargoAllowResult<()> {
     let source_context = SourceTreeReportContext::new_with_identity(
-        args.root,
+        args.scope.root,
         args.inventory_facts,
         args.inventory_source_identity,
     );
@@ -464,7 +464,7 @@ mod tests {
                 outcomes: &[],
                 failed: false,
                 output: Some(&output),
-                root: &root,
+                scope: crate::core_command_summary::CommandScope::for_test(&root),
                 inventory_facts: InventoryFacts::scanned(InventorySource::GitTracked, 7),
                 legacy_compatibility: None,
                 inventory_source_identity: None,

@@ -59,7 +59,7 @@ fn next_action_for_kind(kind: allow_core::CargoAllowErrorKind) -> &'static str {
             "review the command syntax with `cargo-allow <command> --help`, correct the options, and retry."
         }
         InvalidConfig => {
-            "run `cargo-allow init` to create a starter policy or pass `--config <path>` to an existing cargo-allow policy, then retry."
+            "verify the selected repository, configuration path and options, then retry."
         }
         InvalidPolicy => {
             "repair the policy entry or value at the reported location (see docs/error-codes.md), then retry."
@@ -71,7 +71,7 @@ fn next_action_for_kind(kind: allow_core::CargoAllowErrorKind) -> &'static str {
             "check the named source file is readable source-tree text, then retry; run `cargo-allow doctor` if the inventory looks wrong."
         }
         PolicyViolation => {
-            "run `cargo-allow worklist --format json` to see the blocking items, receipt or narrow them, then re-run the gate."
+            "review the reported findings and evidence in the selected inventory before rerunning the gate."
         }
         Artifact => {
             "check the output path is writable and its parent directory exists, then retry."
@@ -196,12 +196,14 @@ mod tests {
     }
 
     #[test]
-    fn format_cli_error_skips_duplicate_io_from_conversion() {
+    fn format_cli_error_skips_duplicate_io_from_conversion() -> Result<(), String> {
         let err: CargoAllowError =
             std::io::Error::new(std::io::ErrorKind::NotFound, "policy missing").into();
-        assert_eq!(
-            format_cli_error(&err),
-            "error[E0002_INVALID_CONFIG]: policy missing\nNext: run `cargo-allow init` to create a starter policy or pass `--config <path>` to an existing cargo-allow policy, then retry."
-        );
+        let actual = format_cli_error(&err);
+        let expected = "error[E0002_INVALID_CONFIG]: policy missing\nNext: verify the selected repository, configuration path and options, then retry.";
+        if actual != expected {
+            return Err(actual);
+        }
+        Ok(())
     }
 }

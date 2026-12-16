@@ -151,12 +151,12 @@ pub(crate) fn cmd_doctor_with_summary_disposition(
         .collect::<Vec<_>>();
     let mut federation = FederationDoctorFacts::load(&root)?;
     federation.enrich_runtime_divergences(&root)?;
-    if config_discovery.federation_evaluation_failed
+    let federation_failed = config_discovery.federation_evaluation_failed
         || (config_discovery.precedence == Some(allow_policy::PrecedenceTier::DiscoveryFallback)
             && config_discovery.federation_invalid_observed)
         || (config_discovery.precedence == Some(allow_policy::PrecedenceTier::DiscoveryFallback)
-            && federation.valid == Some(false))
-    {
+            && federation.valid == Some(false));
+    if federation_failed {
         config_valid = Some(false);
         if config_diagnostic.is_none() {
             config_diagnostic = Some(
@@ -164,6 +164,11 @@ pub(crate) fn cmd_doctor_with_summary_disposition(
                     .to_string(),
             );
         }
+    } else if config.is_none() && !config_discovery.skipped.is_empty() {
+        config_diagnostic = Some(format!(
+            "skipped {} foreign-dialect candidate(s). Select a cargo-allow policy with --config.",
+            config_discovery.skipped.len(),
+        ));
     }
     let core_context = (|| -> Option<CoreWorldContext> {
         let cfg = policy.as_ref().and_then(|result| result.as_ref().ok())?;
@@ -349,9 +354,14 @@ pub(crate) fn cmd_doctor_with_summary_disposition(
     // Common operator grammar (#3149). The detailed doctor report remains
     // authoritative; this projection is additive and derived from the same
     // already-computed facts without rescanning source or reloading policy.
+    let scope = crate::core_command_summary::CommandScope {
+        root: &root,
+        config: args.config.as_deref(),
+        include_untracked: false,
+    };
     let summary = doctor_summary(
         report,
-        &root,
+        scope,
         &source_context,
         DoctorSetupFacts {
             config_present: config.is_some(),
@@ -395,6 +405,9 @@ pub(crate) fn cmd_doctor_with_summary_disposition(
                 "doctor --require-clean: Rust scanner coverage is partial ({} skipped, {} parse errors)",
                 rust_scan.files_skipped, rust_scan.files_with_parse_errors
             ),
+        )
+        .with_next_step(
+            "inspect the skipped files and parse errors, then rerun doctor with the same options.",
         ));
     }
     if args.require_clean && !matches!(config_valid, Some(true)) {
@@ -404,10 +417,45 @@ pub(crate) fn cmd_doctor_with_summary_disposition(
             Some(Ok(_)) => CargoAllowErrorKind::PolicyViolation,
         };
         *error_summary = crate::core_command_router::ErrorSummaryDisposition::EvaluatedOutcome;
-        return Err(CargoAllowError::with_kind(
+        let invalid = CargoAllowError::with_kind(
             kind,
             "doctor --require-clean: policy config is invalid or missing",
-        ));
+        );
+        // A generic remedy could write a new ledger in the caller's cwd
+        // or inspect a different policy. Reuse the diagnosis and selection.
+        if federation_failed {
+            return Err(invalid.with_next_step(
+                "review the federation configuration before using a fallback policy.",
+            ));
+        }
+        if policy.is_none() {
+            if let Some(diagnostic) = config_diagnostic {
+                return Err(invalid.with_next_step(diagnostic));
+            }
+            return Err(
+                invalid.with_next_step(crate::policy_config::starter_policy_guidance(&root))
+            );
+        }
+        if broken_evidence_links.is_some_and(|count| count > 0) {
+            let queue = scope.display_command(vec![
+                "worklist".into(),
+                "--broken-evidence".into(),
+                "--format".into(),
+                "json".into(),
+            ]);
+            return Err(CargoAllowError::with_kind(
+                kind,
+                "doctor --require-clean: policy evidence could not be resolved",
+            )
+            .with_next_step(queue.map_or_else(
+                || {
+                    "check the reported evidence paths and Git tracking in the selected tree."
+                        .to_string()
+                },
+                |cmd| format!("inspect the affected entries with `{cmd}`."),
+            )));
+        }
+        return Err(invalid);
     }
     Ok(())
 }
@@ -437,13 +485,13 @@ pub(crate) struct DoctorSetupFacts<'a> {
 
 pub(crate) fn doctor_summary(
     report: allow_report::DoctorReport<'_>,
-    root: &Path,
+    scope: crate::core_command_summary::CommandScope<'_>,
     source_context: &SourceTreeReportContext,
     setup: DoctorSetupFacts<'_>,
 ) -> CargoAllowResult<crate::core_command_summary::CoreCommandSummaryV1> {
     let semantic_identity = crate::core_command_router::canonical_semantic_identity(
         &allow_report::render_doctor_json(report),
-        Some(root),
+        Some(scope.root),
     )?;
     let inventory_source = source_context.inventory_source();
     let (completeness, coverage_limitation) = doctor_completeness(report, source_context);
@@ -461,7 +509,7 @@ pub(crate) fn doctor_summary(
         crate::core_command_summary::DoctorSummaryFactsV1 {
             tool_version: env!("CARGO_PKG_VERSION").to_string(),
             subject,
-            root_path: allow_report::source_tree_path_text(root),
+            scope,
             completeness,
             coverage_limitation,
             config_present: setup.config_present,

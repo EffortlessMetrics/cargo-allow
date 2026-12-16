@@ -7,6 +7,7 @@ use std::process::{Command, Output};
 
 use serde_json::Value;
 
+use super::printed_command::run_printed_command;
 use super::support::{remove_temp_root, temp_root};
 use super::{cargo_allow_command, isolated};
 
@@ -72,40 +73,6 @@ pub(super) fn printed_regeneration_command<'a>(
         "unexpected advertised regeneration command",
     )?;
     Ok(printed)
-}
-
-pub(super) fn run_printed_command(cwd: &Path, printed: &str) -> TestResult<Output> {
-    let binary_dir = Path::new(env!("CARGO_BIN_EXE_cargo-allow"))
-        .parent()
-        .ok_or("cargo-allow test binary has no parent directory")?;
-    let mut search_path = vec![binary_dir.to_path_buf()];
-    if let Some(ambient_path) = std::env::var_os("PATH") {
-        search_path.extend(std::env::split_paths(&ambient_path));
-    }
-    #[cfg(windows)]
-    let shell = {
-        use std::os::windows::process::CommandExt;
-
-        let mut command = Command::new("cmd.exe");
-        // The existing renderer targets cmd.exe, not PowerShell. raw_arg avoids
-        // Rust's C-argv escaping changing the command under test; /S removes
-        // only the wrapper quotes. The printed command is otherwise unchanged.
-        command
-            .args(["/D", "/V:OFF", "/S", "/C"])
-            .raw_arg(format!("\"{printed}\""))
-            .env("PATHEXT", ".EXE");
-        command
-    };
-    #[cfg(not(windows))]
-    let shell = {
-        let mut command = Command::new("sh");
-        command.arg("-c").arg(printed);
-        command
-    };
-    Ok(isolated(shell)
-        .current_dir(cwd)
-        .env("PATH", std::env::join_paths(search_path)?)
-        .output()?)
 }
 
 fn init_repository(root: &Path, source_path: &Path, include_untracked: bool) -> TestResult {

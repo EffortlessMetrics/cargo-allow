@@ -23,7 +23,7 @@ pub(super) struct RefreshEmitInput<'a> {
     pub finding: &'a Finding,
     pub previous_last_seen: Option<LastSeen>,
     pub drift_message: &'a str,
-    pub root: &'a std::path::Path,
+    pub selection: crate::core_command_summary::CommandScope<'a>,
     pub policy_path: &'a std::path::Path,
     pub inventory_facts: crate::InventoryFacts,
     pub written_path: Option<&'a std::path::Path>,

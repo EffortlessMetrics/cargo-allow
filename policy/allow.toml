@@ -15636,29 +15636,6 @@ line = 603
 column = 9
 
 [[allow]]
-id = "allow-0737"
-kind = "panic"
-family = "expect"
-path = "crates/cargo-allow/src/candidate_preparation_plan_tests.rs"
-owner = "core/release"
-classification = "reviewed_exception"
-reason = "Test-only expectation that the live projection builds through the parsed CLI surface (#3831)"
-evidence = ["issue:3831"]
-created = "2026-09-02"
-review_after = "2026-12-01"
-
-[allow.selector]
-ast_kind = "method_call"
-container = "command_layer_rejects_malformed_targets"
-callee = "expect"
-receiver_fingerprint = "te::cli::candidate_preparation_command::build_preparation_result(\"0.2.0-beta.9\")"
-normalized_snippet_hash = "fnv1a64:f7afd8157624cc5c"
-
-[allow.last_seen]
-line = 623
-column = 14
-
-[[allow]]
 id = "allow-0738"
 kind = "panic"
 family = "expect"
@@ -15720,29 +15697,6 @@ normalized_snippet_hash = "fnv1a64:327187dc66d1cc08"
 [allow.last_seen]
 line = 612
 column = 6
-
-[[allow]]
-id = "allow-0741"
-kind = "panic"
-family = "expect"
-path = "crates/cargo-allow/src/candidate_preparation_plan_tests.rs"
-owner = "core/release"
-classification = "reviewed_exception"
-reason = "Test-only end-to-end, law-arm, or operation-coverage assertion in the candidate-preparation control suite (#3832); the expected side is a fully controlled fixture or the read-only live projection"
-evidence = ["issue:3832"]
-created = "2026-09-02"
-review_after = "2026-12-01"
-
-[allow.selector]
-ast_kind = "method_call"
-container = "command_layer_rejects_malformed_targets"
-callee = "expect"
-receiver_fingerprint = "i::candidate_preparation_command::build_preparation_result(\"0.2.0-beta.9\", None)"
-normalized_snippet_hash = "fnv1a64:f7afd8157624cc5c"
-
-[allow.last_seen]
-line = 625
-column = 14
 
 [[allow]]
 id = "allow-0742"
@@ -17217,29 +17171,6 @@ normalized_snippet_hash = "fnv1a64:327187dc66d1cc08"
 
 [allow.last_seen]
 line = 626
-column = 6
-
-[[allow]]
-id = "allow-0808"
-kind = "panic"
-family = "expect"
-path = "crates/cargo-allow/src/candidate_preparation_plan_tests.rs"
-owner = "core/release"
-classification = "reviewed_exception"
-reason = "Test-only apply command wrapper or coverage assertion in the candidate-preparation suite (#3833); the expected side is a controlled fixture repository or the read-only live projection"
-evidence = ["issue:3833"]
-created = "2026-09-02"
-review_after = "2026-12-01"
-
-[allow.selector]
-ast_kind = "method_call"
-container = "command_layer_rejects_malformed_targets"
-callee = "expect"
-receiver_fingerprint = "d::build_preparation_result_for_root( &workspace_root(), \"0.2.0-beta.9\", None, )"
-normalized_snippet_hash = "fnv1a64:f7afd8157624cc5c"
-
-[allow.last_seen]
-line = 642
 column = 6
 
 [[allow]]
@@ -21593,6 +21524,28 @@ ast_kind = "tracked_file"
 symbol = "docs/schemas/sensor-capabilities.schema.json"
 target_fingerprint = "json"
 glob = "docs/schemas/sensor-capabilities.schema.json"
+
+[allow.last_seen]
+line = 1
+column = 1
+
+[[allow]]
+id = "allow-3882-cli-reference-schema"
+kind = "non_rust_file"
+family = "documentation"
+path = "docs/schemas/cargo-allow.cli-reference.v1.schema.json"
+owner = "core/cli"
+classification = "reviewed_exception"
+reason = "Document the installed command grammar and maturity groups for CLI reference readers. This exact schema is checked against generated output in command_reference_and_shell_completions_share_the_public_surface."
+evidence = ["issue:3882", "test:command_reference_and_shell_completions_share_the_public_surface"]
+created = "2026-12-15"
+review_after = "2027-03-15"
+
+[allow.selector]
+ast_kind = "tracked_file"
+symbol = "docs/schemas/cargo-allow.cli-reference.v1.schema.json"
+target_fingerprint = "json"
+glob = "docs/schemas/cargo-allow.cli-reference.v1.schema.json"
 
 [allow.last_seen]
 line = 1

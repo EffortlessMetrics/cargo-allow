@@ -16,6 +16,7 @@ mod ci_pregate_command;
 mod core_command_migration_command;
 mod dependency_graph_delta_command;
 mod dependency_graph_evidence_command;
+pub(crate) mod discovery;
 mod frozen_subject_lock_command;
 mod minimum_version_selection_command;
 mod reconcile_package_publication_command;
@@ -46,41 +47,30 @@ pub(crate) const COMMAND_SUMMARY_SUPPORTED_COMMANDS: &str = "adopt, doctor, audi
     name = "cargo-allow",
     about = "Source-tree exception ledger and policy scanner for Rust repositories",
     version,
-    propagate_version = true
+    propagate_version = true,
+    help_template = discovery::root_help_template(),
+    mut_subcommands = discovery::describe_command
 )]
 pub(crate) struct CargoAllowCli {
-    /// Control terminal styling of human output.
+    /// Style human reports on stdout.
     ///
-    /// `auto` styles only an interactive terminal. `always` forces styling
-    /// on stdout; `never` disables it. Machine formats (JSON, SARIF,
-    /// receipts) and `--output` files are never styled.
+    /// `auto` detects a terminal, `always` forces color and `never` disables it.
+    /// Machine formats, output files, `cadence` and `capabilities` stay plain.
     ///
-    /// Currently honored by `init`, `adopt`, `check`, `audit`, `list`, `explain`, `diff`,
-    /// `why`, `doctor`, `propose`, `worklist`, `refresh`, `prune`, `add`,
-    /// `migrate`, `tool`, and `vocabulary` human reports. Completion scripts
-    /// and other machine-oriented output remain plain.
-    ///
-    /// Precedence: explicit flag > NO_COLOR > CLICOLOR_FORCE >
-    /// CARGO_TERM_COLOR=never > terminal capability. CARGO_TERM_COLOR can
-    /// only disable styling, never enable it: CI sets it for cargo's own
-    /// logs, not for this tool's reports.
+    /// An explicit `always` or `never` takes priority over NO_COLOR, then CLICOLOR_FORCE,
+    /// then CARGO_TERM_COLOR=never and finally terminal detection.
     #[arg(long, value_enum, default_value_t = ColorChoice::Auto, global = true)]
     pub(crate) color: ColorChoice,
     /// Shorten human reports. Keep the summary, result and counts while
     /// hiding the matched file list and advisory details.
     #[arg(short = 'q', long, global = true)]
     pub(crate) quiet: bool,
-    /// Write the versioned common command summary to a separate JSON file.
+    /// Save a separate JSON command summary.
     ///
-    /// Supports the source-exception `adopt`, `doctor`, `audit`, `check`, `diff`,
-    /// `init`, `propose`, `add`, `refresh`, `prune`, `migrate`, `explain`,
-    /// `why`, and `worklist` commands — the same set the router accepts and the
-    /// rejection message names. Existing detailed human, JSON, Markdown, HTML,
-    /// SARIF, and receipt artifacts remain unchanged.
-    ///
-    /// Deliberately *not* named `--summary-output`: `add`, `propose`, and
-    /// `migrate` each own a per-command `--summary-output` with different
-    /// semantics, and a global flag of that name shadows them.
+    /// Available for `adopt`, `doctor`, `audit`, `check`, `diff`, `init`, `propose`,
+    /// `add`, `refresh`, `prune`, `migrate`, `explain`, `why`, and `worklist`.
+    /// Use `--summary-output` on `add`, `propose` or `migrate` for their
+    /// command-specific summaries.
     #[arg(long, global = true, value_name = "PATH")]
     pub(crate) command_summary_output: Option<PathBuf>,
     #[command(subcommand)]
@@ -96,9 +86,9 @@ pub(crate) enum ColorChoice {
 
 #[derive(Debug, Subcommand)]
 pub(crate) enum CargoAllowCommand {
-    /// Create policy/allow.toml.
+    /// Create policy/allow.toml by default. Preview with --dry-run.
     Init(init::InitArgs),
-    /// Recommend one bounded, read-only adoption step.
+    /// Recommend one next step without changing policy. Scans may cache results.
     Adopt(adoption::AdoptionArgs),
     /// Inventory exceptions and policy health.
     Audit(audit::ReportArgs),
@@ -114,19 +104,19 @@ pub(crate) enum CargoAllowCommand {
     Explain(explain::ExplainArgs),
     /// Explain why a finding at a path/line is unreceipted.
     Why(why::WhyArgs),
-    /// Generate an allow entry from a current finding.
+    /// Preview one entry. Use --update to edit policy or --write to save a file.
     Add(add::AddArgs),
-    /// Generate temporary baseline_debt entries.
+    /// Preview temporary baseline_debt entries. Save a draft with --write.
     Propose(propose::ProposeArgs),
     /// Emit actionable work items for humans or agents.
     Worklist(worklist::WorklistArgs),
     /// Classify policy lifecycle cadence at an explicit as-of date.
     Cadence(cadence::CadenceArgs),
-    /// Convert compatible legacy policy files and xtask/ripr bespoke ledgers.
+    /// Convert legacy policy and write policy/allow.toml or the --output file.
     Migrate(migrate::MigrateArgs),
-    /// Record operator-approved advisory drift refresh for one allow entry.
+    /// Preview a location refresh for one entry. Apply with --write.
     Refresh(refresh::RefreshArgs),
-    /// Preview or remove stale allow entries.
+    /// Preview stale entries. Remove them with --write.
     Prune(prune::PruneArgs),
     /// Validate local setup.
     Doctor(doctor::DoctorArgs),
@@ -140,7 +130,8 @@ pub(crate) enum CargoAllowCommand {
     Reference(reference::ReferenceArgs),
     /// Plan, inspect, apply, or remove checked local hooks.
     Hooks(hooks::HooksArgs),
-    /// Emit runtime parity evidence for extraction stages.
+    /// Emit development-only runtime parity evidence for extraction stages.
+    #[command(hide = true)]
     ExtractionParity(extraction_parity_command::ParityArgs),
     /// Run the Rust-native Changie static sensor over one exact source subject.
     Changie(changie::ChangieArgs),
@@ -573,107 +564,35 @@ fn leading_cargo_allow_shim_index<S>(args: &[S]) -> Option<usize>
 where
     S: AsRef<OsStr>,
 {
-    for (index, arg) in args.iter().enumerate().skip(1) {
+    let mut tokens = args.iter().enumerate().skip(1);
+    let mut shim = None;
+    while let Some((index, arg)) = tokens.next() {
         let arg = arg.as_ref();
-        if arg == OsStr::new("allow") {
-            return if should_strip_cargo_allow_shim(args, index + 1) {
-                Some(index)
-            } else {
-                None
-            };
-        }
-        if is_known_subcommand(arg) {
-            return None;
+        match arg.to_str() {
+            // Never reinterpret an option value (even "allow" or a command
+            // name) as syntax. Leave option validation to Clap.
+            Some("--color" | "--command-summary-output") => {
+                tokens.next();
+            }
+            // A terminator ends option parsing. Keep any prefix we already
+            // saw, but never look for a shim among the remaining operands.
+            Some("--") => return shim,
+            Some("allow") if shim.is_none() && tokens.len() > 0 => shim = Some(index),
+            // Clap generates "help" when it builds the command. Its derive
+            // already knows every declared subcommand, including hidden ones.
+            Some("help") => return shim,
+            Some(name) if CargoAllowCommand::has_subcommand(name) => return shim,
+            _ if arg.as_encoded_bytes().starts_with(b"-") => {}
+            _ => return None,
         }
     }
-    None
-}
-
-fn should_strip_cargo_allow_shim<S>(args: &[S], start: usize) -> bool
-where
-    S: AsRef<OsStr>,
-{
-    let mut saw_token = false;
-    for arg in args.iter().skip(start) {
-        let arg = arg.as_ref();
-        saw_token = true;
-        if is_known_subcommand(arg) {
-            return true;
-        }
-        if arg.as_encoded_bytes().first() == Some(&b'-') {
-            continue;
-        }
-        // A non-flag token that is not a known subcommand means `allow` is
-        // itself the command (or an unknown command), not a cargo shim.
-        return false;
-    }
-    // Only flags after `allow` (for example `--version`) are cargo-plugin root
-    // options. Empty tail keeps bare `allow` free for a future subcommand.
-    saw_token
-}
-
-fn is_known_subcommand(arg: &OsStr) -> bool {
-    arg.to_str()
-        .is_some_and(|arg| CargoAllowCommand::SUBCOMMANDS.contains(&arg))
-}
-
-impl CargoAllowCommand {
-    /// Installed subcommand names. Do not add `"allow"` here: that token is the
-    /// cargo-plugin shim stripped by [`normalized_args`] when a real subcommand
-    /// follows. A future `Allow` command can use the bare `allow` name because
-    /// the shim no longer steals it without a following known subcommand.
-    pub(crate) const SUBCOMMANDS: &[&str] = &[
-        "init",
-        "adopt",
-        "audit",
-        "check",
-        "capabilities",
-        "diff",
-        "list",
-        "explain",
-        "why",
-        "add",
-        "propose",
-        "worklist",
-        "cadence",
-        "migrate",
-        "refresh",
-        "prune",
-        "doctor",
-        "vocabulary",
-        "tool",
-        "completions",
-        "reference",
-        "hooks",
-        "extraction-parity",
-        "changie",
-        "release-identity",
-        "release-authorization",
-        "release-manifest",
-        "reconcile-package-publication",
-        "prep-candidate",
-        "release-freeze",
-        "release-final-tag-bridge",
-        "frozen-subject-lock",
-        "campaign-closeout",
-        "review-disposition",
-        "review-readiness",
-        "ci-pregate",
-        "min-version-drift",
-        "workflow-syntax",
-        "workflow-security",
-        "workflow-construction",
-        "dependency-graph-evidence",
-        "dependency-graph-delta",
-        "command-migration-evidence",
-        "release-impact",
-    ];
+    shim
 }
 
 #[cfg(test)]
 mod command_summary_supported_set_tests {
     use super::{COMMAND_SUMMARY_SUPPORTED_COMMANDS, CargoAllowCli, CargoAllowCommand};
-    use clap::CommandFactory;
+    use clap::{CommandFactory, Subcommand};
 
     /// #4393: the supported set must be one list on every surface. The runtime
     /// messages interpolate [`COMMAND_SUMMARY_SUPPORTED_COMMANDS`] directly, so
@@ -722,7 +641,7 @@ mod command_summary_supported_set_tests {
     fn supported_summary_set_names_only_real_subcommands() {
         for name in supported_summary_command_names() {
             assert!(
-                CargoAllowCommand::SUBCOMMANDS.contains(&name),
+                CargoAllowCommand::has_subcommand(name),
                 "supported summary set names `{name}`, which is not a subcommand"
             );
         }
