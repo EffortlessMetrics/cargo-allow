@@ -234,12 +234,11 @@ An advisory audit can pass while reporting findings. Choose a bootstrap path
 only after reviewing what the audit found; do not treat `status: "passed"` as
 approval of an unreceipted exception.
 
-On any real Cargo repository the tracked `Cargo.toml` is itself reported as a
-`non_rust_file.package_metadata` finding, so a first audit typically shows at
-least that row rather than the clean zero-finding excerpt above (which occurs
-on trees with no tracked non-Rust files, such as the src-only fixture the
-checked journey test uses). Receipt it as part of adoption — the ledger's own
-bootstrap does exactly that.
+The clean example uses a repository with only a tracked Rust source file.
+With a tracked `Cargo.toml`, the default audit also reports a
+`non_rust_file.package_metadata` finding. A starter ledger from `init`
+leaves that manifest for you to review. A full `propose` preview can
+include it as temporary `baseline_debt`.
 
 ### Choose a report format
 
@@ -253,7 +252,8 @@ bootstrap does exactly that.
 | `html` | A static report for maintainers or auditors. |
 | `sarif` | Code-scanning integrations; it contains source-tree outcomes, not build or proof-tool results. |
 
-Write a non-terminal report to a file with `--output`:
+Save a report with `--output`. The second example requires a policy from
+[step 4](#4-choose-one-bootstrap-path) or an existing ledger.
 
 ```bash
 cargo-allow audit --format html --output target/cargo-allow/audit.html
@@ -301,22 +301,10 @@ This creates `policy/allow.toml` with workspace defaults and no generated
 debt. Use `init --strict` for strict defaults. Choose this path when the
 tree is clean or you want to receipt findings one by one with `add` later.
 
-**Set the first-run expectation before you choose.** On an ordinary existing
-repository, `init` followed by `check --mode no-new` is expected to be red:
-the starter ledger leaves existing findings for review, so they report as
-`new: unreceipted` and the check fails. That red is the tool working as
-designed, not a broken install — it is the list of decisions still to make.
-If you want the first gate green while you work through that list, choose
-`propose` (reviewed `baseline_debt`) instead; if you stay on `init`, expect
-to receipt findings deliberately until the check turns green.
-
-On the source candidate, both paths seed the ledger's receipt for itself. The
-policy file is a tracked non-Rust file, so once it is committed it appears in
-its own inventory; without that receipt the first `check --mode no-new` after
-adoption would fail on `policy/allow.toml` rather than on your code. It is
-recorded as `classification = "source_exception_policy"` with a `review_after`
-date, not as `baseline_debt` — the ledger is a governance record, not retained
-debt. It is not generated debt and does not expire.
+**Expect a failed first check if the audit found existing exceptions.**
+After `init`, those findings still appear as `new: unreceipted`. Fix or
+review them one by one. To start with a temporary baseline, choose
+`propose` before creating a ledger.
 
 ### `propose` — existing debt (preview, then write)
 
@@ -326,10 +314,11 @@ Run `propose` on its own and omit `--write` to preview the proposed ledger.
 cargo-allow propose
 ```
 
-The default limit is 50 new findings. If the summary says `truncated`,
-use `cargo-allow propose --max 0` for a full preview. Check the summary
-for skipped findings as well. Removing the limit cannot make a finding
-eligible if policy rules exclude it.
+The default limit is 50 new findings. Compare the preview with your audit.
+On the source candidate, a `truncated` message tells you how many more
+findings remain. Run `cargo-allow propose --max 0` to preview all eligible
+entries. Check for skipped findings too. Removing the limit leaves policy
+exclusions in place.
 
 Review the owner, scope and expiry. Use the same flags when saving the
 baseline that you used for the preview. For the default limit, run
@@ -362,9 +351,9 @@ cargo-allow propose \
   --summary-output target/cargo-allow/propose.json
 ```
 
-Omitting `--write` keeps the policy candidate in preview mode. The summary
-output is a report for routing and review; it does not write or approve the
-policy.
+Omitting `--write` keeps the policy in preview mode. The JSON file records
+the result for review. Use separate filenames for preview and write reports,
+especially when `--include-untracked` can pick up the first report.
 
 On the source candidate, the preview reports counts. Save the policy first
 to get worklist commands for its entries. The follow-up commands in the
@@ -398,6 +387,16 @@ spec-system profile, and federation precedence contract is in
 
 Prerequisite: `policy/allow.toml` must exist from step 4's `init` or
 `propose --write` path, unless you pass an explicit `--config` path.
+
+If you use Git, review and stage the file with `git add -- policy/allow.toml`.
+The default scan can then see the ledger itself. Check again after staging
+any other files that you plan to commit.
+
+On the **source candidate**, both bootstrap paths include a receipt for the
+new ledger. It has `classification = "source_exception_policy"` and a
+`review_after` date with no expiry. Until Git tracks it, this entry can appear
+stale. Published `0.1.11` does not seed this entry. If the check reports
+the policy file itself, review it like any other tracked file.
 
 ```bash
 cargo-allow check --mode no-new

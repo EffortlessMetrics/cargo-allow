@@ -270,19 +270,29 @@ cargo-allow init --root .
 ```
 
 For an existing repo with retained findings, inspect `cargo-allow propose`.
-If the baseline looks right and you have no ledger yet, run
+By default it proposes up to 50 findings. For a larger baseline,
+[preview all eligible entries](docs/getting-started.md#propose--existing-debt-preview-then-write)
+with `--max 0` and repeat that flag when writing. If the default preview
+covers what you want to keep and you have no ledger yet, run
 
 ```bash
 cargo-allow propose --write policy/allow.toml
-cargo-allow check --mode no-new
 ```
 
 Both examples write to the same policy path. `init` creates a starter ledger
 without accepting existing debt. Use `init --strict` to set strict defaults.
 `propose --write` saves the generated baseline for review.
 
-Generated baseline entries are intentionally uncomfortable. Review them, narrow
-them, add evidence, or remove them.
+Review the ledger and stage it if you use Git (`git add -- policy/allow.toml`).
+Then run the gate. A tracked `Cargo.toml` can be a finding even if your
+Rust files are clean.
+
+```bash
+cargo-allow check --mode no-new
+```
+
+Review each remaining finding before accepting it. Narrow generated entries,
+add evidence or remove the underlying debt.
 
 For one new finding, follow [Manage an exception](docs/how-to/manage-an-exception.md).
 With the **source candidate**, [plan the change and review it before applying](docs/getting-started.md#receipt-one-finding-source-candidate-plan-then-apply).

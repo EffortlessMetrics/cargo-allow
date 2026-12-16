@@ -63,11 +63,18 @@ of exceptions outside the scanned source-tree/source-syntax surface.
 With no ledger yet, choose [one bootstrap path](getting-started.md#4-choose-one-bootstrap-path).
 Preview a starter ledger with `cargo-allow init --dry-run`. Plain `init` writes
 that ledger and leaves existing findings for review. To start with a baseline
-instead, preview it with `cargo-allow propose`. Review the proposed debt before
-saving it and running the gate.
+instead, preview it with `cargo-allow propose`. Review the proposed debt and
+check the [50-finding limit](getting-started.md#propose--existing-debt-preview-then-write).
+To save the default preview, run
 
 ```bash
 cargo-allow propose --write policy/allow.toml
+```
+
+After either path, review the ledger. In Git, stage it with
+`git add -- policy/allow.toml` so the gate includes it.
+
+```bash
 cargo-allow check --mode no-new
 ```
 
