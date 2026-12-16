@@ -1,6 +1,6 @@
-use super::*;
+use crate::cli::discovery::{GROUPS, Maturity};
 use crate::cli::{CargoAllowCli, CargoAllowCommand, normalized_args};
-use clap::{CommandFactory, Parser, Subcommand, error::ErrorKind};
+use clap::{Command, CommandFactory, Parser, Subcommand, error::ErrorKind};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
@@ -49,7 +49,7 @@ fn root_help_product_boundary() -> TestResult {
                 .ok_or_else(|| format!("missing or misplaced group {}", group.purpose))?;
             let (row, next) = rest.split_once('\n').ok_or("incomplete command row")?;
             if !row.contains(&group.commands.join("  "))
-                || row.contains("(experimental)") != (group.maturity == Experimental)
+                || row.contains("(experimental)") != (group.maturity == Maturity::Experimental)
             {
                 return Err(format!("incorrect command group {group:?} in {intro}").into());
             }

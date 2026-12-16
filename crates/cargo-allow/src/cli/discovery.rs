@@ -138,7 +138,3 @@ pub(crate) fn visible_subcommands(command: &Command) -> impl Iterator<Item = &Co
     }
     commands.into_iter()
 }
-
-#[cfg(test)]
-#[path = "discovery_tests.rs"]
-mod tests;
