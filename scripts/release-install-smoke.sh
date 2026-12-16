@@ -5,7 +5,7 @@
 #   scripts/release-install-smoke.sh VERSION
 #
 # Optional:
-#   INSTALL_ROOT=<path>  install with cargo install --root instead of default
+#   INSTALL_ROOT=<path>  parent directory for the temporary private install root
 #
 # The version arrives as an exact value from the caller (the release
 # workflow passes the typed release-identity projection output); this
@@ -26,24 +26,26 @@ fail() {
   exit 1
 }
 
-install_args=(cargo-allow --version "${version}" --locked)
-if [[ -n "${INSTALL_ROOT:-}" ]]; then
-  install_args+=(--root "${INSTALL_ROOT}")
-fi
+# Even a caller-supplied directory is only a parent. Each run owns and
+# removes its own empty child, regardless of what Cargo previously installed.
+if [[ -n "${INSTALL_ROOT:-}" ]]; then mkdir -p -- "${INSTALL_ROOT}"; fi
+install_parent="$(CDPATH= cd -- "${INSTALL_ROOT:-${TMPDIR:-/tmp}}" && pwd -P)"
+install_root="$(mktemp -d "${install_parent}/release-install-smoke.XXXXXXXX")"
+trap 'rm -rf -- "${install_root}"' EXIT
+
+cargo_root="${install_root}"
+bin="${install_root}/bin/cargo-allow"
+case "$(uname -s)" in
+  MINGW*|MSYS*|CYGWIN*)
+    cargo_root="$(cygpath -m "${install_root}")"
+    bin+=".exe"
+    ;;
+esac
 
 log "installing cargo-allow ${version} from crates.io"
-cargo install "${install_args[@]}"
-
-# Resolve the installed binary to one absolute path. With INSTALL_ROOT the
-# location is exact; without it cargo installs into its default bin
-# directory, which must already be on PATH.
-if [[ -n "${INSTALL_ROOT:-}" ]]; then
-  bin="${INSTALL_ROOT}/bin/cargo-allow"
-else
-  bin="$(command -v cargo-allow)" || fail "cargo-allow not found after install"
-fi
-[[ "${bin}" == /* ]] || fail "installed binary path is not absolute: ${bin}"
-[[ -x "${bin}" ]] || fail "installed binary is not executable: ${bin}"
+cargo install cargo-allow --version "${version}" --locked --root "${cargo_root}"
+[[ ! -L "${install_root}/bin" && ! -L "${bin}" && -f "${bin}" && -x "${bin}" ]] \
+  || fail "expected installed executable at ${bin}"
 
 log "cargo-allow --version (${bin})"
 reported_version="$("${bin}" --version)"
