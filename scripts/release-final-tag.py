@@ -118,17 +118,27 @@ def bounded_run(argv: list[str], *, input_bytes: bytes = b"", cwd: Path,
                 if label == "stdin":
                     try:
                         sent += os.write(pipe.fileno(), input_bytes[sent:sent + 65536])
+                    except BlockingIOError:
+                        # Readiness can lapse before the nonblocking write.
+                        # Keep the offset and the original process deadline.
+                        continue
                     except BrokenPipeError:
                         sent = len(input_bytes)
                     if sent == len(input_bytes):
                         streams.unregister(pipe)
                         pipe.close()
                 else:
-                    chunk = os.read(pipe.fileno(), 65536)
+                    available = output_limit - sum(map(len, output.values()))
+                    try:
+                        chunk = os.read(pipe.fileno(), min(65536, available + 1))
+                    except BlockingIOError:
+                        # Return to the selector without treating a transient
+                        # empty pipe as EOF or abandoning the output budget.
+                        continue
                     if chunk:
-                        output[label].extend(chunk)
-                        _require(sum(map(len, output.values())) <= output_limit,
+                        _require(len(chunk) <= available,
                                  "instrument_failure", "child output exceeded its bound")
+                        output[label].extend(chunk)
                     else:
                         streams.unregister(pipe)
                         pipe.close()
