@@ -7,8 +7,8 @@ checks syntax-visible findings against `policy/allow.toml`, and emits reports,
 receipts, diffs, explanations, and worklists.
 
 On published `0.1.11`, start with `cargo-allow doctor` and `cargo-allow audit`.
-Use `cargo-allow --help` to list commands and `cargo-allow check --help` to see
-the check options.
+Use `cargo-allow --help` to list commands. Append `--help` to a command
+to see its options.
 
 With the **source candidate**, `cargo-allow adopt` recommends one next step.
 Policy access is read-only. The scan can cache results in `target/cargo-allow/`.
