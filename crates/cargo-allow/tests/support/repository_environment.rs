@@ -28,8 +28,15 @@ pub fn run_fixture_test(
     configure(&mut command);
     let output = command.output().map_err(|error| error.to_string())?;
     let stdout = String::from_utf8_lossy(&output.stdout);
-    let passed = format!("test {test_name} ... ok");
-    if !output.status.success() || !stdout.lines().any(|line| line == passed) {
+    // With one worker, Git can print between the libtest name and "ok".
+    // Require both the requested name and a passing result. An ignored test
+    // also exits successfully and prints its name.
+    let label = format!("test {test_name} ... ");
+    let named = stdout.lines().any(|line| line.starts_with(&label));
+    let passed = stdout
+        .lines()
+        .any(|line| line.starts_with("test result: ok. 1 passed;"));
+    if !output.status.success() || !named || !passed {
         return Err(format!(
             "fixture {test_name} did not pass: {stdout}\n{}",
             String::from_utf8_lossy(&output.stderr),

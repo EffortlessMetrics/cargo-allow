@@ -1,0 +1,63 @@
+//! Process isolation for unit fixtures that invoke the inventory or CLI directly.
+
+use crate::isolated_command::selection_variables;
+use crate::repository_environment::{require_isolated_fixture_test, run_fixture_test};
+
+/// Call before any fixture setup. A child command can clear its environment,
+/// but an in-process reader inherits its test process. Re-run just the current
+/// test under libtest when necessary, without changing a parallel test's inputs.
+pub(crate) fn reran_isolated() -> bool {
+    if !selection_variables().any(|key| std::env::var_os(key).is_some()) {
+        return false;
+    }
+    // Libtest names the worker after the full test path. The child helper
+    // verifies that this exact test actually ran and passed.
+    let worker = std::thread::current();
+    let name = worker.name().unwrap_or_default();
+    assert!(
+        name.contains("::"),
+        "missing libtest fixture name: {name:?}"
+    );
+    let replay = run_fixture_test(name, |_| {});
+    assert!(replay.is_ok(), "isolated fixture {name}: {replay:?}");
+    true
+}
+
+#[test]
+fn inventory_readers_use_the_index_populated_by_fixture_setup() -> Result<(), String> {
+    for name in [
+        "why::why_tests::why_command_uses_the_retained_scoped_context",
+        "why::why_tests::why_correct_case_target_still_loads_the_scoped_context",
+        "world::tests::scoped_and_full_scans_agree_on_in_package_finding_identity",
+        "world::tests::staged_world_rejects_worktree_derived_companion_families",
+    ] {
+        require_isolated_fixture_test(name)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn hook_probes_and_in_process_writes_leave_the_callers_git_directory_alone() -> Result<(), String> {
+    for name in [
+        "hooks::tests::apply_and_remove_resolved_drive_the_fixture_repo_in_process",
+        "hooks::tests::run_executes_the_verified_closed_command",
+        "hooks::tests::repo_scoped_hooks_commands_ignore_cargo_allow_root",
+    ] {
+        require_isolated_fixture_test(name)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn serial_replay_accepts_git_output_and_rejects_a_stale_name() -> Result<(), String> {
+    let replay = |name| {
+        run_fixture_test(name, |command| {
+            command.env("RUST_TEST_THREADS", "1");
+        })
+    };
+    replay("why::why_tests::why_correct_case_target_still_loads_the_scoped_context")?;
+    if replay("why::why_tests::missing_fixture").is_ok() {
+        return Err("a filter matching zero tests counted as a pass".to_string());
+    }
+    Ok(())
+}

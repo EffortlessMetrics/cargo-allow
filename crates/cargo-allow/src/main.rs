@@ -279,6 +279,8 @@ mod workspace_lint_ratchets_tests;
 #[cfg(test)]
 mod config_authority_denominator_tests;
 #[cfg(test)]
+mod fixture_test_support;
+#[cfg(test)]
 #[path = "../tests/support/isolated_command.rs"]
 mod isolated_command;
 #[cfg(test)]

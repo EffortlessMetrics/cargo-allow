@@ -29,13 +29,18 @@ pub fn isolated(program: impl AsRef<std::ffi::OsStr>) -> Command {
     command
 }
 
+pub fn selection_variables() -> impl Iterator<Item = &'static str> {
+    REPOSITORY_ENV.into_iter().chain([
+        "CARGO_ALLOW_ROOT",
+        "CARGO_ALLOW_CONFIG",
+        "CARGO_ALLOW_MODE",
+        "CARGO_ALLOW_QUIET",
+    ])
+}
+
 pub fn isolate_repository(command: &mut Command) -> &mut Command {
-    for name in REPOSITORY_ENV {
+    for name in selection_variables() {
         command.env_remove(name);
     }
     command
-        .env_remove("CARGO_ALLOW_ROOT")
-        .env_remove("CARGO_ALLOW_CONFIG")
-        .env_remove("CARGO_ALLOW_MODE")
-        .env_remove("CARGO_ALLOW_QUIET")
 }

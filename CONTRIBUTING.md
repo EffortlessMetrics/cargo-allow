@@ -198,8 +198,13 @@ current directory alone can still stage the fixture in the caller's index.
 Use `support::isolated("git")` and `support::cargo_allow_command()`, or import
 [`isolated_command`](crates/cargo-allow/tests/support/isolated_command.rs)
 in a standalone test. Set intentional overrides on the returned command.
-The pre-commit fixture shows how to exercise a real test under a second
-repository's environment and verify that repository stays unchanged.
+
+For a cargo-allow unit test that reads Git or writes hooks in process, call
+[`reran_isolated()`](crates/cargo-allow/src/fixture_test_support.rs) before
+creating the fixture. Return early if it ran the test in a clean child.
+Changing the parent environment can affect tests running in parallel.
+The hook and inventory tests in that module exercise real fixtures under
+another repository's settings and verify that its files stay unchanged.
 
 If the change affects CLI output or source-tree posture, also run the relevant
 local `cargo run -p cargo-allow -- ...` command and include any generated

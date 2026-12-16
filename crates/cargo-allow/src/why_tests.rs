@@ -74,6 +74,9 @@ fn why_rejects_existing_plan_as_usage() {
 
 #[test]
 fn why_command_uses_the_retained_scoped_context() -> Result<(), Box<dyn Error>> {
+    if crate::fixture_test_support::reran_isolated() {
+        return Ok(());
+    }
     let root = std::env::temp_dir().join(format!(
         "cargo-allow-why-context-{}-{}",
         std::process::id(),
@@ -148,6 +151,9 @@ fn why_command_uses_the_retained_scoped_context() -> Result<(), Box<dyn Error>> 
 /// `--include-untracked` advice as the last word.
 #[test]
 fn why_wrong_case_target_error_names_the_case_alias() -> Result<(), Box<dyn Error>> {
+    if crate::fixture_test_support::reran_isolated() {
+        return Ok(());
+    }
     let root = std::env::temp_dir().join(format!(
         "cargo-allow-why-case-alias-{}-{}",
         std::process::id(),
@@ -260,6 +266,9 @@ fn why_wrong_case_target_error_names_the_case_alias() -> Result<(), Box<dyn Erro
 /// rejection, so the diagnostics cannot have tightened matching.
 #[test]
 fn why_correct_case_target_still_loads_the_scoped_context() -> Result<(), Box<dyn Error>> {
+    if crate::fixture_test_support::reran_isolated() {
+        return Ok(());
+    }
     let root = std::env::temp_dir().join(format!(
         "cargo-allow-why-case-control-{}-{}",
         std::process::id(),
@@ -321,6 +330,9 @@ fn why_correct_case_target_still_loads_the_scoped_context() -> Result<(), Box<dy
 #[test]
 fn why_untracked_target_next_step_names_the_include_untracked_remedy() -> Result<(), Box<dyn Error>>
 {
+    if crate::fixture_test_support::reran_isolated() {
+        return Ok(());
+    }
     let root = std::env::temp_dir().join(format!(
         "cargo-allow-why-untracked-{}-{}",
         std::process::id(),
@@ -454,6 +466,9 @@ fn why_output_path_resolution_failures_are_artifacts() {
 
 #[test]
 fn render_why_lists_mismatch_reasons_for_new_findings() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     let finding = sample_finding_at("src/lib.rs", 10);
     let entry = near_miss_entry();
     let outcome = MatchOutcome {
@@ -1044,6 +1059,9 @@ fn why_line_args(root: &std::path::Path, line: u32) -> WhyArgs {
 
 #[test]
 fn why_refuses_to_plan_a_typoed_line_and_signals_the_mismatch() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     let root = why_line_fixture();
     let plan_path = root.join("target/add-finding-plan.json");
     let mut args = why_line_args(&root, 999);
@@ -1073,6 +1091,9 @@ fn why_refuses_to_plan_a_typoed_line_and_signals_the_mismatch() {
 
 #[test]
 fn why_json_echoes_requested_vs_matched_line() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     let root = why_line_fixture();
 
     let mismatched_output = root.join("why-999.json");

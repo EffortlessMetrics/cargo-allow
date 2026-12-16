@@ -1797,7 +1797,7 @@ mod tests {
     }
 
     fn binary_digest(binary: &Path) -> Result<String, String> {
-        let output = std::process::Command::new(binary)
+        let output = probe_child_command(binary)
             .args(["tool", "identity", "--format", "json"])
             .output()
             .map_err(|error| error.to_string())?;
@@ -1892,22 +1892,9 @@ mod tests {
         Ok(())
     }
 
-    /// A child command for the hook probes, stripped of the ambient policy
-    /// and Git overrides (#4377): an inherited `CARGO_ALLOW_CONFIG` could
-    /// select a foreign policy and `GIT_DIR`/`GIT_WORK_TREE`/
-    /// `GIT_INDEX_FILE` could redirect the Git inventory away from the
-    /// fixture (#4247 fixture isolation).
+    // The probe can set a deliberate root after clearing inherited inputs.
     fn probe_child_command(binary: &Path) -> Command {
-        let mut command = Command::new(binary);
-        for variable in [
-            "CARGO_ALLOW_CONFIG",
-            "GIT_DIR",
-            "GIT_WORK_TREE",
-            "GIT_INDEX_FILE",
-        ] {
-            command.env_remove(variable);
-        }
-        command
+        crate::repository_environment::isolated(binary)
     }
 
     /// Build a committed minimal governed fixture: a finding-free source
@@ -2102,12 +2089,7 @@ mod tests {
         // GIT_INDEX_FILE cannot steer policy selection or the Git inventory
         // away from the fixture.
         let command = probe_child_command(Path::new("cargo-allow"));
-        for variable in [
-            "CARGO_ALLOW_CONFIG",
-            "GIT_DIR",
-            "GIT_WORK_TREE",
-            "GIT_INDEX_FILE",
-        ] {
+        for variable in crate::isolated_command::selection_variables() {
             if !command
                 .get_envs()
                 .any(|(key, value)| key == std::ffi::OsStr::new(variable) && value.is_none())
@@ -2585,6 +2567,9 @@ mod tests {
 
     #[test]
     fn hook_helpers_report_invalid_inputs_without_running_git() -> Result<(), String> {
+        if crate::fixture_test_support::reran_isolated() {
+            return Ok(());
+        }
         if stage_from_str("unsupported").is_ok() {
             return Err("unsupported hook stage was accepted".to_string());
         }
@@ -3051,7 +3036,7 @@ mod tests {
         cwd: &Path,
         allow_root: Option<&Path>,
     ) -> Result<(bool, String), String> {
-        let mut command = std::process::Command::new(binary);
+        let mut command = probe_child_command(binary);
         command.args(args).current_dir(cwd);
         if let Some(root) = allow_root {
             command.env("CARGO_ALLOW_ROOT", root);
@@ -3091,6 +3076,9 @@ mod tests {
 
     #[test]
     fn apply_and_remove_resolved_drive_the_fixture_repo_in_process() -> Result<(), String> {
+        if crate::fixture_test_support::reran_isolated() {
+            return Ok(());
+        }
         // In-process coverage for the apply/remove bodies (tarpaulin cannot
         // see spawned subprocesses): the same plan/apply/status/remove
         // flow the subprocess tests drive, against a fixture root.
