@@ -255,7 +255,7 @@ fn proof_commands_cover_policy_family_aliases_and_unknown_policy_fallback() {
                 format!("cargo-allow refresh --allow-id allow-{family} --format json"),
                 format!("cargo-allow check --kind {kind_arg} --mode no-new"),
                 "cargo-allow worklist --item-kind review_due --format json".to_string(),
-                "cargo-allow list --review-due --format json".to_string(),
+                "cargo-allow list --location-drift --format json".to_string(),
                 format!("cargo-allow worklist --kind {kind_arg} --format json"),
             ],
             "{family} should map to --kind {kind_arg}"
@@ -279,7 +279,12 @@ fn proof_commands_cover_policy_family_aliases_and_unknown_policy_fallback() {
     );
 
     assert_eq!(
-        proof_commands("review_due", None, Some(&unknown)),
+        ProofCommands::default().for_outcome(
+            "review_due",
+            None,
+            Some(&unknown),
+            Some(allow_core::MatchStatus::ReviewDue)
+        ),
         vec![
             "cargo-allow explain allow-policy",
             "cargo-allow list --allow-id allow-policy --format json",

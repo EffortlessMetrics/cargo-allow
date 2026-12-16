@@ -316,6 +316,8 @@ class UpgradeRollbackValidatorTests(unittest.TestCase):
         item["proof_commands"].insert(1, "refresh allow-0003 --dry-run")
         item["suggested_actions"].append("run refresh to update last_seen")
         compare("worklist", old, new)
+        with self.assertRaises(SystemExit):
+            compare("rollback:worklist", old, new)
         dropped = copy.deepcopy(new)
         dropped["work_items"][0]["proof_commands"].remove("check --kind panic")
         with self.assertRaises(SystemExit):
@@ -383,11 +385,42 @@ class UpgradeRollbackValidatorTests(unittest.TestCase):
             with self.subTest(commands=commands), self.assertRaises(SystemExit):
                 item["proof_commands"] = commands
                 compare("candidate:worklist", old, project(new, repo))
-        for field in ("proof_commands", "suggested_actions", "allow_id"):
+        for field in ("proof_commands", "suggested_actions", "allow_id", "kind"):
             missing = copy.deepcopy(old)
             del missing["work_items"][0][field]
             with self.subTest(field=field), self.assertRaises(SystemExit):
                 compare("candidate:worklist", old, missing)
+
+    def test_upgrade_corrects_only_the_drifted_entries_list_filter(self):
+        helpers = self.projection_helpers()
+        compare = helpers["compare_compatible_projection"]
+        correct = helpers["upgrade_worklist_expectation"]
+        legacy = "cargo-allow list --review-due --format json"
+        drift = "cargo-allow list --location-drift --format json"
+        old = {"work_items": [
+            {"kind": "review_due", "status": status, "allow_id": ident, "proof_commands": [legacy]}
+            for ident, status in [("moved", "location_drift"), ("due", "review_due")]
+        ]}
+        expected = correct(old, ["moved"])
+        new = copy.deepcopy(old)
+        new["work_items"][0]["proof_commands"] = [drift]
+        self.assertEqual(expected, new)
+        compare("candidate:worklist", expected, new)
+        with self.assertRaises(SystemExit):
+            compare("candidate:worklist", expected, old)
+        with self.assertRaises(SystemExit):
+            compare("rollback:worklist", old, new)
+        with self.assertRaises(SystemExit):
+            compare("candidate:worklist", correct(old, []), new)
+        obsolete = {"work_items": [{
+            **old["work_items"][0],
+            "proof_commands": [cmd + " --config policy/allow.toml --root /repo" for cmd in (drift, legacy)],
+        }]}
+        with self.assertRaises(SystemExit):
+            helpers["candidate_worklist_projection"](obsolete, PurePosixPath("/repo"))
+        new["work_items"][1]["proof_commands"] = [drift]
+        with self.assertRaises(SystemExit):
+            compare("candidate:worklist", expected, new)
 
     def test_quoted_worklist_paths_keep_one_argument_on_both_platforms(self):
         project = self.projection_helpers()["candidate_worklist_projection"]

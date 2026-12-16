@@ -1014,6 +1014,16 @@ fn maintenance_after_bootstrap_replays_the_selected_ledger_and_entry() -> Result
                 .flatten()
                 .filter_map(Value::as_str)
                 .collect::<Vec<_>>();
+            if verb == "refresh" {
+                require(
+                    proofs.iter().any(|line| {
+                        line.starts_with("cargo-allow list --location-drift --format json ")
+                            && line.contains(config)
+                            && line.contains("--include-untracked")
+                    }) && !proofs.iter().any(|line| line.contains(" --review-due ")),
+                    &format!("{command} must list the moved entry: {proofs:?}"),
+                )?;
+            }
             require(
                 proofs.iter().any(|line| {
                     line.starts_with(&format!("cargo-allow {verb} "))

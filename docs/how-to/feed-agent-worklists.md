@@ -67,6 +67,11 @@ The candidate can add previews between existing steps. It also scopes
 stale previews to one ID where `0.1.11` suggested checking every stale entry.
 Treat these strings as review guidance. Never execute them automatically.
 
+`worklist --item-kind review_due` groups moved findings and scheduled
+reviews. Check the item's `status` to find it in `list`. For a moved finding,
+use `list --location-drift` even if a `0.1.11` report suggests
+`list --review-due`. The latter selects entries due for review by date.
+
 - For a new finding, inspect it with `why`. Replace the example owner,
   reason and `test:<test-name>` evidence in the `add` preview with real
   values. Review the result before choosing `--update`.

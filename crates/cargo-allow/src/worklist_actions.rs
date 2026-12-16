@@ -307,7 +307,7 @@ impl ProofCommands<'_> {
         check.extend(argv(&["--mode", "no-new"]));
         plans.push(check);
         plans.push(argv(&["worklist", "--item-kind", kind, "--format", "json"]));
-        if let Some(shortcut) = list_shortcut_arg(kind) {
+        if let Some(shortcut) = list_shortcut_arg(kind, status) {
             plans.push(argv(&[
                 "list",
                 &format!("--{shortcut}"),
@@ -393,11 +393,15 @@ fn selected(command: &str, id: &str, flags: &[&str]) -> Vec<String> {
     args
 }
 
-fn list_shortcut_arg(kind: &str) -> Option<&'static str> {
+fn list_shortcut_arg(kind: &str, status: Option<allow_core::MatchStatus>) -> Option<&'static str> {
     match kind {
         EXPIRED_ALLOW => Some("expired"),
         STALE_ALLOW => Some("stale"),
         BASELINE_DEBT => Some("baseline-debt"),
+        // The review queue groups both statuses. The list filters are disjoint.
+        REVIEW_DUE if status == Some(allow_core::MatchStatus::LocationDrift) => {
+            Some("location-drift")
+        }
         REVIEW_DUE => Some("review-due"),
         BROAD_SCOPE => Some("broad-scope"),
         MISSING_EVIDENCE | UNSAFE_MISSING_EVIDENCE => Some("missing-evidence"),
@@ -622,7 +626,7 @@ mod tests {
         ];
 
         for (kind, expected) in cases {
-            assert_eq!(list_shortcut_arg(kind), expected, "{kind}");
+            assert_eq!(list_shortcut_arg(kind, None), expected, "{kind}");
         }
     }
 

@@ -130,7 +130,7 @@ fn work_item_from_outcome_with_status(
             )
         },
         suggested_actions,
-        proof_commands: proofs.for_outcome(&kind, finding, entry, Some(outcome.status)),
+        proof_commands: proofs.for_outcome(&kind, finding, entry, Some(status)),
         ledger: WorkItemLedger::from_finding(finding),
         kind,
     }
