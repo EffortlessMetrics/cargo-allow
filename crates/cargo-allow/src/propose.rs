@@ -236,11 +236,8 @@ pub(crate) fn cmd_propose(args: &ProposeArgs) -> CargoAllowResult<()> {
     // fails on `policy/allow.toml` rather than on their code (#3032). Only when
     // the operator is persisting a policy, and never over an existing receipt.
     if let Some(ledger_rel) = &ledger_rel {
-        // Look at the operator's own entries, not `proposed`: when the ledger
-        // is already tracked and unreceipted, the loop above will have just
-        // generated expiring `baseline_debt` for it, and treating that as an
-        // existing receipt would leave the exact wrong lifecycle on the file.
-        // Those generated entries were dropped, so re-check the source config.
+        // Preserve any receipt supplied by the operator. The proposal loop
+        // above deliberately skips the new policy's own tracked file.
         if !cfg
             .allow
             .iter()
@@ -313,14 +310,10 @@ pub(crate) fn cmd_propose(args: &ProposeArgs) -> CargoAllowResult<()> {
         let absolute_target = write_target_after_containment(write_target.as_deref())?;
         // Name the actual fix for the common baseline flow (writing over the
         // existing policy): the generic Artifact Next line (writable/parent)
-        // contradicts this failure (#4481). Plain regular files only, judged
-        // by the leaf's own metadata: a directory cannot be force-overwritten
-        // and the apply layer refuses symlink leaves on replace, so both keep
-        // its own refusal. The apply below keeps its create-new-only refusal
-        // as the race-safe backstop.
-        let plain_file_target = std::fs::symlink_metadata(absolute_target)
-            .map(|metadata| metadata.file_type().is_file())
-            .unwrap_or(false);
+        // contradicts this failure (#4481). Check the original leaf before
+        // passing a resolved path to the writer, even on a forced write.
+        let plain_file_target =
+            crate::policy_config::ledger_file_exists(absolute_target, "--write")?;
         if !args.force && plain_file_target {
             return Err(CargoAllowError::with_kind(
                 allow_core::CargoAllowErrorKind::Artifact,

@@ -307,6 +307,56 @@ pub(crate) fn strip_verbatim_prefix(path: &Path) -> PathBuf {
     effortless_repo_edit::strip_verbatim_prefix(path)
 }
 
+/// Check the spelling the operator supplied before resolving a ledger to its
+/// physical path. Resolution drops a trailing slash and follows a link leaf.
+/// This preflight does not replace the writer's lock and final checks.
+pub(crate) fn ledger_file_exists(path: &Path, flag: &str) -> CargoAllowResult<bool> {
+    // Path::file_name alone also accepts "ledger/" and "ledger/.".
+    if !path.file_name().is_some_and(|name| {
+        path.as_os_str()
+            .as_encoded_bytes()
+            .ends_with(name.as_encoded_bytes())
+    }) {
+        return Err(CargoAllowError::with_kind(
+            CargoAllowErrorKind::Usage,
+            format!("{flag} must end with a filename, such as policy/team.toml"),
+        ));
+    }
+    let invalid = |message: String| {
+        CargoAllowError::with_kind(CargoAllowErrorKind::Artifact, message).with_next_step(format!(
+            "choose a regular file for {flag} under a writable directory."
+        ))
+    };
+    // A missing file is fine if its closest existing parent is a directory.
+    // A directory link inside the root is usable, but a file link is not.
+    for candidate in path.ancestors() {
+        match std::fs::symlink_metadata(candidate) {
+            Ok(metadata) if candidate == path && metadata.is_file() => return Ok(true),
+            Ok(_) if candidate != path && candidate.is_dir() => return Ok(false),
+            Ok(metadata) if metadata.is_symlink() => {
+                return Err(invalid(format!(
+                    "{flag} cannot write through the symbolic link {}",
+                    candidate.display()
+                )));
+            }
+            Ok(_) => {
+                return Err(invalid(format!(
+                    "{flag} requires a regular file and usable parent directories. Check {}",
+                    candidate.display()
+                )));
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(error) => {
+                return Err(invalid(format!(
+                    "failed to read {flag} destination {}: {error}",
+                    candidate.display()
+                )));
+            }
+        }
+    }
+    Err(invalid(format!("no existing parent directory for {flag}")))
+}
+
 /// A new ledger records its own name as UTF-8 with forward slashes.
 /// Lossy conversion or a literal Unix backslash would name another file.
 pub(crate) fn ledger_receipt_path(

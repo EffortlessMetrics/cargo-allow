@@ -258,7 +258,7 @@ fn cmd_init_rejects_existing_policy_without_force() {
 }
 
 #[test]
-fn cmd_init_reports_parent_creation_errors() {
+fn cmd_init_reports_parent_creation_errors() -> Result<(), String> {
     let root = init_fixture_dir();
     let canonical_root = root
         .canonicalize()
@@ -281,18 +281,17 @@ fn cmd_init_reports_parent_creation_errors() {
     .expect_err("file parent should fail directory creation");
 
     let message = err.to_string();
-    assert!(
-        message.contains("failed to create")
-            || message.contains("failed to read")
-            || message.contains("Not a directory"),
-        "expected parent creation or apply read failure, got: {err}"
-    );
-
     remove_init_fixture_dir(root);
+    if !message.contains("--config") {
+        return Err(format!(
+            "expected an error identifying the policy path option, got: {err}"
+        ));
+    }
+    Ok(())
 }
 
 #[test]
-fn cmd_init_reports_policy_write_errors() {
+fn cmd_init_reports_policy_write_errors() -> Result<(), String> {
     let root = init_fixture_dir();
     let canonical_root = root
         .canonicalize()
@@ -301,7 +300,7 @@ fn cmd_init_reports_policy_write_errors() {
     fs::create_dir_all(&policy).unwrap_or_else(|err| {
         std::panic::panic_any(format!("create policy directory target: {err}"))
     });
-    // The policy path is a directory, so repo-edit apply fails before install.
+    // Reject the directory before constructing a replacement policy.
     let err = cmd_init(&InitArgs {
         root: RootArgs {
             root: Some(root.clone()),
@@ -315,12 +314,13 @@ fn cmd_init_reports_policy_write_errors() {
     .expect_err("directory policy target should fail policy write");
 
     let message = err.to_string();
-    assert!(
-        message.contains("failed to save") || message.contains("failed to read"),
-        "expected install or read failure for directory target, got: {err}"
-    );
-
     remove_init_fixture_dir(root);
+    if !message.contains("--config requires a regular file") {
+        return Err(format!(
+            "expected a regular file diagnostic for the directory target, got: {err}"
+        ));
+    }
+    Ok(())
 }
 
 #[test]
@@ -353,7 +353,11 @@ fn fixture_next_steps(strict: bool, in_git: bool) -> String {
         config: Some(Path::new("policy/allow.toml")),
         include_untracked: false,
     };
-    super::next_steps_block(scope, strict, in_git)
+    super::next_steps_block(
+        scope,
+        strict,
+        in_git.then_some(Path::new("policy/allow.toml")),
+    )
 }
 
 #[test]

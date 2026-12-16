@@ -111,7 +111,10 @@ such as `policy/team.toml`. The source candidate uses the scanner's file
 family for a new ledger's own receipt. `init` checks that the rule can
 match before offering or writing the policy. If it rejects a path under
 `target/`, a Rust source path or a name containing a glob pattern, retry
-the preview with a simple path under `policy/`.
+the preview with a simple path under `policy/`. For a nested checkout, set
+`--root` to that checkout. The outer repository cannot stage its ledger.
+If Git ignores a new policy, review the ignore rule or choose a path Git
+can track before running the gate.
 
 The JSON artifact `cargo-allow.core-adoption-plan.v1` is portable across
 checkout paths. Its action templates can contain placeholders. For local
@@ -339,6 +342,9 @@ If you reviewed all entries with `--max 0`, include `--max 0` on the
 write too. In Git, stage the reviewed ledger before checking it. On the
 source candidate both `init` and `propose --write` require a filename
 they can record exactly. Use UTF-8 and avoid literal backslashes on Unix.
+Give the file's name without a trailing slash. Neither command replaces a
+symbolic link to a file, even with `--force`. For a path through an in-tree
+directory link, `init` shows the real file to stage with Git.
 
 Run the examples from your target repository. If you run the source
 candidate from another directory, `--write` resolves relative to that

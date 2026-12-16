@@ -69,16 +69,24 @@ pub(crate) fn cmd_init(args: &InitArgs) -> CargoAllowResult<()> {
     let cwd = current_dir()?;
     let root = resolve_source_tree_root(args.root.root.as_deref(), cwd)?;
     let path = root_relative_path(&root, &args.config);
+    crate::policy_config::assert_path_within_root(&root, &path)?;
     let scope = CommandScope {
         root: &root,
         config: Some(&args.config),
         include_untracked: false,
     };
+    // Git cannot stage a path through a directory link. Stage the actual
+    // repository-relative file that the policy receipts. Keep the original
+    // --config spelling for cargo-allow invocations.
+    let git_path = allow_inventory::git_worktree_metadata_present(&root)
+        .then(|| crate::policy_config::portable_relative_under_root(&root, &path))
+        .transpose()?;
     if args.dry_run {
-        // The preview must not advertise a target the actual writer rejects.
-        crate::policy_config::assert_path_within_root(&root, &path)?;
         let display = created_path_display(&root, &path);
-        let path_existed = path.exists();
+        // A keep-only preview can leave a link in place. Never offer a
+        // replacement through it, even with an explicit --force.
+        let path_existed = (!args.force && path.is_file())
+            || crate::policy_config::ledger_file_exists(&path, "--config")?;
         if !path_existed || args.force {
             checked_starter_policy(&root, &path, args.strict)?;
         }
@@ -99,7 +107,7 @@ pub(crate) fn cmd_init(args: &InitArgs) -> CargoAllowResult<()> {
                 &display,
                 args.strict,
                 crate::reporting::output_style(),
-                &next_steps_block(scope, args.strict, in_git_worktree(&root)),
+                &next_steps_block(scope, args.strict, git_path.as_deref()),
             )
         );
         crate::command_support::write_bytes_to_stream(
@@ -113,12 +121,11 @@ pub(crate) fn cmd_init(args: &InitArgs) -> CargoAllowResult<()> {
     // target through the canonical authority and lock its identity so
     // concurrent mutations on the same file serialize across spellings
     // (#2487/#2491). Containment precedes the lock, matching add.rs.
-    crate::policy_config::assert_path_within_root(&root, &path)?;
     let resolved = effortless_repo_edit::resolve_mutation_target(&path, &root)
         .map_err(crate::extraction_repo_edit_runtime::map_repo_edit_error)?;
     let _mutation_lock = MutationLock::acquire_for_target(&resolved)
         .map_err(crate::extraction_repo_edit_runtime::map_repo_edit_error)?;
-    let path_existed = path.exists();
+    let path_existed = crate::policy_config::ledger_file_exists(&path, "--config")?;
     if path_existed && !args.force {
         return Err(CargoAllowError::with_kind(
             CargoAllowErrorKind::Usage,
@@ -170,7 +177,7 @@ pub(crate) fn cmd_init(args: &InitArgs) -> CargoAllowResult<()> {
             action,
             &display,
             crate::reporting::output_style(),
-            &next_steps_block(scope, args.strict, in_git_worktree(&root)),
+            &next_steps_block(scope, args.strict, git_path.as_deref()),
         )
     );
     crate::command_support::write_bytes_to_stream(&mut std::io::stdout().lock(), text.as_bytes())?;
@@ -201,15 +208,6 @@ fn init_summary(
             format!("failed to build init command summary: {error}"),
         )
     })
-}
-
-/// Offer the `git add <policy>` step only in a Git worktree (#4479).
-/// An explicit `--root` may name a directory nested
-/// inside the worktree, so `.git` (file or directory) is probed at the
-/// root and every ancestor, mirroring Git's own discovery.
-fn in_git_worktree(root: &Path) -> bool {
-    root.ancestors()
-        .any(|ancestor| ancestor.join(".git").exists())
 }
 
 fn spec_system_config_arg(config: &Path) -> Option<PathBuf> {
@@ -267,6 +265,18 @@ fn starter_policy_preview(strict: bool) -> String {
 /// with the policy reader before either offering or applying the write.
 fn checked_starter_policy(root: &Path, path: &Path, strict: bool) -> CargoAllowResult<String> {
     let path = crate::policy_config::ledger_receipt_path(root, path, "--config")?;
+    // An outer index cannot track an individual file in a nested checkout.
+    if allow_inventory::git_worktree_metadata_present(root)
+        && Path::new(&path)
+            .ancestors()
+            .skip(1)
+            .any(|dir| !dir.as_os_str().is_empty() && root.join(dir).join(".git").exists())
+    {
+        return Err(CargoAllowError::with_kind(
+            CargoAllowErrorKind::Usage,
+            "the --config path belongs to a nested repository. Select it with --root or choose a file in the current repository",
+        ));
+    }
     let contents = starter_policy(strict, &path);
     let mut starter = allow_policy::parse_policy(&contents).map_err(|error| {
         CargoAllowError::with_kind(
@@ -362,7 +372,7 @@ fn style_init_action(style: allow_report::Style, action: &str) -> String {
     }
 }
 
-fn next_steps_block(scope: CommandScope<'_>, strict: bool, in_git: bool) -> String {
+fn next_steps_block(scope: CommandScope<'_>, strict: bool, git_path: Option<&Path>) -> String {
     // The starter policy inventories git-tracked files, so until Git tracks
     // the policy file itself its seeded self-receipt reads stale
     // and the first check confuses a brand-new user (#4479). Naming the
@@ -370,11 +380,15 @@ fn next_steps_block(scope: CommandScope<'_>, strict: bool, in_git: bool) -> Stri
     let mut out = String::from(
         "next steps:\n  After writing and reviewing the policy, run from the selected repository root.\n",
     );
-    if in_git {
-        let config = scope.root.to_str().and(scope.config).and_then(Path::to_str);
+    if let Some(path) = git_path {
+        let config = scope
+            .root
+            .to_str()
+            .and(path.to_str())
+            .map(|name| name.replace(std::path::MAIN_SEPARATOR, "/"));
         // A custom path can start with a dash or contain Git pathspec
         // metacharacters. Shell quoting alone does not make it literal to Git.
-        let git = config.and_then(|path| {
+        let git = config.as_deref().and_then(|path| {
             let args = if path == DEFAULT_SOURCE_EXCEPTION_CONFIG {
                 vec!["add".into(), path.into()]
             } else {
@@ -391,7 +405,7 @@ fn next_steps_block(scope: CommandScope<'_>, strict: bool, in_git: bool) -> Stri
             out.push_str(&format!("  {command}\n"));
         }
         out.push_str(
-            "  Stage the policy so Git tracks it. Its self-receipt reads stale until then. Commit it after review.\n",
+            "  Stage the policy so Git tracks it. Its self-receipt reads stale until then. Commit it after review.\n  If Git ignores the file, review the ignore rule or choose a different --config path.\n",
         );
     }
     let mode = if strict { "strict" } else { "no-new" };

@@ -308,6 +308,118 @@ fn init_checks_the_starter_receipt_before_offering_or_writing_it() -> Result<(),
     remove_temp_root(root)
 }
 
+#[test]
+fn bootstrap_requires_a_file_destination_before_offering_a_write() -> Result<(), String> {
+    let root = temp_root("ledger-file")?;
+    write_source(&root, "pub fn value() -> u8 { 1 }\n")?;
+    git(&root, &["init"])?;
+    git(&root, &["add", "--", "src/lib.rs"])?;
+    fs::create_dir_all(root.join("policy/dir")).map_err(|error| error.to_string())?;
+    fs::write(root.join("regular"), "unchanged").map_err(|error| error.to_string())?;
+    for path in [
+        "policy/trailing/",
+        "policy/trailing/.",
+        "policy/dir",
+        "regular/ledger.toml",
+    ] {
+        reject_ledger_destination(&root, path)?;
+    }
+    require(
+        !root.join("policy/trailing").exists()
+            && root.join("policy/dir").is_dir()
+            && fs::read_to_string(root.join("regular")).map_err(|e| e.to_string())? == "unchanged",
+        "reject invalid destinations without creating a differently named file",
+    )?;
+    git(&root, &["init", "nested"])?;
+    for flags in [["--dry-run"].as_slice(), &[]] {
+        let result = cargo_allow_command()
+            .current_dir(&root)
+            .args(["init", "--config", "nested/team.toml"])
+            .args(flags)
+            .output()
+            .map_err(|error| error.to_string())?;
+        require(
+            !result.status.success() && !root.join("nested/team.toml").exists(),
+            "the outer Git inventory cannot contain the inner repository's ledger",
+        )?;
+    }
+    let nested = cargo_allow_command()
+        .current_dir(&root)
+        .args(["init", "--root", "nested", "--config", "team.toml"])
+        .output()
+        .map_err(|error| error.to_string())?;
+    require_exit_code(&nested, 0, "select the nested checkout directly")?;
+    remove_temp_root(root)
+}
+
+fn reject_ledger_destination(root: &Path, path: &str) -> Result<(), String> {
+    for args in [
+        ["init", "--dry-run", "--force", "--config"].as_slice(),
+        &["init", "--force", "--config"],
+        &["propose", "--force", "--write"],
+    ] {
+        let output = cargo_allow_command()
+            .current_dir(root)
+            .args(args)
+            .arg(path)
+            .output()
+            .map_err(|error| error.to_string())?;
+        let error = String::from_utf8_lossy(&output.stderr);
+        require(
+            !output.status.success()
+                && !String::from_utf8_lossy(&output.stdout).contains("would ")
+                && !error.contains("pass --force to overwrite"),
+            &format!("{args:?} {path} must refuse a non-file target"),
+        )?;
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn bootstrap_refuses_link_leaves_and_stages_the_actual_ledger() -> Result<(), String> {
+    use std::os::unix::fs::symlink;
+
+    let root = temp_root("ledger-link")?;
+    write_source(&root, "pub fn value() -> u8 { 1 }\n")?;
+    git(&root, &["init"])?;
+    git(&root, &["add", "--", "src/lib.rs"])?;
+    fs::create_dir(root.join("policy")).map_err(|error| error.to_string())?;
+    fs::write(root.join("policy/prior.toml"), "untouched").map_err(|error| error.to_string())?;
+    symlink("policy/prior.toml", root.join("link.toml")).map_err(|error| error.to_string())?;
+    reject_ledger_destination(&root, "link.toml")?;
+    require(
+        root.join("link.toml").is_symlink()
+            && fs::read_to_string(root.join("policy/prior.toml")).map_err(|e| e.to_string())?
+                == "untouched"
+            && !root.join("policy/prior.toml.bak").exists(),
+        "refusing a symlink must preserve its target and leave no backup",
+    )?;
+    symlink("policy", root.join("alias")).map_err(|error| error.to_string())?;
+    let run = |args: &[&str]| {
+        cargo_allow_command()
+            .current_dir(&root)
+            .args(args)
+            .output()
+            .map_err(|error| error.to_string())
+    };
+    let written = run(&["init", "--strict", "--config", "alias/team.toml"])?;
+    require_exit_code(&written, 0, "in-tree directory alias")?;
+    let text = String::from_utf8_lossy(&written.stdout);
+    let stage = text
+        .lines()
+        .find_map(|line| line.trim().strip_prefix("git "))
+        .ok_or("missing staging step")?;
+    require(
+        stage.ends_with(" policy/team.toml"),
+        "Git cannot stage through a symlink",
+    )?;
+    git(&root, &stage.split_whitespace().collect::<Vec<_>>())?;
+    let check = run(&["check", "--mode", "strict", "--config", "alias/team.toml"])?;
+    require_exit_code(&check, 0, "the staged policy must receipt itself")?;
+    remove_temp_root(root)
+}
+
 #[cfg(unix)]
 #[test]
 fn bootstrap_never_records_a_different_filename() -> Result<(), String> {
