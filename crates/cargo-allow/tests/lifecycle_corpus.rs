@@ -1,3 +1,5 @@
+#[path = "support/repository_environment.rs"]
+mod repository_environment;
 mod support;
 
 use std::fs;
@@ -5,10 +7,11 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 use allow_core::allow_entry_content_fingerprint;
+use repository_environment::isolate_repository;
 use serde_json::{Value, json};
 use support::{
     assert_saved_json_artifact, assert_status, assert_stderr_empty, assert_stdout_empty,
-    cargo_allow_command, remove_temp_root, temp_root,
+    remove_temp_root, temp_root,
 };
 
 const EXPIRED_ID: &str = "allow-expired";
@@ -27,6 +30,19 @@ const AUDIT_ARGS: &[&str] = &["audit"];
 const CHECK_NO_NEW_ARGS: &[&str] = &["check", "--mode", "no-new"];
 const DIFF_ARGS: &[&str] = &["diff", "--base", "HEAD"];
 
+fn cargo_allow_command() -> Command {
+    let mut command = support::cargo_allow_command();
+    isolate_repository(&mut command);
+    command
+}
+
+#[test]
+fn revision_note_fixtures_leave_the_callers_index_untouched() -> Result<(), String> {
+    repository_environment::require_isolated_fixture_test(
+        "explicit_head_uses_only_its_own_revision_notes",
+    )
+}
+
 /// An explicit pair must give the same answer regardless of the caller's
 /// checkout, including a local note that would authorize the wrong pair.
 #[test]
@@ -35,7 +51,7 @@ fn explicit_head_uses_only_its_own_revision_notes() -> Result<(), Box<dyn std::e
     let commit = |label: &str| -> Result<String, Box<dyn std::error::Error>> {
         git(&root, &["add", "."]);
         git(&root, &["commit", "--no-gpg-sign", "-m", label]);
-        let oid = Command::new("git")
+        let oid = isolate_repository(&mut Command::new("git"))
             .current_dir(&root)
             .args(["rev-parse", "--verify", "HEAD"])
             .output()?;
@@ -170,6 +186,54 @@ fn explicit_head_uses_only_its_own_revision_notes() -> Result<(), Box<dyn std::e
     assert_status("external explicit revision directory", &escaped, false);
     if !String::from_utf8_lossy(&escaped.stderr).contains("--revisions-dir") {
         return Err(format!("expected a directory selection error: {escaped:?}").into());
+    }
+    remove_temp_root(root);
+    Ok(())
+}
+
+#[test]
+fn unreadable_note_stops_local_and_committed_reviews() -> Result<(), Box<dyn std::error::Error>> {
+    let root = create_policy_change_fixture("note-read", "src/lib.rs");
+    let base = policy_with_occurrence_limit(1);
+    let head = policy_with_occurrence_limit(2);
+    let (before, after) = transition_fingerprints(&base, &head);
+    let policy = root.join("policy/allow.toml");
+    fs::write(&policy, base)?;
+    git(&root, &["commit", "--no-gpg-sign", "-am", "base limit"]);
+    fs::write(&policy, head)?;
+    fs::create_dir_all(root.join(".allow/revisions"))?;
+    fs::write(root.join(".allow/revisions/unreadable.toml"), [0xff])?;
+    git(&root, &["add", "."]);
+    git(&root, &["commit", "--no-gpg-sign", "-m", "bad note bytes"]);
+    for selected in [false, true] {
+        let mut cmd = cargo_allow_command();
+        cmd.current_dir(&root).args([
+            "diff",
+            "--base",
+            "HEAD^",
+            "--kind",
+            "panic",
+            "--format",
+            "json",
+            "--require-change-note",
+        ]);
+        if selected {
+            cmd.args(["--head", "HEAD"]);
+        }
+        let result = cmd.output()?;
+        let diagnostic = std::str::from_utf8(&result.stderr)?;
+        if result.status.code() != Some(1)
+            || !result.stdout.is_empty()
+            || !diagnostic.contains("E0004_INVENTORY")
+            || !diagnostic.contains("unreadable.toml")
+            || !diagnostic.contains(&before)
+            || !diagnostic.contains(&after)
+        {
+            return Err(format!(
+                "expected an unevaluated read error (head={selected}): {diagnostic}"
+            )
+            .into());
+        }
     }
     remove_temp_root(root);
     Ok(())
@@ -2625,7 +2689,7 @@ fn assert_report_summary_count(value: &Value, field: &str, count: u64) {
 }
 
 fn git(root: &Path, args: &[&str]) {
-    let output = Command::new("git")
+    let output = isolate_repository(&mut Command::new("git"))
         .arg("-C")
         .arg(root)
         .args(args)
