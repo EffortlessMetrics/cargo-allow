@@ -96,6 +96,7 @@ pub(crate) fn render_diff_posture_json_with_evidence_health(
         missing_evidence,
         weak_evidence_references,
         crate::ReportContext::default(),
+        None,
     )
 }
 
@@ -105,6 +106,7 @@ pub(crate) fn render_diff_posture_json_with_evidence_health_and_context(
     missing_evidence: usize,
     weak_evidence_references: usize,
     context: crate::ReportContext<'_>,
+    missing_notes: Option<&[crate::MissingChangeNote]>,
 ) -> String {
     let mut out = String::new();
     out.push_str("{\n");
@@ -116,6 +118,12 @@ pub(crate) fn render_diff_posture_json_with_evidence_health_and_context(
         "    \"reviewer_action\": \"{}\",\n",
         json_escape(report.reviewer_action)
     ));
+    if let Some(notes) = missing_notes {
+        out.push_str(&format!(
+            "    \"missing_change_notes\": {},\n",
+            serde_json::json!(notes)
+        ));
+    }
     if let Some(diff) = context.diff_analysis {
         out.push_str("    \"diff_analysis\": {");
         out.push_str(&format!(

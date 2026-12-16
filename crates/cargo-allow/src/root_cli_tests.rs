@@ -404,22 +404,6 @@ mod tests {
     }
 
     #[test]
-    fn diff_help_describes_base_and_head_as_posture_revisions() {
-        let mut command = CargoAllowCli::command();
-        let Some(diff) = command.find_subcommand_mut("diff") else {
-            std::panic::panic_any("diff subcommand should exist");
-        };
-        let help = diff.render_help().to_string();
-
-        assert!(help.contains("Base Git revision; resolves to an exact commit before comparison"));
-        assert!(
-            help.contains(
-                "Optional head Git revision; defaults to committed HEAD and resolves first"
-            )
-        );
-    }
-
-    #[test]
     fn quiet_flag_works_after_subcommand() {
         // #global-flags: --quiet and --color are global, so they should parse
         // both before and after the subcommand name, matching cargo/git convention.

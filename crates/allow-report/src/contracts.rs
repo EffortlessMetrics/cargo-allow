@@ -560,6 +560,17 @@ impl<'a> Default for InventoryContext<'a> {
     }
 }
 
+/// Exact policy transition without a matching required revision note.
+/// A missing side of the transition has a null fingerprint in JSON.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct MissingChangeNote {
+    pub allow_id: String,
+    pub change_kind: String,
+    pub severity: String,
+    pub before_fingerprint: Option<String>,
+    pub after_fingerprint: Option<String>,
+}
+
 #[derive(Debug, Clone, Copy, Default)]
 pub struct ReportContext<'a> {
     /// Source entry and key names omitted by legacy policy mapping.

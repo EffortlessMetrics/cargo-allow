@@ -10,7 +10,7 @@ mod adapters_query;
 mod render;
 
 pub use adapters::{
-    AddPlanSummaryFactsV1, AddSummaryFactsV1, CommandScope, DiffSummaryFactsV1,
+    AddPlanSummaryFactsV1, AddSummaryFactsV1, CommandScope, DiffSelection, DiffSummaryFactsV1,
     DoctorSummaryFactsV1, InitSummaryFactsV1, MigrateSummaryFactsV1, ProposeSummaryFactsV1,
     PruneSummaryFactsV1, RefreshSummaryFactsV1, core_command_summary_from_add,
     core_command_summary_from_add_plan, core_command_summary_from_adoption_plan,
