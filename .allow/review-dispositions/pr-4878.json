@@ -4,31 +4,31 @@
   "repository": "EffortlessMetrics/cargo-allow",
   "pr_number": 4878,
   "base_ref": "main",
-  "base_sha": "60d6b0996dac12bcb11e5cb028589bcd0aff2c10",
+  "base_sha": "51a85743eb5cb1108e02f3ec08867a196fccc606",
   "head_ref": "codex/isolate-cli-test-fixtures",
-  "head_sha": "11a371421c0e60b4f7c0710e65cbd6f4a5e03dcb",
-  "merge_base": "60d6b0996dac12bcb11e5cb028589bcd0aff2c10",
+  "head_sha": "a67ae30406c9c4747aef9fb6de0fdb4a7e997de8",
+  "merge_base": "51a85743eb5cb1108e02f3ec08867a196fccc606",
   "review_protocol": "review-current-head-gen1",
   "scope_claim_boundary": "pull-request:4878",
-  "reviewed_diff_digest": "sha256:v2:441ac9bc2d17f34ea34c2b5b29bb3bee0690a063e4bac91f01b8366831261feb",
+  "reviewed_diff_digest": "sha256:v2:2359717467e56dcaf3135a75940c8a5f2dd4e9ec9cbe89d5f53f76a75289fe90",
   "actor_class": "same_maintainer",
   "reviewer_identity": "Codex, directed author review in the same thread. I wrote this change and paused editing to review the live diff, consumers and negative controls. No separate independent review was sought or claimed.",
   "independent_review": "not_retained",
   "claimed_verdict": "review_clean",
   "findings": [],
   "threads_inspected": [
-    "Intent. #3768 and the #4872 contributor loop need disposable setup, Git and CLI children, and offline local checks to select the intended repository. I inspected all 90 paths, including the test-only modules in production files, through 11a37142.",
-    "Counterexample. A passing fixture had changed the caller's index, config, object set or policy. The child now requires the exact named test to run, snapshots the external commit as well as symbolic HEAD, and checks index-only and combined overrides. The read-only freeze probe must still demonstrate hidden source under both local and injected status settings.",
-    "Consumers. Matched all 15 names from git rev-parse --local-env-vars in eight adapters. The staged snapshot and release rehearsal override settings after constructing their child. Raw Cargo in-process reads still inherit their parent. The docs include Just and Bash paths. The normal CLI continues to use a caller-selected index.",
-    "Risk. Compared the two removed policy rows to the two removed expect calls. A Git error now propagates or fails the fixture. Both posture improvements are intentional. The new configuration site is a change note. The other two introduced sites are test-only. No permissions, release authority, workflow triggers or production defaults changed.",
-    "Scope. All 2,894 contract tests passed on the reviewed Rust inputs. The final shortcut passed a real seven-test target and rejected a quoted nonexistent target. All eight local gate tests and the 13-step local gate passed with a disposable caller. Verified the evidence files against run 49731637612 at d6152188. Only the receipts, shortcut, contributor guidance and one Python test file followed that source.",
-    "Feedback. The two provider notices concern review quotas. There were no submitted code findings or unresolved threads. A service check is not independent review. The initial review-readiness failure explicitly reports this missing record with the same base and diff digest.",
-    "Decision. Source review clean. The enforcing guard, committed and working change-note comparisons, and all four retained floor checks passed. Qualify the record-only delta, hosted head and actual merge group separately. A base change or new finding reopens affected questions."
+    "Intent. #3768 and #4872 require contributor checks to leave a caller's repository alone. Reviewed all 91 paths through a67ae304 on 51a85743. The documented single-target shortcut selected seven staged tests. A quoted unknown target failed as one argument with exit 101.",
+    "Counterexample. A passing Git fixture could stage into another checkout, change its config or objects, or write a policy. Index-only and combined canaries require the exact child to pass, then compare external state. The actual staged snapshot and the intentional freeze controls still observe their chosen inputs.",
+    "Consumers. Matched all 15 Git names in the five crate adapters, Just, Bash and their controls. The CLI keeps using a hook's chosen index. Direct in-process Git readers can inherit a parent index, so CONTRIBUTING.md shows a scoped environment for focused Cargo tests.",
+    "Risk. Compared parsed ledgers on the new pair. Only allow-0730 and allow-0775 went away, alongside their two expect calls. Fixture Git errors now fail visibly. The four introductions are a fragment, the previous review record and two moved test sites. No workflow, production default or release authority changed.",
+    "Scope. All 75 Rust paths in the earlier review have identical before and after blobs on this pair. Package-local test helpers avoid coupling publishable crates. On the combined source, 1,926 fast tests, 2,894 contract tests, eight gate tests and the 13-step pre-push gate passed. The disposable external repository remained byte-identical.",
+    "Feedback. Rechecked all four conversation messages, submitted reviews and threads. There are no submitted code findings or unresolved discussions at this pass. Provider quotas, pending service processing and the earlier coverage report supply no independent verdict.",
+    "Decision. The earlier record covered the old base only. Source review clean on this pair. Verified all eight retained files against run 49745378864 at 48ae9778. Both change-note comparisons, floor checks and the enforcing guard passed. Recheck this record-only delta, all new feedback, hosted head and the actual merge group. Reopen on a base or material evidence change."
   ],
   "evidence_class": "current_observation",
   "required_ci": {
     "owner": "Delivery lead verifies the review-only delta and all four required checks on the final PR head and the actual native merge group. Source review alone cannot qualify a merge or release.",
-    "observation_ref": "https://github.com/EffortlessMetrics/cargo-allow/actions/runs/49740439575"
+    "observation_ref": "https://github.com/EffortlessMetrics/cargo-allow/actions/runs/49753484167"
   },
-  "reviewed_at_utc": "2026-12-16T07:06:27Z"
+  "reviewed_at_utc": "2026-12-16T08:29:43Z"
 }
