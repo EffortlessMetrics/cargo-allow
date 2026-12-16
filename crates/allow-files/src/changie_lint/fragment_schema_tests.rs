@@ -297,19 +297,19 @@ fn expressible_rules_map_to_canonical_sensor_identities() {
 }
 
 #[test]
-fn schema_declares_the_draft_and_object_properties() {
+fn schema_declares_the_draft_and_object_properties() -> Result<(), String> {
     // The CLI's editor tests parse and compile the complete schema.
-    let schema = fragment_json_schema(&compiled(PERL_CONFIG));
-    // Parse without a JSON dependency: structural checks over the text.
-    assert!(schema.schema_text.starts_with('{'));
-    assert!(schema.schema_text.ends_with(
-        "}
-"
-    ));
-    assert!(
-        schema
-            .schema_text
-            .contains("\"$schema\": \"https://json-schema.org/draft/2020-12/schema\"")
-    );
-    assert!(schema.schema_text.contains("\"properties\": {"));
+    let contract = compiled(PERL_CONFIG);
+    let schema = fragment_json_schema(&contract);
+    let text = &schema.schema_text;
+    let association = fragment_schema_association(&contract, &schema, ".changie.yaml", ".changes");
+    if !text.starts_with('{')
+        || !text.ends_with("}\n")
+        || !text.contains("\"$schema\": \"https://json-schema.org/draft/2020-12/schema\"")
+        || !text.contains("\"properties\": {")
+        || !text.contains(&format!("\"$id\": \"{}\"", association.schema_id))
+    {
+        return Err("schema must declare the draft, object properties and associated ID".into());
+    }
+    Ok(())
 }
