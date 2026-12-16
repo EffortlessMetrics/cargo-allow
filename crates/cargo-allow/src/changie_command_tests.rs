@@ -136,7 +136,11 @@ custom:
     )?;
     for input in [
         json!({"kind":"Fixed","body":"b","custom":{"PR":"13","Breaking":"no"}}),
+        json!({"kind":"Fixed","body":"b","custom":{"PR":13,"Breaking":"no"}}),
         json!({"kind":"Internal","custom":{"Ticket":"42"}}),
+        json!({"kind":"Internal","custom":{"Ticket":42}}),
+        json!({"kind":"Internal","custom":{"Ticket":"+42"}}),
+        json!({"kind":"Internal","custom":{"Ticket":"0042"}}),
     ] {
         schema
             .validate(&input)
@@ -148,7 +152,11 @@ custom:
         json!({"kind":"Fixed","body":"b","custom":{"PR":"13","Breaking":"maybe"}}),
         json!({"kind":"Fixed","body":"b","custom":{"PR":"13","Breaking":"yes","Ticket":"1"}}),
         json!({"kind":"Internal"}),
-        json!({"kind":"Internal","custom":{"Ticket":42}}),
+        json!({"kind":"Internal","custom":{"Ticket":42.5}}),
+        json!({"kind":"Internal","custom":{"Ticket":true}}),
+        json!({"kind":"Internal","custom":{"Ticket":"42e3"}}),
+        json!({"kind":"Internal","custom":{"Ticket":"42\n"}}),
+        json!({"kind":"Internal","custom":{"Ticket":"+-42"}}),
         json!({"kind":"Internal","custom":{"Ticket":"42","PR":"10"}}),
     ] {
         if schema.is_valid(&invalid) {

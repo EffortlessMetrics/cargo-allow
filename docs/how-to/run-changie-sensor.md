@@ -73,8 +73,9 @@ choices. A misspelled field such as `tmie` should trigger a warning.
 
 If you have per-kind custom fields, select a kind before asking for
 completion under `custom`. The editor can then offer the choices for
-that kind. Quote string-valued integers such as `PR: "42"`. The schema
-checks their spelling and the Rust sensor checks their numeric bounds.
+that kind. Changie writes integer choices as strings, such as `PR: "42"`.
+The editor and sensor also accept `PR: 42` and `PR: "+42"`. The schema
+checks the spelling of strings. Run the sensor to check numeric bounds.
 You can omit optional choices or leave them empty or null.
 
 Changie measures text in UTF-8 bytes. For a four-byte minimum, `éé` and

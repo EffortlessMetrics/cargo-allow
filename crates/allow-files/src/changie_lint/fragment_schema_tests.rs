@@ -130,7 +130,8 @@ fn string_valued_integers_annotate_not_enforce() {
     // numeric annotations; never JSON-Schema numeric min/max on strings.
     let schema = fragment_json_schema(&compiled(PERL_CONFIG));
     let text = schema.schema_text;
-    assert!(text.contains("\"pattern\": \"^-?[0-9]+$\""));
+    assert!(text.contains(r#""type": ["string", "integer"]"#));
+    assert!(text.contains(r#""pattern": "^[+-]?[0-9]+$""#));
     assert!(text.contains("x-changie-min-int\": 1"));
     // The honest note is present.
     assert!(text.contains("annotated, not JSON-Schema-enforced"));

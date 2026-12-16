@@ -279,7 +279,14 @@ fn body_schema(compiled: &ChangieCompiledFragmentContractV1) -> String {
 }
 
 fn choice_schema(choice: &CompiledChoice) -> String {
-    let mut fields = vec!["\"type\": \"string\"".to_owned()];
+    // Changie persists strings. The sensor also accepts an authored
+    // YAML integer for an integer choice, including in required fields.
+    let types = if choice.choice_type == ChoiceType::Int {
+        r#"["string", "integer"]"#
+    } else {
+        r#""string""#
+    };
+    let mut fields = vec![format!("\"type\": {types}")];
     match choice.choice_type {
         ChoiceType::String | ChoiceType::Block => {
             let minimum = choice
@@ -289,7 +296,9 @@ fn choice_schema(choice: &CompiledChoice) -> String {
             fields.extend(byte_length_fields(minimum, choice.max_length));
         }
         ChoiceType::Int => {
-            fields.push("\"pattern\": \"^-?[0-9]+$\"".into());
+            fields.push(r#""pattern": "^[+-]?[0-9]+$""#.into());
+            // Some validators match $ before a final newline.
+            fields.push(r#""not": {"type": "string", "pattern": "\\n"}"#.into());
             fields.push(format!("\"{CHANGIE_ANNOTATION_PREFIX}-type\": \"int\""));
             if let Some(min) = choice.min_int {
                 fields.push(format!("\"{CHANGIE_ANNOTATION_PREFIX}-min-int\": {min}"));
