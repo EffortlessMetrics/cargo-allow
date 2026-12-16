@@ -159,15 +159,82 @@ custom:
 }
 
 #[test]
+fn editor_keeps_utf8_byte_limits_and_optional_choices_compatible() -> Result<(), String> {
+    use serde_json::json;
+    let (schema, _) = editor_documents(
+        r#"changesDir: notes
+unreleasedDir: next
+body:
+  minLength: 4
+  maxLength: 8
+custom:
+  - key: Summary
+    type: string
+    minLength: 4
+    maxLength: 8
+  - key: Detail
+    type: block
+    optional: true
+    minLength: 4
+  - key: Count
+    type: int
+    optional: true
+  - key: Area
+    type: enum
+    enum: [cli, docs]
+    optional: true
+"#,
+    )?;
+    // A single Unicode scalar may occupy four UTF-8 bytes. The editor
+    // must not reject valid text by counting scalars as bytes.
+    for valid in [
+        json!({"body":"🎉","custom":{"Summary":"éé","Detail":"好a"}}),
+        json!({"body":"abcd","custom":{"Summary":"12345678","Detail":"","Count":null,"Area":""}}),
+        json!({"body":"abcd","custom":{"Summary":"abcd","Detail":null,"Count":"","Area":null}}),
+    ] {
+        schema
+            .validate(&valid)
+            .map_err(|err| format!("{valid}: {err}"))?;
+    }
+    for invalid in [
+        json!({"body":"   \t","custom":{"Summary":"abcd"}}),
+        json!({"body":"abc","custom":{"Summary":"abcd"}}),
+        json!({"body":"abcdefghi","custom":{"Summary":"abcd"}}),
+        json!({"body":"abcd","custom":{"Summary":""}}),
+        json!({"body":"abcd","custom":{"Summary":"abc"}}),
+        json!({"body":"abcd","custom":{"Summary":"abcdefghi"}}),
+        json!({"body":"abcd","custom":{"Summary":"abcd","Detail":"abc"}}),
+        json!({"body":"abcd","custom":{"Summary":"abcd","Count":"bad"}}),
+        json!({"body":"abcd","custom":{"Summary":"abcd","Area":"other"}}),
+    ] {
+        if schema.is_valid(&invalid) {
+            return Err(format!("schema accepted {invalid}"));
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn editor_schema_requires_global_choices_without_kinds() -> Result<(), String> {
     use serde_json::json;
     let (schema, _) = editor_documents(
         "changesDir: notes\nunreleasedDir: next\ncustom:\n  - key: Summary\n    type: block\n",
     )?;
     if schema.is_valid(&json!({"body":"b"}))
+        || schema.is_valid(&json!({"body":"b","custom":null}))
         || !schema.is_valid(&json!({"body":"b","custom":{"Summary":"x"}}))
     {
         return Err("global choices must gate the whole custom mapping".into());
+    }
+    let (optional, _) = editor_documents(
+        "changesDir: notes\nunreleasedDir: next\ncustom:\n  - key: Summary\n    type: block\n    optional: true\n",
+    )?;
+    if !optional.is_valid(&json!({"body":"b","custom":null}))
+        || optional.is_valid(&json!({"body":"b","custom":{"Unknown":"x"}}))
+    {
+        return Err(
+            "an optional custom mapping may be null but must still reject unknown keys".into(),
+        );
     }
     Ok(())
 }

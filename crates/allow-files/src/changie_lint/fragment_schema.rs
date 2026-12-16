@@ -243,23 +243,39 @@ pub fn fragment_json_schema(
     }
 }
 
+// JSON Schema counts Unicode code points. A valid UTF-8 scalar occupies
+// one to four bytes. Enforce the exact minimum for ASCII and only necessary
+// bounds otherwise. The sensor checks the actual byte length in all cases.
+fn byte_length_fields(min: usize, max: Option<usize>) -> Vec<String> {
+    let mut fields = vec![format!(
+        "\"{CHANGIE_ANNOTATION_PREFIX}-length-semantics\": \"{}\"",
+        super::fragment_rules::BODY_LENGTH_SEMANTICS
+    )];
+    if min > 0 {
+        fields.push(format!("\"minLength\": {}", min.div_ceil(4)));
+        fields.push(format!("\"{CHANGIE_ANNOTATION_PREFIX}-min-bytes\": {min}"));
+        if min > 1 {
+            fields.push(r#""if": {"pattern": "^[\\x00-\\x7F]*$"}"#.into());
+            fields.push(format!("\"then\": {{\"minLength\": {min}}}"));
+        }
+    }
+    if let Some(max) = max {
+        fields.push(format!("\"maxLength\": {max}"));
+        fields.push(format!("\"{CHANGIE_ANNOTATION_PREFIX}-max-bytes\": {max}"));
+    }
+    fields
+}
+
 fn body_schema(compiled: &ChangieCompiledFragmentContractV1) -> String {
-    let mut out = String::from("{\n      \"type\": \"string\",\n");
-    if let Some(min) = compiled.body.min_length {
-        out.push_str(&format!("      \"minLength\": {min},\n"));
-    }
-    if let Some(max) = compiled.body.max_length {
-        out.push_str(&format!("      \"maxLength\": {max},\n"));
-    }
-    out.push_str(&format!(
-        "      \"{CHANGIE_ANNOTATION_PREFIX}-length-semantics\": \"{}\",\n",
-        crate::changie_lint::fragment_rules::BODY_LENGTH_SEMANTICS
+    let mut fields = vec![r#""type": "string""#.into(), r#""pattern": "\\S""#.into()];
+    fields.extend(byte_length_fields(
+        compiled.body.min_length.unwrap_or(0).max(1),
+        compiled.body.max_length,
     ));
-    out.push_str(&format!(
-        "      \"{CHANGIE_ANNOTATION_PREFIX}-rule\": \"changie.fragment.body_too_short\"\n"
+    fields.push(format!(
+        "\"{CHANGIE_ANNOTATION_PREFIX}-rule\": \"changie.fragment.body_too_short\""
     ));
-    out.push_str("    }");
-    out
+    format!("{{\n      {}\n    }}", fields.join(",\n      "))
 }
 
 fn choice_schema(choice: &CompiledChoice) -> String {
@@ -270,12 +286,7 @@ fn choice_schema(choice: &CompiledChoice) -> String {
                 .min_length
                 .unwrap_or(0)
                 .max(usize::from(!choice.optional));
-            if minimum > 0 {
-                fields.push(format!("\"minLength\": {minimum}"));
-            }
-            if let Some(max) = choice.max_length {
-                fields.push(format!("\"maxLength\": {max}"));
-            }
+            fields.extend(byte_length_fields(minimum, choice.max_length));
         }
         ChoiceType::Int => {
             fields.push("\"pattern\": \"^-?[0-9]+$\"".into());
@@ -299,11 +310,15 @@ fn choice_schema(choice: &CompiledChoice) -> String {
             }
         }
     }
-    format!(
-        "{}: {{\n          {}\n        }}",
-        quoted(&choice.key),
-        fields.join(",\n          ")
-    )
+    let value = format!("{{\n          {}\n        }}", fields.join(",\n          "));
+    // The sensor treats null and an empty scalar as an omitted choice
+    // before checking its type, enum options or length.
+    let key = quoted(&choice.key);
+    if choice.optional {
+        format!(r#"{key}: {{"anyOf": [{{"enum": [null, ""]}}, {value}]}}"#)
+    } else {
+        format!("{key}: {value}")
+    }
 }
 
 fn custom_schema<'a>(choices: impl IntoIterator<Item = &'a CompiledChoice>) -> String {
@@ -315,8 +330,12 @@ fn custom_schema<'a>(choices: impl IntoIterator<Item = &'a CompiledChoice>) -> S
             required.push(choice.key.as_str());
         }
     }
-    let mut out =
-        String::from("{\n      \"type\": \"object\",\n      \"additionalProperties\": false");
+    let shape = if required.is_empty() {
+        r#"["object", "null"]"#
+    } else {
+        r#""object""#
+    };
+    let mut out = format!("{{\n      \"type\": {shape},\n      \"additionalProperties\": false");
     if !properties.is_empty() {
         out.push_str(&format!(
             ",\n      \"properties\": {{\n        {}\n      }}",

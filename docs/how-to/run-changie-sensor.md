@@ -75,6 +75,14 @@ If you have per-kind custom fields, select a kind before asking for
 completion under `custom`. The editor can then offer the choices for
 that kind. Quote string-valued integers such as `PR: "42"`. The schema
 checks their spelling and the Rust sensor checks their numeric bounds.
+You can omit optional choices or leave them empty or null.
+
+Changie measures text in UTF-8 bytes. For a four-byte minimum, `éé` and
+`🎉` both qualify. Editors count characters, so the schema checks the
+exact limits for ASCII and conservative bounds for other text. Run
+`cargo-allow changie lint` for the exact byte count. The generated
+`x-changie-min-bytes` and `x-changie-max-bytes` annotations show the
+bounds the sensor checks for bodies and text choices.
 
 Regenerate the schema after changing the configuration or cleaning
 `target/`. Recheck the patterns if you move the fragments. The
