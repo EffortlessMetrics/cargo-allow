@@ -6,9 +6,9 @@
   "base_ref": "main",
   "base_sha": "60d6b0996dac12bcb11e5cb028589bcd0aff2c10",
   "head_ref": "review/supplier-inspection-custody",
-  "head_sha": "f22b7195c6ee63583e9bd1c20b2fa5f63658f42f",
+  "head_sha": "e1d625ab81ed432eb40c26cae30b86e937b89de0",
   "merge_base": "60d6b0996dac12bcb11e5cb028589bcd0aff2c10",
-  "reviewed_diff_digest": "sha256:v2:3a1f313dce7c5117d6a1614d1c1b9d3075e390be1a7445f9aca54e83e2f90b7f",
+  "reviewed_diff_digest": "sha256:v2:5a218d21058af11e9bb773feeb454d54f7383ffca2167e364f53b3f3e8c10da1",
   "review_protocol": "review-current-head-gen1",
   "actor_class": "same_maintainer",
   "reviewer_identity": "Codex, author-side directed review in the same active thread. Paused writing to inspect the current diff, consumers and counterexamples.",
@@ -23,13 +23,16 @@
     "Does the ledger expand unrelated permissions? Parsed the five exact admissions and the original ledger. No wildcard expansion or expiry change. The no-new check covered 17,732 findings, and diff required revision notes. The workflow inventory tested eight cases on the previous run.",
     "What failed on the previous head? macOS arm64 reported an uncertain verdict on oversized child output. The log cannot identify the exact race. Reproduced a wrong verdict on transient POSIX pipe readiness. Reviewed offsets, original deadline, cumulative read limits and cleanup independently. A lost read or write cannot change the output budget. An unsettled cleanup remains uncertain. The native driver, 29 focused I/O tests and 144 real pipe trials passed locally. Native macOS proof is separate.",
     "Which proof survives the composition? Compared patch IDs excluding only the generated direct-floor evidence. The changes on 8b88ecf1 and f90bebc0 match. Fresh hosted run 49729158313 attempt 1 proved all 35 rows on f90bebc0. Compared all eight files on f22b7195 to artifact 16967014677. All four selections passed drift checks.",
-    "Any material objections left? Reviewed the submitted reviews, ordinary comments and all six resolved threads including trigger coverage, event data and archive completeness. Automated quota limits supply no independent review. Recheck feedback, the disposition-only successor and admission contexts on this pair. Prove the actual merge group, landed tree and retained inspection separately. This grants no publication authority."
+    "Did the reviewed source move? Recomputed the effective diff on 60d6b099. Inspected the parent f22b7195 and the only successor path, .allow/review-dispositions/pr-4862.json. All source, workflows, version proofs and supplier inputs are byte-identical across that edge. The original controls remain applicable.",
+    "What did hosted CI prove? Run 49733791626 attempt 1 completed with 32 successes, including both macOS targets, Windows, Linux, coverage, test, pregate and package smoke. Queue qualification was correctly excluded on this PR event. No inspection upload, registry state or group result is implied.",
+    "Why record another review? GitHub exposed check 153207093538 as required and successful, yet queue admission refused review-readiness as expected. Retried only the owning publisher 49733791473, attempt 2. It issued a fresh success 153225373574 on the same base and diff. Admission still refused it and the queue stayed empty. This records the new review of the executed evidence. Require fresh admission on the successor with no bypass.",
+    "Any open objections? Rechecked all 11 submitted reviews, four conversation posts and six resolved threads, including archive omissions, artifact retention, trigger coverage and the previous minimum-version comment. Quota warnings and a skipped bot supply no independent approval. No material objection remains. Inspect the new checks and native group before drawing a conclusion about landing."
   ],
   "required_ci": {
     "owner": "Delivery lead checks required GitHub results on the exact admission head and the native merge group separately.",
-    "observation_ref": ""
+    "observation_ref": "https://github.com/EffortlessMetrics/cargo-allow/actions/runs/49733791626"
   },
   "evidence_class": "current_observation",
   "scope_claim_boundary": "pull-request:4862",
-  "reviewed_at_utc": "2026-12-16T06:18:55Z"
+  "reviewed_at_utc": "2026-12-16T07:01:58Z"
 }
