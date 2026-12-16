@@ -99,7 +99,9 @@ pub use legacy_sources::{
     LegacyPolicySource, legacy_compat_kind, legacy_policy_source_for_path,
     list_legacy_policy_sources_in_dir,
 };
-pub use loader_file_compat::non_rust_unmapped_fields;
+pub use loader_file_compat::{
+    NonRustCompatRead, load_non_rust_compat_read, non_rust_unmapped_fields,
+};
 pub use loaders::{
     load_clippy_exceptions_compat_config, load_dependency_surface_compat_config,
     load_executable_compat_config, load_generated_compat_config, load_legacy_or_canonical,

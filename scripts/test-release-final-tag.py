@@ -23,7 +23,6 @@ from pathlib import Path
 import pickle
 import select
 import shutil
-import signal
 import stat
 import subprocess
 import sys
@@ -629,39 +628,33 @@ class IoContracts(unittest.TestCase):
         # exited even on hosts where kill(pid, 0) still sees an orphan zombie.
         with tempfile.TemporaryDirectory(prefix="tag-pipes-") as directory:
             root = Path(directory)
-            child_pid = None
             os.mkfifo(root / "held.pipe", 0o600)
             read_fd = os.open(root / "held.pipe", os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
             with os.fdopen(read_fd, "rb", buffering=0) as reader:
-                code = """import os, pathlib, time
+                # Signal only after the original process really exited. A
+                # PID file can be empty when the deadline interrupts a write,
+                # and its number could be reused before cleanup.
+                code = """import os, time
 write_fd = os.open('held.pipe', os.O_WRONLY)
-child = os.fork()
-if child:
-    pathlib.Path('leader-exited').write_text(str(child))
+leader = os.getpid()
+if os.fork():
     os._exit(0)
-os.write(write_fd, (str(os.getpid()) + '\\n').encode())
-while True:
-    time.sleep(10)
+while os.getppid() == leader:
+    time.sleep(0.001)
+os.write(write_fd, b'R')
+# Bound the fixture's own lifetime even if group cleanup regresses.
+# An uncollected child must never produce the expected immediate EOF.
+time.sleep(10)
+os.write(write_fd, b'!')
 """
-                try:
-                    self.expect_error(lambda: DRIVER.bounded_run([sys.executable, "-c", code],
-                        cwd=root, environment=DRIVER._child_environment(), timeout=0.25,
-                        output_limit=1000), "uncertain")
-                    child_pid = int((root / "leader-exited").read_text())
-                    received = reader.read(128)
-                    self.assertTrue(received, "owned descendant must identify itself before timeout")
-                    self.assertEqual(int(received), child_pid)
-                    self.assertTrue(select.select([read_fd], [], [], 2)[0],
-                        "exited leader must not leave its pipe-holding descendant alive")
-                    self.assertEqual(reader.read(1), b"")
-                finally:
-                    if child_pid is None and (root / "leader-exited").exists():
-                        child_pid = int((root / "leader-exited").read_text())
-                    if child_pid is not None:
-                        try:
-                            os.kill(child_pid, signal.SIGKILL)
-                        except ProcessLookupError:
-                            pass
+                self.expect_error(lambda: DRIVER.bounded_run([sys.executable, "-I", "-S", "-c", code],
+                    cwd=root, environment=DRIVER._child_environment(), timeout=1.5,
+                    output_limit=1000), "uncertain")
+                self.assertEqual(reader.read(1), b"R",
+                    "owned descendant must observe the leader's exit before timeout")
+                self.assertTrue(select.select([read_fd], [], [], 2)[0],
+                    "exited leader must not leave its pipe-holding descendant alive")
+                self.assertEqual(reader.read(1), b"")
 
     def test_no_follow_input_and_exact_file_creation_controls(self):
         with tempfile.TemporaryDirectory(prefix="final-tag-files-") as directory:

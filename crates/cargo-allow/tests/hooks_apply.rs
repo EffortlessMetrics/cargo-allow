@@ -2,6 +2,8 @@
 mod isolated_command;
 #[path = "support/repository_environment.rs"]
 mod repository_environment;
+#[path = "support/writer_checks.rs"]
+mod writer_checks;
 
 use isolated_command::isolated;
 use std::fs;
@@ -184,7 +186,16 @@ fn hooks_verify_accepts_explicit_preview_binary_and_reports_digest_mismatch() ->
 fn hooks_plan_can_wire_the_verified_runtime_into_an_applied_hook() -> TestResult {
     let fixture = Fixture::new("verified-plan")?;
     init_git(&fixture.path)?;
-    let binary = path_arg(Path::new(env!("CARGO_BIN_EXE_cargo-allow")));
+    // Run the CLI from one path and select a separately installed tool.
+    // Only the plan (not the status/apply/remove arguments) names that input.
+    let source = Path::new(env!("CARGO_BIN_EXE_cargo-allow"));
+    fs::create_dir_all(fixture.path.join("target"))?;
+    let installed = fixture
+        .path
+        .join("target")
+        .join(source.file_name().ok_or("missing tool name")?);
+    fs::copy(source, &installed)?;
+    let binary = path_arg(&installed);
     let identity = run_success(&fixture.path, &["tool", "identity", "--format", "json"])?;
     let identity: Value = serde_json::from_slice(&identity.stdout)?;
     let digest = identity
@@ -279,6 +290,27 @@ fn hooks_plan_can_wire_the_verified_runtime_into_an_applied_hook() -> TestResult
 
     let receipt = fixture.path.join("target/verified-hook-receipt.json");
     let receipt_arg = path_arg(&receipt);
+    for args in [
+        vec!["hooks", "status", "--plan", &plan_arg, "--output", &binary],
+        vec![
+            "hooks",
+            "apply",
+            "--plan",
+            &plan_arg,
+            "--accept",
+            "--receipt",
+            &binary,
+        ],
+    ] {
+        let refused = run(&fixture.path, &args)?;
+        require(
+            !refused.status.success()
+                && String::from_utf8_lossy(&refused.stderr).contains("may not overwrite")
+                && !fixture.path.join(".git/hooks/pre-commit").exists()
+                && fs::read(&installed)? == fs::read(source)?,
+            &format!("plan runtime must survive {args:?}: {refused:?}"),
+        )?;
+    }
     run_success(
         &fixture.path,
         &[
@@ -296,6 +328,27 @@ fn hooks_plan_can_wire_the_verified_runtime_into_an_applied_hook() -> TestResult
         hook.contains(&format!("exec '{binary}' 'hooks' 'run'"))
             && hook.contains(&format!("'{digest}'")),
         "applied hook did not preserve the verified runtime argv",
+    )?;
+    let refused = run(
+        &fixture.path,
+        &[
+            "hooks",
+            "remove",
+            "--receipt",
+            &receipt_arg,
+            "--plan",
+            &plan_arg,
+            "--accept",
+            "--result-receipt",
+            &binary,
+        ],
+    )?;
+    require(
+        !refused.status.success()
+            && String::from_utf8_lossy(&refused.stderr).contains("may not overwrite")
+            && fs::read_to_string(fixture.path.join(".git/hooks/pre-commit"))? == hook
+            && fs::read(&installed)? == fs::read(source)?,
+        &format!("removal must preserve the runtime and hook: {refused:?}"),
     )?;
 
     let mismatch_plan = fixture.path.join("target/verified-pre-push-plan.json");
@@ -1315,7 +1368,7 @@ fn hooks_remove_refuses_symbolic_link_even_when_target_bytes_match() -> TestResu
 }
 
 #[test]
-fn hooks_apply_reports_created_hook_when_receipt_cannot_be_written() -> TestResult {
+fn hooks_apply_rejects_blocked_receipt_parent_before_creating_hook() -> TestResult {
     let fixture = Fixture::new("receipt-failure")?;
     init_git(&fixture.path)?;
     let plan = fixture.path.join("target/hook-plan.json");
@@ -1355,12 +1408,12 @@ fn hooks_apply_reports_created_hook_when_receipt_cannot_be_written() -> TestResu
         "apply unexpectedly wrote a receipt through a file parent",
     )?;
     require(
-        String::from_utf8_lossy(&output.stderr).contains("created managed hook"),
-        "receipt failure did not identify the created hook",
+        String::from_utf8_lossy(&output.stderr).contains("hook receipt"),
+        "apply did not identify the blocked receipt",
     )?;
     require(
-        fixture.path.join(".git/hooks/pre-commit").is_file(),
-        "receipt failure did not leave the created hook observable",
+        !fixture.path.join(".git/hooks/pre-commit").exists(),
+        "apply created a hook despite a blocked receipt parent",
     )?;
     Ok(())
 }
@@ -1533,4 +1586,109 @@ impl Drop for Fixture {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.path);
     }
+}
+
+#[test]
+fn hook_receipt_collisions_preserve_the_plan_hook_and_rollback_input() -> TestResult {
+    let fixture = Fixture::new("receipt-collisions")?;
+    init_git(&fixture.path)?;
+    let root = fixture.path.as_path();
+    let plan = "target/hook-plan.json";
+    let receipt = "target/applied.json";
+    let hook = ".git/hooks/pre-commit";
+    run_success(
+        root,
+        &[
+            "hooks",
+            "plan",
+            "--stage",
+            "pre-commit",
+            "--format",
+            "json",
+            "--output",
+            plan,
+        ],
+    )?;
+    let original = fs::read(root.join(plan))?;
+    for collision in ["target/./hook-plan.json", hook, "policy/allow.toml"] {
+        let output = run(
+            root,
+            &[
+                "hooks",
+                "apply",
+                "--plan",
+                plan,
+                "--accept",
+                "--receipt",
+                collision,
+            ],
+        )?;
+        require(
+            !output.status.success(),
+            "apply accepted a conflicting receipt",
+        )?;
+        writer_checks::equal(&fs::read(root.join(plan))?, &original, "contents of plan")?;
+        writer_checks::require(
+            !root.join(hook).exists(),
+            "command left an unexpected managed hook",
+        )?;
+    }
+    run_success(
+        root,
+        &[
+            "hooks",
+            "apply",
+            "--plan",
+            plan,
+            "--accept",
+            "--receipt",
+            receipt,
+        ],
+    )?;
+    let before = fs::read(root.join(hook))?;
+    let rollback = fs::read(root.join(receipt))?;
+    for collision in [plan, receipt, hook] {
+        let output = run(
+            root,
+            &[
+                "hooks",
+                "remove",
+                "--receipt",
+                receipt,
+                "--plan",
+                plan,
+                "--accept",
+                "--result-receipt",
+                collision,
+            ],
+        )?;
+        require(
+            !output.status.success(),
+            "remove accepted a conflicting result receipt",
+        )?;
+        writer_checks::equal(&fs::read(root.join(plan))?, &original, "contents of plan")?;
+        writer_checks::equal(&fs::read(root.join(hook))?, &before, "contents of hook")?;
+        writer_checks::equal(
+            &fs::read(root.join(receipt))?,
+            &rollback,
+            "contents of receipt",
+        )?;
+    }
+    run_success(
+        root,
+        &[
+            "hooks",
+            "remove",
+            "--receipt",
+            receipt,
+            "--plan",
+            plan,
+            "--accept",
+        ],
+    )?;
+    writer_checks::require(
+        !root.join(hook).exists(),
+        "command left an unexpected managed hook",
+    )?;
+    Ok(())
 }
