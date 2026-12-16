@@ -227,6 +227,10 @@ Consumers should rely on these properties:
   `why` exposes the argument vectors in `next.proof_plans`. A path inside
   the repository may appear relative to `--root`. Preserve a joined option
   such as `--config=-team.toml` and the `--` separator before an entry ID.
+  Use the program and arguments directly. Display text targets POSIX
+  shells on Unix and `cmd.exe` on Windows. Control characters, and on
+  Windows also `%`, `!` or embedded double quotes, prevent a pasteable
+  command. In those cases `why` shows the arguments separately.
   Refresh previews require location drift. A due review date by itself
   requires a policy decision.
 - A summary-supported command that exits on a hard error still writes the
