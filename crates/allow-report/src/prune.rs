@@ -70,7 +70,7 @@ pub fn render_prune_human_with_context_styled(
         out.push_str(&format!(
             "| `{}` | `{}` | `{}` | `{}` | `{}` | `{}` | {} |\n",
             markdown_cell(candidate.id),
-            candidate.kind,
+            markdown_cell(candidate.kind),
             markdown_cell(candidate.family.unwrap_or("-")),
             markdown_cell(candidate.owner),
             markdown_cell(candidate.classification),
