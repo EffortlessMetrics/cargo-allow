@@ -14,7 +14,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 
 ROOT = Path(sys.argv[1]).resolve()
 VALIDATOR_PATH = ROOT / "scripts/validate-upgrade-rollback-journey.py"
@@ -282,18 +282,21 @@ class UpgradeRollbackValidatorTests(unittest.TestCase):
             VALIDATOR.validate_receipt(forged, self.schema, FIXTURE_PATH)
         self.assertIn("clean fixture must carry no", str(context.exception))
 
-    def test_worklist_projection_allows_only_additive_guidance(self):
+    def projection_helpers(self):
         source = (ROOT / "scripts/exact-upgrade-rollback-journey.sh").read_text(encoding="utf-8")
         start = source.index("ADDITIVE_GUIDANCE_FIELDS")
         end = source.index("\n\nwork_dir = Path", start)
-        namespace: dict[str, object] = {}
+        namespace = {"Path": Path}
 
         def fail(message: str) -> None:
             raise SystemExit(message)
 
         namespace["fail"] = fail
         exec(source[start:end], namespace)
-        compare = namespace["compare_compatible_projection"]
+        return namespace
+
+    def test_worklist_projection_allows_only_additive_guidance(self):
+        compare = self.projection_helpers()["compare_compatible_projection"]
         old = {
             "summary": {"work_items": 1, "item_kinds": {"review_due": 1}},
             "work_items": [
@@ -329,6 +332,78 @@ class UpgradeRollbackValidatorTests(unittest.TestCase):
         stable_changed["work_items"][0]["status"] = "closed"
         with self.assertRaises(SystemExit):
             compare("worklist", old, stable_changed)
+
+    def test_only_candidate_worklist_can_bind_proofs_to_the_fixture(self):
+        helpers = self.projection_helpers()
+        compare = helpers["compare_compatible_projection"]
+        project = helpers["candidate_worklist_projection"]
+        repo = self.dir / "selected repo"
+        quote = '"' if sys.platform == "win32" else "'"
+        scope = f" --config {Path('policy/allow.toml')} --root {quote}{repo.as_posix()}{quote}"
+        explain = "cargo-allow explain allow-0004"
+        prune = "cargo-allow prune --stale --dry-run"
+        selected = prune + " --allow-id allow-0004"
+        old = {"work_items": [{
+            "kind": "stale_allow",
+            "allow_id": "allow-0004",
+            "proof_commands": [explain, prune],
+            "suggested_actions": ["review the stale entry"],
+        }]}
+        new = copy.deepcopy(old)
+        item = new["work_items"][0]
+        extra = "cargo-allow list --stale --format json" + scope
+        item["proof_commands"] = [explain + scope, extra, selected + scope]
+        compare("candidate:worklist", old, project(new, repo))
+        with self.assertRaises(SystemExit):
+            compare("rollback:worklist", old, new)
+
+        for wrong in (
+            prune + scope, selected, selected + scope + " --write",
+            selected.replace("0004", "0003") + scope,
+            selected + scope.replace("selected repo", "other repo"),
+            selected + scope.replace("allow.toml", "other.toml"),
+            selected + scope.replace(quote, ""),
+            selected + scope + scope,
+            selected.replace("--dry-run", "--write") + scope,
+            selected + " --include-untracked" + scope,
+            selected + " --root=elsewhere" + scope,
+            selected + scope + quote,
+        ):
+            with self.subTest(wrong=wrong), self.assertRaises(SystemExit):
+                item["proof_commands"] = [explain + scope, extra, wrong]
+                compare("candidate:worklist", old, project(new, repo))
+        for commands in (
+            [selected + scope, explain + scope],
+            [explain + scope, prune + scope, selected + scope],
+            [explain + scope, selected + scope, explain],
+            [explain + scope, selected + scope, "cargo-allow refresh --allow-id allow-0004 --write" + scope],
+            ["cargo-allow 'explain allow-0004'" + scope, selected + scope],
+            [explain + scope, None],
+        ):
+            with self.subTest(commands=commands), self.assertRaises(SystemExit):
+                item["proof_commands"] = commands
+                compare("candidate:worklist", old, project(new, repo))
+        for field in ("proof_commands", "suggested_actions", "allow_id"):
+            missing = copy.deepcopy(old)
+            del missing["work_items"][0][field]
+            with self.subTest(field=field), self.assertRaises(SystemExit):
+                compare("candidate:worklist", old, missing)
+
+    def test_quoted_worklist_paths_keep_one_argument_on_both_platforms(self):
+        project = self.projection_helpers()["candidate_worklist_projection"]
+        command = "cargo-allow refresh --allow-id allow-0003 --dry-run"
+        for repo, scope in (
+            (PurePosixPath("/tmp/owner's repo"), r" --config policy/allow.toml --root '/tmp/owner'\''s repo'"),
+            (PureWindowsPath("C:/repos/selected repo"), r' --config policy\allow.toml --root "C:/repos/selected repo"'),
+        ):
+            item = {"allow_id": "allow-0003", "proof_commands": [command + scope]}
+            with self.subTest(repo=repo):
+                result = project({"work_items": [item]}, repo)
+                self.assertEqual(result["work_items"][0]["proof_commands"], [command])
+                self.assertEqual(item["proof_commands"], [command + scope])
+                item["allow_id"] = "allow-0002"
+                with self.assertRaises(SystemExit):
+                    project({"work_items": [item]}, repo)
 
     def test_rejects_version_and_binary_identity_forgeries(self):
         cases = {

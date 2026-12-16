@@ -61,6 +61,12 @@ at a candidate policy even if a different ledger is active in your terminal.
 When handing off work to another checkout, select the corresponding root
 there and verify the policy before running the commands.
 
+When [upgrading from 0.1.11](upgrade-and-rollback-0.1.11-to-0.2.0.md),
+compare the work item and its allow ID before comparing command text.
+The candidate can add previews between existing steps. It also scopes
+stale previews to one ID where `0.1.11` suggested checking every stale entry.
+Treat these strings as review guidance. Never execute them automatically.
+
 - For a new finding, inspect it with `why`. Replace the example owner,
   reason and `test:<test-name>` evidence in the `add` preview with real
   values. Review the result before choosing `--update`.
