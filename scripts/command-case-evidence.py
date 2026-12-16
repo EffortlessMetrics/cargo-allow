@@ -609,6 +609,10 @@ def setup_git(root, git, env, timeout, store, prefix):
     commands.append([
         str(git), "-c", "user.name=command-case-fixture",
         "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false",
+        # Keep fixture setup quiescent before snapshotting .git. Recent Git
+        # versions can detach maintenance after commit, leaving a transient
+        # objects/maintenance.lock in the first before-state.
+        "-c", "maintenance.auto=false", "-c", "gc.auto=0",
         "commit", "--quiet", "--message", "controlled command fixture",
     ])
     setup_env = dict(env)
