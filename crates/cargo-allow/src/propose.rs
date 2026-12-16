@@ -287,6 +287,24 @@ pub(crate) fn cmd_propose(args: &ProposeArgs) -> CargoAllowResult<()> {
         .transpose()?
         .map(|path| path.display().to_string());
     let write_path = ledger_rel;
+    // A preview has no on-disk candidate to inspect. When saving, base
+    // every suggested command on the output, even if --config selected a
+    // different input policy and --write was relative to the caller.
+    let display = |argv: &[&str]| {
+        crate::core_command_summary::CommandScope {
+            root: &root,
+            config: Some(std::path::Path::new(write_path.as_deref()?)),
+            include_untracked: args.include_untracked,
+        }
+        .display_command(argv.iter().map(|arg| (*arg).to_string()).collect())
+    };
+    let worklists = allow_report::ProposeWorklistCommands::from_args(display);
+    let next_commands = worklists
+        .baseline_debt
+        .iter()
+        .cloned()
+        .chain(display(&["check", "--mode", "no-new"]))
+        .collect();
     let mutation_receipt = MutationReceipt {
         operation: "propose",
         tool_version: env!("CARGO_PKG_VERSION"),
@@ -301,10 +319,7 @@ pub(crate) fn cmd_propose(args: &ProposeArgs) -> CargoAllowResult<()> {
         } else {
             "stdout"
         },
-        next_commands: vec![
-            "cargo-allow worklist --baseline-debt --format json".to_string(),
-            "cargo-allow check --mode no-new".to_string(),
-        ],
+        next_commands,
     };
     if let Some(path) = &args.write {
         let absolute_target = write_target_after_containment(write_target.as_deref())?;
@@ -371,6 +386,7 @@ pub(crate) fn cmd_propose(args: &ProposeArgs) -> CargoAllowResult<()> {
     let context = ProposeContext {
         inventory: source_context.inventory(),
         kind_filter: args.kind.as_deref(),
+        worklists,
         mutation_receipt,
     };
     let counts = propose_render::ProposeCounts {
@@ -468,6 +484,7 @@ pub(crate) fn sample_propose_json_for_contract_test() -> String {
         Some(Path::new("policy/allow.proposed.toml")),
         true,
         ProposeContext {
+            worklists: allow_report::ProposeWorklistCommands::templates(),
             inventory: allow_report::InventoryContext::source_syntax(
                 "git_tracked",
                 Some("H:/Code/Rust/cargo-allow"),

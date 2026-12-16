@@ -366,6 +366,14 @@ Omitting `--write` keeps the policy candidate in preview mode. The summary
 output is a report for routing and review; it does not write or approve the
 policy.
 
+On the source candidate, the preview reports counts. Save the policy first
+to get worklist commands for its entries. The follow-up commands in the
+terminal and JSON use the file you wrote, even if `--config` selected a
+different input. They keep the inspected root and `--include-untracked` when
+requested. If a path cannot be quoted safely, use the structured arguments
+in [the command summary](schemas/README.md#common-command-summary) when
+available, or select the same paths manually.
+
 Generated entries use `classification = "baseline_debt"`. Treat that as a queue
 for review, narrowing, evidence, or removal. Do not convert generated debt into
 approval just to pass CI.

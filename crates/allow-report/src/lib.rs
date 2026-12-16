@@ -625,7 +625,10 @@ pub use mutation_receipt::{
     MutationReceipt, render_mutation_receipt_json,
 };
 pub use path_text::source_tree_path_text;
-pub use propose::{render_propose_human, render_propose_human_styled, render_propose_json};
+pub use propose::{
+    ProposeWorklistCommands, render_propose_human, render_propose_human_styled,
+    render_propose_human_with_commands, render_propose_json, render_propose_json_with_commands,
+};
 pub use prune::{
     render_prune_human, render_prune_human_with_context, render_prune_human_with_context_styled,
     render_prune_json,

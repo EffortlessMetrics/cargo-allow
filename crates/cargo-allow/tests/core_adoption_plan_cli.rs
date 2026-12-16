@@ -624,6 +624,75 @@ fn propose_follow_up_checks_the_written_ledger_and_the_same_inventory() -> Resul
 }
 
 #[test]
+fn proposal_receipt_and_queues_only_target_a_saved_candidate() -> Result<(), String> {
+    let scratch = temp_root("propose-queues")?;
+    let root = scratch.join("selected repository");
+    write_source(
+        &root,
+        "pub unsafe fn value(p: *const u8) -> u8 { unsafe { *p } }\n",
+    )?;
+    git(&root, &["init"])?;
+    git(&root, &["add", "--", "src/lib.rs"])?;
+    let output = root.join("target/cargo-allow/proposal.json");
+    let propose = |save: bool| -> Result<Value, String> {
+        let mut command = cargo_allow_command();
+        command
+            .current_dir(&scratch)
+            .args(["propose", "--include-untracked", "--root"])
+            .arg(&root)
+            .args(["--summary-format", "json", "--summary-output"])
+            .arg(&output);
+        if save {
+            command.arg("--write").arg(root.join("-candidate.toml"));
+        }
+        let result = command.output().map_err(|e| e.to_string())?;
+        require_exit_code(&result, 0, "proposal with unsafe findings")?;
+        serde_json::from_slice(&fs::read(&output).map_err(|e| e.to_string())?)
+            .map_err(|e| e.to_string())
+    };
+    let preview = propose(false)?;
+    require(
+        preview.get("follow_up_queues").is_none()
+            && preview
+                .pointer("/mutation_receipt/next_commands")
+                .and_then(Value::as_array)
+                .is_some_and(Vec::is_empty)
+            && preview
+                .pointer("/summary/unsafe_baseline_debt_entries_proposed")
+                .and_then(Value::as_u64)
+                .is_some_and(|count| count > 0),
+        "show preview counts without suggesting commands against an unsaved policy",
+    )?;
+    let written = propose(true)?;
+    let get = |path: &str| {
+        written
+            .pointer(path)
+            .and_then(Value::as_str)
+            .ok_or_else(|| format!("missing proposal command at {path}"))
+    };
+    let baseline = get("/follow_up_queues/0/command")?;
+    let evidence = get("/follow_up_queues/1/command")?;
+    let check = get("/mutation_receipt/next_commands/1")?;
+    require(
+        baseline == get("/mutation_receipt/next_commands/0")?
+            && baseline.contains("worklist --baseline-debt")
+            && evidence.contains("--item-kind weak_evidence_reference --kind unsafe")
+            && check.contains("check --mode no-new"),
+        "the receipt and the worklist queues must agree on the proposed actions",
+    )?;
+    for command in [baseline, evidence, check] {
+        require(
+            command.contains("--config=-candidate.toml")
+                && command.contains("--root ")
+                && command.contains("selected repository")
+                && command.contains("--include-untracked"),
+            &format!("missing proposal scope in {command}"),
+        )?;
+    }
+    remove_temp_root(scratch)
+}
+
+#[test]
 fn propose_does_not_count_the_tracked_ledger_as_truncated_debt() -> Result<(), String> {
     let root = temp_root("propose-tracked-ledger")?;
     let config = "allow.toml";

@@ -624,6 +624,17 @@ values, and exact `cargo-allow worklist ... --format json` commands. These
 queues point generated baseline debt at the existing baseline-debt and weak
 unsafe-evidence worklist routes; they do not convert generated debt into
 approval.
+
+For the current source candidate, `propose --write` scopes the queue
+commands and `mutation_receipt.next_commands` to the written candidate,
+the inspected root and the requested untracked-file setting. The input
+policy can differ from the output. A stdout preview has no saved candidate.
+In that case, or when a path cannot be represented safely for the shell,
+the CLI omits `follow_up_queues` and returns an empty `next_commands` array.
+Read the summary counts in either case. Earlier producers can emit command
+templates without a root or policy. For programmatic execution, prefer
+`next_proof.args` on a `command` in the [common command summary](#common-command-summary).
+
 `migrate` summary artifacts always include `summary.lint_exception_entries`.
 The schema requires this renderer-emitted count. Those artifacts may also include
 `summary.evidence_entries`, `summary.entries_with_links`, `summary.link_entries`,
