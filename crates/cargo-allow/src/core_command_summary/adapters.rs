@@ -1137,7 +1137,7 @@ pub fn core_command_summary_from_migrate(
                 "Review the generated candidate policy",
                 "cargo-allow",
                 vec![
-                    "diff".to_string(),
+                    "list".to_string(),
                     "--config".to_string(),
                     output_path.clone(),
                     "--root".to_string(),
@@ -1162,6 +1162,8 @@ pub fn core_command_summary_from_migrate(
                 "check".to_string(),
                 "--mode".to_string(),
                 "no-new".to_string(),
+                "--config".to_string(),
+                output_path.clone(),
                 "--root".to_string(),
                 root_path.clone(),
             ],

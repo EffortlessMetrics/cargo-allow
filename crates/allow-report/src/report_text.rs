@@ -137,6 +137,9 @@ pub fn render_human_with_guidance(
         );
     }
     render_non_rust_human(findings, outcomes, context.style, &mut out);
+    if let Some(legacy) = context.legacy_compatibility_for(command) {
+        legacy.push_human(&mut out);
+    }
     if command != "audit" && guidance.next_step.is_none() {
         let signals = ReviewSignals::from_summary(&summary, context);
         if context.inventory.is_staged() {
@@ -511,6 +514,9 @@ pub fn render_markdown_with_guidance(
         render_advisory_summary_markdown(&summary, context, &mut out);
     }
     render_non_rust_markdown(findings, outcomes, &mut out);
+    if let Some(legacy) = context.legacy_compatibility_for(command) {
+        legacy.push_markdown(&mut out);
+    }
     if let Some(step) = guidance.next_step {
         // Indentation keeps quotes, pipes and backticks in the argv literal.
         out.push_str("\n### Next step\n\n");

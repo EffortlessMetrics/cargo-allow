@@ -123,6 +123,9 @@ pub fn render_html_with_guidance(
         );
     }
     render_non_rust_html(findings, outcomes, &mut out);
+    if let Some(legacy) = context.legacy_compatibility_for(command) {
+        legacy.push_html(&mut out);
+    }
     let rows = ordered_outcome_rows(
         outcomes.iter().enumerate(),
         command,

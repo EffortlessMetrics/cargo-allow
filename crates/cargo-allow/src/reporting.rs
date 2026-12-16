@@ -102,6 +102,7 @@ pub(crate) struct ReportRenderArgs<'a> {
     pub(crate) format: OutputFormat,
     pub(crate) baseline_debt_entries: usize,
     pub(crate) evidence: EvidenceReportSummary,
+    pub(crate) legacy_compatibility: Option<&'a allow_report::LegacyCompatibility>,
     pub(crate) findings: &'a [Finding],
     pub(crate) outcomes: &'a [MatchOutcome],
     pub(crate) failed: bool,
@@ -255,6 +256,7 @@ pub(crate) fn print_report(args: ReportRenderArgs<'_>) -> CargoAllowResult<()> {
     );
     let mut context = source_context.report(Some(args.baseline_debt_entries));
     args.evidence.apply_to(&mut context);
+    context.legacy_compatibility = args.legacy_compatibility;
     context.enforcement = args.enforcement;
     context.denied_classes = args.denied_classes;
     context.style = style_for(args.format, args.output);
@@ -502,6 +504,7 @@ mod tests {
                 output: Some(&output),
                 root: &root,
                 inventory_facts: InventoryFacts::scanned(InventorySource::GitTracked, 7),
+                legacy_compatibility: None,
                 selection: ReportSelection::default(),
                 inventory_source_identity: None,
                 denied_classes: None,

@@ -34,6 +34,7 @@ fn report_args<'a>(
         root,
         selection: crate::reporting::ReportSelection::default(),
         inventory_facts,
+        legacy_compatibility: None,
         inventory_source_identity: None,
         enforcement: None,
         denied_classes: None,
