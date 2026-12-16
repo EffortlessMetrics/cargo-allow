@@ -183,6 +183,9 @@ Consumers should rely on these properties:
   A canonical ledger beneath the selected root can appear as a relative
   `--config` path even when the original invocation used an absolute path.
   Resolve it against the accompanying `--root`.
+  An invalid federation registry or a blocking divergence requires a
+  decision about the registered ledgers. This can occur even when all
+  source findings matched. Check `failed` before acting on the counts.
 - `subject.repository_identity` is content-addressed and stable across
   relocated checkouts; it embeds no private absolute paths. Comparability is
   currently per command, not per repository, and is **design-pending**

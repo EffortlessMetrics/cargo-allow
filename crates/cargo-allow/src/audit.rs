@@ -148,6 +148,7 @@ pub(crate) fn cmd_audit(args: &ReportArgs) -> CargoAllowResult<()> {
                 crate::reporting::ReportPolicy::Canonical
             },
             kind: args.kind.as_deref(),
+            ..Default::default()
         },
         inventory_facts,
         inventory_source_identity: None,

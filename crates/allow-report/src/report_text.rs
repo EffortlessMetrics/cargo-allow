@@ -242,7 +242,7 @@ pub(crate) fn blocks_check_str(status: &str) -> bool {
 
 /// Use the gate's effective status for each failed row. Denials,
 /// incomplete coverage and registry failures have their own triggers.
-fn check_failure_reason(
+pub(crate) fn check_failure_reason(
     summary: &Summary,
     context: &ReportContext<'_>,
     failures: Option<&std::collections::BTreeMap<usize, MatchStatus>>,
@@ -268,6 +268,18 @@ fn check_failure_reason(
     }
     if context.federation_registry_invalid {
         parts.push("federation configuration invalid".to_string());
+    }
+    if let Some(count) = context
+        .blocking_divergence_entries
+        .filter(|count| *count > 0)
+    {
+        let suffix = if count == 1 { "" } else { "s" };
+        parts.push(format!("{count} blocking federation divergence{suffix}"));
+    }
+    let broken = broken_evidence_link_count(*context);
+    if failures.is_some() && broken > 0 {
+        let suffix = if broken == 1 { "" } else { "s" };
+        parts.push(format!("{broken} broken evidence link{suffix}"));
     }
     let denied_classes = context.denied_classes.unwrap_or(&[]);
     if !denied_classes.is_empty() {

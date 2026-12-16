@@ -503,6 +503,38 @@ fn report_guidance_uses_only_commands_that_read_the_selected_inputs() -> Result<
         staged.program.is_none() && staged.title.contains("git diff --cached"),
         "worklist cannot inspect the staged snapshot",
     )?;
+    args.selection.blocking_divergences = 2;
+    args.evidence.broken_evidence_links = 1;
+    let failures = std::collections::BTreeMap::new();
+    args.outcome_failures = Some(&failures);
+    let divergence = build_report_summary(&args).map_err(|error| error.to_string())?;
+    let detail = super::render_detail(&args, &divergence);
+    require(
+        divergence.reason.message.contains("blocking divergence")
+            && divergence.primary_action.as_ref().is_some_and(|action| {
+                action.program.is_none()
+                    && action.title.contains(".allow/config.toml")
+                    && action.title.contains("git diff --cached")
+            })
+            && detail.contains("2 blocking federation divergences")
+            && detail.contains("1 broken evidence link)"),
+        format!("a non-matching failure trigger was lost: {detail}"),
+    )?;
+    args.inventory_facts.completeness = InventoryCompleteness::Partial;
+    args.selection.registry_invalid = true;
+    let partial = build_report_summary(&args).map_err(|error| error.to_string())?;
+    require(
+        partial.result_class == ResultClassV1::PartialData
+            && partial
+                .reason
+                .message
+                .contains("federation configuration invalid")
+            && partial.reason.message.contains("partial"),
+        format!(
+            "incomplete coverage must preserve both causes: {:?}",
+            partial.reason
+        ),
+    )?;
     fs::remove_dir_all(root).map_err(|error| error.to_string())
 }
 

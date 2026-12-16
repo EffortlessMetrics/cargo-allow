@@ -67,7 +67,14 @@ pub fn render_html_with_guidance(
         "<p class=\"status {}\">Result: {}</p>\n",
         if failed { "failed" } else { "passed" },
         if failed {
-            "failed".to_string()
+            match crate::report_text::check_failure_reason(
+                &summary,
+                &context,
+                guidance.outcome_failures,
+            ) {
+                Some(reason) => format!("failed ({})", html_escape(&reason)),
+                None => "failed".to_string(),
+            }
         } else {
             crate::contracts::passed_result_label(context.enforcement)
         }

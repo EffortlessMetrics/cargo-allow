@@ -349,6 +349,10 @@ For a shorter terminal report, add `--quiet`. A stale entry can be advisory
 in `no-new` and still block a strict or release check. If it blocks the
 selected check, or you pass `--deny stale`, its explanation stays visible.
 
+If all findings match but the check reports an invalid federation
+configuration, review `.allow/config.toml` and the registered ledgers.
+The fallback ledger alone cannot establish that the registry is valid.
+
 ### Save the next step for CI
 
 For a working-tree check in the default human format, `--receipt <file>`

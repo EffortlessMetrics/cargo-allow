@@ -146,6 +146,68 @@ fn tracked_fixture(label: &str, registry_text: Option<&str>) -> std::path::PathB
 }
 
 #[test]
+fn failed_check_points_to_the_registry_even_if_every_finding_matched()
+-> Result<(), Box<dyn std::error::Error>> {
+    let root = tracked_fixture("registry-guidance", Some(&registry("source-policy")));
+    let clean_entries = policy()
+        .replace(
+            "2026-08-01",
+            &allow_core::SimpleDate::today_utc_approx()
+                .add_days(60)
+                .to_string(),
+        )
+        .replace("reason =", "evidence = [\"test:registry\"]\nreason =");
+    fs::write(root.join("policy/allow.toml"), clean_entries)?;
+    for format in ["human", "markdown", "html", "json"] {
+        let sidecar = root.join(format!("target/{format}.summary.json"));
+        let result = cargo_allow_command()
+            .current_dir(&root)
+            .args([
+                "check",
+                "--mode",
+                "no-new",
+                "--format",
+                format,
+                "--command-summary-output",
+            ])
+            .arg(&sidecar)
+            .output()?;
+        let summary: serde_json::Value = serde_json::from_slice(&fs::read(sidecar)?)?;
+        let text = std::str::from_utf8(&result.stdout)?;
+        if result.status.code() != Some(1)
+            || !summary
+                .pointer("/reason/message")
+                .and_then(serde_json::Value::as_str)
+                .is_some_and(|reason| reason.contains("federation configuration"))
+            || !summary
+                .pointer("/primary_action/title")
+                .and_then(serde_json::Value::as_str)
+                .is_some_and(|title| title.contains(".allow/config.toml"))
+            || summary
+                .pointer("/primary_action/program")
+                .is_some_and(serde_json::Value::is_string)
+        {
+            return Err(format!("missing registry decision for {format}: {summary}").into());
+        }
+        if format == "json" {
+            let report: serde_json::Value = serde_json::from_str(text)?;
+            for field in ["/summary/matched", "/summary/outcomes"] {
+                if report.pointer(field).and_then(serde_json::Value::as_u64) != Some(2) {
+                    return Err(format!("expected two matched rows at {field}").into());
+                }
+            }
+        } else if !text.contains("federation configuration invalid")
+            || !text.contains(".allow/config.toml")
+            || text.contains("cargo-allow worklist")
+        {
+            return Err(format!("misleading {format} report: {text}").into());
+        }
+    }
+    remove_temp_root(root);
+    Ok(())
+}
+
+#[test]
 fn invalid_registry_fails_check_and_names_the_condition() {
     let root = tracked_fixture("federation-invalid-gate", Some(&registry("source-policy")));
     let receipt = root.join("target/cargo-allow/check.receipt.json");

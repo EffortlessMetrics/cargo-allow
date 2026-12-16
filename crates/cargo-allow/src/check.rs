@@ -379,6 +379,8 @@ fn cmd_check_source_tree(args: &CheckArgs, persistent_cache: bool) -> CargoAllow
                 crate::reporting::ReportPolicy::Canonical
             },
             kind: args.kind.as_deref(),
+            registry_invalid: federation_registry_failed,
+            blocking_divergences: blocking_divergence_count,
         },
         inventory_facts,
         inventory_source_identity: None,
@@ -751,7 +753,11 @@ fn cmd_check_staged_source_tree(args: &CheckArgs) -> CargoAllowResult<()> {
             failed,
             output: args.output.as_deref(),
             root: &staged.root,
-            selection: crate::reporting::ReportSelection::default(),
+            selection: crate::reporting::ReportSelection {
+                registry_invalid: federation_registry_failed,
+                blocking_divergences: blocking_divergence_count,
+                ..Default::default()
+            },
             inventory_facts: staged.inventory_facts,
             inventory_source_identity: Some(&staged.source_identity),
             enforcement: Some(if mode.is_advisory() {

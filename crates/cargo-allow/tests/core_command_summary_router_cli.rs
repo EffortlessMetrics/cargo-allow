@@ -2574,7 +2574,10 @@ fn report_follow_ups_replay_the_selected_policy_and_inventory() -> Result<(), St
         if command == "check" {
             cli.env("CARGO_ALLOW_CONFIG", policy);
         } else {
-            cli.arg("--config").arg(root.join(policy));
+            // macOS and Windows can have two spellings of the temp root.
+            // Exercise an absolute override beneath the resolved source root.
+            cli.arg("--config")
+                .arg(root.canonicalize().map_err(|e| e.to_string())?.join(policy));
         }
         let initial = cli.output().map_err(|error| error.to_string())?;
         require(

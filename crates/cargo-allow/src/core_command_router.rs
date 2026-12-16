@@ -352,13 +352,20 @@ pub(crate) fn build_report_summary_from_facts(
 ) -> CargoAllowResult<CoreCommandSummaryV1> {
     let completeness = summary_completeness(&facts.inventory_facts);
     let advisory_count = facts.advisory_count;
+    let federation_failure = facts.selection.federation_failure();
     let (result_class, posture, reason) = if completeness != CompletenessV1::Complete {
         (
             ResultClassV1::PartialData,
             CoreCommandPostureV1::Blocking,
             CoreCommandReasonV1 {
                 code: format!("{}.partial_coverage", facts.command),
-                message: partial_coverage_reason(&facts.inventory_facts),
+                message: {
+                    let coverage = partial_coverage_reason(&facts.inventory_facts);
+                    match federation_failure {
+                        Some(reason) => format!("{reason}. {coverage}"),
+                        None => coverage,
+                    }
+                },
             },
         )
     } else if facts.failed {
@@ -367,9 +374,15 @@ pub(crate) fn build_report_summary_from_facts(
             CoreCommandPostureV1::Blocking,
             CoreCommandReasonV1 {
                 code: format!("{}.blocking_findings", facts.command),
-                message: format!(
-                    "{advisory_count} blocking or review outcome(s) require attention"
-                ),
+                message: match (federation_failure, advisory_count) {
+                    (Some(reason), _) => reason.to_owned(),
+                    (None, 0) => {
+                        "a repository check failed. Review the diagnostics for this run".to_string()
+                    }
+                    (None, _) => {
+                        format!("{advisory_count} blocking or review outcome(s) require attention")
+                    }
+                },
             },
         )
     } else if advisory_count > 0 {
@@ -539,7 +552,15 @@ fn report_follow_ups(
         completeness != CompletenessV1::Complete || facts.advisory_count > 0 || facts.failed;
     // Neither doctor nor worklist can read an index snapshot or a legacy
     // policy. A working-tree command could send the user to a different ledger.
-    let review_title = if !can_replay {
+    let review_title = if selection.federation_failure().is_some() {
+        if facts.subject.kind == CoreSourceSubjectKindV1::Index {
+            Some(
+                "Review .allow/config.toml, the registered ledgers and git diff --cached in the selected repository",
+            )
+        } else {
+            Some("Review .allow/config.toml and the registered ledgers in the selected repository")
+        }
+    } else if !can_replay {
         Some("Review the report locally using the original root and policy paths")
     } else if facts.subject.kind == CoreSourceSubjectKindV1::Index {
         Some("Review the staged findings and git diff --cached in the selected repository")
@@ -920,6 +941,7 @@ fn selected_step(args: &ReportRenderArgs<'_>, summary: &CoreCommandSummaryV1) ->
     let selection = args.selection;
     if selection.policy == crate::reporting::ReportPolicy::Canonical
         && selection.config.is_none()
+        && selection.federation_failure().is_none()
         && selection.kind.is_none()
         && !selection.include_untracked
         && args.inventory_source_identity.is_none()
@@ -964,6 +986,13 @@ fn render_detail(args: &ReportRenderArgs<'_>, summary: &CoreCommandSummaryV1) ->
         allow_report::Style::PLAIN
     };
     let step = selected_step(args, summary);
+    if matches!(
+        args.format,
+        OutputFormat::Human | OutputFormat::Markdown | OutputFormat::Html
+    ) {
+        context.federation_registry_invalid = args.selection.registry_invalid;
+        context.blocking_divergence_entries = Some(args.selection.blocking_divergences);
+    }
     let guidance = allow_report::ReportGuidance {
         next_step: step.as_deref(),
         outcome_failures: args.outcome_failures,

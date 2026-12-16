@@ -79,6 +79,22 @@ pub(crate) struct ReportSelection<'a> {
     pub(crate) config: Option<&'a Path>,
     pub(crate) include_untracked: bool,
     pub(crate) kind: Option<&'a str>,
+    /// When federation selection failed, another worklist over fallback
+    /// inputs cannot diagnose the rejected registry or its divergence.
+    pub(crate) registry_invalid: bool,
+    pub(crate) blocking_divergences: usize,
+}
+
+impl ReportSelection<'_> {
+    pub(crate) fn federation_failure(&self) -> Option<&'static str> {
+        if self.registry_invalid {
+            Some("federation configuration invalid in .allow/config.toml")
+        } else if self.blocking_divergences > 0 {
+            Some("blocking divergence between registered ledgers")
+        } else {
+            None
+        }
+    }
 }
 
 pub(crate) struct ReportRenderArgs<'a> {
