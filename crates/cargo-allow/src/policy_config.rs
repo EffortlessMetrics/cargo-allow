@@ -132,13 +132,36 @@ pub(crate) fn reserve_fresh_backup(
     Ok(None)
 }
 
-/// Centralized "no policy config found" error constructor (#2824).
-/// Used by 18+ sites that previously copy-pasted this message.
+/// Offer a preview only when discovery really found no policy. An arbitrary
+/// E0002 can also mean a bad option, an unreadable file or an invalid registry.
+pub(crate) fn starter_policy_guidance(root: &Path) -> String {
+    let scope = crate::core_command_summary::CommandScope {
+        root,
+        config: None,
+        include_untracked: false,
+    };
+    scope
+        .display_command(vec!["init".into(), "--dry-run".into()])
+        .map_or_else(
+            || "check the selected root and policy path before creating a policy.".to_string(),
+            |cmd| {
+                format!(
+                    "select an existing policy with --config or preview a starter with `{cmd}`."
+                )
+            },
+        )
+}
+
+pub(crate) fn with_policy_hint(root: &Path, error: CargoAllowError) -> CargoAllowError {
+    if error.next_step().is_none() && is_missing_policy_config_error(&error) {
+        error.with_next_step(starter_policy_guidance(root))
+    } else {
+        error
+    }
+}
+
 pub(crate) fn missing_policy_config_error() -> CargoAllowError {
-    CargoAllowError::with_kind(
-        CargoAllowErrorKind::InvalidConfig,
-        "no policy config found; run `cargo-allow init` or pass --config",
-    )
+    CargoAllowError::with_kind(CargoAllowErrorKind::InvalidConfig, "no policy config found")
 }
 
 pub(crate) fn is_missing_policy_config_error(error: &CargoAllowError) -> bool {
@@ -152,15 +175,16 @@ pub(crate) fn is_missing_policy_config_error(error: &CargoAllowError) -> bool {
 pub(crate) fn missing_plan_policy_config_error() -> CargoAllowError {
     CargoAllowError::with_kind(
         CargoAllowErrorKind::InvalidConfig,
-        "no policy config found for add-finding plan; run `cargo-allow init`",
+        "no policy config found for add-finding plan",
     )
+    .with_next_step("select a policy with --config before preparing the plan.")
 }
 
 #[cfg(test)]
 pub(crate) fn missing_plan_update_policy_config_error() -> CargoAllowError {
     CargoAllowError::with_kind(
         CargoAllowErrorKind::InvalidConfig,
-        "no policy config found to update; run `cargo-allow init`",
+        "no policy config found to update",
     )
 }
 
@@ -336,7 +360,7 @@ pub(crate) fn select_policy_path(
     root: &Path,
     config: Option<&Path>,
 ) -> CargoAllowResult<(PathBuf, allow_policy::federation::FederationEvaluation)> {
-    evaluate_source_exception_policy(root, config)
+    evaluate_source_exception_policy(root, config).map_err(|error| with_policy_hint(root, error))
 }
 
 pub(crate) fn discover_config_path(root: &Path, config: Option<&Path>) -> ConfigDiscovery {
@@ -418,11 +442,12 @@ fn missing_config_error(skipped: &[SkippedPolicyCandidate]) -> CargoAllowError {
     CargoAllowError::with_kind(
         CargoAllowErrorKind::InvalidConfig,
         format!(
-            "no cargo-allow policy config found; skipped {} foreign-dialect candidate(s): {}; run `cargo-allow init` or pass --config",
+            "no cargo-allow policy config found; skipped {} foreign-dialect candidate(s): {}",
             skipped.len(),
             details
         ),
     )
+    .with_next_step("inspect the skipped files and select a cargo-allow policy with --config.")
 }
 
 pub(crate) fn root_relative_path(root: &Path, path: &Path) -> PathBuf {

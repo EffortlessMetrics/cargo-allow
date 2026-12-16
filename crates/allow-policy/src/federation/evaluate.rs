@@ -300,7 +300,7 @@ fn missing_policy_config_error(skipped: &[SkippedPolicyCandidate]) -> CargoAllow
     if skipped.is_empty() {
         return CargoAllowError::with_kind(
             CargoAllowErrorKind::InvalidConfig,
-            "no policy config found; run `cargo-allow init` or pass --config",
+            "no policy config found",
         );
     }
     let details = skipped
@@ -311,11 +311,12 @@ fn missing_policy_config_error(skipped: &[SkippedPolicyCandidate]) -> CargoAllow
     CargoAllowError::with_kind(
         CargoAllowErrorKind::InvalidConfig,
         format!(
-            "no cargo-allow policy config found; skipped {} foreign-dialect candidate(s): {}; run `cargo-allow init` or pass --config",
+            "no cargo-allow policy config found; skipped {} foreign-dialect candidate(s): {}",
             skipped.len(),
             details
         ),
     )
+    .with_next_step("inspect the skipped files and select a cargo-allow policy with --config.")
 }
 
 #[cfg(test)]

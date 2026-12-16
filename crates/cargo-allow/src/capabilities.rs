@@ -640,16 +640,9 @@ fn configured_file_family_capabilities(
                 is_default_policy_path(path, &root)
             })
         {
-            // docs/getting-started.md §2b: before adoption the default
-            // policy file does not exist yet, and the remedy is §4's
-            // `cargo-allow init`, not repairing a policy entry (#4545).
-            error.with_next_step(
-                "run `cargo-allow init` to create the starter policy, then rerun this command.",
-            )
+            error.with_next_step(crate::policy_config::starter_policy_guidance(&root))
         } else if confirmed_missing {
-            // A missing nondefault selection cannot be fixed by `init`,
-            // which only writes the default `policy/allow.toml` (#4545
-            // review).
+            // Previewing the default would redirect an explicit custom selection.
             error.with_next_step(
                 "create a cargo-allow policy at the reported path, or rerun with --config pointing at an existing policy, then retry.",
             )

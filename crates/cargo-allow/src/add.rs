@@ -119,8 +119,9 @@ pub(crate) fn cmd_add(args: &AddArgs) -> CargoAllowResult<()> {
         {
             return Err(CargoAllowError::with_kind(
                 CargoAllowErrorKind::InvalidConfig,
-                "no policy config found to update; run `cargo-allow init` or pass --config",
-            ));
+                "no policy config found to update",
+            )
+            .with_next_step("select the existing policy to update with --config and retry."));
         }
         Err(error) => return Err(error),
     };

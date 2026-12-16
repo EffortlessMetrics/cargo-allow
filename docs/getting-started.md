@@ -143,11 +143,16 @@ inventory: source_tree/source_syntax
 Claim boundary: scanned source-tree/source syntax only
 ```
 
-On the source candidate, the setup hint previews a starter policy with
-`cargo-allow init --dry-run --root …`. Check the root before copying a
-command. An older binary may suggest `init` without `--dry-run`, which
-writes a policy. You can always use `cargo-allow audit` from the repository
-root to see findings first.
+On the source candidate, `doctor` and the missing-policy error from
+`check` offer `cargo-allow init --dry-run --root …` when discovery finds
+no ledger. Check the root before copying the preview. An older binary may
+suggest `init` without `--dry-run`, which writes a policy. Use
+`cargo-allow audit` from the repository root to see findings first.
+
+If discovery skips a file in another policy format, leave it in place.
+Pass `--config` with the path to a cargo-allow policy. Relative paths
+start at the selected root. If the selected policy fails to parse,
+inspect the reported file before trying setup again.
 
 Scripts and the first-hour test use the JSON identity below.
 
@@ -559,7 +564,10 @@ The boundary between those four commands is the point:
   means the file is absent. `local_file_not_inventoried` means it exists
   outside the default inventory. Inspect it locally with
   `cargo-allow explain <allow-id> --include-untracked` before deciding
-  whether to track it.
+  whether to track it. On the source candidate, `doctor --require-clean`
+  exits 1 for a broken local reference and points to the affected entries
+  in the selected policy. After repairing the path or tracking the file,
+  run it again with the same `--root` and `--config`.
   If tracking the file stales the plan, `add` refuses and prints the exact
   regeneration command — run it, then apply the regenerated plan. The
   evidence doc may itself be a new source-tree finding. If the final

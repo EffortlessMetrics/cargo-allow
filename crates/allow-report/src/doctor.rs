@@ -17,8 +17,8 @@ pub fn render_doctor_human_styled(facts: DoctorReport<'_>, style: Style) -> Stri
         sanitize_terminal_text(facts.source_tree_root)
     ));
     out.push_str(&format!("root discovery: {}\n", facts.root_discovery));
-    match facts.config_path {
-        Some(path) => {
+    match (facts.config_path, facts.config_diagnostic) {
+        (Some(path), _) => {
             out.push_str(&format!("config: {}\n", sanitize_terminal_text(path)));
             if let Some(schema_version) = facts.config_schema_version {
                 out.push_str(&format!(
@@ -56,7 +56,7 @@ pub fn render_doctor_human_styled(facts: DoctorReport<'_>, style: Style) -> Stri
                     provenance.precedence.unwrap_or("unavailable")
                 ));
             }
-            if facts.config_valid == Some(false) {
+            if facts.config_valid == Some(false) && facts.broken_evidence_links.unwrap_or(0) == 0 {
                 out.push_str("config repair: inspect the diagnostic above. For a legacy policy, review a migration draft before updating the ledger.\n");
                 if let Some(check) = scoped_command(facts, &["check", "--mode", "no-new"]) {
                     out.push_str(&format!("  Validate the selected policy with `{check}`.\n"));
@@ -83,12 +83,20 @@ pub fn render_doctor_human_styled(facts: DoctorReport<'_>, style: Style) -> Stri
                 }
             }
         }
-        None => {
+        (None, Some(diagnostic)) => {
+            out.push_str(&format!(
+                "config: not found\n  {}\n",
+                sanitize_terminal_text(diagnostic)
+            ));
+        }
+        (None, None) => {
             out.push_str("config: not found\n");
             if let Some(init) = scoped_command(facts, &["init", "--dry-run"]) {
                 out.push_str(&format!("  Preview a starter policy with `{init}`.\n"));
             } else {
-                out.push_str("  From the diagnosed repository, preview a starter policy with `cargo-allow init --dry-run`.\n");
+                out.push_str(
+                    "  Verify the selected root and policy path before creating a policy.\n",
+                );
             }
             if let Some(audit) = scoped_command(facts, &["audit"]) {
                 out.push_str(&format!(
@@ -304,7 +312,7 @@ pub fn render_doctor_json(facts: DoctorReport<'_>) -> String {
         config_fields.push(format!("    \"valid\": {}", bool_json(valid)));
     }
     push_optional_string_field(&mut config_fields, "diagnostic", facts.config_diagnostic);
-    if facts.config_path.is_none() {
+    if facts.config_path.is_none() && facts.config_diagnostic.is_none() {
         let init = scoped_command(facts, &["init", "--dry-run"]);
         push_optional_string_field(
             &mut config_fields,

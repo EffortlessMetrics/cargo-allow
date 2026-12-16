@@ -1,6 +1,114 @@
 use super::*;
 
 #[test]
+fn missing_policy_previews_the_selected_tree() -> Result<(), Box<dyn std::error::Error>> {
+    let fixture = SourceTreeFixture::new("missing-policy-recovery");
+    let caller = SourceTreeFixture::new("unrelated-caller");
+    std::fs::write(fixture.root.join("lib.rs"), "pub fn ok() {}\n")?;
+    commit_fixture_base(&fixture.root);
+    let commands: [&[&str]; 5] = [
+        &["check", "--mode", "no-new"],
+        &["list"],
+        &["worklist"],
+        &["explain", "unknown"],
+        &["prune", "--stale"],
+    ];
+    for args in commands {
+        let mut cmd = support::cargo_allow_command();
+        cmd.current_dir(&caller.root)
+            .args(args)
+            .args(["--root", fixture.root_str()]);
+        let output = repository_environment::isolate_repository(&mut cmd).output()?;
+        let error = String::from_utf8(output.stderr)?;
+        if output.status.code() != Some(1)
+            || !error.contains("E0002_INVALID_CONFIG")
+            || error.matches("Next:").count() != 1
+            || !error.contains("--config")
+            || !error.contains("cargo-allow init --dry-run --root")
+            || !error.contains("missing-policy-recovery")
+            || error.contains("cargo-allow init`")
+            || fixture.root.join("policy/allow.toml").exists()
+            || caller.root.join("policy/allow.toml").exists()
+        {
+            return Err(format!("expected a scoped preview for {args:?}: {error}").into());
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn strict_doctor_keeps_recovery_on_the_selected_tree() -> Result<(), Box<dyn std::error::Error>> {
+    let fixture = SourceTreeFixture::new("strict-doctor-recovery");
+    let strict = |opts: &[&str]| -> Result<(String, String), Box<dyn std::error::Error>> {
+        let mut cmd = support::cargo_allow_command();
+        cmd.args(["doctor", "--require-clean", "--root", fixture.root_str()])
+            .args(opts);
+        let output = repository_environment::isolate_repository(&mut cmd).output()?;
+        if output.status.code() != Some(1) {
+            return Err(format!("expected a failing strict diagnosis: {output:?}").into());
+        }
+        Ok((
+            String::from_utf8(output.stdout)?,
+            String::from_utf8(output.stderr)?,
+        ))
+    };
+
+    std::fs::write(fixture.root.join("lib.rs"), "pub fn ok() {}\n")?;
+    commit_fixture_base(&fixture.root);
+    let (_, missing) = strict(&[])?;
+    if !missing.contains("E0002_INVALID_CONFIG")
+        || !missing.contains("init --dry-run")
+        || !missing.contains("--root")
+        || fixture.root.join("policy/allow.toml").exists()
+    {
+        return Err(format!("missing policy needs a scoped preview: {missing}").into());
+    }
+
+    let foreign = "schema_version = \"1\"\nowner = \"foreign-owner\"\n";
+    let default = fixture.root.join("policy/allow.toml");
+    std::fs::write(&default, foreign)?;
+    let formats: [&[&str]; 2] = [&[], &["--format", "json"]];
+    for options in formats {
+        let (screen, error) = strict(options)?;
+        if !screen.contains("foreign-dialect")
+            || screen.contains("suggested_init_command")
+            || screen.contains("cargo-allow init")
+            || !error.contains("--config")
+            || error.contains("cargo-allow init")
+            || std::fs::read_to_string(&default)? != foreign
+        {
+            return Err(format!("skipped a foreign policy: {screen}\n{error}").into());
+        }
+    }
+
+    fixture.write_policy_with_broken_evidence();
+    let selected = fixture.root.join("team policy.toml");
+    std::fs::rename(fixture.root.join("policy/allow.toml"), &selected)?;
+    let original = std::fs::read(&selected)?;
+    fixture::git(&fixture.root, &["add", "--", "team policy.toml"]);
+    for untracked in [false, true] {
+        if untracked {
+            std::fs::create_dir_all(fixture.root.join("docs"))?;
+            std::fs::write(fixture.root.join("docs/missing-evidence.md"), "review")?;
+        }
+        let (screen, error) = strict(&["--config", "team policy.toml"])?;
+        if !screen.contains("Next: Check the evidence path and Git tracking")
+            || screen.contains("migration draft")
+            || !error.contains("E0006_POLICY_VIOLATION")
+            || !error.contains("worklist --broken-evidence")
+            || !error.contains("--root")
+            || !error.contains("--config")
+            || !error.contains("team policy.toml")
+            || error.contains("--include-untracked")
+            || std::fs::read(&selected)? != original
+        {
+            return Err(format!("untracked={untracked}: {screen}\n{error}").into());
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn saved_doctor_output_reports_broken_evidence_config_diagnostic() {
     let fixture = SourceTreeFixture::new("saved-doctor-broken-evidence");
     fixture.write_policy_with_broken_evidence();

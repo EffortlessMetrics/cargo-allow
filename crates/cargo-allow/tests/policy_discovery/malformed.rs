@@ -308,7 +308,9 @@ impl Fixture {
         require(
             output.status.code() == Some(1)
                 && stderr.contains("error[E0002_INVALID_CONFIG]")
-                && stderr.contains("cargo-allow init")
+                && stderr.contains("--config")
+                && stderr.contains("cargo-allow init --dry-run --root") != foreign
+                && !stderr.contains("cargo-allow init`")
                 && stderr.contains("skipped 1 foreign-dialect candidate") == foreign
                 && !stderr.contains("E0003_INVALID_POLICY"),
             format!("valid foreign or absent policy changed classification: {output:?}"),

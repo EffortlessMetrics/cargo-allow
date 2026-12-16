@@ -1768,6 +1768,9 @@ fn doctor_disposition(
     // Ordered most- to least-fundamental. An invalid policy is checked before
     // coverage because every later evidence fact is read through that policy.
     if facts.config_present && facts.config_valid != Some(true) {
+        // A parsed policy can fail validation because a referenced file
+        // is missing or untracked. Editing the ledger may be unnecessary.
+        let evidence = facts.broken_evidence_links.is_some_and(|count| count > 0);
         return (
             ResultClassV1::MalformedInput,
             CoreCommandPostureV1::DecisionRequired,
@@ -1780,11 +1783,15 @@ fn doctor_disposition(
             Some(
                 CoreCommandActionV1::decision(
                     "doctor.repair_policy_config",
-                    "Repair the invalid policy configuration",
+                    if evidence {
+                        "Check the evidence path and Git tracking before editing the policy"
+                    } else {
+                        "Repair the invalid policy configuration"
+                    },
                 )
                 .with_contract(
-                    "a malformed policy cannot be repaired automatically without inventing repository judgment",
-                    "a maintainer corrects the reported configuration defect at its source",
+                    "the diagnosis alone cannot determine the correct repair",
+                    "a maintainer verifies the reported input before changing the policy",
                     "cargo-allow does not validate the repair until doctor is rerun",
                 ),
             ),
@@ -1805,6 +1812,27 @@ fn doctor_disposition(
     }
 
     if !facts.config_present {
+        if let Some(diagnostic) = &facts.config_diagnostic {
+            return (
+                ResultClassV1::Findings,
+                CoreCommandPostureV1::Advisory,
+                CoreCommandReasonV1 {
+                    code: "doctor.no_policy_config".to_string(),
+                    message: diagnostic.clone(),
+                },
+                Some(
+                    CoreCommandActionV1::decision(
+                        "doctor.select_policy_config",
+                        "Review policy discovery and select the intended cargo-allow policy",
+                    )
+                    .with_contract(
+                        "discovery could not select a policy safely",
+                        "a maintainer verifies the selection before starting adoption",
+                        "doctor does not modify existing configurations",
+                    ),
+                ),
+            );
+        }
         return (
             ResultClassV1::Findings,
             CoreCommandPostureV1::Advisory,

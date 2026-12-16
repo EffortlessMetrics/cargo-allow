@@ -532,7 +532,7 @@ fn load_world_with_evidence_mode_and_cache_internal(
                 },
             );
         }
-        Err(err) => return Err(err),
+        Err(err) => return Err(crate::policy_config::with_policy_hint(&root, err)),
     };
     let (cfg, policy_digest) = crate::policy_config::load_policy_at_path_with_digest(
         policy_path.clone(),
@@ -758,7 +758,7 @@ pub(crate) fn load_world_for_path(
                 None,
             ));
         }
-        Err(err) => return Err(err),
+        Err(err) => return Err(crate::policy_config::with_policy_hint(&root, err)),
     };
     let selected_policy_identity = canonical_policy_identity(&root, &policy_path);
     let (cfg, policy_digest) = crate::policy_config::load_policy_at_path_with_digest(
