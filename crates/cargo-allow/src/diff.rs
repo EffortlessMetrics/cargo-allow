@@ -33,7 +33,7 @@ use crate::{
     EvidenceReportSummary, EvidenceValidationMode, InventoryFacts, OutputFormat,
     SourceTreeReportContext, assert_path_within_root, current_dir, emit_text,
     git_relative_config_path, load_read_only_world_with_selected_policy, parse_kind_filter,
-    policy_baseline_debt_entries, reject_compat_only_kind_filter, report_config, write_file,
+    policy_baseline_debt_entries, reject_compat_only_kind_filter, report_config,
 };
 
 struct CurrentWorld {
@@ -495,8 +495,7 @@ pub(crate) fn cmd_diff(args: &DiffArgs) -> CargoAllowResult<()> {
             failed,
             receipt_context,
         );
-        write_file(path, &receipt)
-            .map_err(crate::extraction_repo_edit_runtime::map_repo_edit_error)?;
+        crate::report_outputs::write(path, &receipt)?;
     }
     if let (Some(artifact_dir), Some(emit_raw)) = (&args.artifact_dir, &args.emit) {
         // The identical mistake on `check` exits 2 with a typed Usage error
@@ -1272,22 +1271,6 @@ fn write_change_note_template(
             ),
         ));
     }
-    let parent = destination.parent().ok_or_else(|| {
-        CargoAllowError::with_kind(
-            CargoAllowErrorKind::Usage,
-            "change-note template path has no repository parent",
-        )
-    })?;
-    fs::create_dir_all(parent).map_err(|error| {
-        CargoAllowError::with_kind(
-            CargoAllowErrorKind::Artifact,
-            format!(
-                "create change-note template directory {}: {error}",
-                parent.display()
-            ),
-        )
-    })?;
-
     let mut contents = String::from(
         "# Generated starter only. Author and review the exact transition before merge.\n\n",
     );
@@ -1304,36 +1287,7 @@ fn write_change_note_template(
         contents.push('\n');
     }
 
-    let file_name = destination
-        .file_name()
-        .and_then(|name| name.to_str())
-        .ok_or_else(|| {
-            CargoAllowError::with_kind(
-                CargoAllowErrorKind::Scan,
-                "change-note template filename must be valid UTF-8",
-            )
-        })?;
-    let temporary = parent.join(format!(".{file_name}.tmp-{}", process::id()));
-    fs::write(&temporary, contents).map_err(|error| {
-        CargoAllowError::with_kind(
-            CargoAllowErrorKind::Artifact,
-            format!(
-                "write change-note template {}: {error}",
-                temporary.display()
-            ),
-        )
-    })?;
-    if let Err(error) = fs::rename(&temporary, &destination) {
-        let _ = fs::remove_file(&temporary);
-        return Err(CargoAllowError::with_kind(
-            CargoAllowErrorKind::Artifact,
-            format!(
-                "install change-note template {}: {error}",
-                destination.display()
-            ),
-        ));
-    }
-    Ok(())
+    crate::report_outputs::create(&destination, &contents)
 }
 
 #[cfg(test)]

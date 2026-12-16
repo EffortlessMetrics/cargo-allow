@@ -89,6 +89,7 @@ type StagedRustInputs = (Vec<(PathBuf, String)>, Vec<(PathBuf, String)>);
 /// separate from [`InventoryFacts`] so the ordinary worktree report contract
 /// does not acquire staged-only ownership semantics by accident.
 pub(crate) struct StagedWorld {
+    pub(crate) selected_policy_path: PathBuf,
     pub(crate) root: PathBuf,
     pub(crate) cfg: AllowConfig,
     pub(crate) findings: Vec<Finding>,
@@ -190,6 +191,7 @@ pub(crate) fn load_staged_world(
         ));
     }
     Ok(StagedWorld {
+        selected_policy_path: policy_path,
         root,
         cfg,
         findings,
@@ -399,6 +401,7 @@ pub(crate) fn load_read_only_world(
         evidence_validation,
         true,
     )
+    .map(|(world, _)| world)
 }
 
 pub(crate) fn load_read_only_world_and_cache(
@@ -409,7 +412,7 @@ pub(crate) fn load_read_only_world_and_cache(
     include_untracked: bool,
     evidence_validation: EvidenceValidationMode,
     persistent_cache: bool,
-) -> CargoAllowResult<CoreWorldContext> {
+) -> CargoAllowResult<(CoreWorldContext, Option<PathBuf>)> {
     load_world_with_evidence_mode_and_cache_internal(
         explicit_root,
         config,
@@ -419,34 +422,8 @@ pub(crate) fn load_read_only_world_and_cache(
         evidence_validation,
         persistent_cache,
     )
-    .map(|loaded| CoreWorldContext {
-        root: loaded.root,
-        cfg: loaded.cfg,
-        findings: loaded.findings,
-        inventory_facts: loaded.inventory_facts,
-        federation: loaded.federation,
-    })
-}
-
-pub(crate) fn load_read_only_world_with_selected_policy(
-    explicit_root: Option<&Path>,
-    config: Option<&Path>,
-    require_config: bool,
-    kind_filter: Option<&str>,
-    include_untracked: bool,
-    evidence_validation: EvidenceValidationMode,
-) -> CargoAllowResult<(CoreWorldContext, Option<PathBuf>)> {
-    load_world_with_evidence_mode_and_cache_internal(
-        explicit_root,
-        config,
-        require_config,
-        kind_filter,
-        include_untracked,
-        evidence_validation,
-        true,
-    )
     .map(|loaded| {
-        let selected_policy_path = loaded.selected_policy_path.clone();
+        let selected_policy_path = loaded.selected_policy_path;
         (
             CoreWorldContext {
                 root: loaded.root,
@@ -458,6 +435,25 @@ pub(crate) fn load_read_only_world_with_selected_policy(
             selected_policy_path,
         )
     })
+}
+
+pub(crate) fn load_read_only_world_with_selected_policy(
+    explicit_root: Option<&Path>,
+    config: Option<&Path>,
+    require_config: bool,
+    kind_filter: Option<&str>,
+    include_untracked: bool,
+    evidence_validation: EvidenceValidationMode,
+) -> CargoAllowResult<(CoreWorldContext, Option<PathBuf>)> {
+    load_read_only_world_and_cache(
+        explicit_root,
+        config,
+        require_config,
+        kind_filter,
+        include_untracked,
+        evidence_validation,
+        true,
+    )
 }
 
 pub(crate) type ScopedWorldContext = (

@@ -461,7 +461,7 @@ pub(crate) fn doctor_summary(
         crate::core_command_summary::DoctorSummaryFactsV1 {
             tool_version: env!("CARGO_PKG_VERSION").to_string(),
             subject,
-            root_path: normalize_path(root),
+            root_path: allow_report::source_tree_path_text(root),
             completeness,
             coverage_limitation,
             config_present: setup.config_present,

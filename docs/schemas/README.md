@@ -625,6 +625,11 @@ and the exact `cargo-allow worklist --item-kind ... --format json` command for
 each repair queue. When `unsafe_count` is non-zero, queue rows may also include
 an `unsafe_command` with the corresponding `--kind unsafe` worklist route.
 Current migration repair queues use `route_kind = "worklist_item_kind"`.
+In the source candidate, rendered worklist and closeout commands include
+`--config` for the output ledger and `--root` when the source root is known.
+The no-new suggestion writes to stdout. A consumer replaying an older
+summary should check `output.path` and `inventory.root` before selecting
+a ledger.
 
 The shared report schema is emitted by `audit`, `check`, and `diff`, but the
 top-level `diff` posture extension is valid only on reports whose

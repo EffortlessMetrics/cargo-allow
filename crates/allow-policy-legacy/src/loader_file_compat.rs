@@ -19,36 +19,49 @@ pub fn load_non_rust_compat_config(
     path: impl AsRef<Path>,
     findings: &[Finding],
 ) -> CargoAllowResult<AllowConfig> {
-    load_non_rust_config(path, findings, false)
+    with_legacy_source(path, |path, text| {
+        let table = non_rust_allowlist(path, text)?;
+        let rules = parse_non_rust_rules(&table)?;
+        config_from_current_non_rust_findings(&table, &rules, findings)
+    })
 }
 
 /// Load a non-Rust legacy allowlist for a *read* path (`check --compat`,
 /// `audit`).
 ///
 /// Fields the parser does not map are tolerated so the lane can read a real
-/// legacy file; they are reported through [`non_rust_unmapped_fields`].
+/// legacy file. Report producers should use [`load_non_rust_compat_read`]
+/// to keep the unmapped fields from that same read.
 pub fn load_non_rust_compat_config_relaxed(
     path: impl AsRef<Path>,
     findings: &[Finding],
 ) -> CargoAllowResult<AllowConfig> {
-    load_non_rust_config(path, findings, true)
+    load_non_rust_compat_read(path, findings).map(|read| read.config)
 }
 
-fn load_non_rust_config(
+/// The configuration, unmapped field names and digest of one legacy read.
+#[derive(Debug)]
+pub struct NonRustCompatRead {
+    pub config: AllowConfig,
+    pub unmapped_fields: Vec<UnmappedNonRustField>,
+    pub policy_digest: String,
+}
+
+/// Read a non-Rust policy once for `check --compat` or `audit --compat`.
+/// Unmapped fields belong to the source entries, even if none of their paths
+/// appear in the current inventory.
+pub fn load_non_rust_compat_read(
     path: impl AsRef<Path>,
     findings: &[Finding],
-    relax_unmapped: bool,
-) -> CargoAllowResult<AllowConfig> {
+) -> CargoAllowResult<NonRustCompatRead> {
     with_legacy_source(path, |path, text| {
-        let table = legacy_table_at(Some(path), text)?.unwrap_or_default();
-        require_non_rust_allowlist(path, &table)?;
-        let rules = if relax_unmapped {
-            parse_non_rust_rules_compat(&table)?.0
-        } else {
-            parse_non_rust_rules(&table)?
-        };
-        let cfg = config_from_current_non_rust_findings(&table, &rules, findings)?;
-        Ok(cfg)
+        let table = non_rust_allowlist(path, text)?;
+        let (rules, unmapped_fields) = parse_non_rust_rules_compat(&table)?;
+        Ok(NonRustCompatRead {
+            config: config_from_current_non_rust_findings(&table, &rules, findings)?,
+            unmapped_fields,
+            policy_digest: allow_core::sha256_v1_bytes(text.as_bytes()),
+        })
     })
 }
 
@@ -63,21 +76,21 @@ pub fn non_rust_unmapped_fields(
     path: impl AsRef<Path>,
 ) -> CargoAllowResult<Vec<UnmappedNonRustField>> {
     with_legacy_source(path, |path, text| {
-        let table = legacy_table_at(Some(path), text)?.unwrap_or_default();
-        require_non_rust_allowlist(path, &table)?;
+        let table = non_rust_allowlist(path, text)?;
         let (_rules, unmapped) = parse_non_rust_rules_compat(&table)?;
         Ok(unmapped)
     })
 }
 
-fn require_non_rust_allowlist(path: &Path, table: &toml::Table) -> CargoAllowResult<()> {
+fn non_rust_allowlist(path: &Path, text: &str) -> CargoAllowResult<toml::Table> {
+    let table = legacy_table_at(Some(path), text)?.unwrap_or_default();
     if table.get("policy").and_then(Value::as_str) != Some("non-rust-allowlist") {
         return Err(CargoAllowError::new(format!(
             "{} is not a non-rust-allowlist policy",
             path.display()
         )));
     }
-    Ok(())
+    Ok(table)
 }
 
 pub fn load_generated_compat_config(path: impl AsRef<Path>) -> CargoAllowResult<AllowConfig> {

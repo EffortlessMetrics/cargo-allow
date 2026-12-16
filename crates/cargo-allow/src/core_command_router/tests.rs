@@ -33,6 +33,7 @@ fn report_args<'a>(
         output,
         root,
         inventory_facts,
+        legacy_compatibility: None,
         inventory_source_identity: None,
         enforcement: None,
         denied_classes: None,
