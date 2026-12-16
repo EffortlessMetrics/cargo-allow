@@ -1,3 +1,5 @@
+#[path = "support/repository_environment.rs"]
+mod repository_environment;
 mod support;
 
 use std::fs;
@@ -5,10 +7,11 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 use allow_core::allow_entry_content_fingerprint;
+use repository_environment::isolate_repository;
 use serde_json::{Value, json};
 use support::{
     assert_saved_json_artifact, assert_status, assert_stderr_empty, assert_stdout_empty,
-    cargo_allow_command, remove_temp_root, temp_root,
+    remove_temp_root, temp_root,
 };
 
 const EXPIRED_ID: &str = "allow-expired";
@@ -26,6 +29,586 @@ const MIRROR_LEDGER_PATH: &str = ".allow/mirror/policy.toml";
 const AUDIT_ARGS: &[&str] = &["audit"];
 const CHECK_NO_NEW_ARGS: &[&str] = &["check", "--mode", "no-new"];
 const DIFF_ARGS: &[&str] = &["diff", "--base", "HEAD"];
+
+fn cargo_allow_command() -> Command {
+    let mut command = support::cargo_allow_command();
+    isolate_repository(&mut command);
+    command
+}
+
+#[test]
+fn revision_note_fixtures_leave_the_callers_index_untouched() -> Result<(), String> {
+    repository_environment::require_isolated_fixture_test(
+        "explicit_head_uses_only_its_own_revision_notes",
+    )
+}
+
+/// An explicit pair must give the same answer regardless of the caller's
+/// checkout, including a local note that would authorize the wrong pair.
+#[test]
+fn explicit_head_uses_only_its_own_revision_notes() -> Result<(), Box<dyn std::error::Error>> {
+    let root = create_policy_change_fixture("note-subject", "src/lib.rs");
+    let commit = |label: &str| -> Result<String, Box<dyn std::error::Error>> {
+        git(&root, &["add", "."]);
+        git(&root, &["commit", "--no-gpg-sign", "-m", label]);
+        let oid = isolate_repository(&mut Command::new("git"))
+            .current_dir(&root)
+            .args(["rev-parse", "--verify", "HEAD"])
+            .output()?;
+        Ok(String::from_utf8(oid.stdout)?.trim().to_string())
+    };
+    let base_policy = policy_with_occurrence_limit(1);
+    let head_policy = policy_with_occurrence_limit(3);
+    let (before, after) = transition_fingerprints(&base_policy, &head_policy);
+    fs::write(root.join("policy/allow.toml"), base_policy)?;
+    let base = commit("base")?;
+    fs::write(root.join("policy/allow.toml"), head_policy)?;
+    let missing = commit("no note")?;
+    fs::create_dir_all(root.join(".allow/revisions"))?;
+    let note = root.join(".allow/revisions/transition.toml");
+    write_revision_note(&root, &before, &after);
+    let valid = commit("exact note")?;
+    fs::create_dir_all(root.join("custom notes"))?;
+    fs::rename(&note, root.join("custom notes/transition.toml"))?;
+    // Neither an archived copy nor a link to an otherwise exact note is
+    // a direct regular blob in the selected directory.
+    fs::create_dir_all(root.join(".allow/revisions/archive"))?;
+    fs::copy(
+        root.join("custom notes/transition.toml"),
+        root.join(".allow/revisions/archive/transition.toml"),
+    )?;
+    #[cfg(unix)]
+    std::os::unix::fs::symlink("../../custom notes/transition.toml", &note)?;
+    let custom = commit("custom note directory")?;
+    #[cfg(unix)]
+    fs::remove_file(&note)?;
+    write_revision_note(&root, "sha256:v1:stale", &after);
+    let stale = commit("stale note")?;
+    fs::write(&note, "[[malformed")?;
+    let malformed = commit("invalid TOML")?;
+
+    let check = |head: &str, extra: &[&str]| {
+        cargo_allow_command()
+            .current_dir(&root)
+            .args(["diff", "--base", &base, "--head", head, "--kind", "panic"])
+            .args(["--format", "json", "--require-change-note"])
+            .args(extra)
+            .output()
+    };
+    // A clean caller with malformed TOML must not spoil the selected pair.
+    let schema: Value =
+        serde_json::from_str(include_str!("../../../docs/schemas/report.schema.json"))?;
+    let validator = jsonschema::validator_for(&schema)?;
+    let covered = check(&valid, &[])?;
+    assert_status("selected valid note", &covered, true);
+    assert_stderr_empty(
+        "selected valid note",
+        &covered,
+        "JSON must keep stderr clean",
+    );
+    let report: Value = serde_json::from_slice(&covered.stdout)?;
+    validator
+        .validate(&report)
+        .map_err(|error| error.to_string())?;
+    if report.pointer("/diff/missing_change_notes") != Some(&json!([])) {
+        return Err("checked and covered changes must report zero missing notes".into());
+    }
+    // Repeat the exact pair from a linked checkout with no local notes.
+    git(&root, &["worktree", "add", "--detach", "linked", &base]);
+    let linked = cargo_allow_command()
+        .current_dir(root.join("linked"))
+        .args(["diff", "--base", &base, "--head", &valid, "--kind", "panic"])
+        .args(["--format", "json", "--require-change-note"])
+        .output()?;
+    assert_status("selected pair in linked worktree", &linked, true);
+    let other: Value = serde_json::from_slice(&linked.stdout)?;
+    if report.get("diff") != other.get("diff") || !linked.stderr.is_empty() {
+        return Err("an explicit pair changed across clean checkouts".into());
+    }
+    git(&root, &["worktree", "remove", "linked"]);
+    assert_status(
+        "custom directory from selected tree",
+        &check(&custom, &["--revisions-dir", "./custom notes"])?,
+        true,
+    );
+    // The local comparison still reads the caller's malformed note. With
+    // unchanged policy, the error must not imply any missing obligations.
+    for (from, requirements) in [(&base, true), (&malformed, false)] {
+        let local = cargo_allow_command()
+            .current_dir(&root)
+            .args([
+                "diff",
+                "--base",
+                from,
+                "--require-change-note",
+                "--format",
+                "json",
+            ])
+            .output()?;
+        let diagnostic = std::str::from_utf8(&local.stderr)?;
+        if local.status.code() != Some(1)
+            || !local.stdout.is_empty()
+            || !diagnostic.contains("E0002_INVALID_CONFIG")
+            || !diagnostic.contains("fix the revision note TOML and retry")
+            || diagnostic.contains("Policy changes requiring revision notes") != requirements
+        {
+            return Err(format!("unexpected local note diagnosis: {diagnostic}").into());
+        }
+    }
+    // A locally valid note must not rescue a missing, stale or malformed one.
+    write_revision_note(&root, &before, &after);
+    for head in [&missing, &custom, &stale] {
+        let output = check(head, &[])?;
+        assert_status("missing selected note", &output, false);
+        assert_stderr_empty(
+            "missing selected note",
+            &output,
+            "JSON must keep stderr clean",
+        );
+        let report: Value = serde_json::from_slice(&output.stdout)?;
+        validator
+            .validate(&report)
+            .map_err(|error| error.to_string())?;
+        let expected = json!([{
+            "allow_id": "allow-transition",
+            "change_kind": "occurrence_limit_loosened",
+            "severity": "fail",
+            "before_fingerprint": before,
+            "after_fingerprint": after,
+        }]);
+        if report.get("failed") != Some(&Value::Bool(true))
+            || report.pointer("/diff/missing_change_notes") != Some(&expected)
+        {
+            return Err(format!(
+                "missing or stale note must identify {expected} at {head}: {report}"
+            )
+            .into());
+        }
+    }
+    let ungated = cargo_allow_command()
+        .current_dir(&root)
+        .args([
+            "diff", "--base", &base, "--head", &missing, "--kind", "panic", "--format", "json",
+        ])
+        .output()?;
+    assert_status("ordinary policy failure", &ungated, false);
+    let report: Value = serde_json::from_slice(&ungated.stdout)?;
+    if report.pointer("/diff/missing_change_notes").is_some() {
+        return Err("ordinary policy failure must not invent a note check".into());
+    }
+    let invalid = check(
+        &malformed,
+        &["--command-summary-output", "invalid-note.json"],
+    )?;
+    assert_status("malformed selected note", &invalid, false);
+    assert_stdout_empty(
+        "diff --head --format json",
+        &invalid,
+        "a malformed note prevents evaluation",
+    );
+    let diagnosis = std::str::from_utf8(&invalid.stderr)?;
+    let summary: Value = serde_json::from_slice(&fs::read(root.join("invalid-note.json"))?)?;
+    let reason = summary
+        .pointer("/reason/message")
+        .and_then(Value::as_str)
+        .ok_or("missing typed note error")?;
+    if summary.pointer("/reason/code") != Some(&json!("E0002_INVALID_CONFIG"))
+        || summary.get("result_class") != Some(&json!("malformed_input"))
+        || diagnosis.matches("\nNext: ").count() != 1
+        || !diagnosis.contains("--head")
+    {
+        return Err(format!("expected a selected-note parse error: {diagnosis} {summary}").into());
+    }
+    for detail in [
+        "parse revision note",
+        "allow-transition",
+        "occurrence_limit_loosened",
+        &before,
+        &after,
+    ] {
+        if !diagnosis.contains(detail) || !reason.contains(detail) {
+            return Err(format!("missing {detail} from {diagnosis} or {reason}").into());
+        }
+    }
+    let escaped = check(&valid, &["--revisions-dir", "../outside"])?;
+    assert_status("external explicit revision directory", &escaped, false);
+    if !String::from_utf8_lossy(&escaped.stderr).contains("--revisions-dir") {
+        return Err(format!("expected a directory selection error: {escaped:?}").into());
+    }
+    remove_temp_root(root);
+    Ok(())
+}
+
+#[test]
+fn unreadable_note_stops_local_and_committed_reviews() -> Result<(), Box<dyn std::error::Error>> {
+    let root = create_policy_change_fixture("note-read", "src/lib.rs");
+    let base = policy_with_occurrence_limit(1);
+    let head = policy_with_occurrence_limit(2);
+    let (before, after) = transition_fingerprints(&base, &head);
+    let policy = root.join("policy/allow.toml");
+    fs::write(&policy, base)?;
+    git(&root, &["commit", "--no-gpg-sign", "-am", "base limit"]);
+    fs::write(&policy, head)?;
+    fs::create_dir_all(root.join(".allow/revisions"))?;
+    fs::write(root.join(".allow/revisions/unreadable.toml"), [0xff])?;
+    git(&root, &["add", "."]);
+    git(&root, &["commit", "--no-gpg-sign", "-m", "bad note bytes"]);
+    for selected in [false, true] {
+        let mut cmd = cargo_allow_command();
+        cmd.current_dir(&root).args([
+            "diff",
+            "--base",
+            "HEAD^",
+            "--kind",
+            "panic",
+            "--format",
+            "json",
+            "--require-change-note",
+        ]);
+        if selected {
+            cmd.args(["--head", "HEAD"]);
+        }
+        let result = cmd.output()?;
+        let diagnostic = std::str::from_utf8(&result.stderr)?;
+        if result.status.code() != Some(1)
+            || !result.stdout.is_empty()
+            || !diagnostic.contains("E0004_INVENTORY")
+            || !diagnostic.contains("unreadable.toml")
+            || !diagnostic.contains(&before)
+            || !diagnostic.contains(&after)
+        {
+            return Err(format!(
+                "expected an unevaluated read error (head={selected}): {diagnostic}"
+            )
+            .into());
+        }
+    }
+    remove_temp_root(root);
+    Ok(())
+}
+
+#[test]
+fn diff_reports_preserve_untracked_revision_notes() -> Result<(), Box<dyn std::error::Error>> {
+    let root = create_policy_change_fixture("note-outputs", "src/lib.rs");
+    let base = policy_with_occurrence_limit(1);
+    let head = policy_with_occurrence_limit(2);
+    fs::write(root.join("policy/allow.toml"), &base)?;
+    git(&root, &["commit", "--no-gpg-sign", "-am", "base limit"]);
+    let (before, after) = transition_fingerprints(&base, &head);
+    fs::write(root.join("policy/allow.toml"), head)?;
+    fs::create_dir_all(root.join(".allow/revisions"))?;
+    write_revision_note(&root, &before, &after);
+    let notes = root.join(".allow/revisions");
+    let draft = notes.join("transition.toml");
+    let original = fs::read(&draft)?;
+    let review = |args: &[&str]| {
+        cargo_allow_command()
+            .current_dir(&root)
+            .args([
+                "diff",
+                "--base",
+                "HEAD",
+                "--kind",
+                "panic",
+                "--format",
+                "json",
+                "--require-change-note",
+            ])
+            .args(args)
+            .output()
+    };
+    assert_status("untracked note", &review(&[])?, true);
+    let reject = |args: &[&str]| -> Result<(), Box<dyn std::error::Error>> {
+        let output = review(args)?;
+        let error = std::str::from_utf8(&output.stderr)?;
+        if output.status.code() != Some(2)
+            || !output.stdout.is_empty()
+            || !error.contains("E0001_USAGE")
+            || fs::read(&draft)? != original
+        {
+            return Err(format!("expected a safe refusal for {args:?}: {error}").into());
+        }
+        Ok(())
+    };
+    for flag in ["--output", "--receipt", "--command-summary-output"] {
+        reject(&[flag, ".allow/revisions/transition.toml"])?;
+    }
+    // A report created under a fresh note name would poison the next run.
+    reject(&["--output", ".allow/revisions/new.toml"])?;
+    // Creating an output directory at that name also breaks the next
+    // comparison. A template can use a new note name only as its leaf.
+    reject(&["--output", ".allow/revisions/new.toml/report.json"])?;
+    reject(&[
+        "--artifact-dir",
+        ".allow/revisions/new.toml",
+        "--emit",
+        "json",
+    ])?;
+    reject(&[
+        "--write-change-note-template",
+        ".allow/revisions/new.toml/draft.toml",
+    ])?;
+    if notes.join("new.toml").exists() {
+        return Err("refused output created a bogus revision note".into());
+    }
+    assert_status(
+        "non-note output in the same directory",
+        &review(&["--output", ".allow/revisions/summary.json"])?,
+        true,
+    );
+    #[cfg(unix)]
+    {
+        let actual = root.join("draft.txt");
+        fs::rename(&draft, &actual)?;
+        std::os::unix::fs::symlink(&actual, &draft)?;
+        reject(&["--output", "draft.txt"])?;
+    }
+    remove_temp_root(root);
+    Ok(())
+}
+
+#[test]
+fn local_note_review_rejects_non_file_inputs() -> Result<(), Box<dyn std::error::Error>> {
+    let root = create_policy_change_fixture("note-types", "src/lib.rs");
+    let base = policy_with_scope("src/lib.rs");
+    let head = policy_with_glob("src/**/*.rs");
+    let (before, after) = transition_fingerprints(&base, &head);
+    fs::write(root.join("policy/allow.toml"), head)?;
+    let review = |dir: &str, expected: &str| -> Result<(), Box<dyn std::error::Error>> {
+        let output = cargo_allow_command()
+            .current_dir(&root)
+            .args([
+                "diff",
+                "--base",
+                "HEAD",
+                "--kind",
+                "panic",
+                "--format",
+                "json",
+                "--require-change-note",
+                "--revisions-dir",
+                dir,
+            ])
+            .output()?;
+        let error = std::str::from_utf8(&output.stderr)?;
+        if output.status.code() != Some(1)
+            || !output.stdout.is_empty()
+            || !error.contains("E0004_INVENTORY")
+            || !error.contains(expected)
+            || !error.contains(&before)
+            || !error.contains(&after)
+        {
+            return Err(format!("expected a revision note input error for {dir}: {error}").into());
+        }
+        Ok(())
+    };
+    review("policy/allow.toml", "allow.toml")?;
+    fs::create_dir_all(root.join("notes/nested.toml"))?;
+    review("notes", "expected a regular file")?;
+    #[cfg(unix)]
+    {
+        // A character device exercises the same guard as a named pipe
+        // without blocking the test suite if that guard is removed.
+        fs::create_dir(root.join("special"))?;
+        std::os::unix::fs::symlink("/dev/null", root.join("special/device.toml"))?;
+        review("special", "expected a regular file")?;
+    }
+    remove_temp_root(root);
+    Ok(())
+}
+
+#[test]
+fn added_entry_names_the_only_blocker_in_json() -> Result<(), Box<dyn std::error::Error>> {
+    let root = create_policy_change_fixture("new-entry-note", "src/lib.rs");
+    let head = policy_with_scope("src/lib.rs");
+    let (base, _) = head
+        .split_once("[[allow]]")
+        .ok_or("missing fixture entry")?;
+    let policy = root.join("policy/allow.toml");
+    fs::write(&policy, base)?;
+    git(&root, &["commit", "--no-gpg-sign", "-am", "empty policy"]);
+    fs::write(&policy, &head)?;
+    git(
+        &root,
+        &["commit", "--no-gpg-sign", "-am", "reviewable addition"],
+    );
+    let config = allow_policy::parse_policy(&head)?;
+    let after = allow_entry_content_fingerprint(config.allow.first().ok_or("missing entry")?);
+    let output = cargo_allow_command()
+        .current_dir(&root)
+        .args([
+            "diff",
+            "--base",
+            "HEAD^",
+            "--head",
+            "HEAD",
+            "--kind",
+            "panic",
+            "--format",
+            "json",
+            "--require-change-note",
+        ])
+        .output()?;
+    assert_stderr_empty("unreceipted addition", &output, "read the JSON diagnostic");
+    let report: Value = serde_json::from_slice(&output.stdout)?;
+    let summary = report.pointer("/diff/summary").ok_or("missing summary")?;
+    let expected = json!([{
+        "allow_id": "allow-transition",
+        "change_kind": "added_allow",
+        "severity": "review",
+        "before_fingerprint": null,
+        "after_fingerprint": after,
+    }]);
+    if output.status.code() != Some(1)
+        || report.get("failed") != Some(&Value::Bool(true))
+        || summary.get("current_failures") != Some(&json!(0))
+        || summary.get("policy_failures") != Some(&json!(0))
+        || summary.get("policy_review_items") != Some(&json!(1))
+        || report.pointer("/diff/missing_change_notes") != Some(&expected)
+    {
+        return Err(format!("a missing note alone should block this addition: {report}").into());
+    }
+    remove_temp_root(root);
+    Ok(())
+}
+
+#[test]
+fn passing_diff_names_the_policy_for_the_follow_up_check() -> Result<(), Box<dyn std::error::Error>>
+{
+    let root = create_policy_change_fixture("diff-policy", "src/lib.rs");
+    let sidecar = root.join("target/diff-summary.json");
+    let diff = cargo_allow_command()
+        .current_dir(&root)
+        .args([
+            "diff",
+            "--base",
+            "HEAD",
+            "--head",
+            "HEAD",
+            "--kind",
+            "panic",
+            "--command-summary-output",
+        ])
+        .arg(&sidecar)
+        .output()?;
+    assert_status("compare identical revisions", &diff, true);
+    let summary: Value = serde_json::from_slice(&fs::read(sidecar)?)?;
+    let argv: Vec<String> = serde_json::from_value(
+        summary
+            .pointer("/next_proof/args")
+            .ok_or("expected the worktree proof")?
+            .clone(),
+    )?;
+    let check = cargo_allow_command()
+        .current_dir(&root)
+        .env("CARGO_ALLOW_CONFIG", "policy/nonexistent.toml")
+        .args(&argv)
+        .output()?;
+    assert_status(
+        "check the same ledger despite the environment override",
+        &check,
+        true,
+    );
+    remove_temp_root(root);
+    Ok(())
+}
+
+#[test]
+fn replaying_a_missing_note_keeps_the_same_gate_and_inputs()
+-> Result<(), Box<dyn std::error::Error>> {
+    let root = create_policy_change_fixture("note-replay", "src/lib.rs");
+    let elsewhere = temp_root("note-replay-caller");
+    fs::create_dir_all(&elsewhere)?;
+    let policy = root.join("-selected policy.toml");
+    let head = policy_with_scope("src/lib.rs");
+    let (base, _) = head
+        .split_once("[[allow]]")
+        .ok_or("missing fixture entry")?;
+    fs::write(&policy, base)?;
+    git(&root, &["add", "."]);
+    git(
+        &root,
+        &["commit", "--no-gpg-sign", "-m", "empty selected policy"],
+    );
+    fs::write(&policy, head)?;
+    git(
+        &root,
+        &["commit", "--no-gpg-sign", "-am", "selected addition"],
+    );
+    // The worktree run selects untracked inputs, including the previous
+    // summary. Give it its own destination.
+    for (committed, sidecar) in [
+        (true, "target/committed-summary.json"),
+        (false, "target/worktree-summary.json"),
+    ] {
+        let mut command = cargo_allow_command();
+        command.current_dir(&root).args([
+            "diff",
+            "--base",
+            "HEAD^",
+            "--config=-selected policy.toml",
+            "--kind",
+            "panic",
+            "--require-change-note",
+            "--revisions-dir=-review notes",
+            "--command-summary-output",
+            sidecar,
+        ]);
+        if committed {
+            command.args(["--head", "HEAD"]);
+        } else {
+            command.args([
+                "--include-untracked",
+                "--write-change-note-template",
+                "target/draft.toml",
+            ]);
+        }
+        let first = command.output()?;
+        assert_status("missing note", &first, false);
+        let summary: Value = serde_json::from_slice(&fs::read(root.join(sidecar))?)?;
+        let argv: Vec<String> = serde_json::from_value(
+            summary
+                .pointer("/primary_action/args")
+                .ok_or("no follow-up command")?
+                .clone(),
+        )?;
+        let replay = cargo_allow_command()
+            .current_dir(&elsewhere)
+            .args(&argv)
+            .output()?;
+        if replay.status.code() != Some(1) || !replay.stderr.is_empty() {
+            return Err(format!(
+                "expected the same missing-note failure from {argv:?}, got {:?}: {}",
+                replay.status.code(),
+                String::from_utf8_lossy(&replay.stderr)
+            )
+            .into());
+        }
+        let report: Value = serde_json::from_slice(&replay.stdout)?;
+        if report.pointer("/diff/missing_change_notes/0/allow_id")
+            != Some(&json!("allow-transition"))
+            || summary.pointer("/reason/code") != Some(&json!("diff.missing_change_notes"))
+            || !String::from_utf8(first.stdout)?
+                .contains("1 policy change needs a matching revision note")
+            || !argv
+                .iter()
+                .any(|arg| arg == "--revisions-dir=-review notes")
+            || !argv.iter().any(|arg| arg == "--kind")
+            || argv.iter().any(|arg| arg == "--include-untracked") == committed
+            || argv.iter().any(|arg| {
+                matches!(
+                    arg.as_str(),
+                    "--write-change-note-template" | "--command-summary-output"
+                )
+            })
+        {
+            return Err(format!("unexpected note follow-up or reason: {summary}").into());
+        }
+    }
+    remove_temp_root(elsewhere);
+    remove_temp_root(root);
+    Ok(())
+}
 
 #[test]
 fn policy_change_notes_pin_exact_transition_and_inverse_is_improvement() {
@@ -51,7 +634,7 @@ fn policy_change_notes_pin_exact_transition_and_inverse_is_improvement() {
         &missing_output,
     );
     assert_status("weakening without note", &missing, false);
-    assert_saved_json_artifact(
+    let saved = assert_saved_json_artifact(
         &missing_output,
         "weakening without note",
         "cargo-allow.report.v1",
@@ -73,20 +656,29 @@ fn policy_change_notes_pin_exact_transition_and_inverse_is_improvement() {
     );
     let (before_fingerprint, after_fingerprint) =
         transition_fingerprints(&weakening_base, &weakening_head);
-    // #3218 keeps stderr clean in JSON mode so pipelines are not disturbed, so
-    // the #2075 change-note diagnostic is asserted on the human render instead.
-    // The JSON run above still pins the machine-readable transition rows.
-    let missing_rendered = run_diff_rendered(&weakening_root, "human", true);
-    assert_status("weakening without note (human)", &missing_rendered, false);
-    let missing_stderr = String::from_utf8_lossy(&missing_rendered.stderr);
-    assert!(
-        missing_stderr.contains("change note required: allow-transition occurrence_limit_loosened"),
-        "missing-note diagnostic should identify the transition: {missing_stderr}"
+    // #3218 keeps stderr clean for JSON. Human and Markdown report the same
+    // fingerprints there that JSON carries in diff.missing_change_notes.
+    assert_eq!(
+        saved.pointer("/diff/missing_change_notes"),
+        Some(&json!([{
+            "allow_id": "allow-transition",
+            "change_kind": "occurrence_limit_loosened",
+            "severity": "fail",
+            "before_fingerprint": before_fingerprint,
+            "after_fingerprint": after_fingerprint,
+        }]))
     );
-    assert!(
-        missing_stderr.contains(&before_fingerprint) && missing_stderr.contains(&after_fingerprint),
-        "missing-note diagnostic should provide the exact fingerprint route: {missing_stderr}"
-    );
+    for format in ["human", "markdown"] {
+        let rendered = run_diff_rendered(&weakening_root, format, true);
+        assert_status("weakening without note", &rendered, false);
+        let stderr = String::from_utf8_lossy(&rendered.stderr);
+        assert!(
+            stderr.contains("change note required: allow-transition occurrence_limit_loosened")
+                && stderr.contains(&before_fingerprint)
+                && stderr.contains(&after_fingerprint),
+            "{format} must identify the same obligation as the saved JSON: {stderr}"
+        );
+    }
 
     let template_path = weakening_root.join(".allow/revisions/generated.toml");
     let template_output = weakening_root.join("target/cargo-allow/weakening-template.json");
@@ -103,6 +695,11 @@ fn policy_change_notes_pin_exact_transition_and_inverse_is_improvement() {
     assert!(template_text.contains("allow_ids = [\"allow-transition\"]"));
     assert!(template_text.contains(&before_fingerprint));
     assert!(template_text.contains(&after_fingerprint));
+    assert_stderr_empty(
+        "weakening template generation",
+        &template,
+        "JSON must keep stderr clean",
+    );
 
     let dogfood_receipt =
         weakening_root.join("target/cargo-allow/change-control-dogfood.receipt.json");
@@ -2270,7 +2867,7 @@ fn assert_report_summary_count(value: &Value, field: &str, count: u64) {
 }
 
 fn git(root: &Path, args: &[&str]) {
-    let output = Command::new("git")
+    let output = isolate_repository(&mut Command::new("git"))
         .arg("-C")
         .arg(root)
         .args(args)
