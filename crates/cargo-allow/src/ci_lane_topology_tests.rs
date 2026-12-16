@@ -379,12 +379,18 @@ fn seeded_experimental_failure_cannot_block_required_lanes() {
     }
 }
 
-/// The four cargo-scoped required lanes must each carry the complete
+/// The cargo-scoped required lanes must each carry the complete
 /// release set, so narrowing can never silently drop a crate's coverage.
 #[test]
 fn cargo_scoped_required_lanes_carry_the_complete_release_set() {
     let (sets, _, jobs) = manifest_and_jobs();
-    for lane_id in ["msrv", "test", "test-core-platforms", "coverage"] {
+    for lane_id in [
+        "msrv",
+        "test",
+        "source-tests",
+        "test-core-platforms",
+        "coverage",
+    ] {
         let body = jobs
             .iter()
             .find(|(id, _)| id == lane_id)
@@ -430,14 +436,14 @@ fn candidate_smokes_and_dogfood_live_in_product_scoped_lanes() {
             "product-candidates-interop must run {script}"
         );
     }
-    let test_lane = body("test");
+    let test_lanes = [body("test"), body("source-tests")];
     for marker in [
         "three-product-dogfood",
         "governance",
         "simplification-audit",
     ] {
         assert!(
-            !test_lane.contains(marker),
+            test_lanes.iter().all(|lane| !lane.contains(marker)),
             "test lane still carries integrated step '{marker}'"
         );
     }

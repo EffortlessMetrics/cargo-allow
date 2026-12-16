@@ -72,7 +72,8 @@ pushing to ensure the changes you tested will be in the commit.
 | --- | --- |
 | `pregate` | Merge-group checkout refs, formatting, the no-new guard and the four retained dependency-floor receipts |
 | `package-smoke` | Recompute the package candidate baseline without packaging |
-| `test` | Source-tree no-exec invariant, workflow construction, release identity consumers, release-set Clippy across all targets, Changie lint and the change-note check against the pinned base |
+| `source-tests` | Source-tree no-exec invariant, workflow construction, release identity consumers and Changie lint |
+| `test` | Release-set Clippy across all targets and the change-note check against the pinned base |
 | `proof-route` | Check script classifications and CI routing rules using local fixtures |
 
 The first failure prints the matching CI step, its output and a reproduction
@@ -125,9 +126,9 @@ base-moved proof stays wide and is not reused. An effective diff that is
 provably docs-only also records those lanes NotApplicable. Paths under
 `docs/schemas/` and any `*.schema.json` are source, so an
 operator-latency schema change keeps that lane. Markdown is the only
-prose under `docs/` that narrows. Markdown a guarded `test` step reads
+prose under `docs/` that narrows. Markdown a guarded `test` or `source-tests` step reads
 is pinned in `scripts/ci-proof-route.py` and stays source, so a change
-to that file is not `docs_only` and the heavy `test` steps still run.
+to that file stays wide and the heavy steps still run.
 `scripts/test-ci-proof-route.py` fails when a guarded step reads a
 `docs/*.md` path the pin does not name. That recompute is the 73-path
 markdown pin. `docs/ci.md` stays on that pin because guarded tests embed
@@ -200,23 +201,25 @@ docs-only last commit on a source-bearing pull request stays wide.
 `push`, `workflow_dispatch`, `merge_group`, and release events stay wide.
 The ruleset contexts are `pregate`, `test`, `review-readiness`, and
 `frozen-subject-lock`. Proof routing never skips `pregate` or `test`.
-`pregate` runs its current assertions, including the no-new guard, on
-every workflow run. The change-note guard (`--require-change-note`)
-belongs to `test` and runs only when `test` executes. `test` also runs
-no-new when it executes. `test` needs `pregate`, `package-smoke`, and
-`proof-route`. A failed `pregate` or a failed `package-smoke` skips
-`test`, and the change-note guard with it.
-That skip is a dependency failure, not a green execution and not a
-narrow plan. A skipped `package-smoke` does not skip `test`. A successful `docs_only`
-plan skips the heavy steps inside `test`. Those steps keep `success()`,
-so an earlier failure in `test` still stops the later ones. A diff that
-includes pinned machine-consumed markdown, a companion indirect reader, a helper-mediated markdown path, any `docs/architecture/*.md` path, or a `.changes/` path is not
-`docs_only`, and the heavy steps run. The inventory guard, fmt,
-audit, no-new, and the change-note guard still run. `docs_only`
-and `test_only` leave the cutover receipt restore and status unrun,
-because those receipts are produced only by `package-smoke`. The
-change-note guard stays in `test` and runs whenever `test` runs. A
-pregate failure remains a failure. `cargo-deny` stays on every plan.
+The first no-new guard runs in `pregate`. Once the checkout and
+pre-gate pass, `source-tests` can run alongside `package-smoke`. The
+release-set tests, docs and Changie checks need only the selected source.
+The cutover check needs the package build receipts.
+
+The protected `test` job first checks the results of `queue-subject`,
+`pregate`, `source-tests` and `package-smoke`. A missing, failed or
+unexpectedly skipped prerequisite fails this check. A successful PR
+route may skip packaging for `docs_only` or `test_only`. In those two
+cases the cutover restore and status steps stay unrun. Every merge
+group requires actual package proof. When packaging runs successfully,
+a failed receipt download blocks the cutover.
+
+The `test` job retains the inventory check, formatting, audit, no-new
+and `--require-change-note` gates. A successful `docs_only` plan skips
+heavy steps in both jobs. Machine-consumed Markdown, its readers,
+`docs/architecture/*.md` and `.changes/` keep the heavy checks.
+`cargo-deny` stays on every plan.
+
 The release graph (`release-impact`, `release-rehearsal`,
 `release-rehearsal-required`) is NotApplicable only when `proof-route`
 succeeds for a `docs_only` plan with `narrow=true` whose paths are all
@@ -272,7 +275,7 @@ skip had not landed.
 
 `#4771` landed as `b815604f806b39fba39fbf1215cfffd93e274aa9`.
 `package-smoke` is NotApplicable for `docs_only` and `test_only`.
-`test` runs when `package-smoke` succeeds or is skipped. The cutover
+`test` accepts a skipped package job only for those PR classes. The cutover
 receipt restore and status steps run only when `package-smoke`
 succeeds. `msrv`, the four `test-core-platforms` matrix rows, and
 `coverage` still run for `test_only`, because that class does not set
@@ -304,8 +307,10 @@ full-boundary runs; `test` and `cargo-deny` also stay on a narrow plan, and
   and cargo-proof claim no toolchain yet.
 - **`package-smoke`**: candidate packaging, release-binary contract, exact
   candidate package set, cutover build receipts, install journey.
-- **`test`**: rustfmt (workspace-wide, repo hygiene), release-set Clippy,
-  tests, doc tests, docs, audit, no-new check, cutover status chain.
+- **`source-tests`** runs the release-set tests, doc tests, docs, Changie
+  checks and candidate lifecycle tests.
+- **`test`** checks prerequisites, formats the workspace, runs Clippy on
+  the release set and verifies audit, no-new, policy changes and cutover.
 - **`feature-configuration-proof`**: routed feature-configuration matrix
   proof (#3905). Derives the affected configuration rows from the changed
   files — wide by default — via `scripts/feature-config-routing.py` reading

@@ -802,7 +802,7 @@ jobs:
             target/extraction-cutover/**/build-package.json
             target/exact-candidate-package-set/exact-candidate-package-set.receipt.json
             target/exact-candidate-package-set/packages/
-          if-no-files-found: warn
+          if-no-files-found: error
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
@@ -1158,20 +1158,12 @@ jobs:
             target/perf-budget/utc-rollover-attempt-2/
           if-no-files-found: warn
 
+  # The protected test result must observe both branches. GitHub can
+  # accept a skipped required job, so fail explicitly if a prerequisite
+  # went missing. Only a proven docs_only or test_only PR can omit packaging.
   test:
-    needs: [pregate, package-smoke, proof-route, queue-subject]
-    # The cutover status lane restores the build receipts produced by the
-    # package-smoke job; artifacts are only downloadable once that job
-    # completes (#3469/#3552). A skipped package-smoke on docs_only or
-    # test_only must not skip this ruleset context. The restore and the
-    # status step run only when that job produced the receipts.
-    # Heavy steps run unless proof-route succeeds with narrow=true and
-    # class docs_only. Their if keeps success(), so an earlier failure in
-    # this job stops the later heavy steps. Any other proof-route result
-    # keeps them. This job is not skipped.
-    # Inventory, fmt, audit, no-new, the change-note gate, and if: always()
-    # uploads stay unconditional.
-    if: ${{ !cancelled() && needs.pregate.result == 'success' && (needs.package-smoke.result == 'success' || needs.package-smoke.result == 'skipped') }}
+    needs: [pregate, source-tests, package-smoke, proof-route, queue-subject]
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     env:
       # The release-set lint lane is intentionally newer than the workspace
@@ -1191,6 +1183,29 @@ jobs:
       # LINT_TOOLCHAIN.
       RUSTUP_TOOLCHAIN: "1.100.0"
     steps:
+      - name: Require source tests and the selected packaging result
+        shell: python
+        env:
+          SUBJECT: ${{ needs.queue-subject.result }}
+          PREGATE: ${{ needs.pregate.result }}
+          TESTS: ${{ needs.source-tests.result }}
+          PACKAGE: ${{ needs.package-smoke.result }}
+          ROUTE: ${{ needs.proof-route.result }}
+          CLASS: ${{ needs.proof-route.outputs.class }}
+        run: |
+          from os import environ
+          for key in ("SUBJECT", "PREGATE", "TESTS"):
+              if environ[key] != "success":
+                  raise SystemExit(f"{key} did not succeed ({environ[key]})")
+          allowed_skip = (
+              environ["GITHUB_EVENT_NAME"] == "pull_request"
+              and environ["ROUTE"] == "success"
+              and environ["CLASS"] in ("docs_only", "test_only")
+          )
+          if environ["PACKAGE"] != "success" and not (
+              environ["PACKAGE"] == "skipped" and allowed_skip
+          ):
+              raise SystemExit(f"package-smoke did not qualify ({environ['PACKAGE']})")
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.merge_group.head_sha }}
@@ -1202,7 +1217,7 @@ jobs:
           components: rustfmt, clippy
       - uses: ./.github/actions/rust-cache
         with:
-          lane: release-set
+          lane: release-set-cutover
           toolchain: ${{ env.LINT_TOOLCHAIN }}
       - name: Evidence-surface inventory guard (#3810)
         run: |
@@ -1218,6 +1233,96 @@ jobs:
             -p cargo-allow -p allow-core -p allow-policy -p allow-policy-legacy -p allow-inventory -p allow-files -p allow-rust -p allow-match -p allow-report -p allow-diff -p effortless-repo-protocol -p effortless-repo-snapshot -p effortless-repo-edit \
             -- -D warnings
 
+      - name: Extraction readiness receipt (#2559)
+        if: ${{ success() && (needs.proof-route.result != 'success' || needs.proof-route.outputs.narrow != 'true' || needs.proof-route.outputs.class != 'docs_only') }}
+        run: bash scripts/extraction-readiness-receipt.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: extraction-readiness-receipt
+          path: target/extraction-readiness/extraction-readiness.receipt.json
+          if-no-files-found: warn
+      - name: Characterize extraction parity cutover status (#3469)
+        if: ${{ success() && (needs.proof-route.result != 'success' || needs.proof-route.outputs.narrow != 'true' || needs.proof-route.outputs.class != 'docs_only') }}
+        run: bash scripts/test-extraction-cutover-status.sh
+      - name: Restore cutover build receipts (#3469/#3552)
+        if: ${{ needs.package-smoke.result == 'success' && success() && (needs.proof-route.result != 'success' || needs.proof-route.outputs.narrow != 'true' || needs.proof-route.outputs.class != 'docs_only') }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: extraction-cutover-build-receipts
+          path: target
+      - name: Extraction parity cutover status (#3469)
+        if: ${{ needs.package-smoke.result == 'success' && success() && (needs.proof-route.result != 'success' || needs.proof-route.outputs.narrow != 'true' || needs.proof-route.outputs.class != 'docs_only') }}
+        run: bash scripts/extraction-cutover-status.sh
+        env:
+          # #3469 slice B: parity execution, ownership derivation, receipt
+          # supply, and ledger linkage gate CI; old-path retirement stays
+          # observational until #3543.
+          EXTRACTION_CUTOVER_LANE_GATE: "1"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: extraction-cutover-status
+          path: target/extraction-cutover/
+          if-no-files-found: warn
+      - run: cargo run -p cargo-allow -- audit --format json --output target/cargo-allow/audit.json
+      - run: cargo run -p cargo-allow -- check --mode no-new --format markdown --receipt target/cargo-allow/check.receipt.json --output target/cargo-allow/check.md
+      - name: Verify exact merge-group policy-change evidence
+        # Resolve a comparison pair for every event: pull_request and
+        # merge_group supply it directly, push uses before..sha, and a
+        # genuinely empty or all-zeros base skips with a recorded reason.
+        env:
+          QUEUE_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+          QUEUE_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.sha }}
+        run: |
+          set -euo pipefail
+          case "${QUEUE_BASE_SHA:-}" in
+            ''|0000000000000000000000000000000000000000)
+              echo "policy-change evidence: no comparison base for ${GITHUB_EVENT_NAME}; skipping"
+              exit 0
+              ;;
+          esac
+          cargo run -p cargo-allow -- diff --base "$QUEUE_BASE_SHA" --head "$QUEUE_HEAD_SHA" --format markdown --require-change-note
+      - name: Spec-system cutover receipt (#2568)
+        if: ${{ success() && (needs.proof-route.result != 'success' || needs.proof-route.outputs.narrow != 'true' || needs.proof-route.outputs.class != 'docs_only') }}
+        run: bash scripts/spec-system-cutover-receipt.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: spec-system-cutover-receipt
+          path: target/spec-system-cutover/spec-system-cutover.receipt.json
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: cargo-allow-reports
+          path: |
+            target/cargo-allow/
+
+  # Exercise the release set as soon as the pre-gate admits the source.
+  # Nothing here consumes the package-smoke outputs.
+  source-tests:
+    needs: [pregate, proof-route, queue-subject]
+    if: ${{ !cancelled() && needs.pregate.result == 'success' && needs.queue-subject.result == 'success' }}
+    runs-on: ubuntu-latest
+    env:
+      # Checked together with test and package-smoke by check-msrv-consistency.sh.
+      LINT_TOOLCHAIN: "1.100.0"
+      RUSTUP_TOOLCHAIN: "1.100.0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.merge_group.head_sha }}
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: ${{ env.LINT_TOOLCHAIN }}
+          components: rustfmt, clippy
+      - uses: ./.github/actions/rust-cache
+        with:
+          lane: release-set
+          toolchain: ${{ env.LINT_TOOLCHAIN }}
       - name: Changie sensor projections and falsifiers (#3623)
         if: ${{ success() && (needs.proof-route.result != 'success' || needs.proof-route.outputs.narrow != 'true' || needs.proof-route.outputs.class != 'docs_only') }}
         run: |
@@ -1256,39 +1361,6 @@ jobs:
 
 
         run: python scripts/test-candidate-harness-lifecycle.py
-      - name: Extraction readiness receipt (#2559)
-        if: ${{ success() && (needs.proof-route.result != 'success' || needs.proof-route.outputs.narrow != 'true' || needs.proof-route.outputs.class != 'docs_only') }}
-        run: bash scripts/extraction-readiness-receipt.sh
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
-        with:
-          name: extraction-readiness-receipt
-          path: target/extraction-readiness/extraction-readiness.receipt.json
-          if-no-files-found: warn
-      - name: Characterize extraction parity cutover status (#3469)
-        if: ${{ success() && (needs.proof-route.result != 'success' || needs.proof-route.outputs.narrow != 'true' || needs.proof-route.outputs.class != 'docs_only') }}
-        run: bash scripts/test-extraction-cutover-status.sh
-      - name: Restore cutover build receipts (#3469/#3552)
-        if: ${{ needs.package-smoke.result == 'success' && success() && (needs.proof-route.result != 'success' || needs.proof-route.outputs.narrow != 'true' || needs.proof-route.outputs.class != 'docs_only') }}
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: extraction-cutover-build-receipts
-          path: target
-        continue-on-error: true
-      - name: Extraction parity cutover status (#3469)
-        if: ${{ needs.package-smoke.result == 'success' && success() && (needs.proof-route.result != 'success' || needs.proof-route.outputs.narrow != 'true' || needs.proof-route.outputs.class != 'docs_only') }}
-        run: bash scripts/extraction-cutover-status.sh
-        env:
-          # #3469 slice B: parity execution, ownership derivation, receipt
-          # supply, and ledger linkage gate CI; old-path retirement stays
-          # observational until #3543.
-          EXTRACTION_CUTOVER_LANE_GATE: "1"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
-        with:
-          name: extraction-cutover-status
-          path: target/extraction-cutover/
-          if-no-files-found: warn
       - name: Verify cargo-allow proof classes are non-empty
         if: ${{ success() && (needs.proof-route.result != 'success' || needs.proof-route.outputs.narrow != 'true' || needs.proof-route.outputs.class != 'docs_only') }}
         shell: bash
@@ -1335,40 +1407,6 @@ jobs:
 
         env:
           RUSTDOCFLAGS: -D warnings
-      - run: cargo run -p cargo-allow -- audit --format json --output target/cargo-allow/audit.json
-      - run: cargo run -p cargo-allow -- check --mode no-new --format markdown --receipt target/cargo-allow/check.receipt.json --output target/cargo-allow/check.md
-      - name: Verify exact merge-group policy-change evidence
-        # Resolve a comparison pair for every event: pull_request and
-        # merge_group supply it directly, push uses before..sha, and a
-        # genuinely empty or all-zeros base skips with a recorded reason.
-        env:
-          QUEUE_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
-          QUEUE_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.sha }}
-        run: |
-          set -euo pipefail
-          case "${QUEUE_BASE_SHA:-}" in
-            ''|0000000000000000000000000000000000000000)
-              echo "policy-change evidence: no comparison base for ${GITHUB_EVENT_NAME}; skipping"
-              exit 0
-              ;;
-          esac
-          cargo run -p cargo-allow -- diff --base "$QUEUE_BASE_SHA" --head "$QUEUE_HEAD_SHA" --format markdown --require-change-note
-      - name: Spec-system cutover receipt (#2568)
-        if: ${{ success() && (needs.proof-route.result != 'success' || needs.proof-route.outputs.narrow != 'true' || needs.proof-route.outputs.class != 'docs_only') }}
-        run: bash scripts/spec-system-cutover-receipt.sh
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
-        with:
-          name: spec-system-cutover-receipt
-          path: target/spec-system-cutover/spec-system-cutover.receipt.json
-          if-no-files-found: warn
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
-        with:
-          name: cargo-allow-reports
-          path: |
-            target/cargo-allow/
-
   # Advisory stable clippy (#4781): the required release-set lint lane is
   # pinned to LINT_TOOLCHAIN, so a future Rust release cannot redden it.
   # This non-required lane runs the same release-set clippy on the runner's
@@ -1786,9 +1824,9 @@ jobs:
     # non-pull_request event stay wide, including push, workflow_dispatch,
     # and merge_group. Heavy lanes skip only when this job succeeds with
     # narrow=true; a failure still runs them. package-smoke also skips when
-    # this job succeeds with class docs_only or test_only. The test job
-    # still runs. Its heavy steps skip only when this job succeeds with
-    # narrow=true and class docs_only; any other result keeps those steps.
+    # this job succeeds with class docs_only or test_only. Both test jobs
+    # still run. Only narrow=true with docs_only skips the guarded source
+    # steps. The cutover check also requires a successful package producer.
     # pregate and cargo-deny do not read this output. The release graph reads
     # release_lanes only: it skips when this job succeeds with
     # release_lanes=not_applicable, and any other result keeps those jobs.
@@ -1840,7 +1878,7 @@ jobs:
     # The actual-group proof exists only for a merge_group event. A PR run has
     # no group to qualify, so it skips rather than failing on a missing event.
     if: always() && github.event_name == 'merge_group'
-    needs: [queue-subject, pregate, msrv, package-smoke, shallow-diff-smoke, operator-latency, test, feature-configuration-proof, test-core-platforms, compat-delegation, coverage, cargo-deny]
+    needs: [queue-subject, pregate, msrv, package-smoke, shallow-diff-smoke, operator-latency, source-tests, test, feature-configuration-proof, test-core-platforms, compat-delegation, coverage, cargo-deny]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

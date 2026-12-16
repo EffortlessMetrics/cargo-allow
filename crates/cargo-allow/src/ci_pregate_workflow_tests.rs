@@ -71,14 +71,15 @@ fn job_level_if(block: &str) -> Option<String> {
         .map(|value| value.trim().to_string())
 }
 
-/// The measured-heavy set from the #3835 baseline: these must gate on
-/// the pre-gate.
-const HEAVY_JOBS: [&str; 12] = [
+/// Keep the #3835 heavy jobs and both halves of the release-set lane
+/// downstream of the pre-gate.
+const HEAVY_JOBS: [&str; 13] = [
     "msrv:",
     "package-smoke:",
     "product-candidates-interop:",
     "operator-latency:",
     "test:",
+    "source-tests:",
     "integrated-dogfood:",
     "test-core-platforms:",
     "compat-delegation:",
@@ -241,9 +242,7 @@ fn required_contexts_with_needs_carry_a_job_level_guard_and_pregate_requires_que
     // exactly !cancelled(): a prefix or conjunction match would let
     // `!cancelled() && needs.queue-subject.result == 'success'` reintroduce
     // the skip, and `continue-on-error: true` would swallow the failure.
-    // Scope note: this binds required contexts that declare `needs:` here; it
-    // does not claim that no required context can be skipped for any reason,
-    // such as a failed package-smoke.
+    // Both required jobs inspect prerequisite results inside their steps.
     let root = workspace_root();
     let workflow = read_workspace_file(&root, ".github/workflows/ci.yml");
     for job in ["pregate", "test"] {
@@ -252,14 +251,10 @@ fn required_contexts_with_needs_carry_a_job_level_guard_and_pregate_requires_que
             block.contains("needs:"),
             "{job} is a required context: a missing job or a job without needs: must fail here instead of skipping the guard checks"
         );
-        let guard = job_level_if(&block).unwrap_or_default();
-        assert!(
-            guard.starts_with("${{ !cancelled()"),
-            "{job} is a required context with needs: and must carry a job-level !cancelled() guard; a missing guard lets a failed dependency skip it"
-        );
-        assert!(
-            !guard.contains("needs.queue-subject.result"),
-            "{job} must not gate on needs.queue-subject.result: queue-subject is not a required context, so that conjunct reintroduces the skip this guard exists to prevent"
+        assert_eq!(
+            job_level_if(&block).as_deref(),
+            Some("${{ !cancelled() }}"),
+            "{job} must inspect all prerequisite outcomes. A job-level result condition can skip this required check"
         );
         assert!(
             !block
@@ -268,13 +263,6 @@ fn required_contexts_with_needs_carry_a_job_level_guard_and_pregate_requires_que
             "{job} must not swallow a failed dependency with a job-level continue-on-error"
         );
     }
-    // The pregate's only dependency is the non-required queue-subject, so its
-    // guard must be exactly !cancelled() with no result conjunct at all.
-    assert_eq!(
-        job_level_if(&pregate_block(&workflow)).as_deref(),
-        Some("${{ !cancelled() }}"),
-        "the pregate must run on exactly !cancelled(); any conjunct on a non-required dependency can skip this required context"
-    );
     let pregate = pregate_block(&workflow);
     assert!(
         pregate.contains("needs.queue-subject.result"),

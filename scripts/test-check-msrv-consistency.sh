@@ -93,6 +93,14 @@ drift_case "test job has fewer than two lint toolchain inputs" ".github/workflow
 drift_case "unreceipted lint toolchain input" ".github/workflows/ci.yml" \
   'toolchain: ${{ env.LINT_TOOLCHAIN }}' 'toolchain: 1.101.0'
 
+# A literal equal to today's pin would silently go stale on the next bump.
+# Leave test unchanged so the source-tests cache input has to be checked.
+drift_case "source tests cache must follow the lint pin" ".github/workflows/ci.yml" \
+  'lane: release-set
+          toolchain: ${{ env.LINT_TOOLCHAIN }}' \
+  'lane: release-set
+          toolchain: 1.100.0'
+
 step_local="${work}/step-local-override"
 mkdir -p "${step_local}/.github/workflows"
 cp Cargo.toml "${step_local}/Cargo.toml"

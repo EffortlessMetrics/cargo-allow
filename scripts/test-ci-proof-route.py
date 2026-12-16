@@ -62,9 +62,10 @@ RELEASE_REHEARSAL_IF = (
     "(needs.proof-route.result != 'success' || "
     "needs.proof-route.outputs.release_lanes != 'not_applicable') }}"
 )
-TEST_IF = (
+TEST_IF = "${{ !cancelled() }}"
+SOURCE_TESTS_IF = (
     "${{ !cancelled() && needs.pregate.result == 'success' && "
-    "(needs.package-smoke.result == 'success' || needs.package-smoke.result == 'skipped') }}"
+    "needs.queue-subject.result == 'success' }}"
 )
 DOCS_ONLY_HEAVY_GUARD = (
     "success() && (needs.proof-route.result != 'success' || "
@@ -87,6 +88,7 @@ ALWAYS_CI_JOBS = [
     "queue-subject",
     "pregate",
     "test",
+    "source-tests",
     "package-smoke",
     "cargo-deny",
     "release-impact",
@@ -939,21 +941,28 @@ def check_comment_guard_fixture() -> None:
         fail("the if expression lost the docs_only guard")
 
 
-def check_test_docs_only_steps(body: str) -> None:
+def check_test_docs_only_steps(body: str, *, source: bool) -> None:
     """Heavy test steps carry the docs_only guard. Gate steps do not."""
     steps_at = body.find("\n    steps:\n")
     if steps_at < 0:
         fail("test job has no steps")
     header = body[:steps_at]
-    if not {"pregate", "package-smoke", "proof-route"} <= needs_jobs(body):
-        fail("test dropped pregate, package-smoke, or proof-route from needs")
-    if TEST_IF not in header:
-        fail("test job if no longer keeps the package-smoke success-or-skipped gate")
+    needs = {"pregate", "proof-route", "queue-subject"}
+    if not source:
+        needs |= {"package-smoke", "source-tests"}
+    if needs_jobs(body) != needs:
+        fail(f"wrong test prerequisites, expected {sorted(needs)}")
+    if (SOURCE_TESTS_IF if source else TEST_IF) not in header:
+        fail("test job no longer observes its prerequisites")
     if DOCS_ONLY_HEAVY_GUARD in header:
         fail("the docs_only guard skipped the test job instead of a heavy step")
     parts = re.split(r"(?m)^      - ", body[steps_at:])[1:]
     if not parts:
         fail("test job steps did not split")
+    if not source:
+        guard = parts.pop(0)
+        if not guard.startswith("name: Require source tests and the selected packaging result") or "if:" in guard:
+            fail("test must check the prerequisite results before checkout")
     gates: list[str] = []
     heavy = 0
     uploads = 0
@@ -980,14 +989,15 @@ def check_test_docs_only_steps(body: str) -> None:
         if not guarded:
             fail(f"heavy test step has no docs_only guard:\n{part[:240]}")
         heavy += 1
-    if gates != list(TEST_GATE_MARKERS):
+    if gates != ([] if source else list(TEST_GATE_MARKERS)):
         fail(f"gate steps drifted: {gates}")
     if setups != len(TEST_SETUP_USES):
         fail(f"expected {len(TEST_SETUP_USES)} setup steps, found {setups}")
-    if uploads != 4:
-        fail(f"expected 4 unconditional artifact uploads, found {uploads}")
-    if heavy != 19:
-        fail(f"expected 19 guarded heavy steps, found {heavy}")
+    expected_uploads, expected_heavy = (0, 13) if source else (4, 6)
+    if uploads != expected_uploads:
+        fail(f"expected {expected_uploads} unconditional artifact uploads, found {uploads}")
+    if heavy != expected_heavy:
+        fail(f"expected {expected_heavy} guarded heavy steps, found {heavy}")
 
 
 def check_workflow() -> None:
@@ -1023,7 +1033,7 @@ def check_workflow() -> None:
         if "needs: [pregate" in body or "needs: pregate" in body:
             fail(f"{job} gained a pregate dependency")
     for job in ALWAYS_CI_JOBS:
-        if job in {"proof-route", "package-smoke", "test", *RELEASE_LANE_JOBS}:
+        if job in {"proof-route", "package-smoke", "test", "source-tests", *RELEASE_LANE_JOBS}:
             continue
         if "proof-route" in jobs[job] or "outputs.narrow" in jobs[job]:
             fail(f"{job} reads the narrow plan; required lanes must not")
@@ -1055,7 +1065,8 @@ def check_workflow() -> None:
     route = jobs["proof-route"]
     if "release_lanes: ${{ steps.plan.outputs.release_lanes }}" not in route:
         fail("proof-route does not publish release_lanes")
-    check_test_docs_only_steps(jobs["test"])
+    check_test_docs_only_steps(jobs["test"], source=False)
+    check_test_docs_only_steps(jobs["source-tests"], source=True)
     smoke = jobs["package-smoke"]
     if not {"pregate", "proof-route"} <= needs_jobs(smoke) or PACKAGE_SMOKE_IF not in smoke:
         fail("package-smoke is not conditional on docs_only and test_only")
@@ -1716,9 +1727,11 @@ def _strip_rust_comments(text: str) -> str:
 
 def _guarded_step_blob() -> str:
     """Non-comment text of test steps whose if expression guards on docs_only."""
-    test = job_bodies(CI.read_text(encoding="utf-8"))["test"]
-    steps_at = test.find("\n    steps:\n")
-    parts = re.split(r"(?m)^      - ", test[steps_at:])[1:]
+    jobs = job_bodies(CI.read_text(encoding="utf-8"))
+    parts = []
+    for lane in ("test", "source-tests"):
+        steps = jobs[lane].split("\n    steps:\n", 1)[1]
+        parts.extend(re.split(r"(?m)^      - ", steps)[1:])
     guarded_lines: list[str] = []
     for part in parts:
         kept: list[str] = []

@@ -318,6 +318,59 @@ class WorkflowWiringTests(unittest.TestCase):
         with self.assertRaises(AssertionError):
             check_queue_root(workflow)
 
+    def test_parallel_source_suite_and_protected_test_join(self):
+        jobs = self.workflows["ci.yml"]["jobs"]
+        source = jobs["source-tests"]
+        join = jobs["test"]
+        self.assertEqual(set(source["needs"]), {"pregate", "queue-subject", "proof-route"})
+        self.assertNotIn("source-tests", jobs["package-smoke"]["needs"])
+        self.assertEqual(source["env"], join["env"])
+        self.assertEqual(
+            set(join["needs"]),
+            {"pregate", "queue-subject", "proof-route", "source-tests", "package-smoke"},
+        )
+        self.assertEqual(join["if"], "${{ !cancelled() }}")
+        step = join["steps"][0]
+        self.assertNotIn("if", step)
+        self.assertNotIn("continue-on-error", step)
+        self.assertEqual(step["shell"], "python")
+        self.assertEqual(step["env"], {
+            "SUBJECT": "${{ needs.queue-subject.result }}",
+            "PREGATE": "${{ needs.pregate.result }}",
+            "TESTS": "${{ needs.source-tests.result }}",
+            "PACKAGE": "${{ needs.package-smoke.result }}",
+            "ROUTE": "${{ needs.proof-route.result }}",
+            "CLASS": "${{ needs.proof-route.outputs.class }}",
+        })
+        restore = next(s for s in join["steps"] if "actions/download-artifact@" in s.get("uses", ""))
+        self.assertEqual(restore["with"]["name"], "extraction-cutover-build-receipts")
+        self.assertNotIn("continue-on-error", restore)
+        self.assertIn("needs.package-smoke.result == 'success'", restore["if"])
+        self.assertTrue(any("extraction-cutover-status.sh" in s.get("run", "")
+                            and s.get("env", {}).get("EXTRACTION_CUTOVER_LANE_GATE") == "1"
+                            and s.get("if") == restore["if"] for s in join["steps"]))
+
+        def run(accepted, **overrides):
+            env = {**os.environ, "GITHUB_EVENT_NAME": "pull_request",
+                   "SUBJECT": "success", "PREGATE": "success", "TESTS": "success",
+                   "PACKAGE": "success", "ROUTE": "success", "CLASS": "source", **overrides}
+            result = subprocess.run([sys.executable, "-I", "-S", "-c", step["run"]],
+                                    capture_output=True, text=True, env=env)
+            self.assertEqual(result.returncode == 0, accepted, (overrides, result.stderr))
+
+        run(True)
+        run(True, ROUTE="failure")
+        run(True, GITHUB_EVENT_NAME="merge_group")
+        for key in ("SUBJECT", "PREGATE", "TESTS", "PACKAGE"):
+            for value in ("failure", "skipped", "cancelled", ""):
+                run(False, **{key: value})
+        for plan in ("docs_only", "test_only"):
+            run(True, CLASS=plan, PACKAGE="skipped")
+            run(False, CLASS=plan, PACKAGE="failure")
+            run(False, CLASS=plan, PACKAGE="skipped", TESTS="failure")
+            run(False, CLASS=plan, PACKAGE="skipped", ROUTE="failure")
+            run(False, CLASS=plan, PACKAGE="skipped", GITHUB_EVENT_NAME="merge_group")
+
     def test_aggregate_covers_only_mandatory_portfolio_and_observes_all_results(self):
         manifest = tomllib.loads((ROOT / "docs/ci-lanes.toml").read_text())
         required = {row["id"] for row in manifest["lane"] if row["posture"] == "required"}

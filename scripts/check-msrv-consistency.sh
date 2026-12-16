@@ -73,23 +73,28 @@ lint_toolchain="$(grep -E '^[[:space:]]*LINT_TOOLCHAIN:[[:space:]]*"[0-9]+\.[0-9
   | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -n 1 || true)"
 [[ -n "${lint_toolchain}" ]] || fail "${ci_workflow} declares no LINT_TOOLCHAIN."
 lint_expression='${{ env.LINT_TOOLCHAIN }}'
-test_job="$(awk '
-  /^  test:[[:space:]]*(#.*)?$/ { in_job = 1; next }
-  in_job && /^  [A-Za-z0-9_-]+:[[:space:]]*(#.*)?$/ { exit }
-  in_job { print }
-' "${ci_workflow}")"
-[[ -n "${test_job}" ]] || fail "no \`test:\` job found in ${ci_workflow}."
-test_env="$(printf '%s\n' "${test_job}" | awk '
-  /^    env:[[:space:]]*$/ { in_env = 1; next }
-  in_env && /^    [A-Za-z0-9_-]+:/ { exit }
-  in_env { print }
-')"
-if ! printf '%s\n' "${test_env}" | grep -qF "LINT_TOOLCHAIN: \"${lint_toolchain}\""; then
-  fail "${ci_workflow} test job does not declare LINT_TOOLCHAIN: \"${lint_toolchain}\" in its job-level env."
-fi
-if ! printf '%s\n' "${test_env}" | grep -qF "RUSTUP_TOOLCHAIN: \"${lint_toolchain}\""; then
-  fail "${ci_workflow} test job does not set RUSTUP_TOOLCHAIN: \"${lint_toolchain}\" in its job-level env; a step-local override does not pin the whole job."
-fi
+for lane in test source-tests; do
+  test_job="$(awk -v selected="${lane}:" '
+    $0 ~ /^  [A-Za-z0-9_-]+:[[:space:]]*(#.*)?$/ && $1 == selected { in_job = 1; next }
+    in_job && /^  [A-Za-z0-9_-]+:[[:space:]]*(#.*)?$/ { exit }
+    in_job { print }
+  ' "${ci_workflow}")"
+  [[ -n "${test_job}" ]] || fail "no \`${lane}:\` job found in ${ci_workflow}."
+  test_env="$(printf '%s\n' "${test_job}" | awk '
+    /^    env:[[:space:]]*$/ { in_env = 1; next }
+    in_env && /^    [A-Za-z0-9_-]+:/ { exit }
+    in_env { print }
+  ')"
+  if ! printf '%s\n' "${test_env}" | grep -qF "LINT_TOOLCHAIN: \"${lint_toolchain}\""; then
+    fail "${ci_workflow} ${lane} job does not declare LINT_TOOLCHAIN: \"${lint_toolchain}\" in its job-level env."
+  fi
+  if ! printf '%s\n' "${test_env}" | grep -qF "RUSTUP_TOOLCHAIN: \"${lint_toolchain}\""; then
+    fail "${ci_workflow} ${lane} job does not set RUSTUP_TOOLCHAIN: \"${lint_toolchain}\" in its job-level env; a step-local override does not pin the whole job."
+  fi
+  if [[ "$(printf '%s\n' "${test_job}" | grep -cF "toolchain: ${lint_expression}" || true)" -lt 2 ]]; then
+    fail "${ci_workflow} ${lane} job must pass ${lint_expression} to both the toolchain action and the cache."
+  fi
+done
 package_job="$(awk '
   /^  package-smoke:[[:space:]]*(#.*)?$/ { in_job = 1; next }
   in_job && /^  [A-Za-z0-9_-]+:[[:space:]]*(#.*)?$/ { exit }
@@ -105,9 +110,6 @@ if [[ -n "${package_job}" ]]; then
     fail "${ci_workflow} package-smoke does not set RUSTUP_TOOLCHAIN: \"${lint_toolchain}\" in its job-level env."
   fi
 fi
-if [[ "$(printf '%s\n' "${test_job}" | grep -cF "toolchain: ${lint_expression}" || true)" -lt 2 ]]; then
-  fail "${ci_workflow} test job must pass ${lint_expression} to both the toolchain action and the cache."
-fi
 while IFS= read -r value; do
   value="$(printf '%s' "${value}" | sed -E 's/[[:space:]]+$//; s/^"//; s/"$//')"
   case "${value}" in
@@ -116,7 +118,7 @@ while IFS= read -r value; do
   esac
 done < <(grep -E '^[[:space:]]*toolchain:[[:space:]]*' "${ci_workflow}" \
   | sed -E 's/^[[:space:]]*toolchain:[[:space:]]*//')
-printf 'ok %s uses LINT_TOOLCHAIN %s in the test job\n' "${ci_workflow}" "${lint_toolchain}"
+printf 'ok %s uses LINT_TOOLCHAIN %s in test and source-tests\n' "${ci_workflow}" "${lint_toolchain}"
 
 if ! grep -qF "key: msrv-${msrv}" "${ci_workflow}" \
   && ! grep -qE '^[[:space:]]+lane:[[:space:]]+msrv[[:space:]]*$' "${ci_workflow}"; then

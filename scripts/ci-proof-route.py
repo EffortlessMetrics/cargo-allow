@@ -250,7 +250,8 @@ ALWAYS_CI = [
         "queue identity; validates the actual merge-group checkout and stays on every event",
     ),
     ("pregate", "ruleset context; current assertions stay on every applicable run"),
-    ("test", "ruleset context; no-new and the change-note guard stay unconditional"),
+    ("test", "ruleset context joins source tests and packaging, with unconditional policy checks"),
+    ("source-tests", "release-set tests run independently of packaging"),
     (
         "package-smoke",
         "cutover receipts; not applicable for docs_only or test_only",

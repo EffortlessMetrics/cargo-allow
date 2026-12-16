@@ -57,7 +57,14 @@ id = "test"
 product = "cargo-allow"
 posture = "required"
 scope = "cargo-allow-release-set"
-note = "fmt stays workspace-wide (repo hygiene); clippy, tests, and docs are release-set scoped"
+note = "joins source-tests and package-smoke, verifies cutover receipts, runs policy checks, workspace formatting and release-set lint"
+
+[[lane]]
+id = "source-tests"
+product = "cargo-allow"
+posture = "required"
+scope = "cargo-allow-release-set"
+note = "release-set tests, docs, Changie contracts and harness lifecycle run independently of packaging"
 
 [[lane]]
 id = "feature-configuration-proof"
