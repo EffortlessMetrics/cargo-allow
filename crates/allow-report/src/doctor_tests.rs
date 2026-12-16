@@ -237,7 +237,7 @@ fn doctor_human_renderer_records_root_config_and_inventory() {
     assert!(text.contains("root discovery: nearest_git_root"));
     assert!(
         text.contains(
-            "config: not found; run `cargo-allow init --root \"H:/Code/Rust/cargo-allow\"`"
+            "config: not found\n  Preview a starter policy with `cargo-allow init --dry-run --root H:/Code/Rust/cargo-allow`"
         )
     );
     assert!(text.contains(
@@ -294,7 +294,7 @@ fn doctor_json_renderer_suggests_init_when_config_is_missing() {
     assert!(value.pointer("/config/valid").is_none());
     assert!(value.pointer("/config/diagnostic").is_none());
     assert!(json.contains(
-        "\"suggested_init_command\": \"cargo-allow init --root \\\"H:/Code/Rust/cargo-allow\\\"\""
+        "\"suggested_init_command\": \"cargo-allow init --dry-run --root H:/Code/Rust/cargo-allow\""
     ));
 }
 
@@ -346,11 +346,11 @@ fn doctor_human_renderer_reports_invalid_config_status() {
     assert!(text.contains("config status: invalid: policy schema_version must not be empty"));
     assert!(text.contains("broken evidence links: 2"));
     assert!(text.contains(
-        "broken evidence worklist: cargo-allow worklist --broken-evidence --format json"
+        "broken evidence worklist: cargo-allow worklist --broken-evidence --format json --config policy/allow.toml --root H:/Code/Rust/cargo-allow"
     ));
     assert!(text.contains("weak evidence/link references: 1"));
     assert!(
-        text.contains("weak evidence worklist: cargo-allow worklist --weak-evidence --format json")
+        text.contains("weak evidence worklist: cargo-allow worklist --weak-evidence --format json --config policy/allow.toml --root H:/Code/Rust/cargo-allow")
     );
 }
 

@@ -228,12 +228,20 @@ fn saved_doctor_output_suggests_init_when_config_is_missing() {
         .strip_prefix("//?/")
         .map(|s| s.to_string())
         .unwrap_or(canonical_root_str);
-    let expected = format!("cargo-allow init --root \"{canonical_root_str}\"");
+    let expected = allow_report::try_render_argv_for_display(
+        "cargo-allow",
+        &[
+            "init".into(),
+            "--dry-run".into(),
+            "--root".into(),
+            canonical_root_str,
+        ],
+    );
     assert_eq!(
         value
             .pointer("/config/suggested_init_command")
             .and_then(serde_json::Value::as_str),
-        Some(expected.as_str()),
-        "doctor should emit a root-aware standalone init command"
+        expected.as_deref().ok(),
+        "doctor should emit a root-aware preview when it can be pasted"
     );
 }

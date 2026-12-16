@@ -697,8 +697,10 @@ local evidence-link and weak evidence-reference counts under `config`,
 including typed local-file traceability links, so setup diagnostics can route
 evidence repair before wider scans.
 When no policy config is found, doctor JSON may include
-`config.suggested_init_command` with the root-aware standalone initialization
-command for the diagnosed source tree.
+`config.suggested_init_command`. The source candidate offers a dry-run
+preview rooted at the diagnosed source tree when the path can be quoted
+safely. Earlier versions may suggest a write. Treat this field as display
+text and use `init --dry-run` to preview a starter.
 Absent optional `config` metadata is omitted rather than emitted as JSON null;
 `config.found` remains the required discriminator, and `config.valid` and
 `config.diagnostic` appear only when a policy was evaluated. Federation fields

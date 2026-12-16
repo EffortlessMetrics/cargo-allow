@@ -1522,6 +1522,60 @@ fn cargo_allow_command() -> Command {
     command
 }
 
+#[cfg(unix)]
+#[test]
+fn setup_hints_preserve_the_checkout_and_cannot_forge_a_prompt() -> Result<(), String> {
+    use std::os::unix::ffi::OsStrExt;
+    let caller = temp_root("setup-hints")?;
+    for component in [
+        std::ffi::OsStr::new("team's $HOME"),
+        std::ffi::OsStr::new("team\nRun: WRONG"),
+        std::ffi::OsStr::from_bytes(b"team-\xff"),
+    ] {
+        let root = caller.join(component);
+        write_source(&root, "pub fn value() -> u8 { 1 }\n")?;
+        git(&root, &["init", "-q"])?;
+        git(&root, &["add", "--", "src/lib.rs"])?;
+        let run = |command: &str, flags: &[&str]| -> Result<Output, String> {
+            cargo_allow_command()
+                .current_dir(&caller)
+                .arg(command)
+                .arg("--root")
+                .arg(&root)
+                .args(flags)
+                .output()
+                .map_err(|error| error.to_string())
+        };
+        let json = run("doctor", &["--format", "json"])?;
+        require_exit_code(&json, 0, "missing policy")?;
+        let value = parse_stdout(&json)?;
+        let hint = value.pointer("/config/suggested_init_command");
+        let human = run("doctor", &[])?;
+        let text = String::from_utf8_lossy(&human.stdout);
+        if component == "team's $HOME" {
+            let command = hint.and_then(Value::as_str).ok_or("missing preview")?;
+            require(
+                command.starts_with("cargo-allow init --dry-run --root '")
+                    && command.ends_with(r"team'\''s $HOME'")
+                    && text.contains(command),
+                "doctor must quote the root and preview before writing",
+            )?;
+        } else {
+            require(hint.is_none(), "unsafe or lossy init command")?;
+        }
+        require(!text.contains("\nRun: WRONG"), "root forged a doctor line")?;
+        require_exit_code(&run("init", &[])?, 0, "create disposable policy")?;
+        git(&root, &["add", "--", "policy/allow.toml"])?;
+        for command in ["list", "audit", "check", "worklist"] {
+            let report = run(command, &[])?;
+            require_exit_code(&report, 0, command)?;
+            let text = String::from_utf8_lossy(&report.stdout);
+            require(!text.contains("\nRun: WRONG"), "root forged a report line")?;
+        }
+    }
+    remove_temp_root(caller)
+}
+
 #[test]
 fn adoption_fixtures_leave_the_callers_repository_untouched() -> Result<(), String> {
     repository_environment::require_isolated_fixture_test(

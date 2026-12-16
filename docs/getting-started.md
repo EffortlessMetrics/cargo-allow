@@ -135,16 +135,21 @@ Run from the repository root (or pass `--root`):
 cargo-allow doctor
 ```
 
-Healthy output with **no policy yet** includes markers such as:
+With **no policy yet**, look for these markers across channels.
 
 ```text
-config: not found; run `cargo-allow init --root "…"`
-  tip: `cargo-allow audit` works without a policy to surface source findings before bootstrapping
+config: not found
 inventory: source_tree/source_syntax
 Claim boundary: scanned source-tree/source syntax only
 ```
 
-JSON identity (stable for scripts and the first-hour test):
+On the source candidate, the setup hint previews a starter policy with
+`cargo-allow init --dry-run --root …`. Check the root before copying a
+command. An older binary may suggest `init` without `--dry-run`, which
+writes a policy. You can always use `cargo-allow audit` from the repository
+root to see findings first.
+
+Scripts and the first-hour test use the JSON identity below.
 
 ```text
 "schema_id": "cargo-allow.doctor.v1"

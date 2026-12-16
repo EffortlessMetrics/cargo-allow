@@ -114,7 +114,10 @@ pub fn render_migrate_human_styled(
         report.inventory.files_scanned_suffix()
     ));
     if let Some(root) = report.inventory.root {
-        out.push_str(&format!("source_tree_root: {root}\n"));
+        out.push_str(&format!(
+            "source_tree_root: {}\n",
+            crate::sanitize_terminal_text(root)
+        ));
     }
     out.push_str(report.notes);
     if !report.notes.ends_with('\n') {

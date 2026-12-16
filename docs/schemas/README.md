@@ -780,12 +780,16 @@ weak evidence references. These rows mirror report JSON queue routing, including
 `signal`, `label`, machine `route_kind`, optional `item_kind`, optional
 `worklist_filter`, `count`, and `command`, so CI artifacts can point directly at
 the worklist command needed to repair retained evidence gaps.
-Doctor JSON may include optional `config.evidence_repair_queues` rows when setup
-diagnostics find broken local evidence links or weak evidence references in the
-loaded policy. The rows include `signal`, `label`, machine `route_kind`,
-`item_kind`, `count`, and `command` so root/config readiness checks stay
-machine-routable while preserving the source-tree/no-code-execution claim
-boundary.
+
+Doctor JSON includes a top-level `evidence_repair_queues` array. It is empty
+when setup finds no broken local links or weak references. Use `config.found`
+and `config.valid` to distinguish a loaded, healthy policy from an absent
+or unreadable one. Route by `signal`, `route_kind` and `item_kind` or
+`worklist_filter`. Queue `command` values in doctor, report and receipt JSON
+are examples for the default checkout. When replaying from another directory
+or using a custom policy, pass the same `--root` and `--config` to
+`cargo-allow worklist`. The source candidate's human doctor report includes
+the selected paths when safe to display.
 
 ## Claim Boundary Vocabulary
 
@@ -1100,9 +1104,11 @@ policy model. When a policy model is available, current doctor artifacts emit
 these counts even when they are zero so healthy evidence setup is explicit. The
 fields are omitted when no policy model is available.
 When no policy config is found, doctor JSON may include
-`config.suggested_init_command` with the standalone `cargo-allow init --root`
-command for the diagnosed source tree. This field is additive and is omitted
-when a config is found.
+`config.suggested_init_command`. The source candidate offers a
+`cargo-allow init --dry-run --root …` preview for the diagnosed tree.
+This optional display string is omitted when a config is found or the
+path cannot be rendered safely. Older producers can suggest a live write.
+Use `config.found` to check for a policy.
 Doctor config metadata follows omit-when-absent semantics: `config.found` is
 always present, while absent path, policy metadata, validity, and diagnostics
 are omitted instead of represented as JSON `null`. Evidence counters retain

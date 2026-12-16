@@ -26,14 +26,20 @@ pub fn render_add_human_styled(report: AddReport<'_>, style: Style) -> String {
         report.inventory.files_scanned_suffix()
     ));
     if let Some(root) = report.inventory.root {
-        out.push_str(&format!("source_tree_root: {root}\n"));
+        out.push_str(&format!(
+            "source_tree_root: {}\n",
+            crate::sanitize_terminal_text(root)
+        ));
     }
     out.push_str(&format!("id: {}\n", entry.id));
     out.push_str(&format!("kind: {}\n", entry.kind));
     if let Some(family) = &entry.family {
         out.push_str(&format!("family: {family}\n"));
     }
-    out.push_str(&format!("scope: {}\n", entry.path_or_glob()));
+    out.push_str(&format!(
+        "scope: {}\n",
+        crate::sanitize_terminal_text(&entry.path_or_glob())
+    ));
     out.push_str(&format!("owner: {}\n", entry.owner));
     out.push_str(&format!("classification: {}\n", entry.classification));
     out.push_str(&format!(
@@ -45,7 +51,10 @@ pub fn render_add_human_styled(report: AddReport<'_>, style: Style) -> String {
         }
     ));
     if let Some(output) = report.policy_output {
-        out.push_str(&format!("output: {output}\n"));
+        out.push_str(&format!(
+            "output: {}\n",
+            crate::sanitize_terminal_text(output)
+        ));
     } else {
         out.push_str("output: stdout\n");
     }

@@ -50,7 +50,10 @@ pub fn render_human_with_context(
         inventory_files_suffix(context)
     ));
     if let Some(root) = context.inventory.root {
-        out.push_str(&format!("Source tree root: {root}\n"));
+        out.push_str(&format!(
+            "Source tree root: {}\n",
+            crate::sanitize_terminal_text(root)
+        ));
     }
     append_empty_git_tracked_warning_human(context, &mut out);
     for status in STATUS_COUNT_ORDER {
