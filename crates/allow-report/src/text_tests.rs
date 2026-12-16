@@ -310,10 +310,10 @@ fn failed_check_prioritizes_denied_and_new_rows_before_truncation() -> Result<()
         })
         .collect::<Vec<_>>();
     for (status, message) in [
-        (MatchStatus::New, "new in first.rs"),
+        (MatchStatus::New, "new in <first.rs>"),
         (MatchStatus::New, "new in second.rs"),
         (MatchStatus::Stale, "denied stale row"),
-        (MatchStatus::New, "new in first.rs"),
+        (MatchStatus::New, "new in <first.rs>"),
     ] {
         outcomes.push(MatchOutcome {
             message: message.to_string(),
@@ -336,7 +336,7 @@ fn failed_check_prioritizes_denied_and_new_rows_before_truncation() -> Result<()
         let mut rest = text.as_str();
         for expected in [
             "denied stale row",
-            "new in first.rs (2 occurrences)",
+            "new in <first.rs> (2 occurrences)",
             "new in second.rs",
             "routine review 0",
             "routine review 1",
@@ -351,6 +351,31 @@ fn failed_check_prioritizes_denied_and_new_rows_before_truncation() -> Result<()
         )) {
             return Err(format!("wrong omitted count: {text}"));
         }
+    }
+    // HTML keeps individual rows. Sorting must preserve duplicates and
+    // escaping and the omission count must use the undeduplicated total.
+    let html = render_html_with_context("check", &[], &outcomes, true, context);
+    let mut rest = html.as_str();
+    for expected in [
+        "denied stale row",
+        "new in &lt;first.rs&gt;",
+        "new in second.rs",
+        "new in &lt;first.rs&gt;",
+        "routine review 0",
+        "24 more non-matched outcomes omitted",
+    ] {
+        rest = rest
+            .split_once(expected)
+            .ok_or_else(|| format!("missing or misplaced {expected}: {html}"))?
+            .1;
+    }
+    let audit = render_html_with_context("audit", &[], &outcomes, true, context);
+    let rows = audit
+        .split_once("<h2>Non-matched Outcomes</h2>")
+        .ok_or("missing non-matched outcomes")?
+        .1;
+    if !rows.contains("routine review 0") || rows.contains("denied stale row") {
+        return Err("failed audit changed the original row order".into());
     }
     Ok(())
 }

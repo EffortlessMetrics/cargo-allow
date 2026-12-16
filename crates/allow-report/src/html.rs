@@ -4,6 +4,7 @@ use crate::audit_remediation::audit_remediation_items;
 use crate::evidence_repair::{
     BROKEN_EVIDENCE_LINK_COMMAND, WEAK_EVIDENCE_REFERENCE_COMMAND, evidence_repair_queues,
 };
+use crate::report_text::{REPORT_NON_MATCHED_OUTCOME_LIMIT, ordered_outcome_rows};
 use crate::text::html_escape;
 use crate::{
     CLAIM_BOUNDARY_TEXT, FilePosture, ReportContext, ReviewSignals, STATUS_COUNT_ORDER, Summary,
@@ -122,7 +123,15 @@ pub fn render_html_with_guidance(
         );
     }
     render_non_rust_html(findings, outcomes, &mut out);
-    render_non_matched_html(outcomes, &mut out);
+    let rows = ordered_outcome_rows(
+        outcomes.iter().enumerate(),
+        command,
+        failed,
+        false,
+        &context,
+        guidance,
+    );
+    render_non_matched_html(rows, &mut out);
     out.push_str("<h2>Claim Boundary</h2>\n");
     out.push_str(&format!(
         "<p class=\"claim\">{}</p>\n",
@@ -347,31 +356,27 @@ fn render_non_rust_html(findings: &[Finding], outcomes: &[MatchOutcome], out: &m
     }
 }
 
-fn render_non_matched_html(outcomes: &[MatchOutcome], out: &mut String) {
-    let non_matched_total = outcomes
-        .iter()
-        .filter(|outcome| outcome.status != MatchStatus::Matched)
-        .count();
+fn render_non_matched_html<'a>(
+    rows: impl ExactSizeIterator<Item = (MatchStatus, &'a str)>,
+    out: &mut String,
+) {
+    let non_matched_total = rows.len();
     if non_matched_total == 0 {
         return;
     }
     out.push_str("<h2>Non-matched Outcomes</h2>\n<ul>\n");
-    for outcome in outcomes
-        .iter()
-        .filter(|outcome| outcome.status != MatchStatus::Matched)
-        .take(100)
-    {
+    for (status, message) in rows.take(REPORT_NON_MATCHED_OUTCOME_LIMIT) {
         out.push_str(&format!(
             "<li><code>{}</code>: {}</li>\n",
-            outcome.status.as_str(),
-            html_escape(&outcome.message)
+            status.as_str(),
+            html_escape(message)
         ));
     }
     out.push_str("</ul>\n");
-    if non_matched_total > 100 {
+    if non_matched_total > REPORT_NON_MATCHED_OUTCOME_LIMIT {
         out.push_str(&format!(
             "<p class=\"claim\">{} more non-matched outcomes omitted from HTML report.</p>\n",
-            non_matched_total - 100
+            non_matched_total - REPORT_NON_MATCHED_OUTCOME_LIMIT
         ));
     }
 }

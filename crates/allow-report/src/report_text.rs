@@ -13,7 +13,7 @@ use crate::{
 use allow_core::{Finding, MatchOutcome, MatchStatus, json_escape};
 
 const HUMAN_NON_MATCHED_OUTCOME_LIMIT: usize = 80;
-const MARKDOWN_NON_MATCHED_OUTCOME_LIMIT: usize = 100;
+pub(crate) const REPORT_NON_MATCHED_OUTCOME_LIMIT: usize = 100;
 const AUDIT_REVIEW_QUEUE_LIMIT: usize = 20;
 
 pub fn render_human(
@@ -540,7 +540,7 @@ pub fn render_markdown_with_guidance(
         out.push_str("\n## Non-matched outcomes\n\n");
         for (status, message, count) in non_matched_lines
             .iter()
-            .take(MARKDOWN_NON_MATCHED_OUTCOME_LIMIT)
+            .take(REPORT_NON_MATCHED_OUTCOME_LIMIT)
         {
             out.push_str(&format!(
                 "- `{}`: {}{}\n",
@@ -568,8 +568,8 @@ fn append_human_omitted_outcome_note(out: &mut String, outcome_count: usize) {
 }
 
 fn append_markdown_omitted_outcome_note(out: &mut String, outcome_count: usize) {
-    if outcome_count > MARKDOWN_NON_MATCHED_OUTCOME_LIMIT {
-        let omitted = outcome_count - MARKDOWN_NON_MATCHED_OUTCOME_LIMIT;
+    if outcome_count > REPORT_NON_MATCHED_OUTCOME_LIMIT {
+        let omitted = outcome_count - REPORT_NON_MATCHED_OUTCOME_LIMIT;
         let plural = if omitted == 1 { "" } else { "s" };
         out.push_str(&format!(
             "\n{omitted} additional non-matched outcome{plural} omitted from this listing.\n"
@@ -737,6 +737,20 @@ fn outcome_lines<'a>(
     context: &ReportContext<'_>,
     guidance: crate::ReportGuidance<'_>,
 ) -> Vec<(MatchStatus, &'a str, usize)> {
+    deduped_outcome_lines(ordered_outcome_rows(
+        outcomes, command, failed, quiet, context, guidance,
+    ))
+}
+
+/// Order before applying any format-specific grouping or display limit.
+pub(crate) fn ordered_outcome_rows<'a>(
+    outcomes: impl Iterator<Item = (usize, &'a MatchOutcome)>,
+    command: &str,
+    failed: bool,
+    quiet: bool,
+    context: &ReportContext<'_>,
+    guidance: crate::ReportGuidance<'_>,
+) -> impl ExactSizeIterator<Item = (MatchStatus, &'a str)> {
     let mut lines = Vec::new();
     for (index, outcome) in outcomes {
         let failure = guidance
@@ -767,11 +781,9 @@ fn outcome_lines<'a>(
     if command == "check" && failed {
         lines.sort_by_key(|(priority, _, _)| *priority);
     }
-    deduped_outcome_lines(
-        lines
-            .into_iter()
-            .map(|(_, status, message)| (status, message)),
-    )
+    lines
+        .into_iter()
+        .map(|(_, status, message)| (status, message))
 }
 
 fn deduped_outcome_lines<'a>(
@@ -1278,7 +1290,7 @@ mod tests {
         assert!(human.contains("1 additional non-matched outcome omitted from this listing"));
 
         let mut markdown = String::new();
-        append_markdown_omitted_outcome_note(&mut markdown, MARKDOWN_NON_MATCHED_OUTCOME_LIMIT + 2);
+        append_markdown_omitted_outcome_note(&mut markdown, REPORT_NON_MATCHED_OUTCOME_LIMIT + 2);
         assert!(markdown.contains("2 additional non-matched outcomes omitted from this listing."));
     }
 

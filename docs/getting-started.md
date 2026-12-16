@@ -340,14 +340,19 @@ repair commands would use different inputs.
 
 ### Find what failed in a long report
 
-On failed checks, human and Markdown reports put explicitly denied rows and
-blocking findings ahead of routine reminders. The human view shows up to
-80 distinct non-matched rows and Markdown shows up to 100. Repeated messages
-include an occurrence count. Use `--format json` for the complete outcome list.
+When a check fails, look at the first non-matched rows. The terminal,
+Markdown and HTML reports show explicitly denied rows first, then blocking
+findings, then routine reminders. That order applies before each display limit.
+
+- The terminal shows up to 80 distinct rows and Markdown shows up to 100.
+  Both group identical messages with the same status and give a count.
+- HTML shows up to 100 individual rows, including repeated messages.
+- For the full list, use `--format json` and read the `outcomes` array.
 
 For a shorter terminal report, add `--quiet`. A stale entry can be advisory
-in `no-new` and still block a strict or release check. If it blocks the
-selected check, or you pass `--deny stale`, its explanation stays visible.
+in `no-new` and still block a strict or release check. Quiet mode keeps
+blocking rows and anything you explicitly deny, such as `--deny stale`.
+The same display limit applies.
 
 If all findings match but the check reports an invalid federation
 configuration, review `.allow/config.toml` and the registered ledgers.
