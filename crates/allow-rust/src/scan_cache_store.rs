@@ -195,7 +195,7 @@ impl ScanCacheStore {
     pub fn open(dir: &Path, generation: impl Into<String>) -> Self {
         let generation = generation.into();
         let writable =
-            !path_has_symlink_component(dir) && !path_is_unsafe(&dir.join("scan-cache.v2.bin"));
+            !path_has_symlink_component(dir) && regular_or_missing(&dir.join("scan-cache.v2.bin"));
         let mut store = Self {
             dir: dir.to_path_buf(),
             generation,
@@ -301,7 +301,7 @@ impl ScanCacheStore {
     ) -> bool {
         if !self.writable
             || path_has_symlink_component(&self.dir)
-            || path_is_unsafe(&self.store_path())
+            || !regular_or_missing(&self.store_path())
         {
             return false;
         }
@@ -311,7 +311,7 @@ impl ScanCacheStore {
         if std::fs::create_dir_all(&self.dir).is_err() {
             return false;
         }
-        if path_has_symlink_component(&self.dir) || path_is_unsafe(&self.store_path()) {
+        if path_has_symlink_component(&self.dir) || !regular_or_missing(&self.store_path()) {
             return false;
         }
         let Some(dir_identity) = bind_directory_identity(&self.dir) else {
@@ -503,8 +503,21 @@ fn path_is_unsafe(path: &Path) -> bool {
     path_is_symlink(path) || path_is_reparse_point(path)
 }
 
+// A byte limit cannot bound opening a FIFO. The standalone store also
+// needs this check when used without the CLI's root-bound wrapper.
+fn regular_or_missing(path: &Path) -> bool {
+    match std::fs::symlink_metadata(path) {
+        Ok(metadata) => metadata.is_file() && !path_is_reparse_point(path),
+        Err(error) => error.kind() == std::io::ErrorKind::NotFound,
+    }
+}
+
+fn temp_name(pid: u32, nonce: u64) -> String {
+    format!("{TEMP_FILE_PREFIX}{pid}-{nonce}")
+}
+
 fn temp_path(dir: &Path, nonce: u64) -> PathBuf {
-    dir.join(format!("{TEMP_FILE_PREFIX}{}-{nonce}", std::process::id()))
+    dir.join(temp_name(std::process::id(), nonce))
 }
 
 fn next_temp_path(dir: &Path) -> PathBuf {
@@ -520,7 +533,7 @@ struct WriterLock {
 impl WriterLock {
     fn acquire(dir: &Path, wait_hook: Option<&dyn Fn()>) -> Option<Self> {
         let path = dir.join(LOCK_FILE_NAME);
-        if path_has_symlink_component(dir) || path_is_unsafe(&path) {
+        if path_has_symlink_component(dir) || !regular_or_missing(&path) {
             return None;
         }
         let mut options = std::fs::OpenOptions::new();
@@ -668,16 +681,28 @@ fn remove_if_stale(path: &Path) -> bool {
         })
 }
 
+// Mirror temp_path exactly. A marker or saved copy can have the same
+// prefix, age and header as a real abandoned write.
+fn is_writer_temp(name: &str) -> bool {
+    let Some((pid, nonce)) = name
+        .strip_prefix(TEMP_FILE_PREFIX)
+        .and_then(|s| s.split_once('-'))
+    else {
+        return false;
+    };
+    let (Ok(pid), Ok(nonce)) = (pid.parse::<u32>(), nonce.parse::<u64>()) else {
+        return false;
+    };
+    name == temp_name(pid, nonce)
+}
+
 fn remove_stale_artifacts(dir: &Path) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
     };
     for entry in entries.flatten() {
         let path = entry.path();
-        let is_temp = entry
-            .file_name()
-            .to_str()
-            .is_some_and(|name| name.starts_with(TEMP_FILE_PREFIX));
+        let is_temp = entry.file_name().to_str().is_some_and(is_writer_temp);
         if is_temp {
             let _ = remove_if_stale(&path);
         }
@@ -1419,6 +1444,21 @@ mod tests {
     }
 
     #[test]
+    fn a_directory_at_the_store_path_disables_persistence_before_open() -> Result<(), String> {
+        let root = canonical_temp_dir().join(format!(
+            "allow-rust-cache-directory-{}-{}",
+            std::process::id(),
+            TEMP_NONCE.fetch_add(1, Ordering::Relaxed)
+        ));
+        std::fs::create_dir_all(root.join("scan-cache.v2.bin")).map_err(|e| e.to_string())?;
+        let mut store = ScanCacheStore::open(&root, "generation");
+        let persisted = store.flush();
+        std::fs::remove_dir_all(&root).map_err(|e| e.to_string())?;
+        assert!(!persisted, "a non-file cannot be a usable cache store");
+        Ok(())
+    }
+
+    #[test]
     fn stale_temp_is_removed_before_atomic_flush() -> Result<(), String> {
         let root = canonical_temp_dir().join(format!(
             "allow-rust-cache-stale-temp-{}-{}",
@@ -1426,14 +1466,20 @@ mod tests {
             TEMP_NONCE.fetch_add(1, Ordering::Relaxed)
         ));
         std::fs::create_dir_all(&root).map_err(|error| error.to_string())?;
-        let stale = root.join(format!("{TEMP_FILE_PREFIX}stale"));
-        let file = std::fs::File::create(&stale).map_err(|error| error.to_string())?;
+        let stale = temp_path(&root, 0);
+        let marker = root.join(format!("{TEMP_FILE_PREFIX}keep"));
+        let saved = root.join(format!("{TEMP_FILE_PREFIX}123-456.saved"));
+        let header = b"cargo-allow.scan-cache.v3\nmanual snapshot";
         let old = SystemTime::now()
             .checked_sub(STALE_ARTIFACT_AGE + Duration::from_secs(1))
             .ok_or_else(|| "stale timestamp underflow".to_string())?;
-        file.set_times(std::fs::FileTimes::new().set_modified(old))
-            .map_err(|error| error.to_string())?;
-        drop(file);
+        for path in [&stale, &marker, &saved] {
+            let mut file = std::fs::File::create(path).map_err(|error| error.to_string())?;
+            if path == &saved {
+                file.write_all(header).map_err(|error| error.to_string())?;
+            }
+            file.set_modified(old).map_err(|error| error.to_string())?;
+        }
 
         let mut store = ScanCacheStore::open(&root, "generation");
         store.put(
@@ -1445,6 +1491,8 @@ mod tests {
         );
         assert!(store.flush());
         assert!(!stale.exists());
+        assert!(marker.is_file());
+        assert_eq!(std::fs::read(&saved).map_err(|e| e.to_string())?, header);
         assert!(root.join("scan-cache.v2.bin").exists());
         std::fs::remove_dir_all(&root).map_err(|error| error.to_string())?;
         Ok(())

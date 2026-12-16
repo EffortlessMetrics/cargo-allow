@@ -379,6 +379,12 @@ The CLI leaves unrecognized contents in place and proceeds in memory.
 The checksum detects accidental corruption. Only use a cache whose writers
 you trust.
 
+An interrupted writer can leave a file named
+`scan-cache.v2.bin.tmp-<pid>-<counter>`. Cleanup considers only this exact
+name pattern after an hour. It checks the file identity and requires an
+empty file or a recognizable store header. A saved copy with another suffix
+stays in place. Keep your files outside the cache, even if they are empty.
+
 The library's `ScanCache::scan_file` keeps facts in the current process.
 `scan_file_with_store` can also reuse them across processes. Both read each
 file within the scanner's size limit and hash the UTF-8 text after removing
