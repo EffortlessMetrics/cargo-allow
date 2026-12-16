@@ -29,6 +29,9 @@ if [[ "${0##*/}" == rustc ]]; then
 fi
 [[ "$CARGO_NET_OFFLINE" == true && "$RUSTUP_AUTO_INSTALL" == 0 ]]
 [[ -z "${CARGO_ALLOW_ROOT:-}${CARGO_ALLOW_CONFIG:-}${CARGO_ALLOW_MODE:-}${CARGO_ALLOW_QUIET:-}" ]]
+if [[ -n "${GATE_FIXTURE_SUITE:-}" ]]; then
+  [[ "$#" -eq 5 && "$5" == "--test=$GATE_FIXTURE_SUITE" ]]
+fi
 echo "${0##*/} $*" >> calls
 if [[ "$(wc -l < calls)" -eq "${FAIL_AT:-0}" ]]; then
   echo "deliberate failure" >&2
@@ -145,6 +148,22 @@ class LocalGate(unittest.TestCase):
             "cargo test -p cargo-allow --tests --locked",
             "cargo test --workspace --locked",
             "cargo test --doc --workspace",
+        ])
+
+    @unittest.skipUnless(shutil.which("just"), "Just is optional for contributors")
+    def test_one_suite_is_isolated_and_reaches_cargo_as_one_argument(self):
+        shutil.copyfile(ROOT / "justfile", self.root / "justfile")
+        suite = "one suite's name"
+        result = subprocess.run(
+            ["just", "test-one", suite], cwd=self.root,
+            env={**self.env, **dict.fromkeys(REPOSITORY_ENV, "foreign"),
+                 "CARGO_NET_OFFLINE": "true", "RUSTUP_AUTO_INSTALL": "0",
+                 "GATE_FIXTURE_SUITE": suite},
+            capture_output=True, text=True, timeout=15,
+        )
+        self.assertEqual(result.returncode, 0, result)
+        self.assertEqual((self.root / "calls").read_text(encoding="utf-8").splitlines(), [
+            f"cargo test -p cargo-allow --locked --test={suite}",
         ])
 
     def test_missing_base_or_compiler_refuses_before_build(self):

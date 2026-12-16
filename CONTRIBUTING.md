@@ -158,17 +158,25 @@ cargo test -p cargo-allow --bins --locked
 cargo test -p cargo-allow --tests --locked
 ```
 
-The first command is the fast package proof for binary-unit, parser, rendering,
-schema, and command-unit tests. The second is the contract integration proof
-for real-binary, temporary-repository, lifecycle, saved-artifact, and
-first-hour targets. The hosted workflow retains both classes and the full
-workspace union; neither class is a replacement for the release gate.
+The first command runs the binary tests, including parser, rendering and
+schema checks. The second runs them again alongside the integration tests
+for temporary repositories, saved artifacts, lifecycle and first-hour use.
+Hosted CI retains both classes and the full workspace run. Release
+qualification still requires the complete gate.
+
+For a quick feedback loop, run one integration target by its file name
+under `crates/cargo-allow/tests/`, without the `.rs` extension. For example,
+to check staged snapshots, run this from the checkout.
+
+```bash
+just test-one spec_precommit_conformance
+```
 
 If you run tests from a Git hook or a shell with a custom index, use
-`just test-fast`, `just test-contract` or `just test`. The recipes clear the
-inherited Git repository and cargo-allow policy settings for the test process.
-`just pre-push` also resolves `origin/main` in this checkout. These commands
-leave the calling shell unchanged. Raw Cargo tests inherit your environment,
+`just test-one <suite>`, `just test-fast`, `just test-contract` or `just test`.
+The test process starts without inherited Git repository or cargo-allow policy
+settings. `just pre-push` also resolves `origin/main` in this checkout. These
+commands leave the calling shell unchanged. Raw Cargo tests inherit your environment,
 including when the test calls the snapshot library in process. To run a
 focused test without Just, use a subshell in Bash or Git Bash.
 

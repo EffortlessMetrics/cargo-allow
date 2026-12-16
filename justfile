@@ -28,6 +28,10 @@ test-fast:
 test-contract:
     {{test_env}} cargo test -p cargo-allow --tests --locked
 
+# Run one cargo-allow integration target, e.g. just test-one spec_precommit_conformance
+test-one suite:
+    {{test_env}} cargo test -p cargo-allow --locked --test={{quote(suite)}}
+
 test:
     {{test_env}} cargo test --workspace --locked
     {{test_env}} cargo test --doc --workspace
