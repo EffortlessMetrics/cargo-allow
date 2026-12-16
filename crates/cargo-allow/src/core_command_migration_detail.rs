@@ -866,6 +866,9 @@ fn report(
             command: &spec.command,
             root,
             selection: crate::reporting::ReportSelection {
+                // Both readers verify the retained argv and this path against
+                // the pinned fixture before projecting the follow-up commands.
+                config: context.config_path.as_deref().map(Path::new),
                 policy: if fixture_config.is_none() {
                     crate::reporting::ReportPolicy::Missing
                 } else {

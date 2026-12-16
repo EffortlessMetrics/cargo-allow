@@ -1647,6 +1647,26 @@ class NativeAdmissionTests(unittest.TestCase):
             self.tearDown()
             self.setUp()
 
+    def test_rehashed_follow_ups_cannot_drop_or_replace_the_selected_policy(self):
+        # The context and retained argv pin the fixture policy independently
+        # of the summary. Recomputing the sidecar digests must not be enough
+        # to redirect either the worklist or the enforcing check.
+        for command in ("check", "audit"):
+            context, bundle = self.selected([f"A.{command}.new_finding"])
+            case = bundle["cases"][0]
+            original = self.read_member(case["summary"])
+            actions = ("primary_action", "next_proof") if command == "audit" else ("primary_action",)
+            for action in actions:
+                for replacement in ([], ["--config", "policy/other.toml"]):
+                    with self.subTest(command=command, action=action, replacement=replacement):
+                        summary = json.loads(original)
+                        args = summary[action]["args"]
+                        index = args.index("--config")
+                        self.assertEqual(args[index + 1], "policy/allow.toml")
+                        args[index:index + 2] = replacement
+                        self.replace_member(context, case, "summary", COLLECT.json_bytes(summary))
+                        self.invalid(context, bundle, "detail/summary")
+
     def test_rehashed_class_coverage_actions_effects_and_proof_contradictions(self):
         for key, value in [("result_class", "completed"), ("completeness", "partial"),
                            ("primary_action", None), ("next_proof", None),
