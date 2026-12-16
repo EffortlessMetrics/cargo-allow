@@ -1,3 +1,5 @@
+use std::path::Path;
+
 use allow_core::{CargoAllowError, CargoAllowErrorKind};
 use effortless_repo_protocol::{ClaimBoundaryV1, CompletenessV1, CurrentnessV1, ResultClassV1};
 
@@ -1261,13 +1263,23 @@ pub fn core_command_summary_from_migrate(
     })
 }
 
+/// Read-only inputs of a diff. Output destinations and draft writes never
+/// belong in a suggested command. A selected note directory enables the gate.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct DiffSelection<'a> {
+    pub config: Option<&'a Path>,
+    pub kind: Option<&'a str>,
+    pub include_untracked: bool,
+    pub revisions_dir: Option<&'a Path>,
+    pub missing_change_notes: usize,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DiffSummaryFactsV1 {
+pub struct DiffSummaryFactsV1<'a> {
     pub repository_identity: String,
     pub portable_identity: String,
-    /// Source-tree root in portable display form, so suggested argv can name
-    /// `--root` and stay executable from any working directory (#4393).
-    pub root_path: String,
+    pub root_path: &'a Path,
+    pub selection: DiffSelection<'a>,
     pub base: String,
     pub head: Option<String>,
     pub result_class: ResultClassV1,
@@ -1278,12 +1290,13 @@ pub struct DiffSummaryFactsV1 {
 }
 
 pub fn core_command_summary_from_diff(
-    facts: DiffSummaryFactsV1,
+    facts: DiffSummaryFactsV1<'_>,
 ) -> Result<CoreCommandSummaryV1, String> {
     let DiffSummaryFactsV1 {
         repository_identity,
         portable_identity,
         root_path,
+        selection,
         base,
         head,
         result_class,
@@ -1304,13 +1317,30 @@ pub fn core_command_summary_from_diff(
     } else {
         CoreCommandPostureV1::Satisfied
     };
-    let reason = if comparison_complete && failed {
+    let reason = if comparison_complete && failed && selection.missing_change_notes > 0 {
+        let mut message = match selection.missing_change_notes {
+            1 => "1 policy change needs a matching revision note".to_string(),
+            count => format!("{count} policy changes need matching revision notes"),
+        };
+        match current_failures {
+            0 => {}
+            1 => message.push_str(" and 1 current failure remains"),
+            count => message.push_str(&format!(" and {count} current failures remain")),
+        }
+        CoreCommandReasonV1 {
+            code: "diff.missing_change_notes".to_string(),
+            message,
+        }
+    } else if comparison_complete && failed {
         CoreCommandReasonV1 {
             code: "diff.blocking_findings".to_string(),
-            message: format!(
-                "the revision comparison is complete but {} finding(s) require attention",
-                current_failures
-            ),
+            message: if current_failures == 0 {
+                "policy changes block the revision comparison".to_string()
+            } else if current_failures == 1 {
+                "1 current finding requires attention".to_string()
+            } else {
+                format!("{current_failures} current findings require attention")
+            },
         }
     } else if result_class == ResultClassV1::Completed {
         CoreCommandReasonV1 {
@@ -1327,12 +1357,22 @@ pub fn core_command_summary_from_diff(
         }
     };
     let primary_action = failed.then(|| {
+        let Some(args) = selection.diff_args(root_path, &base, head.as_deref()) else {
+            return CoreCommandActionV1::decision(
+                "diff.review_selection",
+                "Review the comparison locally with the original paths",
+            ).with_contract(
+                "one of the selected paths cannot be represented in the suggested command",
+                "the operator can inspect the original report without changing the selection",
+                "manual review alone does not satisfy the gate",
+            );
+        };
         if comparison_complete {
             CoreCommandActionV1::command(
                 "diff.inspect_policy_repairs",
                 "Inspect the exact policy and finding repairs",
                 "cargo-allow",
-                super::rooted_command_args(&root_path, &exact_diff_args(&base, head.as_deref())),
+                args,
             )
             .with_contract(
                 "the complete diff found policy or source-exception posture that blocks the gate",
@@ -1344,7 +1384,7 @@ pub fn core_command_summary_from_diff(
                 "diff.inspect_scanner_repair",
                 "Inspect revision scanner coverage before policy repair",
                 "cargo-allow",
-                super::rooted_command_args(&root_path, &exact_diff_args(&base, head.as_deref())),
+                args,
             )
             .with_contract(
                 "one or both revision scans are partial, so apparent movement is not policy-repair evidence",
@@ -1356,7 +1396,7 @@ pub fn core_command_summary_from_diff(
                 "diff.inspect_incomplete_report",
                 "Inspect the incomplete revision comparison",
                 "cargo-allow",
-                super::rooted_command_args(&root_path, &exact_diff_args(&base, head.as_deref())),
+                args,
             )
             .with_contract(
                 "the revision comparison did not produce complete posture evidence",
@@ -1365,26 +1405,30 @@ pub fn core_command_summary_from_diff(
             )
         }
     });
-    let next_proof = (!failed && result_class == ResultClassV1::Completed).then(|| {
-        CoreCommandActionV1::command(
-            "diff.rerun_no_new",
-            "Run the enforcing no-new check",
-            "cargo-allow",
-            super::rooted_command_args(
-                &root_path,
-                &[
-                    "check".to_string(),
-                    "--mode".to_string(),
-                    "no-new".to_string(),
-                ],
-            ),
-        )
-        .with_contract(
-            "diff is comparative evidence, not the repository enforcement gate",
-            "the current repository posture is evaluated under no-new",
-            "source-syntax evaluation does not prove compiled or runtime correctness",
-        )
-    });
+    // The independent worktree proof covers all kinds. A selected policy
+    // and untracked inputs must still carry over to that proof.
+    let next_proof = if !failed && result_class == ResultClassV1::Completed {
+        let check = vec![
+            "check".to_string(),
+            "--mode".to_string(),
+            "no-new".to_string(),
+        ];
+        selection.scan_args(root_path, check).map(|args| {
+            CoreCommandActionV1::command(
+                "diff.rerun_no_new",
+                "Run the enforcing no-new check",
+                "cargo-allow",
+                args,
+            )
+            .with_contract(
+                "diff is comparative evidence, not the repository enforcement gate",
+                "the current repository posture is evaluated under no-new",
+                "source-syntax evaluation does not prove compiled or runtime correctness",
+            )
+        })
+    } else {
+        None
+    };
     let mut subject = CoreSourceSubjectV1 {
         kind: CoreSourceSubjectKindV1::CommittedRange,
         repository_identity,
@@ -1432,13 +1476,38 @@ pub fn core_command_summary_from_diff(
     })
 }
 
-fn exact_diff_args(base: &str, head: Option<&str>) -> Vec<String> {
-    let mut args = vec!["diff".to_string(), "--base".to_string(), base.to_string()];
-    if let Some(head) = head {
-        args.extend(["--head".to_string(), head.to_string()]);
+impl DiffSelection<'_> {
+    fn diff_args(&self, root: &Path, base: &str, head: Option<&str>) -> Option<Vec<String>> {
+        let mut args = vec!["diff".to_string(), "--base".to_string(), base.to_string()];
+        if let Some(head) = head {
+            args.extend(["--head".to_string(), head.to_string()]);
+        }
+        if let Some(kind) = self.kind {
+            args.extend(["--kind".to_string(), kind.to_string()]);
+        }
+        if let Some(directory) = self.revisions_dir {
+            args.push("--require-change-note".to_string());
+            if directory != Path::new(".allow/revisions") {
+                args.push(format!("--revisions-dir={}", directory.to_str()?));
+            }
+        }
+        args.extend(["--format".to_string(), "json".to_string()]);
+        self.scan_args(root, args)
     }
-    args.extend(["--format".to_string(), "json".to_string()]);
-    args
+
+    fn scan_args(&self, root: &Path, mut args: Vec<String>) -> Option<Vec<String>> {
+        if let Some(path) = self.config {
+            // Joined spelling also accepts a path with a leading dash.
+            args.push(format!("--config={}", path.to_str()?));
+        }
+        if self.include_untracked {
+            args.push("--include-untracked".to_string());
+        }
+        let root = root.to_str()?;
+        #[cfg(windows)]
+        let root = &allow_report::source_tree_path_text(Path::new(root));
+        Some(super::rooted_command_args(root, &args))
+    }
 }
 
 pub fn core_command_summary_from_adoption_plan(

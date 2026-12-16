@@ -858,6 +858,85 @@ working-tree path validation. This remains source-tree git-object reading only;
 cargo-allow does not execute repository code or ask Cargo to resolve project
 metadata.
 
+### Review a policy change with revision notes
+
+Use `--require-change-note` to check the exact allow IDs, change kinds and
+content fingerprints for changes that require review. An added entry has
+only an after fingerprint. A retained entry needs both fingerprints.
+
+```bash
+# While authoring, compare the working tree and its local notes to the base.
+cargo-allow diff --base origin/main --require-change-note
+
+# For a committed review, use the selected head's policy, sources and notes.
+cargo-allow diff --base origin/main --head HEAD --require-change-note
+```
+
+With `--head`, only regular `.toml` files directly inside the selected
+commit's `.allow/revisions` directory count. A local draft cannot satisfy a
+committed comparison. Commit the reviewed note and select that new commit
+to verify it. A custom `--revisions-dir` must point inside the selected
+repository and contain no `..` components. Without `--head`, the same
+option selects a local directory and uncommitted notes count. Local links
+to regular files work. A missing directory means there are no local notes.
+An inaccessible directory, a file in place of the directory or a special
+file such as a named pipe with a `.toml` suffix stops the comparison with
+`E0004_INVENTORY`. The list of changed Git paths still compares committed
+revisions.
+
+If a note cannot be read or parsed, the comparison stops before producing
+an evaluated report. Check stderr or the requested command summary for
+the file error and up to three required policy transitions. They show what
+the comparison needs to verify. Fix the file before deciding which notes
+are missing.
+
+When a note is missing, the human summary names the number of changes
+that still need one. Human and Markdown modes print the exact transitions
+on stderr. The suggested `Next` command repeats the comparison as JSON
+with the same policy, kind, inventory options and note directory. It omits
+output paths and template writes so you can run it again safely.
+
+After a passing comparison, `Then` runs `check --mode no-new` against the
+working tree. The command names the selected policy path explicitly, even
+when another shell sets `CARGO_ALLOW_CONFIG`. This separate check covers
+all kinds and reads the files currently on disk.
+
+For automation, inspect the outstanding transitions in the detailed JSON
+report. In Bash, keep the diff's failing exit status when piping to `jq`.
+
+```bash
+set -o pipefail
+cargo-allow diff --base origin/main --head HEAD --require-change-note \
+  --format json | jq '.diff.missing_change_notes'
+```
+
+An empty list means every required note matched. Other findings can
+still block the gate. Use `--format json --output <path>` to keep the
+detailed report. The receipt and multi-format artifact set only summarize
+the comparison.
+
+To draft a note for the working tree, choose a **new** file relative to the
+repository root.
+
+```bash
+cargo-allow diff --base origin/main --require-change-note \
+  --write-change-note-template .allow/revisions/my-change.toml
+```
+
+Expect exit 1 when this writes a draft. The comparison runs before the
+file is created. Review the proposed fingerprints, record the reason for
+each policy change and rerun the local comparison. Commit the reviewed
+note with the policy change before verifying `--head HEAD`.
+
+Keep reports, receipts and command summaries separate from the notes.
+For example, use `--output target/diff.json` with `--format json`.
+When `--require-change-note` is active, a report cannot create a file
+or directory named `*.toml` directly in the selected notes directory.
+Local comparisons also protect the targets of note links. These checks
+cover drafts that Git does not track.
+
+### Read saved receipts and diff reports
+
 Saved `check` receipts may include a `source_inventory` object with the same
 kind and kind.family breakdown as JSON reports. This keeps the durable CI
 receipt useful for both gate status and source-exception inventory without
