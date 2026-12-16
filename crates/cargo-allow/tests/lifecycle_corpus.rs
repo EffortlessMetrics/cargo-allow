@@ -288,6 +288,56 @@ fn unreadable_note_stops_local_and_committed_reviews() -> Result<(), Box<dyn std
 }
 
 #[test]
+fn local_note_review_rejects_non_file_inputs() -> Result<(), Box<dyn std::error::Error>> {
+    let root = create_policy_change_fixture("note-types", "src/lib.rs");
+    let base = policy_with_scope("src/lib.rs");
+    let head = policy_with_glob("src/**/*.rs");
+    let (before, after) = transition_fingerprints(&base, &head);
+    fs::write(root.join("policy/allow.toml"), head)?;
+    let review = |dir: &str, expected: &str| -> Result<(), Box<dyn std::error::Error>> {
+        let output = cargo_allow_command()
+            .current_dir(&root)
+            .args([
+                "diff",
+                "--base",
+                "HEAD",
+                "--kind",
+                "panic",
+                "--format",
+                "json",
+                "--require-change-note",
+                "--revisions-dir",
+                dir,
+            ])
+            .output()?;
+        let error = std::str::from_utf8(&output.stderr)?;
+        if output.status.code() != Some(1)
+            || !output.stdout.is_empty()
+            || !error.contains("E0004_INVENTORY")
+            || !error.contains(expected)
+            || !error.contains(&before)
+            || !error.contains(&after)
+        {
+            return Err(format!("expected a revision note input error for {dir}: {error}").into());
+        }
+        Ok(())
+    };
+    review("policy/allow.toml", "allow.toml")?;
+    fs::create_dir_all(root.join("notes/nested.toml"))?;
+    review("notes", "expected a regular file")?;
+    #[cfg(unix)]
+    {
+        // A character device exercises the same guard as a named pipe
+        // without blocking the test suite if that guard is removed.
+        fs::create_dir(root.join("special"))?;
+        std::os::unix::fs::symlink("/dev/null", root.join("special/device.toml"))?;
+        review("special", "expected a regular file")?;
+    }
+    remove_temp_root(root);
+    Ok(())
+}
+
+#[test]
 fn added_entry_names_the_only_blocker_in_json() -> Result<(), Box<dyn std::error::Error>> {
     let root = create_policy_change_fixture("new-entry-note", "src/lib.rs");
     let head = policy_with_scope("src/lib.rs");

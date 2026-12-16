@@ -877,8 +877,12 @@ commit's `.allow/revisions` directory count. A local draft cannot satisfy a
 committed comparison. Commit the reviewed note and select that new commit
 to verify it. A custom `--revisions-dir` must point inside the selected
 repository and contain no `..` components. Without `--head`, the same
-option selects a local directory and uncommitted notes count. The list of
-changed Git paths still compares committed revisions.
+option selects a local directory and uncommitted notes count. Local links
+to regular files work. A missing directory means there are no local notes.
+An inaccessible directory, a file in place of the directory or a special
+file such as a named pipe with a `.toml` suffix stops the comparison with
+`E0004_INVENTORY`. The list of changed Git paths still compares committed
+revisions.
 
 If a note cannot be read or parsed, the comparison stops before producing
 an evaluated report. Check stderr or the requested command summary for

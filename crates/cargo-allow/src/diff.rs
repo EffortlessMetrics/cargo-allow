@@ -1062,30 +1062,44 @@ fn visit_change_notes(
     }
 
     let dir = root.join(revisions_dir);
-    if !dir.is_dir() {
-        return Ok(());
-    }
-    for entry in fs::read_dir(&dir).map_err(|error| {
-        CargoAllowError::with_kind(
-            CargoAllowErrorKind::Inventory,
-            format!("read revisions dir {}: {error}", dir.display()),
-        )
-    })? {
+    let input_error = |message| {
+        CargoAllowError::with_kind(CargoAllowErrorKind::Inventory, message)
+            .with_next_step("check --revisions-dir and provide readable regular .toml files")
+    };
+    let entries = match fs::read_dir(&dir) {
+        Ok(entries) => entries,
+        Err(error) => {
+            // A missing directory means there are no local notes. A
+            // dangling link or a file at that path is an input error.
+            if error.kind() == std::io::ErrorKind::NotFound
+                && fs::symlink_metadata(&dir)
+                    .is_err_and(|meta| meta.kind() == std::io::ErrorKind::NotFound)
+            {
+                return Ok(());
+            }
+            return Err(input_error(format!(
+                "read revisions dir {}: {error}",
+                dir.display()
+            )));
+        }
+    };
+    for entry in entries {
         let path = entry
-            .map_err(|error| {
-                CargoAllowError::with_kind(
-                    CargoAllowErrorKind::Inventory,
-                    format!("read dir entry: {error}"),
-                )
-            })?
+            .map_err(|error| input_error(format!("read entry in {}: {error}", dir.display())))?
             .path();
         if is_note(&path) {
-            let text = read_text_file_capped(&path).map_err(|error| {
-                CargoAllowError::with_kind(
-                    CargoAllowErrorKind::Inventory,
-                    format!("read {}: {error}", path.display()),
-                )
-            })?;
+            // A size cap alone cannot bound opening a named pipe. Preserve
+            // local links to regular files while rejecting special targets.
+            let metadata = fs::metadata(&path)
+                .map_err(|error| input_error(format!("inspect {}: {error}", path.display())))?;
+            if !metadata.is_file() {
+                return Err(input_error(format!(
+                    "read revision note {}: expected a regular file",
+                    path.display()
+                )));
+            }
+            let text = read_text_file_capped(&path)
+                .map_err(|error| input_error(format!("read {}: {error}", path.display())))?;
             visit(&path, &text)?;
         }
     }

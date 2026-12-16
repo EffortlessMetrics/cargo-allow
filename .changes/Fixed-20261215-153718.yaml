@@ -1,3 +1,3 @@
 kind: Fixed
-body: Read required revision notes from the selected commit when diff uses --head. Working-tree comparisons continue to see uncommitted notes.
+body: Read required revision notes from the selected commit when diff uses --head. Working-tree comparisons still see local notes and now reject special files before opening them.
 time: 2026-12-15T15:37:18.469849722-05:00
