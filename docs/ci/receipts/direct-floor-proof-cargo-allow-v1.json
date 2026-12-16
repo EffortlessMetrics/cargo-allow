@@ -157,9 +157,9 @@
  "execution_provenance": {
   "command": "bash scripts/proof-direct-floors.sh",
   "working_directory": "/home/runner/work/cargo-allow/cargo-allow",
-  "source_commit": "732d025def39c4878011c0e09c26a6ab28d64914",
-  "source_tree": "5e4426dd3ba42b21e3c6de6a06bbe2f72c494b71",
-  "selected_source_digest": "4558679334226e1df87ca77ff669a7a65b18fc221bf9759b4b78df26cd3b3656",
+  "source_commit": "de9a0f81f0f5863029a55658d2cb12f200211e20",
+  "source_tree": "99ae941619f8adfa32aaec66add43296803d8f9a",
+  "selected_source_digest": "369c4916796d410d64006cfe4d8b57d38f9c478e8e682f2dd532e2e31383e241",
   "selected_source_scope": [
    "crates/**/*.rs: every workspace Rust source, CR-stripped, framed path<NUL>content<NUL> in sorted path order"
   ],
@@ -183,8 +183,8 @@
   "observed rustc 1.95.0; cargo 1.95.0; rustdoc 1.95.0; host x86_64-unknown-linux-gnu; every selected class explicitly targets that host using the observed tool paths; collector-owned RUSTC/RUSTDOC override inherited and configured tool selection, and compiler wrappers are disabled",
   "package is a single-package --no-verify archive sample; see its exact command",
   "product workspace projection: cargo-allow.direct-floor-product-workspace.v1; manifest sha256:v1:e6fabff168f75940bde3bf194711a359cbb013a3d4438db6c0d8fe746f02afdd; certified members crates/cargo-allow, crates/allow-core, crates/allow-policy, crates/allow-inventory, crates/allow-files, crates/allow-rust, crates/allow-match, crates/allow-report, crates/allow-diff, crates/allow-policy-legacy, crates/effortless-repo-protocol, crates/effortless-repo-snapshot, crates/effortless-repo-edit; execution members crates/cargo-allow, crates/allow-core, crates/allow-policy, crates/allow-inventory, crates/allow-files, crates/allow-rust, crates/allow-match, crates/allow-report, crates/allow-diff, crates/allow-policy-legacy, crates/effortless-repo-protocol, crates/effortless-repo-snapshot, crates/effortless-repo-edit, crates/effortless-rust-source-index, crates/intent-model, crates/intent-protocol, crates/intent-engine",
-  "local floor subject: source 628bc8f08206bf27866f33b602c390eb6e5d9ae9; executed commit 732d025def39c4878011c0e09c26a6ab28d64914; tree 5e4426dd3ba42b21e3c6de6a06bbe2f72c494b71; only the deterministic root workspace projection and floor lock differ; this local derived candidate is not an upstream commit",
-  "original-workspace topology preflight: source 628bc8f08206bf27866f33b602c390eb6e5d9ae9; tree bf9b3a4e76865813febee82f74ce64d27fcaa771; 5 passed; stdout sha256:v1:4a0d32693c122367725a6b3937e9300eb98e08032944b14a7d0b339f8fc03f00; stderr sha256:v1:3c5fdcacb5bd4c2a3e8f771888d311d1bdd04503c2e249ef72d50bcdc80b9554; the selection companion records its command and tests; current-lock repository contracts are not direct-floor compatibility evidence"
+  "local floor subject: source d6152188230281cc99ccf6748894da86ea7de45d; executed commit de9a0f81f0f5863029a55658d2cb12f200211e20; tree 99ae941619f8adfa32aaec66add43296803d8f9a; only the deterministic root workspace projection and floor lock differ; this local derived candidate is not an upstream commit",
+  "original-workspace topology preflight: source d6152188230281cc99ccf6748894da86ea7de45d; tree 723b9652ee468590d5aa43956dfb828f0ce8a659; 5 passed; stdout sha256:v1:6a3375786cdf255a5a1a63d14531ab0ed12bf9d206d17a52993688aaa11458aa; stderr sha256:v1:3644f33875160d5e0afba81ab84c9302570293fd6aab4f29bc5ba1bbdfe72f86; the selection companion records its command and tests; current-lock repository contracts are not direct-floor compatibility evidence"
  ],
  "claim_boundary": "Exact selected proof of the cargo-allow release set's declared direct dependency floors at the claimed MSRV, over the release set's package closure under the bounded classes: check, test, package (package is a single-package archive sample, not closure packaging). Transitive minimal combinations are not certified."
 }
