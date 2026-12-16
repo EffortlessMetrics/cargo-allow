@@ -251,34 +251,59 @@ fn repo_edit_parity_is_one_json_document_and_keeps_the_callers_config()
         .parent()
         .and_then(std::path::Path::parent)
         .ok_or("expected workspace root")?;
-    let command = || {
-        let mut command = support::cargo_allow_command();
-        command
-            .args(["extraction-parity", "--stage", "repo-edit", "--root"])
-            .arg(root)
-            .env("GIT_CONFIG", &config);
-        command
-    };
-    let printed = command().output()?;
-    support::assert_status("extraction-parity", &printed, true);
-    assert_eq!(std::fs::read(&config)?, original);
-    let report: serde_json::Value = serde_json::from_slice(&printed.stdout)?;
-    assert_eq!(report["stage"], "RepoEdit");
-    assert_eq!(report["result"], "Passed");
-    assert_eq!(report["completeness"], "Complete");
-    assert!(
-        report["records"]
-            .as_array()
-            .is_some_and(|rows| !rows.is_empty())
-    );
+    let run =
+        |path: Option<&std::path::Path>| -> Result<serde_json::Value, Box<dyn std::error::Error>> {
+            let mut command = support::cargo_allow_command();
+            command
+                .args(["extraction-parity", "--stage", "repo-edit", "--root"])
+                .arg(root)
+                .env("GIT_CONFIG", &config);
+            if let Some(destination) = path {
+                command.arg("--output").arg(destination);
+            }
+            let output = command.output()?;
+            support::assert_status("extraction-parity", &output, true);
+            support::assert_stderr_empty(
+                "extraction-parity",
+                &output,
+                "unexpected fixture messages",
+            );
+            if std::fs::read(&config)? != original {
+                return Err(
+                    format!("RepoEdit changed the caller's config with output {path:?}").into(),
+                );
+            }
+            let bytes = if let Some(destination) = path {
+                support::assert_stdout_empty("extraction-parity", &output, "saved output");
+                std::fs::read(destination)?
+            } else {
+                output.stdout
+            };
+            Ok(serde_json::from_slice(&bytes)?)
+        };
 
+    let report = run(None)?;
+    for (field, expected) in [
+        ("stage", "RepoEdit"),
+        ("result", "Passed"),
+        ("completeness", "Complete"),
+    ] {
+        let actual = report.get(field).and_then(serde_json::Value::as_str);
+        if actual != Some(expected) {
+            return Err(format!("expected {field}={expected}, got {actual:?}").into());
+        }
+    }
+    if report
+        .get("records")
+        .and_then(serde_json::Value::as_array)
+        .is_none_or(Vec::is_empty)
+    {
+        return Err("missing RepoEdit parity records".into());
+    }
     let destination = fixture.root.join("parity.json");
-    let saved = command().arg("--output").arg(&destination).output()?;
-    support::assert_status("extraction-parity", &saved, true);
-    support::assert_stdout_empty("extraction-parity", &saved, "saved output");
-    assert_eq!(std::fs::read(config)?, original);
-    let written: serde_json::Value = serde_json::from_slice(&std::fs::read(destination)?)?;
-    assert_eq!(written, report);
+    if run(Some(&destination))? != report {
+        return Err("saved RepoEdit evidence differs from stdout".into());
+    }
     Ok(())
 }
 
@@ -302,15 +327,18 @@ fn repo_edit_rejects_a_redirected_fixture_without_overwriting_the_output()
             .arg(&destination)
             .env(key, &redirected)
             .output()?;
+        support::assert_stdout_empty("extraction-parity", &output, key);
         let error = String::from_utf8(output.stderr)?;
-        assert_eq!(output.status.code(), Some(2), "{error}");
-        assert!(
-            error.contains(key) && error.contains("--stage repo-snapshot"),
-            "{error}"
-        );
-        assert!(output.stdout.is_empty());
-        assert!(!redirected.try_exists()?);
-        assert_eq!(std::fs::read(&destination)?, original);
+        if output.status.code() != Some(2)
+            || !error.contains("E0001_USAGE")
+            || !error.contains(key)
+            || !error.contains("--stage repo-snapshot")
+        {
+            return Err(format!("{stage} with {key} returned {}: {error}", output.status).into());
+        }
+        if redirected.try_exists()? || std::fs::read(&destination)? != original {
+            return Err(format!("{stage} wrote to the caller or output with {key} set").into());
+        }
     }
     Ok(())
 }
