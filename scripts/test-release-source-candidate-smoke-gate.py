@@ -212,6 +212,12 @@ class AggregateLawTests(GateHarness):
             )
             self.assertIn(("macos", "NotIncluded"), classifications)
             self.assertIn(("rust-1.85", "NotIncluded"), classifications)
+            legacy = next(
+                row for row in aggregate["not_included_rows"]
+                if row["platform"] == "rust-1.85"
+            )
+            self.assertIn("historical 0.1.11 manifest", legacy["reason"])
+            self.assertIn("Rust 1.88.0 or newer", legacy["reason"])
 
     def test_green_aggregate_verifies_inside_publish(self):
         with tempfile.TemporaryDirectory() as directory:

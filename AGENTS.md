@@ -21,29 +21,12 @@ or merge permission.
 
 ## Selected-candidate CI and continuous ownership
 
-Develop and review cheaply with warm focused proof. Compare alternatives before
-PR publication while opening a Draft still triggers hosted CI. Alternative Drafts
-may stay cheap only after a documented request-based CI migration is installed,
-qualified, and tied to a recorded cutover event. Expensive pre-merge
-qualification is for the candidate selected to land, not each alternative. Selection is per objective, never a
-repository-wide one-PR queue. Do not duplicate an existing implementation merely
-to consume agent capacity.
-
-The intended lifecycle is explicit late qualification, normally at most 20 minutes
-of complete CI execution, followed by a distinct final current-repository/product
-judgment and protected expected-head squash. Queue time is separate. The same
-useful lead normally retains context through the CI wait, result inspection,
-merge and landing readback. Use supported waits/events or bounded checks, not
-tight polling or a compulsory new agent/human handoff. A real interruption retains
-the exact candidate, run/attempt, findings, owner and next action.
-
-Use the actual installed interface and inspect its triggers. Current automatic
-PR/push workflows are not changed by these instructions; coordinate their existing
-CI-economy owners rather than silently skipping proof or inventing a command.
-`premerge-ci-request` / `request-premerge-ci` are proposals, not installed names.
-No routine auto-merge. The workflows that publish `pregate`, `test`, `review-readiness`, and `frozen-subject-lock` also trigger on `merge_group` so those checks can be reported if a merge queue is later enabled. This file does not enable a queue or add a bypass. A retained label, sibling's green result or
-successful source review cannot authorize a different head. Reconcile an existing
-run before requesting another; classify a failure before repair or justified retry.
+Keep one delivery lead through focused checks, directed review, repair,
+queue admission, qualification and landing. Compare alternatives locally.
+Select one candidate per objective before opening a PR. Opening a Draft
+still starts CI. Avoid duplicate runs and classify failures before retrying.
+Use supported events or bounded checks. On interruption retain the exact
+candidate, run and attempt, findings, evidence, owner and next action.
 
 Inspect submitted reviews, inline threads including outdated unresolved threads,
 and ordinary Conversation findings. Missing/partial reads and provider quota skips
@@ -88,9 +71,13 @@ inspect the complete changed-file set plus relevant owners and consumers, check
 existing review threads before posting, and prefer one batched actionable
 review. Do not mutate the branch while claiming independent review.
 
-Reviewer identity alone is not independence. The same agent can take a fresh
-pass using changed evidence and controls; another identity can repeat the same
-stale assumptions. State the actual independence and correlated-failure limit.
+**Directed review** keeps the same active thread. Switch from writing to
+read-only review and ask a series of focused questions, one at a time.
+Use the [question sequence](.agents/skills/review-current-head/SKILL.md#directed-review)
+and any relevant skills in that thread. Check answers against fresh evidence
+and follow up on contradictions. Record the result, decisive evidence and
+limits. This counts as same-maintainer review when the author performs it.
+Never claim a separate independent reviewer on that basis.
 
 If the reviewer pushes a repair, the prior review is stale and the new head
 requires fresh affected review. If the base or merge base changes, recompute the
@@ -122,29 +109,11 @@ maintenance.
 
 ## Ordinary Development Qualification
 
-The selected target lifecycle is:
-
-```text
-warm implementation and focused proof
--> differentiated substantive review and joined repair
--> publish actual-source evidence
--> explicitly request qualification for the selected current candidate
--> run mandatory plus justified risk-directed proof
--> make a separate current product/repository/integration judgment
--> protected expected-head merge
--> reconcile the actual landing
-```
-
-Ordinary commit, push, Draft, Ready, open, synchronize, reopen, unrelated label,
-and body-edit events do not request expensive qualification in the target. A
-request or retained label for H1 cannot authorize H2. Technically eligible
-alternative candidates do not all receive speculative full CI.
-
-The request must bind the repository, PR, exact head, current review/evidence,
-selected proof, requester authority, and stable operation identity. Duplicate or
-uncertain requests read back the native operation before retry. An admission
-acknowledgment, skipped job, empty test selection, or candidate-authored success
-field is not the protected product result.
+Use the [native merge queue](docs/ci/merge-queue-cutover.md) under #4602.
+Check the live rules for `main`, required contexts, queue state and workflow
+triggers before acting. The installed first stage retains PR checks and a
+`push: main` replay alongside `merge_group`. Inspect all applicable runs.
+The target of zero development Actions requires a separate cutover.
 
 For every declared obligation, the selected proof plan records one of:
 
@@ -164,43 +133,32 @@ minutes, including required setup, selected children, finalization, and trusted
 result publication. Queue/request latency and shifted local work are measured
 separately. Do not meet the target by weakening proof or hiding work.
 
-As of this instruction generation, [#4602](https://github.com/EffortlessMetrics/cargo-allow/issues/4602)
-retains implementation and cutover of the explicit request/result path. Inspect
-the installed workflows, skills, required contexts, and settings before acting.
-If the target operation is absent, report the actual qualified route and
-migration gap. Do not invent a command, bypass checks, or claim a source-only
-instruction change activated the new lifecycle.
-
-No routine auto-merge is part of the selected normal flow. A merge queue is not enabled by these instructions; the `merge_group` workflow triggers only let the four required checks report if a queue rule is enabled separately.
-Ordinary main health is separately admitted only after both one hour and ten
-merges from its accepted baseline. Release, incident, deep-analysis, Windows,
-MSRV, package, and final-freeze obligations retain their separately governed
-purpose.
-
 ## Final Judgment and Merge
 
-After qualification completes, reacquire the live head/base/merge base,
-material findings, evidence applicability, product fit, mergeability, and actual
-protection. Passing CI can coexist with a decision not to merge.
+Green CI alone is not merge readiness. The last product and integration
+judgment happens **before enqueue**. Verify the following in order.
 
-Before merge, verify that:
-
-- the live PR head, base ref/SHA, and effective merge base still match the
-  reviewed/current pair or every affected dimension has been refreshed;
-- the PR is non-draft and mergeable against the intended base;
-- substantive conversations are resolved with current evidence;
-- the explicit qualification result, where installed, is complete and belongs
-  to the actual subject;
-- every other required check is terminal and green or explicitly inapplicable
-  under repository policy;
-- pending, cancelled, stale, malformed, action-required, silently skipped, and
-  missing evidence are not called green;
-- the change still fits current product and release boundaries.
-
-Green CI alone is not merge readiness. Prefer a head-pinned protected squash
-merge when the platform supports it.
-Expected-head checking does not atomically freeze the base; inspect material
-integration relationships instead of claiming an impossible guarantee.
+1. **Reviewed head (H).** Reacquire the live head, base ref/SHA and merge
+   base. Refresh affected review and test evidence. Confirm the PR is
+   non-draft, mergeable, fits the product and release boundaries, and has
+   resolved substantive conversations. Verify the actual admission checks,
+   including `pregate`, `test`, `review-readiness` and `frozen-subject-lock`.
+   Retain the review disposition for the reviewed source and inspect any
+   subsequent evidence-only delta. Missing, pending, stale, failed,
+   cancelled or silently skipped proof cannot establish success.
+2. **Admission.** Under ordinary integration authority, enqueue through the
+   native protected squash queue with the expected head SHA. Check existing
+   queue state first and read back uncertain outcomes before retrying.
+   Enqueue authorizes landing if the queue candidate qualifies. Do not use
+   direct merge, auto-merge or a protection bypass as a fallback.
+3. **Merge group (G).** Inspect the actual base, predecessors, group commit,
+   tree, runs, attempts and required results. A new composition needs new
+   qualification. Never substitute H's checks for G's. A green G can land
+   immediately. Withdraw on a new material blocker, verify the withdrawal
+   and record the actual landing if it won the race. Draft alone cannot
+   confirm withdrawal.
+4. **Landing (M).** Compare the landed tree to G and follow the actual
+   post-merge workflows. Run affected integration checks on any difference.
 
 Read back the PR state and actual landed commit/tree. A successful API response
 alone is not reconciliation. Qualification on one composition is not proof that
@@ -218,11 +176,12 @@ verdict does not grant it. Once release authorization is explicit, perform the
 release steps directly, in dependency order, and record evidence. Do not leave a
 release half-finished unless a real blocker appears.
 
-Future releases should push a `v*` tag to trigger
-[`.github/workflows/release.yml`](.github/workflows/release.yml). See
-[`docs/release/README.md`](docs/release/README.md) for Trusted Publishing setup,
-workflow-dispatch dry-runs, and manual fallback. Tag pushes perform real
-crates.io uploads; do not push test tags without release authorization.
+Pushing a `v*` tag triggers
+[the release workflow](.github/workflows/release.yml) and can perform real
+crates.io uploads. Never push test tags. Read the
+[release runbook](docs/release/README.md) for the selected registry-token
+path, nonpublishing dispatch and separately authorized recovery. Preserve
+the exact frozen subject and authorization boundary.
 
 ## Validation
 
@@ -237,10 +196,8 @@ Report checks as pass, fail, not run, unavailable, or not applicable. Include
 relevant failures and validation gaps. Do not claim tests, builds, publishes,
 deployments, merges, or releases succeeded without direct evidence.
 
-After merge, verify the actual landing and reconcile the issue. Reuse still-valid
-candidate proof; run affected integration checks when the landed composition
-requires them, not the full suite again merely because a merge occurred. Preserve
-required enforcement while the automatic-main CI migration is incomplete.
+After merge, reconcile the issue and retain applicable candidate proof with
+its original identity.
 After a green merge, sync `main`, rerun the required lightweight source guard,
 and perform post-merge cleanup of temporary local artifacts, especially when
 disk/memory pressure is present. Inspect ownership and retain useful proof

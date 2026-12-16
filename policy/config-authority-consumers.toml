@@ -7,7 +7,7 @@ scan_roots = ["crates/cargo-allow/src"]
 [[consumers]]
 id = "policy-config"
 path = "crates/cargo-allow/src/policy_config.rs"
-role = "canonical configuration discovery and policy loading"
+role = "canonical configuration discovery, reserved policy paths and policy loading"
 allowed_markers = ["discover_config_path(", "select_policy_path(", "evaluate_source_exception_policy(", "load_policy_at_path_with_digest(", "load_policy_with_reportable_evidence(", "config_path("]
 claim_boundary = "Owns current configuration selection and the primitive policy loader; does not authorize writes."
 
@@ -31,13 +31,6 @@ path = "crates/cargo-allow/src/adoption.rs"
 role = "adoption diagnostic observation"
 allowed_markers = ["discover_config_path(", "load_policy_at_path_with_digest("]
 claim_boundary = "Observes canonical adoption diagnostics and selected policy facts; does not provide a fallback selector."
-
-[[consumers]]
-id = "audit"
-path = "crates/cargo-allow/src/audit.rs"
-role = "artifact-emission collision guard for the selected policy"
-allowed_markers = ["config_path("]
-claim_boundary = "Re-derives the already-selected policy path read-only to refuse an artifact directory that would contain it; does not define precedence or authorize writes."
 
 [[consumers]]
 id = "propose"

@@ -52,14 +52,13 @@ fn workflow_construction_inventory_covers_the_live_denominator() {
         .collect();
     assert_eq!(
         workflows.len(),
-        12,
-        "expected twelve current workflows: {workflows:?}"
+        11,
+        "eleven current workflows including supplier inspection: {workflows:?}"
     );
     for expected in [
         ".github/workflows/ci.yml",
         ".github/workflows/floor-receipt-regeneration.yml",
         ".github/workflows/release.yml",
-        ".github/workflows/release-authorized.yml",
         ".github/workflows/review-readiness.yml",
         ".github/workflows/ub-review.yml",
         ".github/workflows/sentinel.yml",

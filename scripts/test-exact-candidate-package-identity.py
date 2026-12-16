@@ -1,13 +1,79 @@
 #!/usr/bin/env python3
-"""Characterization tests for exact candidate .crate filename identity."""
+"""Characterization tests for the candidate crate selection and .crate identities."""
 
+import json
+import shutil
 import sys
+import tempfile
+import tomllib
 import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from exact_candidate_package_identity import crate_version_from_filename
+from exact_candidate_package_identity import candidate_crates, crate_version_from_filename
+
+
+ROOT = Path(__file__).resolve().parents[1]
+FIXTURE = Path("docs/dogfood/fixtures/release/candidate-crate-set.toml")
+TOPOLOGY = Path("policy/product-package-topology-v2.toml")
+
+
+class CandidateSelectionTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        for path in (FIXTURE, TOPOLOGY):
+            (self.root / path).parent.mkdir(parents=True)
+            shutil.copyfile(ROOT / path, self.root / path)
+        self.fixture = self.root / FIXTURE
+        self.names = tomllib.loads(self.fixture.read_text(encoding="utf-8"))["crates"]
+        self.header = 'schema_id = "cargo-allow.candidate-crate-set.v1"\nschema_version = 1\n'
+        self.inline = self.header + "crates = " + json.dumps(self.names)
+
+    def test_live_selection_and_inline_toml_keep_fixture_order(self):
+        self.assertEqual(candidate_crates(ROOT), self.names)
+        inline = self.inline + " # selected"
+        self.fixture.write_bytes(inline.replace("\n", "\r\n").encode("utf-8"))
+        self.assertEqual(candidate_crates(self.root), self.names)
+
+    def test_unreadable_or_unusable_fixture_fails(self):
+        self.fixture.unlink()
+        with self.assertRaises(FileNotFoundError):
+            candidate_crates(self.root)
+        for text in (
+            self.header, self.header + "crates = [", self.header + "crates = []",
+            self.header + "crates = [1]", self.header + 'crates = ["../other"]',
+            self.inline.replace("schema_version = 1", "schema_version = true"),
+            self.inline.replace("cargo-allow.candidate-crate-set.v1", "other"),
+        ):
+            with self.subTest(text=text), self.assertRaises(ValueError):
+                self.fixture.write_text(text, encoding="utf-8")
+                candidate_crates(self.root)
+
+    def test_incomplete_duplicate_foreign_and_reordered_fixtures_fail(self):
+        names = self.names
+        for change, values in {
+            "partial": names[1:],
+            "duplicate": [names[1]] + names[1:],
+            "wrong-family": ["cargo-proof"] + names[1:],
+            "out-of-order": [names[1], names[0]] + names[2:],
+            "root-before-last-shared": names[:-2] + [names[-1], names[-2]],
+        }.items():
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                text = self.header + "crates = " + json.dumps(values)
+                self.fixture.write_text(text, encoding="utf-8")
+                candidate_crates(self.root)
+
+    def test_topology_movement_is_detected_without_changing_the_fixture(self):
+        path = self.root / TOPOLOGY
+        changed = path.read_text(encoding="utf-8").replace(
+            "candidate_inclusion = true", "candidate_inclusion = false", 1
+        )
+        path.write_text(changed, encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "V2 selection"):
+            candidate_crates(self.root)
 
 
 class CrateVersionFromFilenameTests(unittest.TestCase):

@@ -1,0 +1,3 @@
+kind: Documentation
+body: Correct the CI guides to name the actual candidate-only commands, the source-candidate install pin used by the examples, and the rc.1 identity in the rc.1 release record.
+time: 2026-12-13T00:00:02Z

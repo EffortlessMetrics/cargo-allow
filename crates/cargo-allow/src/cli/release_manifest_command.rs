@@ -932,7 +932,7 @@ fn emit_result_receipt(
             args.result_out.display()
         ))
     })?;
-    println!("{rendered}");
+    crate::emit_text(None, &rendered)?;
     if let Some(github_output) = args.github_output.as_deref() {
         use std::io::Write as _;
         let mut output = std::fs::OpenOptions::new()

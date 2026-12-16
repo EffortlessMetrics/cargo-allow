@@ -26,7 +26,7 @@
 #                    complete); the command fails closed otherwise
 #   OUTPUT         output path (default: target/cargo-allow/release-manifest-v2.json)
 #   RESULT_OUT     typed result receipt path
-#   GITHUB_OUTPUT  GitHub Actions output file; receives result=<name>
+#   GITHUB_OUTPUT  GitHub Actions output file for result and manifest_sha256
 #   MSRV           retained as release evidence for
 #                  scripts/check-msrv-consistency.sh; the typed manifest
 #                  does not consume it
@@ -61,6 +61,7 @@ args=(
   --tree "${tree}"
   --auth-source "${auth_source}"
 )
+[ -n "${AUTHORIZATION_DIGEST:-}" ] && args+=(--authorization-digest "${AUTHORIZATION_DIGEST}")
 [ -n "${WORKFLOW_RUN_ID:-}" ] && args+=(--workflow-run-id "${WORKFLOW_RUN_ID}")
 [ -n "${BINARY_PACKAGE_RECEIPT:-}" ] && args+=(--binary-package-receipt "${BINARY_PACKAGE_RECEIPT}")
 [ -n "${BINARY_INSTALL_RECEIPT:-}" ] && args+=(--binary-install-receipt "${BINARY_INSTALL_RECEIPT}")

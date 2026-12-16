@@ -1690,16 +1690,9 @@ fn why_plan_conflicts_with_the_summary_across_resolution_bases() -> Result<(), S
             String::from_utf8_lossy(&output.stderr)
         ),
     )?;
-    // The plan is written before the summary stage, so the guard's job is to
-    // refuse rather than to prevent the write: what must not happen is the
-    // sidecar replacing the plan on its way out.
-    let artifact = fs::read_to_string(root.join("collision.json"))
-        .map_err(|error| format!("read the contested artifact: {error}"))?;
-    let artifact: Value = serde_json::from_str(&artifact)
-        .map_err(|error| format!("parse the contested artifact: {error}"))?;
     require(
-        field(&artifact, &["operation_effects"]).is_none(),
-        "the add-finding plan must survive; the summary must not overwrite it",
+        !root.join("collision.json").exists(),
+        "a summary collision must be refused before writing the add-finding plan",
     )?;
 
     remove_temp_root(root)
@@ -2264,8 +2257,8 @@ fn adopt_projects_a_placeholder_next_step_as_a_decision() -> Result<(), String> 
 }
 
 /// #4393 gap 3: one human screen must never print two different words under
-/// the `Result:` label. The grammar block states the #3148 class word as
-/// `Outcome:`; the report tail keeps the single gate-verdict `Result:` line.
+/// the `Result:` label. The opening `Outcome:` includes the verdict for
+/// enforcing checks. The report tail keeps the single `Result:` line.
 #[test]
 fn one_human_screen_prints_the_result_word_once() -> Result<(), String> {
     let root = temp_root("summary-dual-result")?;
@@ -2297,7 +2290,7 @@ fn one_human_screen_prints_the_result_word_once() -> Result<(), String> {
         check
             .lines()
             .next()
-            .is_some_and(|line| line.starts_with("Outcome: findings (blocking)")),
+            .is_some_and(|line| line == "Outcome: failed — blocking findings"),
         format!("check summary must open with the Outcome class line: {check}"),
     )?;
     let check_result_lines = result_lines(&check);
@@ -2411,7 +2404,7 @@ fn summary_next_commands_carry_the_root_and_run_from_a_foreign_cwd() -> Result<(
         human
             .lines()
             .next()
-            .is_some_and(|line| line.starts_with("Outcome: findings (blocking)")),
+            .is_some_and(|line| line == "Outcome: failed — blocking findings"),
         format!("check must open with the blocking Outcome line: {human}"),
     )?;
     require(
@@ -3383,4 +3376,71 @@ fn require(condition: bool, message: impl Into<String>) -> Result<(), String> {
     } else {
         Err(message.into())
     }
+}
+
+#[test]
+fn staged_receipt_only_refreshes_summary_for_the_same_index_on_both_verdicts() -> Result<(), String>
+{
+    let root = temp_root("staged-receipt-summary")?;
+    write_source(&root, "pub fn initial() {}\n")?;
+    fs::create_dir_all(root.join("policy")).map_err(|e| e.to_string())?;
+    fs::write(root.join("policy/allow.toml"), "policy = \"cargo-allow\"\n")
+        .map_err(|e| e.to_string())?;
+    git_commit_fixture(&root)?;
+    fs::create_dir_all(root.join("target")).map_err(|e| e.to_string())?;
+    let summary = root.join("target/summary.json");
+    let receipt = root.join("target/receipt.json");
+    let violation = ["pub fn f() { panic", "!(\"test\"); }\n"].concat();
+    let mut prior = None;
+    for (source, exit, status, posture) in [
+        ("pub fn clean() {}\n", 0, "passed", "satisfied"),
+        (violation.as_str(), 1, "failed", "blocking"),
+    ] {
+        write_source(&root, source)?;
+        let stage = fixture_command("git")
+            .current_dir(&root)
+            .args(["add", "src/lib.rs"])
+            .output()
+            .map_err(|e| e.to_string())?;
+        require(stage.status.success(), "git add failed")?;
+        // Only the index carries the second invocation's violation.
+        write_source(&root, "pub fn worktree() {}\n")?;
+        fs::write(&summary, r#"{"stale":true}"#).map_err(|e| e.to_string())?;
+        let output = run_from(
+            &root,
+            &[
+                "check",
+                "--staged",
+                "--phase",
+                "precommit",
+                "--kind",
+                "panic",
+                "--mode",
+                "no-new",
+                "--receipt",
+                "target/receipt.json",
+                "--command-summary-output",
+                "target/summary.json",
+            ],
+        )?;
+        require(
+            output.status.code() == Some(exit) && output.stdout.is_empty(),
+            format!("{output:?}"),
+        )?;
+        let saved = read_summary_json(&summary)?;
+        let evaluation = read_summary_json(&receipt)?;
+        let identity = field(&evaluation, &["inventory", "source_identity"])
+            .and_then(Value::as_str)
+            .ok_or("staged receipt identity missing")?;
+        require(
+            field(&evaluation, &["status"]) == Some(&Value::from(status))
+                && field(&saved, &["subject", "kind"]) == Some(&Value::from("index"))
+                && field(&saved, &["subject", "portable_identity"]) == Some(&Value::from(identity))
+                && field(&saved, &["posture"]) == Some(&Value::from(posture))
+                && prior.as_deref() != Some(identity),
+            format!("unexpected staged summary {saved} for {evaluation}"),
+        )?;
+        prior = Some(identity.to_owned());
+    }
+    remove_temp_root(root)
 }

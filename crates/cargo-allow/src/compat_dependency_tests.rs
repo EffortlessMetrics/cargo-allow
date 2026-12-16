@@ -28,10 +28,13 @@ fn dependency_surface_compat_uses_git_tracked_inventory() {
     run_git_for_test(&dir, &["init"]);
     run_git_for_test(&dir, &["add", "Cargo.toml", "crates/core/Cargo.toml"]);
 
-    let (_root, _cfg, findings, inventory_facts) =
-        load_compat_world(Some(&dir), None, Some("dependency-surface"), false).unwrap_or_else(
-            |err| std::panic::panic_any(format!("dependency compat world loads: {err}")),
-        );
+    let crate::compat::CompatWorld {
+        findings,
+        inventory_facts,
+        ..
+    } = load_compat_world(Some(&dir), None, Some("dependency-surface"), false).unwrap_or_else(
+        |err| std::panic::panic_any(format!("dependency compat world loads: {err}")),
+    );
 
     assert_eq!(inventory_facts.source, InventorySource::GitTracked);
     assert_eq!(inventory_facts.files_scanned, Some(2));
@@ -60,10 +63,13 @@ fn dependency_surface_compat_uses_filesystem_fallback_without_git() {
     fs::write(crate_dir.join("Cargo.toml"), "[package]\nname = \"core\"\n")
         .unwrap_or_else(|err| std::panic::panic_any(format!("crate manifest: {err}")));
 
-    let (_root, _cfg, findings, inventory_facts) =
-        load_compat_world(Some(&dir), None, Some("dependency-surface"), false).unwrap_or_else(
-            |err| std::panic::panic_any(format!("dependency compat world loads: {err}")),
-        );
+    let crate::compat::CompatWorld {
+        findings,
+        inventory_facts,
+        ..
+    } = load_compat_world(Some(&dir), None, Some("dependency-surface"), false).unwrap_or_else(
+        |err| std::panic::panic_any(format!("dependency compat world loads: {err}")),
+    );
 
     assert_eq!(inventory_facts.source, InventorySource::FilesystemFallback);
     assert!(

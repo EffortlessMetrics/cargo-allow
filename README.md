@@ -129,7 +129,7 @@ command surface yet:
 ```bash
 cargo-allow propose                   # generate temporary baseline_debt entries
 cargo-allow refresh --allow-id <id> --write  # update drifted last_seen location
-cargo-allow prune --stale             # preview or remove stale allow entries
+cargo-allow prune --stale             # preview stale entries; add --write to remove
 cargo-allow migrate --from <file>     # convert legacy policy files
 cargo-allow cadence --as-of 2026-10-19 --format markdown  # lifecycle review queue at one as-of date
 ```

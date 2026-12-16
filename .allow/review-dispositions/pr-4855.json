@@ -1,0 +1,82 @@
+{
+  "schema_id": "cargo-allow.review-disposition.v1",
+  "schema_version": 1,
+  "repository": "EffortlessMetrics/cargo-allow",
+  "pr_number": 4855,
+  "base_ref": "main",
+  "base_sha": "0afc13b63a5d199693162856d1335399f13b9fb4",
+  "head_ref": "feat/3792-linux-tag-confinement",
+  "head_sha": "fdd9e180131cfd387c1cd75a3dbc1aff6913f01c",
+  "merge_base": "0afc13b63a5d199693162856d1335399f13b9fb4",
+  "reviewed_diff_digest": "sha256:v2:c8655433675f3fd1cf7c8ca6dcc60fdb3ffa705073ede55df9d4e19d43e45251",
+  "review_protocol": "review-current-head-gen1",
+  "actor_class": "same_maintainer",
+  "reviewer_identity": "Same-maintainer author-side repair with independent read-only model reviews: initial review of 5d0b7902 found four blocking findings; repaired in d7465537; fresh re-review of d7465537 found no blocking source findings; docs-only wording commit 0d85832b was verified by a delta review. I authored the repair commits, so this is not independent-of-author evidence; reviewers did not author or mutate any reviewed head. Main 0afc13b6 was merged cleanly into the branch after review (no branch source conflicts; PR diff remains the three reviewed scripts/docs files).",
+  "independent_review": {
+    "proven": {
+      "reference": "Read-only exact-head reviews bound to live pairs. Review 1 on 5d0b7902 found: stale disposition/ready state; TMPDIR inside checkout disabling the tag proof; unmeasured PID/descendant lifetime claim; stale runbook. Repairs in d7465537: safe temp-base selection outside checkout/git dirs with typed fail-closed error and WSL TMPDIR-in-target test; claim boundary scoped to measured properties with no-PID-namespace falsifier; runbook updated for --linux-worker, RUSTUP_HOME/CARGO_HOME, files-backend-only refs, flag posture, hosted-CI skip and no authorization; BASH_ENV/ENV/BASH_FUNC_* scrub and reftable fail-closed detection added. Fresh re-review on d7465537: 28/28 WSL targeted tests pass, 0 skips; 15/15 Windows targeted; no-new guard exit 0 new=0; no blocking source findings. Delta check confirmed 0d85832b only corrects two docs sentences. Correlated-failure limit: shared repository instructions and model family; hosted CI and repository gates are non-correlated controls."
+    }
+  },
+  "claimed_verdict": "review_clean",
+  "findings": [
+    {
+      "id": "4855-stale-disposition-ready",
+      "severity": "advisory",
+      "owned_seam": "review readiness disposition and PR state",
+      "source_path": ".allow/review-dispositions/pr-4855.json",
+      "source_line": 8,
+      "repair_route": "PR converted to draft during repair; disposition rebound to live head 0d85832b/base 0afc13b6/merge-base a801c75d/diff digest 6fb95de8 in this commit",
+      "claim_boundary": "No merge authorization; required checks must still complete on the exact head."
+    },
+    {
+      "id": "4855-tmpdir-in-checkout",
+      "severity": "advisory",
+      "owned_seam": "release rehearsal Linux worker launcher",
+      "source_path": "scripts/release-rehearsal.py",
+      "source_line": 1638,
+      "repair_route": "landed in d7465537; _linux_worker_temp_base excludes root/git dirs and falls back to safe existing writable bases or typed safe_temp_unavailable; WSL TMPDIR=<repo>/target test asserts confined_tag_mutation_denied",
+      "claim_boundary": "Closed by fresh re-review; no unsafe fallback and canary/mount checks unchanged."
+    },
+    {
+      "id": "4855-unmeasured-pid-lifetime-claim",
+      "severity": "advisory",
+      "owned_seam": "release rehearsal tag-proof receipt claim",
+      "source_path": "scripts/release-rehearsal.py",
+      "source_line": 2294,
+      "repair_route": "landed in d7465537; claim scoped to measured properties and explicitly excludes descendant lifetime confinement; no-PID-namespace unshare -Urmn falsifier asserts absence of PID/kill-child lifetime claims",
+      "claim_boundary": "Closed by fresh re-review; residual PID mentions describe machinery/docstrings only, not receipt claims."
+    },
+    {
+      "id": "4855-runbook-merging-capability",
+      "severity": "advisory",
+      "owned_seam": "release operations documentation",
+      "source_path": "docs/release/README.md",
+      "source_line": 57,
+      "repair_route": "landed in d7465537 and wording tightened in 0d85832b; documents --linux-worker confinement, RUSTUP_HOME/CARGO_HOME provisioning, files-backend-only scope, non-Complete aggregate, honest flag posture, hosted-CI skip and no authorization",
+      "claim_boundary": "Closed by fresh re-review and verified docs delta."
+    },
+    {
+      "id": "4855-shell-env-reftable-hardening",
+      "severity": "advisory",
+      "owned_seam": "release rehearsal worker environment and ref backend detection",
+      "source_path": "scripts/release-rehearsal.py",
+      "source_line": 1520,
+      "repair_route": "landed in d7465537; BASH_ENV/ENV/BASH_FUNC_* scrubbed and tested; reftable repositories fail closed with reftable_ref_backend_unsupported and runbook documents files-backend scope",
+      "claim_boundary": "Non-blocking hardening from the review; unit-level reftable detection tested, no end-to-end reftable receipt fixture claimed."
+    }
+  ],
+  "threads_inspected": [
+    "Graphite thread on symlink/non-dir rw_target: fixed in a9ac5ff0, resolved",
+    "Gemini threads on LD_*/PYTHON*/TEMP/TMP scrub, Python -I, ctypes fallback, constant placement: fixed in a9ac5ff0, resolved",
+    "Devin 5 threads: #0002 TMPDIR and #0004 lifetime claim fixed in d7465537; #0001 rustup provisioning and #0003 reftable scoped/documented in d7465537; #0005 runbook updated in d7465537/0d85832b",
+    "CodeRabbit rate-limited comment: explicitly not counted as a clean review",
+    "Independent review passes on 5d0b7902, d7465537, and docs delta 0d85832b"
+  ],
+  "required_ci": {
+    "owner": "Delivery owner verifies terminal required checks (pregate, test, review-readiness, frozen-subject-lock) for the exact published head before merge.",
+    "observation_ref": ""
+  },
+  "evidence_class": "current_observation",
+  "scope_claim_boundary": "pull-request:4855",
+  "reviewed_at_utc": "2026-12-14T16:58:00Z"
+}

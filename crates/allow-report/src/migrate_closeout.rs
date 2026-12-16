@@ -1,3 +1,4 @@
+use crate::migrate::scoped_queue_command;
 use allow_core::json_escape;
 
 use crate::artifacts::MigrateReport;
@@ -180,7 +181,11 @@ fn migrate_closeout_blockers(
     blockers
 }
 
-pub fn append_migrate_closeout_human(closeout: &MigrateCloseout<'_>, out: &mut String) {
+pub fn append_migrate_closeout_human(
+    closeout: &MigrateCloseout<'_>,
+    report: MigrateReport<'_>,
+    out: &mut String,
+) {
     out.push_str("closeout:\n");
     out.push_str(&format!(
         "  preserved.allow_entries: {}\n",
@@ -214,9 +219,17 @@ pub fn append_migrate_closeout_human(closeout: &MigrateCloseout<'_>, out: &mut S
     if !closeout.next_queues.is_empty() {
         out.push_str("  next_queues:\n");
         for queue in &closeout.next_queues {
-            out.push_str(&format!("    {} {}\n", queue.phase, queue.command));
+            out.push_str(&format!(
+                "    {} {}\n",
+                queue.phase,
+                scoped_queue_command(report, queue.command)
+            ));
             if let Some(unsafe_command) = queue.unsafe_command {
-                out.push_str(&format!("    {} {}\n", queue.phase, unsafe_command));
+                out.push_str(&format!(
+                    "    {} {}\n",
+                    queue.phase,
+                    scoped_queue_command(report, unsafe_command)
+                ));
             }
         }
     }
@@ -275,7 +288,11 @@ fn append_evidence_debt_human(evidence_debt: &MigrateEvidenceDebt, out: &mut Str
     }
 }
 
-pub fn append_migrate_closeout_json(closeout: &MigrateCloseout<'_>, out: &mut String) {
+pub fn append_migrate_closeout_json(
+    closeout: &MigrateCloseout<'_>,
+    report: MigrateReport<'_>,
+    out: &mut String,
+) {
     out.push_str("  \"closeout\": {\n");
     out.push_str("    \"preserved\": {\n");
     out.push_str(&format!(
@@ -310,7 +327,7 @@ pub fn append_migrate_closeout_json(closeout: &MigrateCloseout<'_>, out: &mut St
     ));
     out.push_str("    },\n");
     append_evidence_debt_json(&closeout.evidence_debt, out);
-    append_next_queues_json(&closeout.next_queues, out);
+    append_next_queues_json(&closeout.next_queues, report, out);
     append_legacy_retirement_json(&closeout.legacy_retirement, out);
     out.push_str("  },\n");
 }
@@ -355,7 +372,11 @@ fn append_evidence_debt_json(evidence_debt: &MigrateEvidenceDebt, out: &mut Stri
     out.push_str("    },\n");
 }
 
-fn append_next_queues_json(queues: &[MigrateCloseoutQueue], out: &mut String) {
+fn append_next_queues_json(
+    queues: &[MigrateCloseoutQueue],
+    report: MigrateReport<'_>,
+    out: &mut String,
+) {
     out.push_str("    \"next_queues\": [\n");
     for (index, queue) in queues.iter().enumerate() {
         if index > 0 {
@@ -382,13 +403,13 @@ fn append_next_queues_json(queues: &[MigrateCloseoutQueue], out: &mut String) {
         out.push_str(&format!("        \"count\": {},\n", queue.count));
         out.push_str(&format!(
             "        \"command\": \"{}\"",
-            json_escape(queue.command)
+            json_escape(&scoped_queue_command(report, queue.command))
         ));
         if let Some(unsafe_command) = queue.unsafe_command {
             out.push_str(",\n");
             out.push_str(&format!(
                 "        \"unsafe_command\": \"{}\"",
-                json_escape(unsafe_command)
+                json_escape(&scoped_queue_command(report, unsafe_command))
             ));
         }
         out.push_str("\n      }");

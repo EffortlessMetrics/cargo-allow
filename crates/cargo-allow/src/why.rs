@@ -299,8 +299,7 @@ pub(crate) fn cmd_why(args: &WhyArgs) -> CargoAllowResult<()> {
             outcome: &outcome,
             candidates: &candidates,
         })?;
-        crate::write_file_no_overwrite(plan_path, &plan, false)
-            .map_err(crate::extraction_repo_edit_runtime::map_repo_edit_error)?;
+        crate::report_outputs::create(plan_path, &plan)?;
         written_plan_path = Some(plan_write_path(&root, plan_path));
     }
     let style = if matches!(args.format, HumanJsonFormat::Human) && args.output.is_none() {
@@ -435,7 +434,7 @@ fn why_summary(
         crate::core_command_summary::WhySummaryFactsV1 {
             tool_version: env!("CARGO_PKG_VERSION").to_string(),
             subject,
-            root_path: normalize_path(root),
+            root_path: allow_report::source_tree_path_text(root),
             completeness,
             coverage_limitation,
             location,
@@ -506,7 +505,7 @@ fn why_target_summary(
         crate::core_command_summary::WhySummaryFactsV1 {
             tool_version: env!("CARGO_PKG_VERSION").to_string(),
             subject,
-            root_path: normalize_path(root),
+            root_path: allow_report::source_tree_path_text(root),
             completeness,
             coverage_limitation: None,
             location,

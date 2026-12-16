@@ -1,0 +1,3 @@
+kind: Fixed
+body: Harden release package verification with exact crate/yank checks, packaged Cargo.lock prerequisite validation against verified shared registry pins, exact registry version verification, and candidate package identity and documentation checks.
+time: 2026-12-14T17:18:00Z

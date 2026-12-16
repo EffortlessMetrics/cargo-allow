@@ -264,6 +264,7 @@ class WorkflowWiringTests(unittest.TestCase):
                 "scripts/dev/supplier_qualification.example.json",
                 "scripts/dev/supplier_qualification.py",
                 "scripts/dev/supplier_inspection_run.py",
+                "scripts/dev/test_supplier_source_bytes.py",
                 "scripts/test-package-byte-authority.py",
                 ".github/workflows/supplier-inspection.yml",
             ],
@@ -302,9 +303,6 @@ class WorkflowWiringTests(unittest.TestCase):
                 elif "push" in events:
                     if name == "release.yml":
                         self.assertEqual(events["push"], {"tags": ["v*"]})
-                    elif name == "release-authorized.yml":
-                        self.assertEqual(events["push"], {"branches": ["main"],
-                            "paths": ["release/authorize-v0.2.0.json"]})
                     elif name in {"ci.yml", "review-readiness.yml", "sentinel.yml"}:
                         self.assertEqual(events["push"], {"branches": ["main"]})
                     else:

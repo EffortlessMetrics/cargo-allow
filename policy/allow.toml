@@ -1104,28 +1104,6 @@ line = 1
 column = 1
 
 [[allow]]
-id = "allow-0521"
-kind = "non_rust_file"
-family = "ci_declarative"
-path = ".github/workflows/release-authorized.yml"
-owner = "core/release"
-classification = "authorized_release_workflow"
-reason = "Exact-authorization workflow that proves the selected release candidate, publishes the namespace graph, and pushes the tag only after verification; publication remains token-gated and separately authorized."
-evidence = ["issue:3389", "issue:3390", "doc:docs/release/README.md"]
-created = "2026-08-11"
-review_after = "2027-02-11"
-
-[allow.selector]
-ast_kind = "tracked_file"
-symbol = ".github/workflows/release-authorized.yml"
-target_fingerprint = "yml"
-glob = ".github/workflows/release-authorized.yml"
-
-[allow.last_seen]
-line = 1
-column = 1
-
-[[allow]]
 id = "allow-0522"
 kind = "non_rust_file"
 family = "release_script"
@@ -12206,8 +12184,9 @@ kind = "panic"
 family = "assert"
 owner = "core"
 classification = "baseline_assert"
-reason = "Baseline assert! detections across the workspace (#2577). Individual files should narrow their occurrence_limit over time."
+reason = "Baseline assert! detections across the workspace (#2577), capped at the counted occurrence total so occurrences above the cap are new findings; replacing one occurrence with another at the same total is not reported. Individual files should narrow their occurrence_limit over time."
 evidence = ["issue:2577"]
+occurrence_limit = 7775
 created = "2026-08-13"
 review_after = "2027-02-01"
 
@@ -12222,8 +12201,9 @@ kind = "panic"
 family = "assert_eq"
 owner = "core"
 classification = "baseline_assert"
-reason = "Baseline assert_eq! detections across the workspace (#2577). Individual files should narrow their occurrence_limit over time."
+reason = "Baseline assert_eq! detections across the workspace (#2577), capped at the counted occurrence total so occurrences above the cap are new findings; replacing one occurrence with another at the same total is not reported. Individual files should narrow their occurrence_limit over time."
 evidence = ["issue:2577"]
+occurrence_limit = 7917
 created = "2026-08-13"
 review_after = "2027-02-01"
 
@@ -12238,8 +12218,9 @@ kind = "panic"
 family = "assert_ne"
 owner = "core"
 classification = "baseline_assert"
-reason = "Baseline assert_ne! detections across the workspace (#2577). Individual files should narrow their occurrence_limit over time."
+reason = "Baseline assert_ne! detections across the workspace (#2577), capped at the counted occurrence total so occurrences above the cap are new findings; replacing one occurrence with another at the same total is not reported. Individual files should narrow their occurrence_limit over time."
 evidence = ["issue:2577"]
+occurrence_limit = 135
 created = "2026-08-13"
 review_after = "2027-02-01"
 
@@ -12963,9 +12944,9 @@ kind = "non_rust_file"
 family = "configuration"
 path = "release/authorize-v0.2.0.json"
 owner = "@EffortlessMetrics/maintainers"
-classification = "reviewed_exception"
-reason = "Release authorization payload for 0.2.0 candidate binding"
-evidence = ["issue:3708"]
+classification = "historical_release_evidence"
+reason = "Preserves the retired #3729 namespace marker byte-for-byte as incident evidence; no workflow can consume it as authority."
+evidence = ["issue:3733", "issue:3734", "doc:docs/release/README.md"]
 created = "2026-08-24"
 review_after = "2026-11-22"
 
@@ -24906,6 +24887,72 @@ ast_kind = "tracked_file"
 symbol = "scripts/fixtures/changie-0.2.0-precut-bullets.txt"
 target_fingerprint = "txt"
 glob = "scripts/fixtures/changie-0.2.0-precut-bullets.txt"
+
+[allow.last_seen]
+line = 1
+column = 1
+
+[[allow]]
+id = "allow-3734-namespace-incident-evidence"
+kind = "non_rust_file"
+family = "documentation"
+path = "docs/release/evidence/namespace-publication-incident.v1.json"
+owner = "core/release"
+classification = "historical_release_evidence"
+reason = "Retain the byte-exact #3729 namespace publication receipts independent of expiring Actions artifacts; no current authorization."
+evidence = ["issue:3733", "issue:3734"]
+created = "2026-11-19"
+review_after = "2027-02-17"
+
+[allow.selector]
+ast_kind = "tracked_file"
+symbol = "docs/release/evidence/namespace-publication-incident.v1.json"
+target_fingerprint = "json"
+glob = "docs/release/evidence/namespace-publication-incident.v1.json"
+
+[allow.last_seen]
+line = 1
+column = 1
+
+[[allow]]
+id = "allow-4338-local-pre-push"
+kind = "non_rust_file"
+family = "shell_script"
+path = "scripts/pre-push-meta-gate.sh"
+owner = "core/ci"
+classification = "reviewed_exception"
+reason = "Optional offline contributor check mirrors selected CI steps for a trusted checkout. It stops on the first failure and cannot request qualification, regenerate receipts or publish."
+evidence = ["issue:4338", "doc:docs/ci.md"]
+created = "2026-12-15"
+review_after = "2027-03-15"
+
+[allow.selector]
+ast_kind = "tracked_file"
+symbol = "scripts/pre-push-meta-gate.sh"
+target_fingerprint = "sh"
+glob = "scripts/pre-push-meta-gate.sh"
+
+[allow.last_seen]
+line = 1
+column = 1
+
+[[allow]]
+id = "allow-4338-local-pre-push-test"
+kind = "non_rust_file"
+family = "python_tool"
+path = "scripts/test-pre-push-meta-gate.py"
+owner = "core/ci"
+classification = "reviewed_exception"
+reason = "Offline regression tests use a disposable Git repository and stub commands to exercise the pre-push checks, early failures and matching CI commands."
+evidence = ["issue:4338", "doc:docs/ci.md"]
+created = "2026-12-15"
+review_after = "2027-03-15"
+
+[allow.selector]
+ast_kind = "tracked_file"
+symbol = "scripts/test-pre-push-meta-gate.py"
+target_fingerprint = "py"
+glob = "scripts/test-pre-push-meta-gate.py"
 
 [allow.last_seen]
 line = 1

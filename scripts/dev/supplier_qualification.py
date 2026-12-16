@@ -57,11 +57,16 @@ def inspect_package(repo, commit, directory, name, checksum, protocol_checksum, 
     require(vcs["path_in_vcs"] == root, f"{name}: wrong VCS root")
 
     with tarfile.open(fileobj=io.BytesIO(raw), mode="r:gz") as archive:
+        members = {}
+        for entry in archive:
+            require(entry.isreg() and entry.name not in members,
+                    f"invalid or repeated archive member {entry.name}")
+            members[entry.name] = entry
+
         def read(member):
             path = f"{stem}/{member}"
-            found = [m for m in archive.getmembers() if m.name == path]
-            require(len(found) == 1 and found[0].isreg(), f"invalid archive member {path}")
-            return archive.extractfile(found[0]).read()
+            require(path in members, f"missing archive member {path}")
+            return archive.extractfile(members[path]).read()
 
         # Cargo's original manifest maps back to the source Cargo.toml. Only
         # these three exact root names are generated; nested names are sources.
@@ -72,13 +77,14 @@ def inspect_package(repo, commit, directory, name, checksum, protocol_checksum, 
             if entry:
                 info, path = entry.split(b"\t", 1)
                 mode, kind, oid = info.split()
-                if kind == b"blob" and mode in (b"100644", b"100755"):
-                    files[path.decode()] = oid.decode()
+                require(kind == b"blob" and mode in (b"100644", b"100755"),
+                        f"{name}: expected regular source files")
+                files[path.decode()] = oid.decode()
         classes = {"cargo_generated": [], "canonical_license": [], "git_source": []}
-        for member in archive.getmembers():
+        for member in members.values():
             require(member.name.startswith(stem + "/"), f"{name}: unexpected archive root")
             path = member.name[len(stem) + 1:]
-            payload = read(path)  # also requires a unique regular file
+            payload = read(path)
             if path in generated:
                 classes["cargo_generated"].append(path)
                 continue
@@ -93,6 +99,13 @@ def inspect_package(repo, commit, directory, name, checksum, protocol_checksum, 
             else:
                 classes["git_source"].append(path)
         require(set(classes["canonical_license"]) == licenses, f"{name}: missing canonical license")
+        # All three reviewed crates ship every source blob. Cargo moves
+        # the original manifest and generates the normalized file in its
+        # place. Check both directions, including missing source files.
+        expected = (files.keys() - {"Cargo.toml"}) | {"Cargo.toml.orig"}
+        archived = set(classes["git_source"]) | set(classes["canonical_license"])
+        require(archived == expected, f"{name}: source inventory differs")
+        require(set(classes["cargo_generated"]) == generated, f"{name}: missing Cargo metadata")
         original = tomllib.loads(read("Cargo.toml.orig").decode())["package"]
         manifest = tomllib.loads(read("Cargo.toml").decode())
         normalized = manifest["package"]

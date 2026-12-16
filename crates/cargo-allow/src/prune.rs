@@ -1,4 +1,4 @@
-use allow_core::{CargoAllowError, CargoAllowErrorKind, CargoAllowResult, normalize_path};
+use allow_core::{CargoAllowError, CargoAllowErrorKind, CargoAllowResult};
 use allow_match::{CheckMode, evaluate};
 use allow_policy::{render_policy, validate_policy};
 use allow_report::MutationReceipt;
@@ -83,8 +83,7 @@ pub(crate) fn cmd_prune(args: &PruneArgs) -> CargoAllowResult<()> {
         "--command-summary-output must differ from the selected policy output",
     )?;
     let (resolved_mutation_target, mutation_lock) = if args.write {
-        let target = effortless_repo_edit::resolve_mutation_target(&policy_path, &root)
-            .map_err(crate::extraction_repo_edit_runtime::map_repo_edit_error)?;
+        let target = crate::policy_config::policy_mutation_target(&policy_path, &root)?;
         let lock = MutationLock::acquire_for_target(&target)
             .map_err(crate::extraction_repo_edit_runtime::map_repo_edit_error)?;
         (Some(target), Some(lock))
@@ -245,7 +244,7 @@ pub(crate) fn cmd_prune(args: &PruneArgs) -> CargoAllowResult<()> {
         crate::core_command_summary::PruneSummaryFactsV1 {
             repository_identity: format!("local-repository:{}", inventory_facts.source.as_str()),
             portable_identity: format!("worktree:prune:{}:{}", policy_path, candidates.len()),
-            root_path: normalize_path(&root),
+            root_path: allow_report::source_tree_path_text(&root),
             policy_path,
             candidate_count: candidates.len(),
             allow_id: args.allow_id.clone(),
@@ -263,10 +262,11 @@ pub(crate) fn cmd_prune(args: &PruneArgs) -> CargoAllowResult<()> {
     })?;
     crate::core_command_router::write_summary_artifact(&root, &core_summary)?;
     if args.format == HumanJsonFormat::Human {
-        eprint!(
-            "{}",
+        crate::command_support::write_bytes_to_stream(
+            &mut std::io::stderr().lock(),
             crate::core_command_summary::render_core_command_summary_human(&core_summary)
-        );
+                .as_bytes(),
+        )?;
     }
     let text = match args.format {
         HumanJsonFormat::Human => {
