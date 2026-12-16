@@ -4,11 +4,11 @@
   "repository": "EffortlessMetrics/cargo-allow",
   "pr_number": 4862,
   "base_ref": "main",
-  "base_sha": "8ca7de8cb7c35c27ac57d6165ea54a98100d58c9",
+  "base_sha": "60d6b0996dac12bcb11e5cb028589bcd0aff2c10",
   "head_ref": "review/supplier-inspection-custody",
-  "head_sha": "c1a9be3be440eb0f3c580f413af4caee3384afc1",
-  "merge_base": "8ca7de8cb7c35c27ac57d6165ea54a98100d58c9",
-  "reviewed_diff_digest": "sha256:v2:1eddedbccf98defa26ebbc02b958fb8b12deeb67ff602f094771484433aa176a",
+  "head_sha": "f22b7195c6ee63583e9bd1c20b2fa5f63658f42f",
+  "merge_base": "60d6b0996dac12bcb11e5cb028589bcd0aff2c10",
+  "reviewed_diff_digest": "sha256:v2:3a1f313dce7c5117d6a1614d1c1b9d3075e390be1a7445f9aca54e83e2f90b7f",
   "review_protocol": "review-current-head-gen1",
   "actor_class": "same_maintainer",
   "reviewer_identity": "Codex, author-side directed review in the same active thread. Paused writing to inspect the current diff, consumers and counterexamples.",
@@ -16,13 +16,14 @@
   "claimed_verdict": "review_clean",
   "findings": [],
   "threads_inspected": [
-    "Can another checkout reproduce the selection? Reviewed 19 changed paths against 8ca7de8c, also the merge base. The documented depth-two fetch of 58c29aa8 reproduced all three Rust 1.95 archives, including the snapshot lock on the selected protocol. The extracted packages passed 118 tests.",
+    "Can a second checkout reproduce the three suppliers? Reviewed 21 paths on 60d6b099. A depth-two fetch of 58c29aa8 with its original parent 8ca7de8c reproduced the three Rust 1.95 package hashes. Snapshot pins the inspected protocol. The extracted archives passed 118 tests.",
     "Would a repinned incomplete source pass? The old reader accepted an archive missing src/atomic_write.rs after checksum replacement. Both omission and content edits now fail. Twelve additional substitutions covering Git identity, member type and completeness, original metadata, licenses and dependency locks failed alongside a passing control.",
     "What consumes these bytes? Traced the inspection and run records through the main push workflow. Only those two files are retained on success. The exact simulated pair passed and eleven mismatched context, pin or record inputs failed. Both schemas grant no authority. Hosted inspection still needs verification after merge.",
     "Can candidate content write or publish? The workflow separates controller and supplier checkouts, disables persisted credentials, checks commit, parent and trees, uses cargo package --no-verify, and has read-only contents permission. Six literal trigger paths agree with the lifecycle guard. Actionlint and 21 lifecycle tests passed.",
-    "Is the exception scope bounded? Removing the five individually revised exact paths recovers the original parsed ledger. No wildcard or existing expiry changed. The enforcing no-new check passed on 17,731 findings. The inspection indexes regular members once. All eight workflow inventory tests passed in the hosted build.",
-    "Have the previous objections been addressed? Checked eleven reviews, two ordinary comments and all six resolved conversations, including missing event data, archive member validation, trigger coverage and provenance. Hosted run 49719996180 attempt 1 on f265f369 proved 35 rows. Compared the eight files added by c1a9be3b byte for byte with verified artifact 16964193129. All four selections are current.",
-    "Is this ready for admission? No remaining source finding on c1a9be3b. The reported stale disposition is from the previous pair and must be replaced. Recheck the evidence-only successor, feedback, all applicable checks and the native merge group. A changed source or base reopens review. Registry availability, product qualification and release authority remain separate."
+    "Does the ledger expand unrelated permissions? Parsed the five exact admissions and the original ledger. No wildcard expansion or expiry change. The no-new check covered 17,732 findings, and diff required revision notes. The workflow inventory tested eight cases on the previous run.",
+    "What failed on the previous head? macOS arm64 reported an uncertain verdict on oversized child output. The log cannot identify the exact race. Reproduced a wrong verdict on transient POSIX pipe readiness. Reviewed offsets, original deadline, cumulative read limits and cleanup independently. A lost read or write cannot change the output budget. An unsettled cleanup remains uncertain. The native driver, 29 focused I/O tests and 144 real pipe trials passed locally. Native macOS proof is separate.",
+    "Which proof survives the composition? Compared patch IDs excluding only the generated direct-floor evidence. The changes on 8b88ecf1 and f90bebc0 match. Fresh hosted run 49729158313 attempt 1 proved all 35 rows on f90bebc0. Compared all eight files on f22b7195 to artifact 16967014677. All four selections passed drift checks.",
+    "Any material objections left? Reviewed the submitted reviews, ordinary comments and all six resolved threads including trigger coverage, event data and archive completeness. Automated quota limits supply no independent review. Recheck feedback, the disposition-only successor and admission contexts on this pair. Prove the actual merge group, landed tree and retained inspection separately. This grants no publication authority."
   ],
   "required_ci": {
     "owner": "Delivery lead checks required GitHub results on the exact admission head and the native merge group separately.",
@@ -30,5 +31,5 @@
   },
   "evidence_class": "current_observation",
   "scope_claim_boundary": "pull-request:4862",
-  "reviewed_at_utc": "2026-12-16T05:06:53Z"
+  "reviewed_at_utc": "2026-12-16T06:18:55Z"
 }
