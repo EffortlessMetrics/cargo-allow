@@ -153,7 +153,8 @@ pub(crate) fn cmd_cadence(args: &CadenceArgs) -> CargoAllowResult<()> {
         evaluate_source_exception_policy(&root, args.config.as_deref())
             .map_err(|error| crate::policy_config::with_policy_hint(&root, error))?;
     let (cfg, _policy_digest) = crate::policy_config::load_policy_at_path_with_digest(
-        policy_path.clone(),
+        &root,
+        &policy_path,
         EvidenceValidationMode::ReportOnly,
     )?;
     // The inventory listing feeds the artifact's shared inventory block

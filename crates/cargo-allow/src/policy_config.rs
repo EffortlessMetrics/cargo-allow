@@ -132,6 +132,104 @@ pub(crate) fn reserve_fresh_backup(
     Ok(None)
 }
 
+/// Whether `path` names the default `policy/allow.toml` under `root`,
+/// compared spelling-insensitively: an explicit `--config
+/// "$PWD/policy/allow.toml"` resolves to the same missing file as the
+/// relative default spelling, and both deserve the init remedy (#4558).
+/// The file is confirmed missing, so canonicalization cannot run on it
+/// directly; the deepest existing ancestor is canonicalized instead, which
+/// also resolves symlinked temp ancestors (macOS `/var` → `/private/var`)
+/// and Windows verbatim prefixes, then separators are normalized and the
+/// comparison case-folds on Windows, where path case is not significant.
+fn is_default_policy_path(path: &Path, root: &Path) -> bool {
+    /// Fold `.` and `..` lexically before canonicalization: canonicalize
+    /// resolves parent segments on the EXISTING prefix, so a missing file
+    /// under `policy/..` would otherwise reconstruct against the wrong
+    /// base (#4574 review).
+    fn lexically_normalized(path: &Path) -> PathBuf {
+        let mut result = PathBuf::new();
+        for component in path.components() {
+            match component {
+                std::path::Component::CurDir => {}
+                std::path::Component::ParentDir => {
+                    if !result.pop() {
+                        result.push(component);
+                    }
+                }
+                other => result.push(other.as_os_str()),
+            }
+        }
+        result
+    }
+    fn best_effort_canonical(path: &Path) -> PathBuf {
+        let mut missing: Vec<std::ffi::OsString> = Vec::new();
+        let mut cursor = lexically_normalized(path);
+        loop {
+            if let Ok(resolved) = cursor.canonicalize() {
+                let mut result = resolved;
+                for component in missing.iter().rev() {
+                    result.push(component);
+                }
+                return result;
+            }
+            match cursor.file_name() {
+                Some(name) => {
+                    missing.push(name.to_os_string());
+                    if !cursor.pop() {
+                        return path.to_path_buf();
+                    }
+                }
+                None => return path.to_path_buf(),
+            }
+        }
+    }
+    fn normalized(path: &Path) -> String {
+        let text = allow_core::strip_win32_verbatim_prefix(&path.display().to_string());
+        let text = text.replace(std::path::MAIN_SEPARATOR, "/");
+        // A canonicalized Windows UNC root collapses to one leading slash
+        // while a user-spelled UNC path keeps two; compare past the
+        // leading slashes (#4573 review).
+        let text = text.trim_start_matches('/');
+        if cfg!(windows) {
+            text.to_ascii_lowercase()
+        } else {
+            text.to_string()
+        }
+    }
+    normalized(&best_effort_canonical(path))
+        == normalized(&best_effort_canonical(
+            &root.join("policy").join("allow.toml"),
+        ))
+}
+
+#[cfg(test)]
+#[path = "capabilities_default_policy_path_tests.rs"]
+mod default_policy_path_tests;
+
+/// Only an absent ledger warrants creation advice. A dangling symlink
+/// already occupies the path, and stat errors cannot prove it is vacant.
+pub(crate) fn with_policy_path_hint(
+    root: &Path,
+    path: &Path,
+    error: CargoAllowError,
+) -> CargoAllowError {
+    let absent = |candidate: &Path| {
+        candidate
+            .symlink_metadata()
+            .is_err_and(|cause| cause.kind() == std::io::ErrorKind::NotFound)
+    };
+    if error.next_step().is_some() || !absent(path) {
+        return error;
+    }
+    if is_default_policy_path(path, root) && absent(&root.join("policy/allow.toml")) {
+        error.with_next_step(starter_policy_guidance(root))
+    } else {
+        error.with_next_step(
+            "create a cargo-allow policy at the reported path, or rerun with --config pointing at an existing policy, then retry.",
+        )
+    }
+}
+
 /// Offer a preview only when discovery really found no policy. An arbitrary
 /// E0002 can also mean a bad option, an unreadable file or an invalid registry.
 pub(crate) fn starter_policy_guidance(root: &Path) -> String {
@@ -302,14 +400,23 @@ fn load_policy_for_root(
 }
 
 pub(crate) fn load_policy_at_path_with_digest(
-    path: PathBuf,
+    root: &Path,
+    path: &Path,
     evidence_validation: EvidenceValidationMode,
 ) -> CargoAllowResult<(AllowConfig, String)> {
-    let bytes = allow_core::read_file_capped(&path).map_err(|error| {
-        CargoAllowError::with_kind(
+    let bytes = allow_core::read_file_capped(path).map_err(|error| {
+        let failure = CargoAllowError::with_kind(
             CargoAllowErrorKind::InvalidConfig,
             format!("could not read policy {}: {error}", path.display()),
-        )
+        );
+        match error {
+            allow_core::CappedReadError::Io(cause)
+                if cause.kind() == std::io::ErrorKind::NotFound =>
+            {
+                with_policy_path_hint(root, path, failure)
+            }
+            _ => failure,
+        }
     })?;
     let text = std::str::from_utf8(&bytes).map_err(|error| {
         CargoAllowError::with_kind(
@@ -318,9 +425,9 @@ pub(crate) fn load_policy_at_path_with_digest(
         )
     })?;
     let config = if evidence_validation.permits_reportable_policy_evidence() {
-        parse_policy_with_reportable_evidence_at(&path, text)?
+        parse_policy_with_reportable_evidence_at(path, text)?
     } else {
-        parse_policy_at(&path, text)?
+        parse_policy_at(path, text)?
     };
     Ok((config, allow_core::sha256_v1_bytes(&bytes)))
 }

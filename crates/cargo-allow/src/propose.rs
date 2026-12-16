@@ -144,7 +144,8 @@ pub(crate) fn cmd_propose(args: &ProposeArgs) -> CargoAllowResult<()> {
     let (root, cfg, findings, inventory_facts, _federation) = match selection {
         Ok((policy_path, federation)) => {
             let (cfg, policy_digest) = crate::policy_config::load_policy_at_path_with_digest(
-                policy_path,
+                &mutation_root,
+                &policy_path,
                 EvidenceValidationMode::ReportOnly,
             )?;
             load_world_from_resolved_policy_with_options(

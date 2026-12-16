@@ -168,7 +168,8 @@ pub(crate) fn cmd_add(args: &AddArgs) -> CargoAllowResult<()> {
         .map_err(crate::extraction_repo_edit_runtime::map_repo_edit_error)?;
     let (selected_cfg, selected_policy_digest) =
         crate::policy_config::load_policy_at_path_with_digest(
-            selected_policy_path.clone(),
+            &mutation_root,
+            &selected_policy_path,
             crate::EvidenceValidationMode::Abort,
         )?;
     if args.update

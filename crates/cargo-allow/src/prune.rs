@@ -91,7 +91,7 @@ pub(crate) fn cmd_prune(args: &PruneArgs) -> CargoAllowResult<()> {
         (None, None)
     };
     let _mutation_lock = mutation_lock;
-    let (cfg, policy_digest) = load_selected_mutation_policy(&policy_path)?;
+    let (cfg, policy_digest) = load_selected_mutation_policy(&root, &policy_path)?;
     // Reject an unknown --allow-id immediately after the selected policy
     // loads (#4199): a later world-loading failure must not mask the typed
     // usage diagnostic, and an ID already known to be absent must not pay

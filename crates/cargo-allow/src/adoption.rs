@@ -247,7 +247,8 @@ fn inspect(args: &AdoptionArgs) -> CargoAllowResult<Inspection> {
     {
         Some(path) => {
             match crate::policy_config::load_policy_at_path_with_digest(
-                path.to_path_buf(),
+                &root,
+                path,
                 EvidenceValidationMode::ReportOnly,
             ) {
                 Ok((cfg, digest)) => (cfg, Some(digest), allow_report::PolicyState::Valid, None),

@@ -76,7 +76,7 @@ pub(crate) fn cmd_refresh(args: &RefreshArgs) -> CargoAllowResult<()> {
         (None, None)
     };
     let _mutation_lock = mutation_lock;
-    let (cfg, policy_digest) = load_selected_mutation_policy(&policy_path)?;
+    let (cfg, policy_digest) = load_selected_mutation_policy(&root, &policy_path)?;
     let (root, mut cfg, findings, inventory_facts, _federation) =
         load_world_from_resolved_policy_with_options(
             &root,

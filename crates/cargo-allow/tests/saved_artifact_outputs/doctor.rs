@@ -1,6 +1,73 @@
 use super::*;
 
 #[test]
+fn explicit_policy_recovery_checks_for_occupancy() -> Result<(), Box<dyn std::error::Error>> {
+    let fixture = SourceTreeFixture::new("explicit-policy-recovery");
+    let caller = SourceTreeFixture::new("unrelated-caller");
+    caller.write_minimal_policy();
+    std::fs::write(fixture.root.join("lib.rs"), "pub fn ok() {}\n")?;
+    commit_fixture_base(&fixture.root);
+    let default = fixture.root.join("policy/allow.toml");
+    let commands: [&[&str]; 3] = [
+        &["why", "--kind", "panic", "--path", "lib.rs", "--line", "1"],
+        &["check", "--mode", "no-new"],
+        &["cadence"],
+    ];
+    enum Advice {
+        Starter,
+        Custom,
+        Repair,
+    }
+    let check = |config: &std::path::Path,
+                 advice: Advice|
+     -> Result<(), Box<dyn std::error::Error>> {
+        let preview = matches!(advice, Advice::Starter);
+        let custom = matches!(advice, Advice::Custom);
+        for args in commands {
+            let mut cmd = support::cargo_allow_command();
+            cmd.current_dir(&caller.root)
+                .args(args)
+                .args(["--root", fixture.root_str(), "--config"])
+                .arg(config);
+            let output = repository_environment::isolate_repository(&mut cmd).output()?;
+            let error = String::from_utf8(output.stderr)?;
+            if output.status.code() != Some(1)
+                || error.matches("Next:").count() != 1
+                || error.matches("cargo-allow init").count() != usize::from(preview)
+                || (preview
+                    && (!error.contains("init --dry-run --root")
+                        || !error.contains("explicit-policy-recovery")))
+                || error.contains("reported path") != custom
+            {
+                return Err(
+                    format!("unexpected recovery for {args:?} with {config:?}: {error}").into(),
+                );
+            }
+        }
+        Ok(())
+    };
+    check("policy/allow.toml".as_ref(), Advice::Starter)?;
+    check(&default, Advice::Starter)?;
+    check("custom.toml".as_ref(), Advice::Custom)?;
+    if default.try_exists()? || fixture.root.join("custom.toml").try_exists()? {
+        return Err("recovery wrote a policy".into());
+    }
+    std::fs::write(&default, "policy = [\n")?;
+    check(&default, Advice::Repair)?;
+    check("custom.toml".as_ref(), Advice::Custom)?;
+    std::fs::remove_file(&default)?;
+    std::fs::create_dir(&default)?;
+    check(&default, Advice::Repair)?;
+    #[cfg(unix)]
+    {
+        std::fs::remove_dir(&default)?;
+        std::os::unix::fs::symlink("missing-target", &default)?;
+        check(&default, Advice::Repair)?;
+    }
+    Ok(())
+}
+
+#[test]
 fn missing_policy_previews_the_selected_tree() -> Result<(), Box<dyn std::error::Error>> {
     let fixture = SourceTreeFixture::new("missing-policy-recovery");
     let caller = SourceTreeFixture::new("unrelated-caller");
