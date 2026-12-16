@@ -6,11 +6,19 @@ stop new unreceipted findings before fixing all existing debt.
 > Maturity: `propose` is Stable in published `0.1.11` and Stabilizing on
 > current main. See the [command maturity table](../status/SUPPORT_TIERS.md#command-maturity).
 
-## Steps
+## If a ledger already exists
 
-Start at the repository root. If you already have a policy, run
-`cargo-allow check --mode no-new` and review the findings before changing
-it. With no ledger yet, inspect the findings.
+Run `cargo-allow check --mode no-new` at the repository root. Keep the same
+`--config` throughout if you selected a custom ledger. Inspect new findings
+with `cargo-allow why` and [review each proposed exception](manage-an-exception.md)
+before editing the ledger. Check the diff and repeat the no-new check.
+For existing baseline entries, [review the debt queue](#review-the-generated-policy).
+Skip the bootstrap steps below. They create a new file and will stop if
+`policy/allow.toml` already exists.
+
+## If the repository has no ledger
+
+Start at the repository root and inspect the findings.
 
 ```bash
 cargo-allow audit
