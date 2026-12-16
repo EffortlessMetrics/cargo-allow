@@ -6,9 +6,9 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use crate::core_command_summary::{
-    CoreCommandActionV1, CoreCommandEffectsV1, CoreCommandPostureV1, CoreCommandReasonV1,
-    CoreCommandSummaryInputV1, CoreCommandSummaryV1, CoreSourceSubjectKindV1, CoreSourceSubjectV1,
-    build_core_command_summary, core_command_summary_from_error, render_core_command_summary_human,
+    CoreCommandEffectsV1, CoreCommandPostureV1, CoreCommandReasonV1, CoreCommandSummaryInputV1,
+    CoreCommandSummaryV1, CoreSourceSubjectKindV1, CoreSourceSubjectV1, build_core_command_summary,
+    core_command_summary_from_error, render_core_command_summary_human,
     render_core_command_summary_json, render_enforcing_check_summary_human,
 };
 use crate::reporting::{ReportRenderArgs, SourceTreeReportContext};
@@ -106,7 +106,7 @@ fn print_report_with_summary_config(
         detail
     };
 
-    write_summary_artifact_with_config(args.root, &summary, summary_config)?;
+    write_summary_artifact_with_config(args.scope.root, &summary, summary_config)?;
 
     emit_text(args.output, &rendered)
 }
@@ -118,7 +118,7 @@ pub(crate) fn write_report_summary_artifact(args: &ReportRenderArgs<'_>) -> Carg
         return Ok(());
     };
     let summary = build_report_summary(args)?;
-    write_summary_artifact_with_config(args.root, &summary, Some(config))
+    write_summary_artifact_with_config(args.scope.root, &summary, Some(config))
 }
 
 /// Write the `--summary-output` artifact for a command that builds its own
@@ -303,7 +303,7 @@ fn write_summary_artifact_with_config(
 /// This boundary does not contain findings to rescan or policy to reevaluate.
 pub(crate) struct ReportSummaryFacts<'a> {
     pub(crate) command: &'a str,
-    pub(crate) root: &'a Path,
+    pub(crate) scope: crate::core_command_summary::CommandScope<'a>,
     pub(crate) inventory_facts: crate::InventoryFacts,
     pub(crate) failed: bool,
     pub(crate) advisory_count: usize,
@@ -317,7 +317,7 @@ pub(crate) struct ReportSummaryFacts<'a> {
 fn build_report_summary(args: &ReportRenderArgs<'_>) -> CargoAllowResult<CoreCommandSummaryV1> {
     build_report_summary_from_facts(ReportSummaryFacts {
         command: args.command,
-        root: args.root,
+        scope: args.scope,
         inventory_facts: args.inventory_facts,
         failed: args.failed,
         advisory_count: report_advisory_count(args.outcomes, args.evidence),
@@ -371,17 +371,13 @@ pub(crate) fn build_report_summary_from_facts(
         )
     };
 
-    let root_path = allow_report::source_tree_path_text(facts.root);
     let primary_action = if completeness != CompletenessV1::Complete {
         Some(
-            CoreCommandActionV1::command(
+            facts.scope.action(
                 format!("{}.diagnose_coverage", facts.command),
                 "Diagnose coverage",
                 "cargo-allow",
-                crate::core_command_summary::rooted_command_args(
-                    &root_path,
-                    &["doctor".to_string()],
-                ),
+                vec!["doctor".to_string()],
             )
             .with_contract(
                 "coverage limitations must be diagnosed before a clean result is possible",
@@ -391,24 +387,23 @@ pub(crate) fn build_report_summary_from_facts(
         )
     } else if advisory_count > 0 || facts.failed {
         Some(
-            CoreCommandActionV1::command(
-                format!("{}.inspect_worklist", facts.command),
-                "Inspect the worklist",
-                "cargo-allow",
-                crate::core_command_summary::rooted_command_args(
-                    &root_path,
-                    &[
+            facts
+                .scope
+                .action(
+                    format!("{}.inspect_worklist", facts.command),
+                    "Inspect the worklist",
+                    "cargo-allow",
+                    vec![
                         "worklist".to_string(),
                         "--format".to_string(),
                         "json".to_string(),
                     ],
+                )
+                .with_contract(
+                    "the report contains one or more exact maintenance or repair outcomes",
+                    "the current typed work items and their detailed actions are emitted",
+                    "the worklist is guidance and does not mutate source or policy",
                 ),
-            )
-            .with_contract(
-                "the report contains one or more exact maintenance or repair outcomes",
-                "the current typed work items and their detailed actions are emitted",
-                "the worklist is guidance and does not mutate source or policy",
-            ),
         )
     } else {
         None
@@ -416,23 +411,9 @@ pub(crate) fn build_report_summary_from_facts(
 
     let next_proof =
         (facts.command == "audit" && completeness == CompletenessV1::Complete).then(|| {
-            CoreCommandActionV1::command(
-                "audit.full_no_new_check",
-                "Run the enforcing no-new check",
-                "cargo-allow",
-                crate::core_command_summary::rooted_command_args(
-                    &root_path,
-                    &[
-                        "check".to_string(),
-                        "--mode".to_string(),
-                        "no-new".to_string(),
-                    ],
-                ),
-            )
-            .with_contract(
+            facts.scope.no_new_check(
+                "audit",
                 "audit is informational even when its source inputs are complete",
-                "the current repository is evaluated under the no-new gate",
-                "the source-syntax gate does not prove compiled or runtime correctness",
             )
         });
 
@@ -476,7 +457,7 @@ pub(crate) fn build_report_summary_from_facts(
                         .unwrap_or_else(|_| dir.to_path_buf())
                 };
                 let dir_text = crate::policy_config::portable_relative_under_root(
-                    facts.root,
+                    facts.scope.root,
                     &resolved,
                 )
                 .map(|relative| {
@@ -809,7 +790,7 @@ pub(crate) fn partial_coverage_reason(facts: &crate::InventoryFacts) -> String {
 
 fn render_detail(args: &ReportRenderArgs<'_>) -> String {
     let source_context = SourceTreeReportContext::new_with_identity(
-        args.root,
+        args.scope.root,
         args.inventory_facts,
         args.inventory_source_identity,
     );
@@ -876,7 +857,7 @@ fn render_detail(args: &ReportRenderArgs<'_>) -> String {
 
 fn render_detail_json(args: &ReportRenderArgs<'_>) -> String {
     let source_context = SourceTreeReportContext::new_with_identity(
-        args.root,
+        args.scope.root,
         args.inventory_facts,
         args.inventory_source_identity,
     );

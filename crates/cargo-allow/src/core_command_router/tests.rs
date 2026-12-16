@@ -31,7 +31,7 @@ fn report_args<'a>(
         outcomes,
         failed: false,
         output,
-        root,
+        scope: crate::core_command_summary::CommandScope::for_test(root),
         inventory_facts,
         legacy_compatibility: None,
         inventory_source_identity: None,
@@ -54,7 +54,7 @@ fn report_summary_declares_absolute_artifact_dir_writes() {
         .join("target/absolute-artifacts-probe");
     let facts = crate::core_command_router::ReportSummaryFacts {
         command: "check",
-        root: &root,
+        scope: crate::core_command_summary::CommandScope::for_test(&root),
         inventory_facts: crate::InventoryFacts::scanned(
             allow_inventory::InventorySource::GitTracked,
             7,

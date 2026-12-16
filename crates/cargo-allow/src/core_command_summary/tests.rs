@@ -778,11 +778,7 @@ fn mutation_summary_names_live_target_and_full_check() -> Result<(), String> {
 }
 
 fn adoption_scope() -> CommandScope<'static> {
-    CommandScope {
-        root: std::path::Path::new("/repo"),
-        config: None,
-        include_untracked: false,
-    }
+    CommandScope::for_test(std::path::Path::new("/repo"))
 }
 
 #[test]
@@ -1182,14 +1178,14 @@ fn command_display_falls_back_for_control_text() -> Result<(), String> {
     )
 }
 
-fn doctor_facts() -> DoctorSummaryFactsV1 {
+fn doctor_facts() -> DoctorSummaryFactsV1<'static> {
     DoctorSummaryFactsV1 {
         tool_version: "0.2.0".to_string(),
         subject: CoreSourceSubjectV1::worktree(
             "local-repository:sha256:v1:test",
             "worktree:git_tracked:current-unpinned",
         ),
-        root_path: "F:/fixture-root".to_string(),
+        scope: CommandScope::for_test(std::path::Path::new("F:/fixture-root")),
         completeness: CompletenessV1::Complete,
         coverage_limitation: None,
         config_present: true,
@@ -1390,7 +1386,7 @@ fn doctor_adapter_separates_broken_from_weak_evidence_posture() -> Result<(), St
     )
 }
 
-fn explain_facts() -> ExplainSummaryFactsV1 {
+fn explain_facts() -> ExplainSummaryFactsV1<'static> {
     ExplainSummaryFactsV1 {
         tool_version: "0.2.0".to_string(),
         subject: CoreSourceSubjectV1 {
@@ -1403,7 +1399,7 @@ fn explain_facts() -> ExplainSummaryFactsV1 {
             paths: strings(&["src/lib.rs"]),
             limitations: Vec::new(),
         },
-        root_path: "F:/fixture-root".to_string(),
+        scope: CommandScope::for_test(std::path::Path::new("F:/fixture-root")),
         completeness: CompletenessV1::Complete,
         coverage_limitation: None,
         allow_id: "allow-0001".to_string(),
@@ -1416,7 +1412,7 @@ fn explain_facts() -> ExplainSummaryFactsV1 {
     }
 }
 
-fn why_facts() -> WhySummaryFactsV1 {
+fn why_facts() -> WhySummaryFactsV1<'static> {
     WhySummaryFactsV1 {
         tool_version: "0.2.0".to_string(),
         subject: CoreSourceSubjectV1 {
@@ -1429,7 +1425,7 @@ fn why_facts() -> WhySummaryFactsV1 {
             paths: strings(&["src/lib.rs:42"]),
             limitations: Vec::new(),
         },
-        root_path: "F:/fixture-root".to_string(),
+        scope: CommandScope::for_test(std::path::Path::new("F:/fixture-root")),
         completeness: CompletenessV1::Complete,
         coverage_limitation: None,
         location: "src/lib.rs:42".to_string(),
@@ -1444,14 +1440,14 @@ fn why_facts() -> WhySummaryFactsV1 {
     }
 }
 
-fn worklist_facts() -> WorklistSummaryFactsV1 {
+fn worklist_facts() -> WorklistSummaryFactsV1<'static> {
     WorklistSummaryFactsV1 {
         tool_version: "0.2.0".to_string(),
         subject: CoreSourceSubjectV1::worktree(
             "local-repository:sha256:v1:test",
             "worktree:git_tracked:current-unpinned",
         ),
-        root_path: "F:/fixture-root".to_string(),
+        scope: CommandScope::for_test(std::path::Path::new("F:/fixture-root")),
         completeness: CompletenessV1::Complete,
         coverage_limitation: None,
         items: Vec::new(),

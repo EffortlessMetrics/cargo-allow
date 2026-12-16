@@ -611,9 +611,13 @@ fn profile_init_points_to_the_same_profile_and_config() -> Result<(), String> {
 }
 
 fn primary_args(summary: &Value) -> Result<Vec<String>, String> {
+    action_args(summary, "primary_action")
+}
+
+fn action_args(summary: &Value, field: &str) -> Result<Vec<String>, String> {
     let args = summary
-        .pointer("/primary_action/args")
-        .ok_or("missing primary command arguments")?;
+        .pointer(&format!("/{field}/args"))
+        .ok_or_else(|| format!("missing command arguments for {field}"))?;
     serde_json::from_value(args.clone())
         .map_err(|error| format!("invalid command arguments: {error}"))
 }
@@ -641,11 +645,7 @@ fn propose_follow_up_checks_the_written_ledger_and_the_same_inventory() -> Resul
     git(&root, &["add", "--", config])?;
     let summary: Value = serde_json::from_slice(&fs::read(sidecar).map_err(|e| e.to_string())?)
         .map_err(|error| error.to_string())?;
-    let args = summary
-        .pointer("/next_proof/args")
-        .ok_or("missing proposal check arguments")?;
-    let argv: Vec<String> = serde_json::from_value(args.clone())
-        .map_err(|error| format!("missing proposal check: {error}"))?;
+    let argv = action_args(&summary, "next_proof")?;
     let check = || {
         cargo_allow_command()
             .current_dir(&scratch)
@@ -665,6 +665,140 @@ fn propose_follow_up_checks_the_written_ledger_and_the_same_inventory() -> Resul
         String::from_utf8_lossy(&rejected.stdout).contains("src/new.rs"),
         "the suggested gate must keep the untracked inventory",
     )?;
+    remove_temp_root(scratch)
+}
+
+#[test]
+fn follow_ups_from_a_custom_ledger_keep_the_selected_inventory() -> Result<(), String> {
+    let scratch = temp_root("read-follow-ups")?;
+    let root = scratch.join("team repo");
+    write_source(&root, "pub fn value(x: Option<u8>) -> u8 { x.unwrap() }\n")?;
+    git(&root, &["init"])?;
+    git(&root, &["add", "--", "src/lib.rs"])?;
+    let config = "-candidate.toml";
+    let run = || {
+        let mut command = cargo_allow_command();
+        command.current_dir(&scratch);
+        command
+    };
+    let proposed = run()
+        .args(["propose", "--root"])
+        .arg(&root)
+        .arg("--write")
+        .arg(root.join(config))
+        .output()
+        .map_err(|error| error.to_string())?;
+    require_exit_code(&proposed, 0, "save candidate")?;
+    // A legal ID can look exactly like a CLI flag.
+    let policy = root.join(config);
+    let text = fs::read_to_string(&policy).map_err(|error| error.to_string())?;
+    fs::write(&policy, text.replace("allow-0001", "--help")).map_err(|error| error.to_string())?;
+    git(&root, &["add", "--", config])?;
+    fs::write(
+        root.join("src/new.rs"),
+        "pub fn new(x: Option<u8>) -> u8 { x.unwrap() }\n",
+    )
+    .map_err(|error| error.to_string())?;
+
+    fs::create_dir_all(root.join("policy")).map_err(|e| e.to_string())?;
+    fs::write(root.join("policy/allow.toml"), b"malformed = !").map_err(|e| e.to_string())?;
+
+    // Ignoring the extra file would pass. Falling back to the default policy
+    // would fail before scanning. Execute each recommendation from elsewhere.
+    let selection = "--config=-candidate.toml";
+    let why = [
+        "why",
+        "--kind",
+        "panic",
+        "--path",
+        "src/lib.rs",
+        "--line",
+        "1",
+    ];
+    for (index, (args, field, expected)) in [
+        (["audit"].as_slice(), "next_proof", "check"),
+        (&["audit"], "primary_action", "worklist"),
+        (&["check", "--mode", "no-new"], "primary_action", "worklist"),
+        (
+            &["worklist", "--offset", "9999"],
+            "primary_action",
+            "worklist",
+        ),
+        (&["worklist"], "next_proof", "check"),
+        (&["list", "--allow-id=--help"], "primary_action", "explain"),
+        (&["explain"], "next_proof", "check"),
+        (&why, "next_proof", "check"),
+        (&["doctor"], "next_proof", "check"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let sidecar = root.join(format!("target/cargo-allow/step-{index}.json"));
+        let mut command = run();
+        let operation = *args.first().ok_or("missing command")?;
+        let list = operation == "list";
+        let untracked = operation != "doctor";
+        if !list {
+            command.arg("--command-summary-output").arg(&sidecar);
+        }
+        command.args(args).arg(selection).arg("--root").arg(&root);
+        if list {
+            command.args(["--format", "json"]);
+        }
+        if untracked {
+            command.arg("--include-untracked");
+        }
+        if operation == "explain" {
+            command.args(["--", "--help"]);
+        }
+        let result = command.output().map_err(|error| error.to_string())?;
+        require_exit_code(&result, i32::from(operation == "check"), operation)?;
+        let summary: Value = if list {
+            parse_stdout(&result)?
+                .get("core_command_summary")
+                .ok_or("missing list summary")?
+                .clone()
+        } else {
+            let text = String::from_utf8_lossy(&result.stdout);
+            let label = if field == "next_proof" {
+                "Then:"
+            } else {
+                "Next:"
+            };
+            require(
+                text.lines()
+                    .any(|line| line.starts_with(label) && line.contains(selection)),
+                &format!("{args:?} lost the selected policy in {label}"),
+            )?;
+            serde_json::from_slice(&fs::read(sidecar).map_err(|e| e.to_string())?)
+                .map_err(|e| e.to_string())?
+        };
+        let follow_up = action_args(&summary, field)?;
+        require(
+            follow_up.first().is_some_and(|arg| arg == expected)
+                && follow_up.iter().any(|arg| arg == selection)
+                && follow_up.iter().any(|arg| arg == "--include-untracked") == untracked,
+            &format!("{args:?} selected the wrong {field}: {follow_up:?}"),
+        )?;
+        let replay = run()
+            .args(&follow_up)
+            .output()
+            .map_err(|error| error.to_string())?;
+        let blocks = expected == "check" && untracked;
+        require_exit_code(&replay, i32::from(blocks), &format!("{follow_up:?}"))?;
+        if list {
+            require(
+                String::from_utf8_lossy(&replay.stdout).contains("Outcome:"),
+                "explain must inspect the entry, not print help",
+            )?;
+        }
+        if blocks {
+            require(
+                String::from_utf8_lossy(&replay.stdout).contains("src/new.rs"),
+                "the enforcing check must identify the untracked file",
+            )?;
+        }
+    }
     remove_temp_root(scratch)
 }
 
@@ -1197,7 +1331,7 @@ fn run_adopt(root: &Path, args: &[&str]) -> Result<Output, String> {
 fn parse_stdout(output: &Output) -> Result<Value, String> {
     serde_json::from_slice(&output.stdout).map_err(|error| {
         format!(
-            "adopt JSON should be on stdout: {error}; stderr={}",
+            "expected JSON on stdout: {error}; stderr={}",
             String::from_utf8_lossy(&output.stderr)
         )
     })

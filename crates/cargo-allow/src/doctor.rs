@@ -351,7 +351,11 @@ pub(crate) fn cmd_doctor_with_summary_disposition(
     // already-computed facts without rescanning source or reloading policy.
     let summary = doctor_summary(
         report,
-        &root,
+        crate::core_command_summary::CommandScope {
+            root: &root,
+            config: args.config.as_deref(),
+            include_untracked: false,
+        },
         &source_context,
         DoctorSetupFacts {
             config_present: config.is_some(),
@@ -437,13 +441,13 @@ pub(crate) struct DoctorSetupFacts<'a> {
 
 pub(crate) fn doctor_summary(
     report: allow_report::DoctorReport<'_>,
-    root: &Path,
+    scope: crate::core_command_summary::CommandScope<'_>,
     source_context: &SourceTreeReportContext,
     setup: DoctorSetupFacts<'_>,
 ) -> CargoAllowResult<crate::core_command_summary::CoreCommandSummaryV1> {
     let semantic_identity = crate::core_command_router::canonical_semantic_identity(
         &allow_report::render_doctor_json(report),
-        Some(root),
+        Some(scope.root),
     )?;
     let inventory_source = source_context.inventory_source();
     let (completeness, coverage_limitation) = doctor_completeness(report, source_context);
@@ -461,7 +465,7 @@ pub(crate) fn doctor_summary(
         crate::core_command_summary::DoctorSummaryFactsV1 {
             tool_version: env!("CARGO_PKG_VERSION").to_string(),
             subject,
-            root_path: allow_report::source_tree_path_text(root),
+            scope,
             completeness,
             coverage_limitation,
             config_present: setup.config_present,

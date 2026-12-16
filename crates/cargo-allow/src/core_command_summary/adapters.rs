@@ -17,8 +17,17 @@ pub struct CommandScope<'a> {
     pub include_untracked: bool,
 }
 
-impl CommandScope<'_> {
-    fn action(
+impl<'a> CommandScope<'a> {
+    #[cfg(test)]
+    pub(crate) fn for_test(root: &'a Path) -> Self {
+        Self {
+            root,
+            config: None,
+            include_untracked: false,
+        }
+    }
+
+    pub(crate) fn action(
         self,
         id: impl Into<String>,
         title: impl Into<String>,
@@ -32,6 +41,24 @@ impl CommandScope<'_> {
                 "Select the same repository and policy manually (non-UTF-8 path)",
             ),
         }
+    }
+
+    pub(crate) fn no_new_check(self, operation: &str, reason: &str) -> CoreCommandActionV1 {
+        self.action(
+            format!("{operation}.full_no_new_check"),
+            "Run the enforcing no-new check",
+            "cargo-allow",
+            vec![
+                "check".to_string(),
+                "--mode".to_string(),
+                "no-new".to_string(),
+            ],
+        )
+        .with_contract(
+            reason,
+            "the current repository is evaluated under the no-new gate",
+            "the source-syntax gate does not prove compiled or runtime correctness",
+        )
     }
 
     pub(crate) fn display_command(self, args: Vec<String>) -> Option<String> {
@@ -48,6 +75,12 @@ impl CommandScope<'_> {
         } else {
             root.to_string()
         };
+        // An allow ID can look like a flag (even "--help"). Put such an
+        // ID after the option terminator, with all scope options before it.
+        let positional = match args.as_slice() {
+            [command, id] if command == "explain" && id.starts_with('-') => args.pop(),
+            _ => None,
+        };
         if let Some(config) = self.config {
             let config = config.to_str()?;
             if config.starts_with('-') {
@@ -61,7 +94,11 @@ impl CommandScope<'_> {
         {
             args.push("--include-untracked".to_string());
         }
-        Some(super::rooted_command_args(&root, &args))
+        let mut args = super::rooted_command_args(&root, &args);
+        if let Some(id) = positional {
+            args.extend(["--".to_string(), id]);
+        }
+        Some(args)
     }
 }
 
@@ -1720,12 +1757,10 @@ fn is_unsubstituted_placeholder(argument: &str) -> bool {
 /// These are read from the already-built [`allow_report::DoctorReport`] inputs.
 /// The adapter does not rescan source, reload policy, or re-evaluate evidence.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DoctorSummaryFactsV1 {
+pub struct DoctorSummaryFactsV1<'a> {
     pub tool_version: String,
     pub subject: CoreSourceSubjectV1,
-    /// Source-tree root in portable display form, so suggested argv can name
-    /// `--root` and stay executable from any working directory (#4393).
-    pub root_path: String,
+    pub scope: CommandScope<'a>,
     pub completeness: CompletenessV1,
     pub coverage_limitation: Option<String>,
     pub config_present: bool,
@@ -1746,7 +1781,7 @@ pub struct DoctorSummaryFactsV1 {
 /// or absent policy), the summary emits a decision action instead of guessing
 /// a preferred command.
 pub fn core_command_summary_from_doctor(
-    facts: DoctorSummaryFactsV1,
+    facts: DoctorSummaryFactsV1<'_>,
 ) -> Result<CoreCommandSummaryV1, String> {
     let (result_class, posture, reason, primary_action) = doctor_disposition(&facts);
     // The enforcing gate is only a meaningful next step when the diagnosis
@@ -1759,23 +1794,9 @@ pub fn core_command_summary_from_doctor(
             ResultClassV1::Completed | ResultClassV1::Findings
         ))
     .then(|| {
-        CoreCommandActionV1::command(
-            "doctor.full_no_new_check",
-            "Run the enforcing no-new check",
-            "cargo-allow",
-            super::rooted_command_args(
-                &facts.root_path,
-                &[
-                    "check".to_string(),
-                    "--mode".to_string(),
-                    "no-new".to_string(),
-                ],
-            ),
-        )
-        .with_contract(
+        facts.scope.no_new_check(
+            "doctor",
             "doctor diagnoses setup health and never enforces the source-exception gate",
-            "the current repository is evaluated under the no-new gate",
-            "the source-syntax gate does not prove compiled or runtime correctness",
         )
     });
 
@@ -1810,7 +1831,7 @@ pub fn core_command_summary_from_doctor(
 }
 
 fn doctor_disposition(
-    facts: &DoctorSummaryFactsV1,
+    facts: &DoctorSummaryFactsV1<'_>,
 ) -> (
     ResultClassV1,
     CoreCommandPostureV1,
@@ -1865,17 +1886,19 @@ fn doctor_disposition(
                 message: "no source-exception policy configuration was discovered".to_string(),
             },
             Some(
-                CoreCommandActionV1::command(
-                    "doctor.plan_adoption",
-                    "Plan repository adoption",
-                    "cargo-allow",
-                    super::rooted_command_args(&facts.root_path, &["adopt".to_string()]),
-                )
-                .with_contract(
-                    "the repository has no exception ledger to diagnose yet",
-                    "the bootstrap disposition and one bounded next adoption step are reported",
-                    "adopt is read-only and does not create policy or approve any exception",
-                ),
+                facts
+                    .scope
+                    .action(
+                        "doctor.plan_adoption",
+                        "Plan repository adoption",
+                        "cargo-allow",
+                        vec!["adopt".to_string()],
+                    )
+                    .with_contract(
+                        "the repository has no exception ledger to diagnose yet",
+                        "the bootstrap disposition and one bounded next adoption step are reported",
+                        "adopt is read-only and does not create policy or approve any exception",
+                    ),
             ),
         );
     }
@@ -1913,7 +1936,7 @@ fn doctor_disposition(
                 "Inspect unresolved evidence references",
                 "--broken-evidence",
                 "policy entries reference evidence that cannot be resolved in this source tree",
-                &facts.root_path,
+                facts.scope,
             )),
         );
     }
@@ -1933,7 +1956,7 @@ fn doctor_disposition(
                 "Inspect weak evidence references",
                 "--weak-evidence",
                 "policy entries carry evidence references that do not durably identify their subject",
-                &facts.root_path,
+                facts.scope,
             )),
         );
     }
@@ -1956,27 +1979,25 @@ fn evidence_worklist_action(
     title: &str,
     filter: &str,
     reason: &str,
-    root_path: &str,
+    scope: CommandScope<'_>,
 ) -> CoreCommandActionV1 {
-    CoreCommandActionV1::command(
-        id,
-        title,
-        "cargo-allow",
-        super::rooted_command_args(
-            root_path,
-            &[
+    scope
+        .action(
+            id,
+            title,
+            "cargo-allow",
+            vec![
                 "worklist".to_string(),
                 filter.to_string(),
                 "--format".to_string(),
                 "json".to_string(),
             ],
-        ),
-    )
-    .with_contract(
-        reason,
-        "the affected typed work items and their detailed actions are emitted",
-        "the worklist is guidance and does not mutate source or policy",
-    )
+        )
+        .with_contract(
+            reason,
+            "the affected typed work items and their detailed actions are emitted",
+            "the worklist is guidance and does not mutate source or policy",
+        )
 }
 
 pub fn core_command_summary_from_error(

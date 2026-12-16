@@ -385,11 +385,7 @@ fn adoption_observation(
     if plan.selected_root != "<repository-root>" || plan.schema_version != 1 {
         return Err("adoption plan left the portable root or generation".to_string());
     }
-    let scope = crate::core_command_summary::CommandScope {
-        root,
-        config: None,
-        include_untracked: false,
-    };
+    let scope = crate::core_command_summary::CommandScope::for_test(root);
     let summary =
         crate::core_command_summary::core_command_summary_from_adoption_plan(&plan, scope)?;
     let schema = "cargo-allow.core-adoption-plan.v1";
@@ -629,7 +625,11 @@ fn human_receipt_artifacts(
     let summary = crate::core_command_router::build_report_summary_from_facts(
         crate::core_command_router::ReportSummaryFacts {
             command: "check",
-            root,
+            scope: crate::core_command_summary::CommandScope {
+                root,
+                config: Some(Path::new("policy/allow.toml")),
+                include_untracked: false,
+            },
             inventory_facts: facts,
             failed: false,
             advisory_count: crate::core_command_router::report_advisory_count(&outcomes, evidence),

@@ -3,6 +3,7 @@ use allow_core::{
     MatchOutcome, MatchStatus,
 };
 use allow_match::{CheckMode, evaluate};
+#[cfg(test)]
 use std::path::Path;
 
 use crate::{
@@ -103,7 +104,11 @@ pub(crate) fn cmd_explain(args: &ExplainArgs) -> CargoAllowResult<()> {
     // in-memory entry state without rescanning source or reloading policy.
     let summary = explain_summary(
         &detail_json,
-        &root,
+        crate::core_command_summary::CommandScope {
+            root: &root,
+            config: args.config.as_deref(),
+            include_untracked: args.include_untracked,
+        },
         &source_context,
         ExplainEntryFacts {
             entry,
@@ -149,13 +154,13 @@ struct ExplainEntryFacts<'a> {
 /// summary never rescans source or reloads policy to describe itself.
 fn explain_summary(
     detail_json: &str,
-    root: &Path,
+    scope: crate::core_command_summary::CommandScope<'_>,
     source_context: &SourceTreeReportContext,
     facts: ExplainEntryFacts<'_>,
 ) -> CargoAllowResult<crate::core_command_summary::CoreCommandSummaryV1> {
     let current_status = rendered_explain_current_status(detail_json)?;
     let semantic_identity =
-        crate::core_command_router::canonical_semantic_identity(detail_json, Some(root))?;
+        crate::core_command_router::canonical_semantic_identity(detail_json, Some(scope.root))?;
     let completeness = crate::core_command_router::summary_completeness(&facts.inventory_facts);
     let coverage_limitation = (completeness != effortless_repo_protocol::CompletenessV1::Complete)
         .then(|| crate::core_command_router::partial_coverage_reason(&facts.inventory_facts));
@@ -185,7 +190,7 @@ fn explain_summary(
         crate::core_command_summary::ExplainSummaryFactsV1 {
             tool_version: env!("CARGO_PKG_VERSION").to_string(),
             subject,
-            root_path: allow_report::source_tree_path_text(root),
+            scope,
             completeness,
             coverage_limitation,
             allow_id: facts.entry.id.clone(),

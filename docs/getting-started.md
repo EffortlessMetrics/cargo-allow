@@ -418,6 +418,13 @@ summary, result and counts while hiding inventory and advisory details.
 If coverage is incomplete, read `Why:` and `Coverage:` before drawing
 conclusions about the rest of the repository.
 
+When you use a custom policy on the source candidate, keep the
+`--config` and `--root` options shown in `Next:` and `Then:`. For example,
+`cargo-allow audit --config policy/team.toml --include-untracked` suggests
+a no-new check that includes the same untracked files. The follow-up
+worklist also uses that policy and inventory. `doctor` checks setup with
+the default inventory and takes no `--include-untracked` flag.
+
 Failing after one new in-scope exception includes:
 
 ```text

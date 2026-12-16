@@ -151,7 +151,11 @@ pub(crate) fn cmd_worklist(args: &WorklistArgs) -> CargoAllowResult<()> {
     // in-memory queue without rescanning source or re-evaluating matching.
     let summary = worklist_summary(
         &detail_json,
-        &root,
+        crate::core_command_summary::CommandScope {
+            root: &root,
+            config: args.config.as_deref(),
+            include_untracked: args.include_untracked,
+        },
         &source_context,
         &items,
         // A paged queue, like a filtered queue, only ever describes the slice
@@ -218,7 +222,7 @@ const DEFAULT_HUMAN_WORKLIST_PAGE: usize = 20;
 /// summary never rescans source or re-evaluates matching to describe itself.
 fn worklist_summary(
     detail_json: &str,
-    root: &std::path::Path,
+    scope: crate::core_command_summary::CommandScope<'_>,
     source_context: &SourceTreeReportContext,
     items: &[WorkItem],
     filtered: bool,
@@ -226,7 +230,7 @@ fn worklist_summary(
     calendar_expiry_blocks_no_new: bool,
 ) -> CargoAllowResult<crate::core_command_summary::CoreCommandSummaryV1> {
     let semantic_identity =
-        crate::core_command_router::canonical_semantic_identity(detail_json, Some(root))?;
+        crate::core_command_router::canonical_semantic_identity(detail_json, Some(scope.root))?;
     let completeness = crate::core_command_router::summary_completeness(&inventory_facts);
     let coverage_limitation = (completeness != effortless_repo_protocol::CompletenessV1::Complete)
         .then(|| crate::core_command_router::partial_coverage_reason(&inventory_facts));
@@ -245,7 +249,7 @@ fn worklist_summary(
         crate::core_command_summary::WorklistSummaryFactsV1 {
             tool_version: env!("CARGO_PKG_VERSION").to_string(),
             subject,
-            root_path: allow_report::source_tree_path_text(root),
+            scope,
             completeness,
             coverage_limitation,
             items: items.iter().map(summary_item).collect(),

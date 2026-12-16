@@ -349,7 +349,7 @@ fn explain_summary_reuses_the_rendered_status() -> Result<(), String> {
     entry.lifecycle.expires = Some("2000-01-01".to_string());
     let summary = super::explain_summary(
         &detail_json,
-        root,
+        crate::core_command_summary::CommandScope::for_test(root),
         &source_context,
         super::ExplainEntryFacts {
             entry: &entry,
@@ -448,7 +448,7 @@ fn explain_surfaces_agree_with_their_own_as_of_snapshot() -> Result<(), String> 
         // alone, so only the as_of snapshot can move the reason code.
         let summary = super::explain_summary(
             &detail_json,
-            root,
+            crate::core_command_summary::CommandScope::for_test(root),
             &source_context,
             super::ExplainEntryFacts {
                 entry: &entry,
