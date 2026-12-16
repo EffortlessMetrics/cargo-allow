@@ -384,6 +384,26 @@ fn rehearsal_candidate_selection_controls() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
+/// The real entrypoint checks the entire Git configuration namespace
+/// before reading the fixture. Clearing GIT_CONFIG_COUNT alone leaves
+/// inherited KEY_n and VALUE_n names visible to that check.
+fn rehearsal_entrypoint() -> Command {
+    let mut command = isolated_command::isolated("python");
+    command
+        .env_remove("GIT_NAMESPACE")
+        .env_remove("GIT_ATTR_SOURCE");
+    for (name, _) in std::env::vars_os() {
+        if name
+            .to_ascii_uppercase()
+            .as_encoded_bytes()
+            .starts_with(b"GIT_CONFIG_")
+        {
+            command.env_remove(name);
+        }
+    }
+    command
+}
+
 #[test]
 fn rehearsal_characterization_fails_closed() -> Result<(), Box<dyn Error>> {
     let root = rehearsal_fixture()?;
@@ -397,7 +417,7 @@ fn rehearsal_characterization_fails_closed() -> Result<(), Box<dyn Error>> {
     let candidate_digest = format!("sha256:v1:{digest}");
     eprintln!("rehearsal candidate: {candidate_digest}");
 
-    let output = isolated_command::isolated("python")
+    let output = rehearsal_entrypoint()
         .arg(&script)
         .arg("--commit")
         .arg("HEAD")
@@ -722,7 +742,7 @@ fn run_rehearsal_in_fixture(
         .map(|byte| format!("{byte:02x}"))
         .collect();
     let candidate_digest = format!("sha256:v1:{digest}");
-    let output = isolated_command::isolated("python")
+    let output = rehearsal_entrypoint()
         .arg(&script)
         .arg("--commit")
         .arg("HEAD")
@@ -1528,6 +1548,20 @@ fn rehearsal_fixture_owner_cleans_up_on_injected_failure() -> Result<(), Box<dyn
 }
 
 #[test]
+fn rehearsal_fixture_ignores_leftover_git_config_pairs() -> Result<(), String> {
+    // Git ignores these keys after a hook's GIT_CONFIG_COUNT is cleared.
+    // Rehearsal admission deliberately rejects even an unused pair.
+    repository_environment::run_fixture_test(
+        "rehearsal_admission_rejects_a_dirty_fixture",
+        |command| {
+            command
+                .env("GIT_CONFIG_KEY_3", "maintenance.auto")
+                .env("GIT_CONFIG_VALUE_3", "true");
+        },
+    )
+}
+
+#[test]
 fn rehearsal_admission_rejects_a_dirty_fixture() -> Result<(), Box<dyn Error>> {
     // Negative control for the fixture isolation itself: the rehearsal's
     // clean-checkout admission law must keep failing closed when the
@@ -1544,7 +1578,7 @@ fn rehearsal_admission_rejects_a_dirty_fixture() -> Result<(), Box<dyn Error>> {
         .iter()
         .map(|byte| format!("{byte:02x}"))
         .collect();
-    let output = isolated_command::isolated("python")
+    let output = rehearsal_entrypoint()
         .arg(&script)
         .arg("--commit")
         .arg("HEAD")
