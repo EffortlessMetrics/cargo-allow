@@ -68,6 +68,13 @@ so the tracked inventory sees them. Edits to tracked files are read from
 the **working tree**, including unstaged edits. Check `git status` before
 pushing to ensure the changes you tested will be in the commit.
 
+The gate clears Git's repository-local settings before resolving the base,
+including inherited worktree, index, object-store and configuration overrides.
+It also clears cargo-allow root, config,
+mode and quiet overrides. This keeps a hook or another checkout from selecting
+the wrong files. The calling shell keeps its settings. For a focused test in
+the same situation, see [CONTRIBUTING.md](../CONTRIBUTING.md).
+
 | Hosted step | Local coverage |
 | --- | --- |
 | `pregate` | Merge-group checkout refs, formatting, the no-new guard and the four retained dependency-floor receipts |

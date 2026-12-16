@@ -3,7 +3,6 @@ use crate::{OutputFormat, RootArgs};
 use allow_core::CargoAllowErrorKind;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 #[test]
@@ -218,7 +217,7 @@ ast_kind = "tracked_file"
 }
 
 fn git(root: &Path, args: &[&str]) {
-    let output = Command::new("git")
+    let output = crate::repository_environment::isolated("git")
         .arg("-C")
         .arg(root)
         .args(args)

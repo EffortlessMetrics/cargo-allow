@@ -6,6 +6,32 @@ use std::path::PathBuf;
 use std::process::{Command, Output};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+fn fixture_command(program: &str) -> Command {
+    let mut command = Command::new(program);
+    // Keep git config, add and commit in the fixture. A hook can export
+    // any of Git's repository-local settings (git rev-parse --local-env-vars).
+    for name in [
+        "GIT_DIR",
+        "GIT_WORK_TREE",
+        "GIT_INDEX_FILE",
+        "GIT_COMMON_DIR",
+        "GIT_OBJECT_DIRECTORY",
+        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+        "GIT_CONFIG",
+        "GIT_CONFIG_PARAMETERS",
+        "GIT_CONFIG_COUNT",
+        "GIT_IMPLICIT_WORK_TREE",
+        "GIT_GRAFT_FILE",
+        "GIT_NO_REPLACE_OBJECTS",
+        "GIT_REPLACE_REF_BASE",
+        "GIT_PREFIX",
+        "GIT_SHALLOW_FILE",
+    ] {
+        command.env_remove(name);
+    }
+    command
+}
+
 struct FixtureRepo {
     root: PathBuf,
 }
@@ -37,7 +63,7 @@ impl FixtureRepo {
     }
 
     fn git(&self, args: &[&str]) -> Result<Output, String> {
-        let output = Command::new("git")
+        let output = fixture_command("git")
             .arg("-C")
             .arg(&self.root)
             .args(args)
@@ -66,7 +92,7 @@ fn report_value(stdout: &[u8]) -> Result<Value, String> {
 }
 
 fn run_change_status(repo: &FixtureRepo) -> Result<Output, String> {
-    Command::new(env!("CARGO_BIN_EXE_cargo-intent"))
+    fixture_command(env!("CARGO_BIN_EXE_cargo-intent"))
         .args([
             "--root",
             repo.root
@@ -144,7 +170,7 @@ fn change_status_no_project_execution() -> Result<(), String> {
 }
 
 fn run_change_status_analysis_receipt(repo: &FixtureRepo) -> Result<Output, String> {
-    Command::new(env!("CARGO_BIN_EXE_cargo-intent"))
+    fixture_command(env!("CARGO_BIN_EXE_cargo-intent"))
         .args([
             "--root",
             repo.root

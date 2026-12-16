@@ -1108,7 +1108,6 @@ mod tests {
     use allow_core::{AllowEntry, FindingKind, Lifecycle, Selector};
     use allow_policy::render_policy;
     use std::fs;
-    use std::process::Command;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     #[test]
@@ -1667,7 +1666,7 @@ mod tests {
     }
 
     fn git(root: &Path, args: &[&str]) {
-        let output = Command::new("git")
+        let output = crate::repository_environment::isolated("git")
             .arg("-C")
             .arg(root)
             .args(args)

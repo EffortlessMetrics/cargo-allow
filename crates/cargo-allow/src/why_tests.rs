@@ -98,7 +98,7 @@ fn why_command_uses_the_retained_scoped_context() -> Result<(), Box<dyn Error>> 
         vec!["add", "--all"],
         vec!["commit", "-m", "why context fixture"],
     ] {
-        let status = std::process::Command::new("git")
+        let status = crate::repository_environment::isolated("git")
             .args(&args)
             .current_dir(&root)
             .status()?;
@@ -176,7 +176,7 @@ fn why_wrong_case_target_error_names_the_case_alias() -> Result<(), Box<dyn Erro
             vec!["add", "--all"],
             vec!["commit", "-m", "why case alias fixture"],
         ] {
-            let status = std::process::Command::new("git")
+            let status = crate::repository_environment::isolated("git")
                 .args(&args)
                 .current_dir(&root)
                 .status()?;
@@ -288,7 +288,7 @@ fn why_correct_case_target_still_loads_the_scoped_context() -> Result<(), Box<dy
             vec!["add", "--all"],
             vec!["commit", "-m", "why case control fixture"],
         ] {
-            let status = std::process::Command::new("git")
+            let status = crate::repository_environment::isolated("git")
                 .args(&args)
                 .current_dir(&root)
                 .status()?;
@@ -344,7 +344,7 @@ fn why_untracked_target_next_step_names_the_include_untracked_remedy() -> Result
             vec!["add", "--all"],
             vec!["commit", "-m", "why untracked fixture"],
         ] {
-            let status = std::process::Command::new("git")
+            let status = crate::repository_environment::isolated("git")
                 .args(&args)
                 .current_dir(&root)
                 .status()?;
@@ -1014,7 +1014,7 @@ fn why_line_fixture() -> PathBuf {
         vec!["add", "policy/allow.toml", "src/lib.rs"],
         vec!["commit", "-m", "why line fixture"],
     ] {
-        let status = std::process::Command::new("git")
+        let status = crate::repository_environment::isolated("git")
             .args(&args)
             .current_dir(&root)
             .status()

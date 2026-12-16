@@ -4,9 +4,10 @@
 //! Raw-identifier and comment/space spellings must produce the same
 //! selected-kind findings, report `failed` flag, receipt status/failure flag,
 //! and process exit as their ordinary spellings; string/comment-only content
-//! must stay clean. Modeled on the issue's self-contained reproduction and
-//! the `bare_allow_conflict_agreement` convention: inlined subprocess helpers,
-//! no shared support module, Result-style bodies without unwrap/expect.
+//! must stay clean.
+
+#[path = "support/isolated_command.rs"]
+mod isolated_command;
 
 use serde_json::Value;
 use std::fs;
@@ -14,7 +15,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn cargo_allow_command() -> Command {
-    Command::new(env!("CARGO_BIN_EXE_cargo-allow"))
+    isolated_command::isolated(env!("CARGO_BIN_EXE_cargo-allow"))
 }
 
 fn temp_root(label: &str) -> Result<PathBuf, String> {

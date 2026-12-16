@@ -5,11 +5,15 @@
 //! cover argv routing, `--command-summary-output` acceptance, and the human/machine
 //! parity an automation consumer depends on.
 
+#[path = "support/isolated_command.rs"]
+mod isolated_command;
+
 use allow_core::SOURCE_FILE_READ_MAX_BYTES;
+use isolated_command::isolated as fixture_command;
 use serde_json::Value;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::Output;
 
 /// Every human summary block in the shared grammar, in order.
 ///
@@ -1667,7 +1671,7 @@ fn why_plan_conflicts_with_the_summary_across_resolution_bases() -> Result<(), S
     argv.extend(WHY_ARGV.iter().copied());
     argv.push("--plan");
     argv.push(&plan_arg);
-    let output = Command::new(env!("CARGO_BIN_EXE_cargo-allow"))
+    let output = fixture_command(env!("CARGO_BIN_EXE_cargo-allow"))
         .current_dir(&parent)
         .args(&argv)
         .arg("--root")
@@ -1723,7 +1727,7 @@ fn adopt_output_is_not_a_conflict_when_only_the_wrong_base_would_collide() -> Re
     // on `<root>/<name>/plan.json` (source-tree root). Distinct files, so the
     // run must succeed and the sidecar must be written to the accepted path.
     let path_arg = format!("{name}/plan.json");
-    let output = Command::new(env!("CARGO_BIN_EXE_cargo-allow"))
+    let output = fixture_command(env!("CARGO_BIN_EXE_cargo-allow"))
         .current_dir(&parent)
         .args(["--command-summary-output", &path_arg, "adopt"])
         .args(["--output", &path_arg])
@@ -1832,7 +1836,7 @@ fn run_summary_from_outside(
     let sidecar = format!("{label}-sidecar.json");
     let mut args: Vec<&str> = vec!["--command-summary-output", &sidecar];
     args.extend(argv.iter().copied());
-    Command::new(env!("CARGO_BIN_EXE_cargo-allow"))
+    fixture_command(env!("CARGO_BIN_EXE_cargo-allow"))
         .current_dir(parent)
         .args(&args)
         .arg("--root")
@@ -2386,7 +2390,7 @@ fn summary_next_commands_carry_the_root_and_run_from_a_foreign_cwd() -> Result<(
         .iter()
         .map(|arg| arg.as_str().unwrap_or_default().to_string())
         .collect();
-    let next = Command::new(env!("CARGO_BIN_EXE_cargo-allow"))
+    let next = fixture_command(env!("CARGO_BIN_EXE_cargo-allow"))
         .args(&next_argv)
         .current_dir(&scratch)
         .output()
@@ -3326,25 +3330,6 @@ fn git_commit_fixture(root: &Path) -> Result<(), String> {
         )?;
     }
     Ok(())
-}
-
-/// Fixture setup and CLI children must not inherit another repository's index
-/// or policy selection. Keep these overrides local to each child process.
-fn fixture_command(program: &str) -> Command {
-    let mut command = Command::new(program);
-    for key in [
-        "CARGO_ALLOW_ROOT",
-        "CARGO_ALLOW_CONFIG",
-        "GIT_DIR",
-        "GIT_WORK_TREE",
-        "GIT_COMMON_DIR",
-        "GIT_INDEX_FILE",
-        "GIT_OBJECT_DIRECTORY",
-        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
-    ] {
-        command.env_remove(key);
-    }
-    command
 }
 
 fn write_source(root: &Path, source: &str) -> Result<(), String> {

@@ -11,14 +11,27 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = "pre-push-meta-gate.sh"
+REPOSITORY_ENV = (
+    "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR",
+    "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_CONFIG",
+    "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT", "GIT_IMPLICIT_WORK_TREE",
+    "GIT_GRAFT_FILE", "GIT_NO_REPLACE_OBJECTS", "GIT_REPLACE_REF_BASE",
+    "GIT_PREFIX", "GIT_SHALLOW_FILE",
+)
 TOOL = r"""#!/usr/bin/env bash
 set -eu
+for key in @REPOSITORY_ENV@; do
+  [[ -z "${!key+x}" ]] || exit 19
+done
 if [[ "${0##*/}" == rustc ]]; then
   echo "rustc local"
   exit "${RUSTC_STATUS:-0}"
 fi
 [[ "$CARGO_NET_OFFLINE" == true && "$RUSTUP_AUTO_INSTALL" == 0 ]]
 [[ -z "${CARGO_ALLOW_ROOT:-}${CARGO_ALLOW_CONFIG:-}${CARGO_ALLOW_MODE:-}${CARGO_ALLOW_QUIET:-}" ]]
+if [[ -n "${GATE_FIXTURE_SUITE:-}" ]]; then
+  [[ "$#" -eq 5 && "$5" == "--test=$GATE_FIXTURE_SUITE" ]]
+fi
 echo "${0##*/} $*" >> calls
 if [[ "$(wc -l < calls)" -eq "${FAIL_AT:-0}" ]]; then
   echo "deliberate failure" >&2
@@ -27,7 +40,7 @@ fi
 if [[ "$1" == test ]]; then
   echo "test result: ok. ${COUNT:-1} passed"
 fi
-"""
+""".replace("@REPOSITORY_ENV@", " ".join(REPOSITORY_ENV))
 
 
 class LocalGate(unittest.TestCase):
@@ -98,6 +111,60 @@ class LocalGate(unittest.TestCase):
                 self.assertIn("Failed: ", result.stderr)
                 self.assertIn("Reproduce: " + calls[-1], result.stderr)
                 self.assertNotIn("Local checks passed", result.stdout)
+
+    def test_inherited_repository_does_not_redirect_the_gate(self):
+        foreign = self.root / "foreign checkout"
+        for overrides in (
+            {"GIT_INDEX_FILE": str(foreign / "index")},
+            {
+                **dict.fromkeys(REPOSITORY_ENV, "unexpected"),
+                "GIT_DIR": str(foreign / ".git"),
+                "GIT_WORK_TREE": str(foreign),
+                "GIT_INDEX_FILE": str(foreign / "index"),
+                "GIT_COMMON_DIR": str(foreign / ".git"),
+                "GIT_OBJECT_DIRECTORY": str(foreign / "objects"),
+                "GIT_ALTERNATE_OBJECT_DIRECTORIES": str(foreign / "objects"),
+            },
+        ):
+            with self.subTest(keys=list(overrides)):
+                result, calls = self.gate(**overrides)
+                self.assertEqual(result.returncode, 0, result)
+                self.assertIn(self.base, result.stdout)
+                self.assertEqual(len(calls), 12)
+                self.assertFalse(foreign.exists())
+
+    @unittest.skipUnless(shutil.which("just"), "Just is optional for contributors")
+    def test_test_recipes_isolate_all_four_cargo_invocations(self):
+        shutil.copyfile(ROOT / "justfile", self.root / "justfile")
+        redirects = dict.fromkeys(REPOSITORY_ENV, "foreign checkout")
+        result = subprocess.run(
+            ["just", "test-fast", "test-contract", "test"], cwd=self.root,
+            env={**self.env, **redirects, "CARGO_NET_OFFLINE": "true", "RUSTUP_AUTO_INSTALL": "0"},
+            capture_output=True, text=True, timeout=15,
+        )
+        self.assertEqual(result.returncode, 0, result)
+        self.assertEqual((self.root / "calls").read_text(encoding="utf-8").splitlines(), [
+            "cargo test -p cargo-allow --bins --locked",
+            "cargo test -p cargo-allow --tests --locked",
+            "cargo test --workspace --locked",
+            "cargo test --doc --workspace",
+        ])
+
+    @unittest.skipUnless(shutil.which("just"), "Just is optional for contributors")
+    def test_one_suite_is_isolated_and_reaches_cargo_as_one_argument(self):
+        shutil.copyfile(ROOT / "justfile", self.root / "justfile")
+        suite = "one suite's name"
+        result = subprocess.run(
+            ["just", "test-one", suite], cwd=self.root,
+            env={**self.env, **dict.fromkeys(REPOSITORY_ENV, "foreign"),
+                 "CARGO_NET_OFFLINE": "true", "RUSTUP_AUTO_INSTALL": "0",
+                 "GATE_FIXTURE_SUITE": suite},
+            capture_output=True, text=True, timeout=15,
+        )
+        self.assertEqual(result.returncode, 0, result)
+        self.assertEqual((self.root / "calls").read_text(encoding="utf-8").splitlines(), [
+            f"cargo test -p cargo-allow --locked --test={suite}",
+        ])
 
     def test_missing_base_or_compiler_refuses_before_build(self):
         result, calls = self.gate(base=False)

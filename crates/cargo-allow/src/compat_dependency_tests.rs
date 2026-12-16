@@ -108,7 +108,7 @@ expires = "permanent"
 }
 
 fn run_git_for_test(root: &Path, args: &[&str]) {
-    let status = std::process::Command::new("git")
+    let status = crate::repository_environment::isolated("git")
         .arg("-C")
         .arg(root)
         .args(args)

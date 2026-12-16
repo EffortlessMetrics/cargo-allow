@@ -900,7 +900,7 @@ fn from_plan_fixture_dir() -> std::path::PathBuf {
 }
 
 fn git(root: &std::path::Path, args: &[&str]) {
-    let mut cmd = std::process::Command::new("git");
+    let mut cmd = crate::repository_environment::isolated("git");
     cmd.arg("-C").arg(root);
     if args == ["init"] {
         cmd.args(["init", "--template="]);

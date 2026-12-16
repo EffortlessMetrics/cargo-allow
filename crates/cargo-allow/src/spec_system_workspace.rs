@@ -722,7 +722,6 @@ mod tests {
     use crate::spec_system_workspace_composition::SELF_HOSTED_RUNTIME_PROMOTION;
     use effortless_repo_snapshot::SnapshotErrorKind;
     use std::fs;
-    use std::process::Command;
     use std::time::{SystemTime, UNIX_EPOCH};
 
     fn workspace_root() -> PathBuf {
@@ -1156,7 +1155,7 @@ mod tests {
     }
 
     fn run_git(root: &Path, args: &[&str]) -> Result<String, String> {
-        let output = Command::new("git")
+        let output = crate::repository_environment::isolated("git")
             .arg("-C")
             .arg(root)
             .args(args)

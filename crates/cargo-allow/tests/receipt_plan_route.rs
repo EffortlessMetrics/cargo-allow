@@ -1,6 +1,9 @@
+#[path = "support/isolated_command.rs"]
+mod isolated_command;
+
 use std::fs;
 use std::path::Path;
-use std::process::{Command, Output};
+use std::process::Output;
 
 /// The plan-then-apply route promoted in README, getting-started, onboarding,
 /// and how-to/manage-an-exception (#2456).
@@ -16,7 +19,7 @@ use std::process::{Command, Output};
 /// repository, so the relative artifact paths in the documented argv resolve
 /// the same way they do for a reader following the guide.
 fn run(root: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_cargo-allow"))
+    isolated_command::isolated(env!("CARGO_BIN_EXE_cargo-allow"))
         .current_dir(root)
         .args(args)
         .output()
@@ -24,7 +27,7 @@ fn run(root: &Path, args: &[&str]) -> Output {
 }
 
 fn git(root: &Path, args: &[&str]) {
-    let out = Command::new("git")
+    let out = isolated_command::isolated("git")
         .current_dir(root)
         .args(args)
         .output()

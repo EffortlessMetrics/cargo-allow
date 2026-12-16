@@ -185,17 +185,6 @@ impl Fixture {
 
     fn run(&self, operation: &str, explicit: Option<&str>) -> TestResult<Output> {
         let mut command = super::cargo_allow_command();
-        // Keep fixture-owned CLI Git probes bound to this temporary root.
-        for key in [
-            "GIT_DIR",
-            "GIT_WORK_TREE",
-            "GIT_INDEX_FILE",
-            "GIT_COMMON_DIR",
-            "GIT_OBJECT_DIRECTORY",
-            "GIT_ALTERNATE_OBJECT_DIRECTORIES",
-        ] {
-            command.env_remove(key);
-        }
         command
             .current_dir(&self.root)
             .arg(operation)

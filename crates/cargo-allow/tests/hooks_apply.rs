@@ -1,6 +1,11 @@
+#[path = "support/isolated_command.rs"]
+mod isolated_command;
+#[path = "support/repository_environment.rs"]
+mod repository_environment;
 #[path = "support/writer_checks.rs"]
 mod writer_checks;
 
+use isolated_command::isolated;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -12,15 +17,6 @@ use serde_json::Value;
 use std::os::unix::fs::symlink;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
-
-const GIT_REPOSITORY_ENV: [&str; 6] = [
-    "GIT_DIR",
-    "GIT_WORK_TREE",
-    "GIT_INDEX_FILE",
-    "GIT_COMMON_DIR",
-    "GIT_OBJECT_DIRECTORY",
-    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
-];
 
 #[test]
 fn hooks_verify_accepts_explicit_preview_binary_and_reports_digest_mismatch() -> TestResult {
@@ -612,10 +608,6 @@ fn hooks_run_inherits_fixture_root_from_the_outer_process() -> TestResult {
             "no-new",
         ],
     );
-    outer.env_remove("CARGO_ALLOW_CONFIG");
-    for variable in GIT_REPOSITORY_ENV {
-        outer.env_remove(variable);
-    }
     // Set the root only on the actual outer CLI. Its production executor
     // must pass it to the verified child; no test executor supplies it.
     outer.env("CARGO_ALLOW_ROOT", &fixture.path);
@@ -1427,6 +1419,14 @@ fn hooks_apply_rejects_blocked_receipt_parent_before_creating_hook() -> TestResu
 }
 
 #[test]
+fn managed_hook_installation_stays_in_the_fixture() -> TestResult {
+    repository_environment::require_isolated_fixture_test(
+        "hooks_apply_creates_and_reports_a_managed_hook",
+    )?;
+    Ok(())
+}
+
+#[test]
 fn hook_fixture_git_setup_preserves_the_callers_index() -> TestResult {
     const CHILD_ROOT: &str = "CARGO_ALLOW_HOOK_GIT_ISOLATION_CHILD_ROOT";
     if let Some(root) = std::env::var_os(CHILD_ROOT) {
@@ -1452,15 +1452,12 @@ fn hook_fixture_git_setup_preserves_the_callers_index() -> TestResult {
         let fixture = Fixture::new("git-isolated-setup")?;
         // Re-enter only this test with process-local overrides. The child
         // calls the real setup helpers; no global test-process env is changed.
-        let mut child = Command::new(std::env::current_exe()?);
+        let mut child = isolated(std::env::current_exe()?);
         child.args([
             "--exact",
             "hook_fixture_git_setup_preserves_the_callers_index",
             "--nocapture",
         ]);
-        for variable in GIT_REPOSITORY_ENV {
-            child.env_remove(variable);
-        }
         child
             .env(CHILD_ROOT, &fixture.path)
             .env("GIT_INDEX_FILE", &caller_index);
@@ -1496,23 +1493,13 @@ fn hook_fixture_git_setup_preserves_the_callers_index() -> TestResult {
 }
 
 fn fixture_git_command(root: &Path, args: &[&str]) -> Command {
-    let mut command = Command::new("git");
+    let mut command = isolated("git");
     command.arg("-C").arg(root).args(args);
-    for variable in GIT_REPOSITORY_ENV {
-        command.env_remove(variable);
-    }
     command
 }
 
 fn init_fixture_policy(root: &Path) -> TestResult {
-    let mut setup = command(root, &["init", "--strict"]);
-    setup
-        .env_remove("CARGO_ALLOW_ROOT")
-        .env_remove("CARGO_ALLOW_CONFIG");
-    for variable in GIT_REPOSITORY_ENV {
-        setup.env_remove(variable);
-    }
-    let initialized = setup.output()?;
+    let initialized = command(root, &["init", "--strict"]).output()?;
     require(
         initialized.status.success(),
         &format!(
@@ -1565,7 +1552,7 @@ fn run(root: &Path, args: &[&str]) -> Result<Output, Box<dyn std::error::Error>>
 }
 
 fn command(root: &Path, args: &[&str]) -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_cargo-allow"));
+    let mut command = isolated(env!("CARGO_BIN_EXE_cargo-allow"));
     command.current_dir(root).args(args);
     command
 }

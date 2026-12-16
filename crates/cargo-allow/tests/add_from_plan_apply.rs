@@ -3,6 +3,7 @@ mod recovery;
 #[path = "support/repository_environment.rs"]
 mod repository_environment;
 mod support;
+use support::isolated_command;
 
 use std::fs;
 use std::path::{Path, PathBuf};

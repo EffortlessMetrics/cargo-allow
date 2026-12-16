@@ -15475,29 +15475,6 @@ line = 591
 column = 10
 
 [[allow]]
-id = "allow-0730"
-kind = "panic"
-family = "expect"
-path = "crates/cargo-allow/src/candidate_preparation_plan_tests.rs"
-owner = "core/release"
-classification = "reviewed_exception"
-reason = "Test-only end-to-end, gather-error, or law-arm assertion in the candidate-preparation control suite (#3831); the expected side is a fully controlled fixture or the read-only live projection"
-evidence = ["issue:3831"]
-created = "2026-09-02"
-review_after = "2026-12-01"
-
-[allow.selector]
-ast_kind = "method_call"
-container = "git_text"
-callee = "expect"
-receiver_fingerprint = "std::process::Command::new(\"git\") .arg(\"-C\") .arg(root) .args(args) .output()"
-normalized_snippet_hash = "fnv1a64:76f15e4c8b2f4316"
-
-[allow.last_seen]
-line = 600
-column = 10
-
-[[allow]]
 id = "allow-0731"
 kind = "panic"
 family = "expect"
@@ -16480,29 +16457,6 @@ normalized_snippet_hash = "fnv1a64:04560a01cf593793"
 [allow.last_seen]
 line = 1051
 column = 6
-
-[[allow]]
-id = "allow-0775"
-kind = "panic"
-family = "expect"
-path = "crates/cargo-allow/src/candidate_preparation_plan_tests.rs"
-owner = "core/release"
-classification = "reviewed_exception"
-reason = "Test-only apply-engine control, fault-injection, or fixture assertion in the candidate-preparation suite (#3833); the expected side is a controlled fixture repository or the read-only live projection"
-evidence = ["issue:3833"]
-created = "2026-09-02"
-review_after = "2026-12-01"
-
-[allow.selector]
-ast_kind = "method_call"
-container = "fixture_apply_repo"
-callee = "expect"
-receiver_fingerprint = "Process::new(\"git\") .arg(\"-C\") .arg(&root) .args(args) .output()"
-normalized_snippet_hash = "fnv1a64:76f15e4c8b2f4316"
-
-[allow.last_seen]
-line = 1059
-column = 14
 
 [[allow]]
 id = "allow-0776"

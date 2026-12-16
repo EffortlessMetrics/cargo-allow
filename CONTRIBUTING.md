@@ -158,11 +158,48 @@ cargo test -p cargo-allow --bins --locked
 cargo test -p cargo-allow --tests --locked
 ```
 
-The first command is the fast package proof for binary-unit, parser, rendering,
-schema, and command-unit tests. The second is the contract integration proof
-for real-binary, temporary-repository, lifecycle, saved-artifact, and
-first-hour targets. The hosted workflow retains both classes and the full
-workspace union; neither class is a replacement for the release gate.
+The first command runs the binary tests, including parser, rendering and
+schema checks. The second runs them again alongside the integration tests
+for temporary repositories, saved artifacts, lifecycle and first-hour use.
+Hosted CI retains both classes and the full workspace run. Release
+qualification still requires the complete gate.
+
+For a quick feedback loop, run one integration target by its file name
+under `crates/cargo-allow/tests/`, without the `.rs` extension. For example,
+to check staged snapshots, run this from the checkout.
+
+```bash
+just test-one spec_precommit_conformance
+```
+
+If you run tests from a Git hook or a shell with a custom index, use
+`just test-one <suite>`, `just test-fast`, `just test-contract` or `just test`.
+The test process starts without inherited Git repository or cargo-allow policy
+settings. `just pre-push` also resolves `origin/main` in this checkout. These
+commands leave the calling shell unchanged. Raw Cargo tests inherit your environment,
+including when the test calls the snapshot library in process. To run a
+focused test without Just, use a subshell in Bash or Git Bash.
+
+```bash
+(
+  unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
+  unset GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
+  unset GIT_CONFIG GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT GIT_IMPLICIT_WORK_TREE
+  unset GIT_GRAFT_FILE GIT_NO_REPLACE_OBJECTS GIT_REPLACE_REF_BASE GIT_PREFIX GIT_SHALLOW_FILE
+  unset CARGO_ALLOW_ROOT CARGO_ALLOW_CONFIG CARGO_ALLOW_MODE CARGO_ALLOW_QUIET
+  cargo test -p cargo-allow --locked --test spec_precommit_conformance
+)
+```
+
+When a test creates a Git repository, isolate both the setup commands and the
+CLI under test. A hook can pass `GIT_INDEX_FILE` to its children. Changing the
+current directory alone can still stage the fixture in the caller's index.
+`GIT_CONFIG` can also redirect writes to the caller's Git configuration.
+Use `support::isolated("git")` and `support::cargo_allow_command()`, or import
+[`isolated_command`](crates/cargo-allow/tests/support/isolated_command.rs)
+in a standalone test. Set intentional overrides on the returned command.
+The pre-commit fixture shows how to exercise a real test under a second
+repository's environment and verify that repository stays unchanged.
 
 If the change affects CLI output or source-tree posture, also run the relevant
 local `cargo run -p cargo-allow -- ...` command and include any generated

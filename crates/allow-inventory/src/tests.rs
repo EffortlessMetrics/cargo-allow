@@ -7,6 +7,10 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+#[path = "../tests/support/fixture_git.rs"]
+mod fixture_git;
+use fixture_git::fixture_git;
+
 #[test]
 fn inaccessible_paths_make_inventory_partial_even_when_git_failed() {
     let options = InventoryOptions {
@@ -1073,9 +1077,7 @@ fn write_file(path: PathBuf, contents: &str) {
 }
 
 fn run_git(root: &Path, args: &[&str]) {
-    let status = Command::new("git")
-        .arg("-C")
-        .arg(root)
+    let status = fixture_git(root)
         .args(args)
         .status()
         .unwrap_or_else(|err| std::panic::panic_any(format!("invoke git: {err}")));

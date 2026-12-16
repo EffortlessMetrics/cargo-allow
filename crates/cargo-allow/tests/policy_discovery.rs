@@ -1,3 +1,6 @@
+#[path = "support/isolated_command.rs"]
+mod isolated_command;
+
 use std::fs;
 use std::path::PathBuf;
 use std::process::{Command, Output};
@@ -6,7 +9,7 @@ use std::process::{Command, Output};
 mod malformed;
 
 fn cargo_allow_command() -> Command {
-    Command::new(env!("CARGO_BIN_EXE_cargo-allow"))
+    isolated_command::isolated(env!("CARGO_BIN_EXE_cargo-allow"))
 }
 
 fn assert_status(command: &str, result: &Output, should_succeed: bool) {

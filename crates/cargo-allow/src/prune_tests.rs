@@ -5,7 +5,6 @@ use allow_policy::load_policy;
 use clap::Parser;
 use std::fs;
 use std::path::Path;
-use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 fn argv(items: Vec<&str>) -> Vec<String> {
@@ -681,7 +680,7 @@ fn non_rust_prune_fixture_entry(id: &str, path: &str) -> AllowEntry {
 }
 
 fn git(root: &std::path::Path, args: &[&str]) {
-    let output = Command::new("git")
+    let output = crate::repository_environment::isolated("git")
         .arg("-C")
         .arg(root)
         .args(args)
