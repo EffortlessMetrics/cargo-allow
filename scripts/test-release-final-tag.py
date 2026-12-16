@@ -618,10 +618,63 @@ class IoContracts(unittest.TestCase):
                 input_bytes=b"exact child bytes", cwd=Path(directory), environment=DRIVER._child_environment(), output_limit=1000)
             self.assertEqual(result.stdout, b"exact child bytes")
             self.assertNotIn("private", repr(result))
-            self.expect_error(lambda: DRIVER.bounded_run([sys.executable, "-c", "print('x'*10000)"],
-                cwd=Path(directory), environment=DRIVER._child_environment(), output_limit=100), "instrument_failure")
+            # Keep the writer in its session until the reader rejects the
+            # bound. Exercise failed cleanup separately from this verdict.
+            overflow = [sys.executable, "-I", "-S", "-c",
+                        "import os,signal; os.write(1,b'x'*10000); signal.pause()"]
+            with self.assertRaisesRegex(STORE.StoreError, "instrument_failure: child output exceeded"):
+                DRIVER.bounded_run(overflow, cwd=Path(directory),
+                                   environment=DRIVER._child_environment(), output_limit=100, timeout=5)
             self.expect_error(lambda: DRIVER.bounded_run([sys.executable, "-c", "import time;time.sleep(1)"],
                 cwd=Path(directory), environment=DRIVER._child_environment(), timeout=0.05), "uncertain")
+
+    def test_transient_nonblocking_pipe_readiness_keeps_input_and_output_bound(self):
+        # A readiness event does not reserve the pipe. Lose the first read
+        # and write, while leaving the process startup and blocking FDs alone.
+        read, write = os.read, os.write
+        blocked = set()
+
+        def transient(label, actual):
+            def attempt(fd, data):
+                if label in delays and label not in blocked and not os.get_blocking(fd):
+                    blocked.add(label)
+                    raise BlockingIOError()
+                return actual(fd, data)
+            return attempt
+
+        with tempfile.TemporaryDirectory(prefix="final-tag-pipes-") as directory:
+            for limit, delays in ((9, {"read"}), (10, {"read", "write"})):
+                blocked.clear()
+
+                def exchange():
+                    return DRIVER.bounded_run(
+                        [sys.executable, "-I", "-S", "-c",
+                         "import sys; sys.stdout.buffer.write(sys.stdin.buffer.read())"],
+                        input_bytes=b"0123456789", cwd=Path(directory), timeout=5,
+                        environment=DRIVER._child_environment(), output_limit=limit)
+                with mock.patch.object(DRIVER.os, "read", transient("read", read)), \
+                        mock.patch.object(DRIVER.os, "write", transient("write", write)):
+                    if limit == 10:
+                        self.assertEqual(exchange().stdout, b"0123456789")
+                    else:
+                        with self.assertRaisesRegex(STORE.StoreError, "instrument_failure: child output exceeded"):
+                            exchange()
+                self.assertEqual(blocked, delays)
+
+    def test_group_cleanup_failure_keeps_an_oversized_reply_uncertain(self):
+        wait = subprocess.Popen.wait
+
+        def failed_cleanup(child, timeout=None):
+            # Actually settle the real child before simulating a failed wait.
+            wait(child, timeout=timeout)
+            raise subprocess.TimeoutExpired("fixture", timeout)
+
+        with tempfile.TemporaryDirectory(prefix="final-tag-wait-") as directory, \
+                mock.patch.object(subprocess.Popen, "wait", failed_cleanup), \
+                self.assertRaisesRegex(STORE.StoreError, "uncertain: owned child cleanup did not settle"):
+            DRIVER.bounded_run([sys.executable, "-I", "-S", "-c", "print('ab')"],
+                               cwd=Path(directory), environment=DRIVER._child_environment(),
+                               timeout=5, output_limit=1)
 
     def test_deadline_kills_pipe_holder_after_its_session_leader_exited(self):
         # The FIFO writer is held only by this owned descendant. EOF proves it
