@@ -246,14 +246,21 @@ fn protect_revision_notes(
     let directory = best_effort_canonical(dir);
     for output in outputs {
         let path = output.target.normalized_absolute();
-        if directory
-            .ancestors()
-            .any(|ancestor| possible_alias(path, ancestor))
-            || (output.flag != "--write-change-note-template"
-                && path.parent().is_some_and(|p| possible_alias(p, &directory))
-                && path
+        // A new directory named draft.toml would be read as a note on
+        // the next run. Only a template may create the note file itself.
+        let occupies_note = path.ancestors().any(|candidate| {
+            (candidate != path || output.flag != "--write-change-note-template")
+                && candidate
+                    .parent()
+                    .is_some_and(|parent| possible_alias(parent, &directory))
+                && candidate
                     .extension()
-                    .is_some_and(|ext| possible_alias(Path::new(ext), Path::new("toml"))))
+                    .is_some_and(|ext| possible_alias(Path::new(ext), Path::new("toml")))
+        });
+        if occupies_note
+            || directory
+                .ancestors()
+                .any(|ancestor| possible_alias(path, ancestor))
         {
             return Err(usage(format!(
                 "{} conflicts with a revision-note input. Choose a report path outside {}",

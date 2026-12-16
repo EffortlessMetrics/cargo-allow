@@ -335,6 +335,19 @@ fn diff_reports_preserve_untracked_revision_notes() -> Result<(), Box<dyn std::e
     }
     // A report created under a fresh note name would poison the next run.
     reject(&["--output", ".allow/revisions/new.toml"])?;
+    // Creating an output directory at that name also breaks the next
+    // comparison. A template can use a new note name only as its leaf.
+    reject(&["--output", ".allow/revisions/new.toml/report.json"])?;
+    reject(&[
+        "--artifact-dir",
+        ".allow/revisions/new.toml",
+        "--emit",
+        "json",
+    ])?;
+    reject(&[
+        "--write-change-note-template",
+        ".allow/revisions/new.toml/draft.toml",
+    ])?;
     if notes.join("new.toml").exists() {
         return Err("refused output created a bogus revision note".into());
     }

@@ -930,9 +930,10 @@ note with the policy change before verifying `--head HEAD`.
 
 Keep reports, receipts and command summaries separate from the notes.
 For example, use `--output target/diff.json` with `--format json`.
-A report cannot take a direct `.toml` name in the selected notes directory
-or overwrite the target of a local note link. This also protects drafts
-that Git does not track.
+When `--require-change-note` is active, a report cannot create a file
+or directory named `*.toml` directly in the selected notes directory.
+Local comparisons also protect the targets of note links. These checks
+cover drafts that Git does not track.
 
 ### Read saved receipts and diff reports
 
