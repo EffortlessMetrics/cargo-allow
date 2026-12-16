@@ -477,10 +477,9 @@ pub(crate) fn strip_verbatim_prefix(path: &Path) -> PathBuf {
     effortless_repo_edit::strip_verbatim_prefix(path)
 }
 
-/// Check the spelling the operator supplied before resolving a ledger to its
-/// physical path. Resolution drops a trailing slash and follows a link leaf.
-/// This preflight does not replace the writer's lock and final checks.
-pub(crate) fn ledger_file_exists(path: &Path, flag: &str) -> CargoAllowResult<bool> {
+/// Check the original option before profile selection or joining it to
+/// a canonical root. A Windows verbatim root can normalize away a final dot.
+pub(crate) fn require_ledger_filename(path: &Path, flag: &str) -> CargoAllowResult<()> {
     // Path::file_name alone also accepts "ledger/" and "ledger/.".
     if !path.file_name().is_some_and(|name| {
         path.as_os_str()
@@ -492,6 +491,12 @@ pub(crate) fn ledger_file_exists(path: &Path, flag: &str) -> CargoAllowResult<bo
             format!("{flag} must end with a filename, such as policy/team.toml"),
         ));
     }
+    Ok(())
+}
+
+/// Inspect the original leaf before following links. This preflight does
+/// not replace the writer's lock and final checks.
+pub(crate) fn ledger_file_exists(path: &Path, flag: &str) -> CargoAllowResult<bool> {
     let invalid = |message: String| {
         CargoAllowError::with_kind(CargoAllowErrorKind::Artifact, message).with_next_step(format!(
             "choose a regular file for {flag} under a writable directory."

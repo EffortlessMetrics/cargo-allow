@@ -29,6 +29,7 @@ pub(crate) fn parity_init_args(root: PathBuf, config: PathBuf) -> InitArgs {
 }
 
 pub(crate) fn cmd_init(args: &InitArgs) -> CargoAllowResult<()> {
+    crate::policy_config::require_ledger_filename(&args.config, "--config")?;
     if matches!(args.profile, Some(ProfileArg::SpecSystem)) {
         if args.strict {
             return Err(CargoAllowError::with_kind(

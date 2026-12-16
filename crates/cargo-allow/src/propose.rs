@@ -87,6 +87,9 @@ fn record_unreceiptable_reason(current: &mut Option<&'static str>, next: &'stati
 
 pub(crate) fn cmd_propose(args: &ProposeArgs) -> CargoAllowResult<()> {
     require_json_summary_output(args.summary_format, args.summary_output.as_deref())?;
+    if let Some(path) = args.write.as_deref() {
+        crate::policy_config::require_ledger_filename(path, "--write")?;
+    }
     let cwd = current_dir()?;
     let write_target = args.write.as_deref().map(|path| {
         if path.is_absolute() {

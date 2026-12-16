@@ -312,6 +312,37 @@ fn init_checks_the_starter_receipt_before_offering_or_writing_it() -> Result<(),
 }
 
 #[test]
+fn bootstrap_checks_the_original_filename_before_resolving_paths() -> Result<(), String> {
+    let root = temp_root("ledger-spelling")?;
+    for path in ["policy/trailing/", "policy/trailing/.", "policy/..", "."] {
+        for args in [
+            ["init", "--dry-run", "--config"].as_slice(),
+            &["init", "--force", "--config"],
+            &["init", "--profile", "spec-system", "--dry-run", "--config"],
+            &["init", "--profile", "spec-system", "--force", "--config"],
+            &["propose", "--force", "--write"],
+        ] {
+            let result = cargo_allow_command()
+                .current_dir(&root)
+                .args(args)
+                .arg(path)
+                .output()
+                .map_err(|error| error.to_string())?;
+            let flag = args.last().ok_or("missing path option")?;
+            require(
+                result.status.code() == Some(2)
+                    && String::from_utf8_lossy(&result.stderr)
+                        .contains(&format!("{flag} must end with a filename"))
+                    && !root.join("policy").exists()
+                    && !root.join(".allow").exists(),
+                &format!("{args:?} {path} should refuse the original spelling before setup"),
+            )?;
+        }
+    }
+    remove_temp_root(root)
+}
+
+#[test]
 fn bootstrap_requires_a_file_destination_before_offering_a_write() -> Result<(), String> {
     let root = temp_root("ledger-file")?;
     write_source(&root, "pub fn value() -> u8 { 1 }\n")?;
@@ -319,17 +350,11 @@ fn bootstrap_requires_a_file_destination_before_offering_a_write() -> Result<(),
     git(&root, &["add", "--", "src/lib.rs"])?;
     fs::create_dir_all(root.join("policy/dir")).map_err(|error| error.to_string())?;
     fs::write(root.join("regular"), "unchanged").map_err(|error| error.to_string())?;
-    for path in [
-        "policy/trailing/",
-        "policy/trailing/.",
-        "policy/dir",
-        "regular/ledger.toml",
-    ] {
+    for path in ["policy/dir", "regular/ledger.toml"] {
         reject_ledger_destination(&root, path)?;
     }
     require(
-        !root.join("policy/trailing").exists()
-            && root.join("policy/dir").is_dir()
+        root.join("policy/dir").is_dir()
             && fs::read_to_string(root.join("regular")).map_err(|e| e.to_string())? == "unchanged",
         "reject invalid destinations without creating a differently named file",
     )?;
@@ -1567,6 +1592,20 @@ fn setup_hints_preserve_the_checkout_and_cannot_forge_a_prompt() -> Result<(), S
             )?;
         } else {
             require(hint.is_none(), "unsafe or lossy init command")?;
+            let adopt = run("adopt", &[])?;
+            require_exit_code(&adopt, 0, "inspect a non-pasteable root")?;
+            let action = String::from_utf8_lossy(&adopt.stdout);
+            let guidance = if component.to_str().is_some() {
+                "Use primary_action from --command-summary-output"
+            } else {
+                "Select the same repository and policy manually"
+            };
+            require(
+                action.contains("Input needed:")
+                    && action.contains(guidance)
+                    && !action.lines().any(|line| line.starts_with("Run:")),
+                "adopt must distinguish unsafe shell text from an unrepresentable argument",
+            )?;
         }
         require(!text.contains("\nRun: WRONG"), "root forged a doctor line")?;
         require_exit_code(&run("init", &[])?, 0, "create disposable policy")?;
