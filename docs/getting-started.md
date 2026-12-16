@@ -505,8 +505,10 @@ cargo-allow why \
   --plan target/cargo-allow/add-plan.json
 ```
 
-Inspect the saved plan. To accept the finding, supply the real owner,
-reason and evidence and run
+Inspect the saved plan. The `add` example in the explanation and in
+`proof_plans` uses `--dry-run`. Copying it previews the example values
+and leaves the ledger unchanged. To accept the finding, supply the real
+owner, reason and evidence and run
 
 ```bash
 cargo-allow add \

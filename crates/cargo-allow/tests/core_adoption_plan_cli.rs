@@ -803,6 +803,81 @@ fn follow_ups_from_a_custom_ledger_keep_the_selected_inventory() -> Result<(), S
 }
 
 #[test]
+fn why_templates_keep_custom_paths_and_cannot_commit_example_values() -> Result<(), String> {
+    let scratch = temp_root("why-templates")?;
+    let root = scratch.join("team's project");
+    fs::create_dir_all(&root).map_err(|error| error.to_string())?;
+    git(&root, &["init"])?;
+    let run = |args: &[&str]| {
+        let output = cargo_allow_command()
+            .current_dir(&scratch)
+            .args(args)
+            .args(["--config=-team.toml", "--root"])
+            .arg(&root)
+            .output()
+            .map_err(|error| error.to_string())?;
+        require_exit_code(&output, 0, &format!("{args:?}"))?;
+        Ok::<Output, String>(output)
+    };
+    run(&["init"])?;
+    git(&root, &["add", "--", "-team.toml"])?;
+    let policy = root.join("-team.toml");
+    let before = fs::read(&policy).map_err(|error| error.to_string())?;
+    fs::write(
+        root.join("-two words.rs"),
+        "pub fn load(p: *const u8) -> u8 {\n    unsafe { *p }\n}\n",
+    )
+    .map_err(|error| error.to_string())?;
+    let path = root.join("target/cargo-allow/plan.json");
+    let why = parse_stdout(&run(&[
+        "why",
+        "--kind",
+        "unsafe",
+        "--path=-two words.rs",
+        "--line",
+        "2",
+        "--format",
+        "json",
+        "--include-untracked",
+        "--plan",
+        path.to_str().ok_or("non-UTF-8 fixture path")?,
+    ])?)?;
+    let plan = serde_json::from_slice(&fs::read(path).map_err(|error| error.to_string())?)
+        .map_err(|error| error.to_string())?;
+    for args in [
+        action_args(&why, "next/proof_plans/0")?,
+        action_args(&plan, "proof_plans/0")?,
+    ] {
+        require(
+            args.first().is_some_and(|cmd| cmd == "add")
+                && [
+                    "--path=-two words.rs",
+                    "--config=-team.toml",
+                    "--include-untracked",
+                    "--evidence",
+                    "test:<test-name>",
+                    "--dry-run",
+                ]
+                .iter()
+                .all(|expected| args.iter().any(|arg| arg == expected))
+                && !args.iter().any(|arg| arg == "--update" || arg == "--write"),
+            &format!("wrong preview command: {args:?}"),
+        )?;
+        let replay = cargo_allow_command()
+            .current_dir(&scratch)
+            .args(&args)
+            .output()
+            .map_err(|error| error.to_string())?;
+        require_exit_code(&replay, 0, "preview from the saved proof")?;
+        require(
+            fs::read(&policy).map_err(|error| error.to_string())? == before,
+            "the template changed the selected policy",
+        )?;
+    }
+    remove_temp_root(scratch)
+}
+
+#[test]
 fn maintenance_after_bootstrap_replays_the_selected_ledger_and_entry() -> Result<(), String> {
     let scratch = temp_root("maintenance-follow-ups")?;
     let root = scratch.join("team project");
@@ -879,7 +954,61 @@ fn maintenance_after_bootstrap_replays_the_selected_ledger_and_entry() -> Result
         Ok(())
     };
     verify(&added, true)?;
+    let check_preview = |verb: &str| -> Result<(), String> {
+        for command in ["worklist", "explain"] {
+            let mut detail = cargo_allow_command();
+            detail
+                .current_dir(&scratch)
+                .args([
+                    command,
+                    config,
+                    "--format",
+                    "json",
+                    "--include-untracked",
+                    "--root",
+                ])
+                .arg(&root);
+            let items = if command == "worklist" {
+                detail.arg("--allow-id=--help");
+                "/work_items"
+            } else {
+                detail.args(["--", "--help"]);
+                "/next"
+            };
+            let out = detail.output().map_err(|error| error.to_string())?;
+            require_exit_code(&out, 0, command)?;
+            let report = parse_stdout(&out)?;
+            let rows = report.pointer(items).ok_or("missing proof commands")?;
+            let rows = rows
+                .as_array()
+                .map(Vec::as_slice)
+                .unwrap_or(std::slice::from_ref(rows));
+            let proofs = rows
+                .iter()
+                .filter_map(|row| row.get("proof_commands")?.as_array())
+                .flatten()
+                .filter_map(Value::as_str)
+                .collect::<Vec<_>>();
+            require(
+                proofs.iter().any(|line| {
+                    line.starts_with(&format!("cargo-allow {verb} "))
+                        && [
+                            "--allow-id=--help",
+                            "--dry-run",
+                            config,
+                            "--include-untracked",
+                            "--root",
+                        ]
+                        .iter()
+                        .all(|flag| line.contains(flag))
+                }),
+                &format!("{command} lost the targeted {verb} preview: {proofs:?}"),
+            )?;
+        }
+        Ok(())
+    };
     write_source(&root, &format!("{}{source}", "\n".repeat(10)))?;
+    check_preview("refresh")?;
     let refresh = selected(&["refresh", "--allow-id=--help"])?;
     let refresh_write = primary_args(&refresh)?;
     require(
@@ -888,6 +1017,7 @@ fn maintenance_after_bootstrap_replays_the_selected_ledger_and_entry() -> Result
     )?;
     verify(&run(&refresh_write)?, true)?;
     write_source(&root, "pub fn read() -> u8 { 1 }\n")?;
+    check_preview("prune")?;
     let prune = selected(&["prune", "--stale", "--allow-id=--help"])?;
     verify(&run(&primary_args(&prune)?)?, false)?;
     require(

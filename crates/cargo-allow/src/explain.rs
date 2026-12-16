@@ -71,7 +71,13 @@ pub(crate) fn cmd_explain(args: &ExplainArgs) -> CargoAllowResult<()> {
     // never a fresh clock sample, so a UTC-day rollover mid-command cannot
     // split the surfaces' statuses.
     let as_of = allow_core::SimpleDate::today_utc_approx();
+    let scope = crate::core_command_summary::CommandScope {
+        root: &root,
+        config: args.config.as_deref(),
+        include_untracked: args.include_untracked,
+    };
     let context = ExplainContext {
+        proofs: crate::worklist::ProofCommands(Some(scope)),
         inventory: source_context.inventory(),
         as_of,
     };
@@ -104,11 +110,7 @@ pub(crate) fn cmd_explain(args: &ExplainArgs) -> CargoAllowResult<()> {
     // in-memory entry state without rescanning source or reloading policy.
     let summary = explain_summary(
         &detail_json,
-        crate::core_command_summary::CommandScope {
-            root: &root,
-            config: args.config.as_deref(),
-            include_untracked: args.include_untracked,
-        },
+        scope,
         &source_context,
         ExplainEntryFacts {
             entry,
@@ -433,6 +435,7 @@ pub(crate) fn sample_explain_json_for_contract_test() -> String {
         &[finding],
         None,
         ExplainContext {
+            proofs: Default::default(),
             inventory: allow_report::InventoryContext::source_syntax(
                 "git_tracked",
                 Some("H:/Code/Rust/cargo-allow"),

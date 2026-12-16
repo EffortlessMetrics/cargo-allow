@@ -196,8 +196,9 @@ Consumers should rely on these properties:
   exception, and it names the exact candidate plan path it wrote. A `decision`
   action that directs a writing command — `why`'s add-receipt route — carries
   the writing posture and the ledger path it would write, so a
-  `Receipt this occurrence with cargo-allow add.` decision is never labelled
-  `read_only` (#4393).
+  decision to retain a new exception is never labelled `read_only` (#4393).
+  The `add` template in `why` and its saved plan contains example inputs.
+  It uses `--dry-run` even when the decision would change the ledger.
 - Suggested scan-surface command actions name their subject root: every
   `check`, `worklist`, `doctor`, `explain`, `diff`, and root-scoped policy
   follow-up argv carries `--root <root-path>` (the prune recovery diff uses
@@ -218,9 +219,16 @@ Consumers should rely on these properties:
 - On the source candidate, `propose --write` asks for review first. Its
   common summary's `next_proof` checks the written candidate under the
   inspected root, retaining `--include-untracked` when requested. If the
-  root cannot be expressed as UTF-8, select it manually. The separate
-  proposal summary's worklist examples assume you are in the repository
-  and the ledger is discoverable. Supply `--root` and `--config` as needed.
+  root cannot be expressed as UTF-8, select it manually. The proposal
+  summary's worklist commands use the same saved policy. An unsaved
+  preview has counts but no worklist commands for the proposed entries.
+- On the source candidate, `worklist`, `explain` and `why` carry the
+  selected repository, policy and inventory into detailed proof commands.
+  `why` exposes the argument vectors in `next.proof_plans`. A path inside
+  the repository may appear relative to `--root`. Preserve a joined option
+  such as `--config=-team.toml` and the `--` separator before an entry ID.
+  Refresh previews require location drift. A due review date by itself
+  requires a policy decision.
 - A summary-supported command that exits on a hard error still writes the
   configured sidecar, classified by its typed error code (`result_class`
   `malformed_input`, `unsupported`, or `instrument_failure`, posture

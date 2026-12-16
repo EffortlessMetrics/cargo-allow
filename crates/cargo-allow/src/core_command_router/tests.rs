@@ -541,6 +541,34 @@ fn semantic_identity_survives_repository_relocation() -> Result<(), String> {
 }
 
 #[test]
+fn semantic_identity_ignores_checkout_quoting_in_proof_commands() -> Result<(), String> {
+    let artifact = |path: &str| -> Result<String, String> {
+        let root = Path::new(path);
+        let config = root.join("policy/my team.toml");
+        let scope = crate::core_command_summary::CommandScope {
+            root,
+            config: Some(&config),
+            include_untracked: true,
+        };
+        let proof = scope
+            .display_command(vec!["explain".into(), "--help".into()])
+            .ok_or("missing display command")?;
+        identity(
+            &serde_json::json!({"proof_commands": [proof]}).to_string(),
+            root,
+        )
+    };
+    let expected = artifact("/repo")?;
+    for path in ["/checkout with spaces", "/team's checkout", "/team (ci)"] {
+        require(
+            artifact(path)? == expected,
+            format!("display quote changed identity for {path}"),
+        )?;
+    }
+    Ok(())
+}
+
+#[test]
 fn semantic_identity_still_separates_different_content() -> Result<(), String> {
     // Root redaction must not flatten genuinely different repositories into
     // one identity.

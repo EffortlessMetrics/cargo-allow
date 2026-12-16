@@ -32,7 +32,7 @@ mod worklist_scoring;
 #[path = "worklist_types.rs"]
 mod worklist_types;
 pub(crate) use worklist_actions::{
-    proof_commands, suggested_actions, suggested_actions_for_context,
+    ProofCommands, add_preview_args, suggested_actions, suggested_actions_for_context,
     suggested_link_actions_for_context,
 };
 use worklist_advisories::work_items_from_policy_advisories;
@@ -98,20 +98,29 @@ pub(crate) fn cmd_worklist(args: &WorklistArgs) -> CargoAllowResult<()> {
     let filters = worklist_filters(args);
     let evidence_source_tree_files =
         current_evidence_source_tree_files(&root, args.include_untracked);
-    let mut items = work_items_from_outcomes_at(&report_cfg, &findings, &outcomes, today);
+    let scope = crate::core_command_summary::CommandScope {
+        root: &root,
+        config: args.config.as_deref(),
+        include_untracked: args.include_untracked,
+    };
+    let proofs = ProofCommands(Some(scope));
+    let mut items = work_items_from_outcomes_at(proofs, &report_cfg, &findings, &outcomes, today);
     items.extend(work_items_from_policy_advisories(
+        proofs,
         &report_cfg,
         &findings,
         &outcomes,
         items.len() + 1,
     ));
     items.extend(work_items_from_evidence_diagnostics_with_source_tree_files(
+        proofs,
         &root,
         &report_cfg,
         items.len() + 1,
         evidence_source_tree_files.as_ref(),
     ));
     items.extend(work_items_from_federation_divergences(
+        scope,
         &federation.divergences,
         items.len() + 1,
     ));
@@ -151,11 +160,7 @@ pub(crate) fn cmd_worklist(args: &WorklistArgs) -> CargoAllowResult<()> {
     // in-memory queue without rescanning source or re-evaluating matching.
     let summary = worklist_summary(
         &detail_json,
-        crate::core_command_summary::CommandScope {
-            root: &root,
-            config: args.config.as_deref(),
-            include_untracked: args.include_untracked,
-        },
+        scope,
         &source_context,
         &items,
         // A paged queue, like a filtered queue, only ever describes the slice

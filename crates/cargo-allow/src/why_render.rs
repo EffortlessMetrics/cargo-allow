@@ -12,6 +12,7 @@ pub(super) struct WhyCandidate<'a> {
 /// Optional scan and targeting metadata for the human Why report.
 #[derive(Default)]
 pub(super) struct WhyRenderMetadata<'a> {
+    pub scope: Option<crate::core_command_summary::CommandScope<'a>>,
     pub scanner_completeness: Option<&'a str>,
     pub line_targeting: Option<allow_report::WhyLineTargeting>,
 }
@@ -22,6 +23,25 @@ pub(super) struct WhyNextSteps {
 }
 
 impl WhyNextSteps {
+    pub(super) fn with_scope(
+        mut self,
+        scope: Option<crate::core_command_summary::CommandScope<'_>>,
+    ) -> Self {
+        if let Some(scope) = scope {
+            self.proof_plans = self
+                .proof_plans
+                .into_iter()
+                .filter_map(|plan| {
+                    Some(ProofPlan {
+                        program: plan.program,
+                        args: scope.command_args(plan.args)?,
+                    })
+                })
+                .collect();
+        }
+        self
+    }
+
     pub(super) fn proof_commands(&self) -> Vec<String> {
         self.proof_plans.iter().map(render_proof_command).collect()
     }
@@ -34,12 +54,18 @@ pub(super) fn why_next_steps(
 ) -> WhyNextSteps {
     match outcome.status {
         MatchStatus::New => {
+            let mut proof_plans = Vec::new();
+            let receipt = if let Some(args) = crate::worklist::add_preview_args(finding) {
+                proof_plans.push(ProofPlan::cargo_allow(args));
+                "Receipt this occurrence with cargo-allow add. Replace the example owner, reason and evidence. Review the preview before choosing --update."
+            } else {
+                "Review this finding and its exact scope before adding a policy entry."
+            };
             let mut suggested_actions = vec![
-                "Receipt this occurrence with cargo-allow add.".to_string(),
-                "Or repair the source so the finding disappears, then re-run cargo-allow check --mode no-new."
-                    .to_string(),
+                receipt.to_string(),
+                "Or repair the source and run the no-new check below.".to_string(),
             ];
-            let mut proof_plans = vec![add_receipt_plan(finding), check_no_new_plan()];
+            proof_plans.push(check_no_new_plan());
             if let Some(first) = candidates.first() {
                 suggested_actions.push(format!(
                     "Inspect near-miss allow entry `{}` with cargo-allow explain.",
@@ -101,32 +127,6 @@ Inspect every candidate with cargo-allow explain; do not treat any one as author
             }
         }
     }
-}
-
-fn add_receipt_plan(finding: &Finding) -> ProofPlan {
-    let path = normalize_path(&finding.path);
-    let line = finding
-        .span
-        .as_ref()
-        .map(|span| span.line)
-        .unwrap_or(1)
-        .to_string();
-    ProofPlan::cargo_allow([
-        "add".to_string(),
-        "--kind".to_string(),
-        finding.kind.as_str().to_string(),
-        "--path".to_string(),
-        path,
-        "--line".to_string(),
-        line,
-        "--owner".to_string(),
-        "<owner>".to_string(),
-        "--reason".to_string(),
-        "...".to_string(),
-        "--evidence".to_string(),
-        "<ref>".to_string(),
-        "--update".to_string(),
-    ])
 }
 
 fn explain_plan(id: &str) -> ProofPlan {
@@ -200,10 +200,11 @@ pub(super) fn render_why_text_styled_with_evaluation_and_scanner_completeness(
     }
 
     let WhyRenderMetadata {
+        scope,
         scanner_completeness,
         line_targeting,
     } = metadata;
-    let next = why_next_steps(finding, outcome, candidates);
+    let next = why_next_steps(finding, outcome, candidates).with_scope(scope);
     let proof_commands = next.proof_commands();
     let mut out = String::new();
     out.push_str(why_heading(outcome.status));
@@ -339,23 +340,19 @@ The finding is unreceipted because no policy entry covers it.\n\n",
             out.push_str("## Already receipted\n\n");
             if let Some(id) = &outcome.allow_id {
                 out.push_str(&format!(
-                    "This finding is already linked to `{0}`. \
-Use `cargo-allow explain {0}` for the entry-facing inverse view.\n\n",
+                    "This finding is linked to `{}`. The `explain` command below shows the entry.\n\n",
                     terminal_text(id)
                 ));
             } else {
-                out.push_str(
-                    "This finding is not in a plain `new` posture. \
-Use `cargo-allow list` or `cargo-allow check` for the broader ledger view.\n\n",
-                );
+                out.push_str("Use the list or check command below to review the ledger.\n\n");
             }
         }
         MatchStatus::Ambiguous => {
             out.push_str("## Ambiguous match\n\n");
             out.push_str(
                 "Multiple allow entries compete for this finding. \
-Inspect every candidate ID with `cargo-allow explain <id>` and narrow selectors; \
-no candidate is selected as authoritative.\n\n",
+Use the explain commands below to compare candidates and narrow the selectors. \
+Until then, no candidate is selected as authoritative.\n\n",
             );
             if !outcome.candidate_ids.is_empty() {
                 out.push_str("Candidate-specific explain plans:\n\n");
@@ -371,8 +368,8 @@ no candidate is selected as authoritative.\n\n",
         | MatchStatus::MissingRequiredField => {
             out.push_str("## Policy health issue\n\n");
             out.push_str(
-                "The selected finding is blocked by a policy-health status rather than a simple unreceipted gap. \
-Use `cargo-allow explain <id>` when an allow ID is present, or `cargo-allow check --mode strict` for the full gate view.\n\n",
+                "A policy issue blocks this finding. Inspect the linked entry if present. \
+For a strict evaluation, change the check command below to `--mode strict`.\n\n",
             );
         }
         _ => {
@@ -442,8 +439,7 @@ pub(super) fn render_why_json(
         finding,
         outcome,
         candidates,
-        None,
-        None,
+        WhyRenderMetadata::default(),
     )
 }
 
@@ -453,10 +449,14 @@ pub(super) fn render_why_json_with_evaluation_and_scanner_completeness(
     finding: &Finding,
     outcome: &MatchOutcome,
     candidates: &[WhyCandidate<'_>],
-    scanner_completeness: Option<&str>,
-    line_targeting: Option<allow_report::WhyLineTargeting>,
+    metadata: WhyRenderMetadata<'_>,
 ) -> String {
-    let next = why_next_steps(finding, outcome, candidates);
+    let WhyRenderMetadata {
+        scope,
+        scanner_completeness,
+        line_targeting,
+    } = metadata;
+    let next = why_next_steps(finding, outcome, candidates).with_scope(scope);
     let proof_commands = next.proof_commands();
     let path_texts = candidates
         .iter()

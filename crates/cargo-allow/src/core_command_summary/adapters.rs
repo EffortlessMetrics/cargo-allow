@@ -112,18 +112,28 @@ impl<'a> CommandScope<'a> {
         }
     }
 
-    pub(super) fn command_args(self, mut args: Vec<String>) -> Option<Vec<String>> {
+    pub(crate) fn command_args(self, mut args: Vec<String>) -> Option<Vec<String>> {
         let root = self.root_text()?;
         // An allow ID can look like a flag (even "--help"). Put such an
         // ID after the option terminator, with all scope options before it.
         let positional = match args.as_slice() {
-            [command, id] if command == "explain" && id.starts_with('-') => args.pop(),
+            [command, id, ..] if command == "explain" && id.starts_with('-') => {
+                Some(args.remove(1))
+            }
             _ => None,
         };
         if let Some(config) = self.config {
-            allow_report::push_option_value(&mut args, "--config", config.to_str()?);
+            // A policy below the selected root is portable with that root.
+            // Keep a distinct external target absolute where it is supported.
+            let policy = config
+                .strip_prefix(self.root)
+                .ok()
+                .filter(|relative| config.is_absolute() && !relative.as_os_str().is_empty())
+                .unwrap_or(config);
+            allow_report::push_option_value(&mut args, "--config", policy.to_str()?);
         }
         if self.include_untracked
+            && !args.iter().any(|arg| arg == "--include-untracked")
             && !matches!(args.first().map(String::as_str), Some("init" | "doctor"))
         {
             args.push("--include-untracked".to_string());

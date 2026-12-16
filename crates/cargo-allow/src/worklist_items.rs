@@ -1,5 +1,5 @@
 use super::WorkItem;
-use super::worklist_actions::{proof_commands, suggested_actions_for_context};
+use super::worklist_actions::suggested_actions_for_context;
 use super::worklist_scoring::{
     exception_family, work_item_difficulty, work_item_kind_for_status, work_item_risk,
 };
@@ -14,6 +14,7 @@ pub(super) fn work_items_from_outcomes(
     outcomes: &[MatchOutcome],
 ) -> Vec<WorkItem> {
     work_items_from_outcomes_at(
+        Default::default(),
         cfg,
         findings,
         outcomes,
@@ -22,6 +23,7 @@ pub(super) fn work_items_from_outcomes(
 }
 
 pub(super) fn work_items_from_outcomes_at(
+    proofs: super::ProofCommands<'_>,
     cfg: &AllowConfig,
     findings: &[Finding],
     outcomes: &[MatchOutcome],
@@ -42,7 +44,7 @@ pub(super) fn work_items_from_outcomes_at(
         })
         .enumerate()
         .map(|(index, (status, outcome))| {
-            work_item_from_outcome_with_status(index + 1, cfg, findings, outcome, status)
+            work_item_from_outcome_with_status(proofs, index + 1, cfg, findings, outcome, status)
         })
         .collect()
 }
@@ -54,10 +56,18 @@ fn work_item_from_outcome(
     findings: &[Finding],
     outcome: &MatchOutcome,
 ) -> WorkItem {
-    work_item_from_outcome_with_status(item_index, cfg, findings, outcome, outcome.status)
+    work_item_from_outcome_with_status(
+        Default::default(),
+        item_index,
+        cfg,
+        findings,
+        outcome,
+        outcome.status,
+    )
 }
 
 fn work_item_from_outcome_with_status(
+    proofs: super::ProofCommands<'_>,
     item_index: usize,
     cfg: &AllowConfig,
     findings: &[Finding],
@@ -120,7 +130,7 @@ fn work_item_from_outcome_with_status(
             )
         },
         suggested_actions,
-        proof_commands: proof_commands(&kind, finding, entry),
+        proof_commands: proofs.for_outcome(&kind, finding, entry, Some(outcome.status)),
         ledger: WorkItemLedger::from_finding(finding),
         kind,
     }

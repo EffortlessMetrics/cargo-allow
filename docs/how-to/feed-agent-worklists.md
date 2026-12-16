@@ -53,6 +53,23 @@ intended cheap targeted reads are `--status new` (2 items, 4,862 B measured)
 and `--allow-id` for one entry's queue. To bound any queue's payload, page it
 with `--limit`/`--offset` as shown above.
 
+## Follow one item
+
+On the **source candidate**, keep the `--root`, `--config` and inventory
+options in an item's `proof_commands`. The suggested commands can point
+at a candidate policy even if a different ledger is active in your terminal.
+When handing off work to another checkout, select the corresponding root
+there and verify the policy before running the commands.
+
+- For a new finding, inspect it with `why`. Replace the example owner,
+  reason and `test:<test-name>` evidence in the `add` preview with real
+  values. Review the result before choosing `--update`.
+- For location drift, review `refresh --allow-id <id> --dry-run`.
+  Refresh changes the recorded location only. If a review date is due,
+  reassess the exception and its evidence.
+- For a stale entry, preview `prune --stale --allow-id <id> --dry-run`.
+  Keep the ID when applying an individual removal with `--write`.
+
 ## Route Migration Closeout
 
 When a migration summary reports `follow_up_queues` or

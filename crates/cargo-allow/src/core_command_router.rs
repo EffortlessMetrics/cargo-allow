@@ -646,6 +646,14 @@ fn root_spellings(root: &Path) -> Vec<String> {
             .chars()
             .any(|character| !matches!(character, '/' | '\\'))
     });
+    // A shell display can wrap a path in quotes or escape an apostrophe
+    // inside it. Replace the whole argument, including any quoting, before
+    // replacing a raw root so the checkout name cannot change the digest.
+    let displayed: Vec<_> = spellings
+        .iter()
+        .filter_map(|spelling| allow_report::try_render_argv_for_display(spelling, &[]).ok())
+        .collect();
+    spellings.extend(displayed);
     // Longest first, so a longer spelling is never left half-redacted by a
     // shorter prefix of itself.
     spellings.sort_by(|left, right| right.len().cmp(&left.len()).then_with(|| left.cmp(right)));

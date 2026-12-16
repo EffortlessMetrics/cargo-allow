@@ -314,25 +314,29 @@ pub(crate) fn cmd_why(args: &WhyArgs) -> CargoAllowResult<()> {
     // The JSON artifact is rendered for every format: it supplies the
     // relocation-stable semantic identity the summary reports, and it is the
     // command's own artifact when JSON was requested.
+    let scope = crate::core_command_summary::CommandScope {
+        root: &root,
+        config: args.config.as_deref(),
+        include_untracked: args.include_untracked,
+    };
     let detail_json = render_why_json_with_evaluation_and_scanner_completeness(
         source_context.inventory(),
         evaluation,
         finding,
         &outcome,
         &candidates,
-        scanner_completeness,
-        line_targeting,
+        WhyRenderMetadata {
+            scope: Some(scope),
+            scanner_completeness,
+            line_targeting,
+        },
     );
     // Common operator grammar (#3149). The detailed why artifact remains
     // authoritative; this projection is additive and derived from the same
     // in-memory evaluation without re-evaluating the finding.
     let summary = why_summary(
         &detail_json,
-        crate::core_command_summary::CommandScope {
-            root: &root,
-            config: args.config.as_deref(),
-            include_untracked: args.include_untracked,
-        },
+        scope,
         &source_context,
         WhyFindingFacts {
             finding,
@@ -361,6 +365,7 @@ pub(crate) fn cmd_why(args: &WhyArgs) -> CargoAllowResult<()> {
                     style,
                     evaluation,
                     WhyRenderMetadata {
+                        scope: Some(scope),
                         scanner_completeness,
                         line_targeting,
                     },

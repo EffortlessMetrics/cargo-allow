@@ -1,7 +1,15 @@
 use allow_core::{Finding, FindingKind};
 
 use super::test_support::{test_entry, test_finding};
-use super::{WORK_ITEM_KINDS, proof_commands};
+use super::{ProofCommands, WORK_ITEM_KINDS};
+
+fn proof_commands(
+    kind: &str,
+    finding: Option<&Finding>,
+    entry: Option<&allow_core::AllowEntry>,
+) -> Vec<String> {
+    ProofCommands::default().for_item(kind, finding, entry)
+}
 
 const FORBIDDEN_PROOF_COMMAND_TOOL_TOKENS: &[&str] = &[
     "cargo",
@@ -129,7 +137,11 @@ fn proof_commands_use_finding_kind_when_present() {
             "cargo-allow list --allow-id allow-unsafe --format json",
             "cargo-allow worklist --allow-id allow-unsafe --format json",
             "cargo-allow why --kind lint-exception --path src/lib.rs --line 1 --format json",
-            "cargo-allow add --kind lint-exception --path src/lib.rs --line 1 --owner <owner> --reason <reason>",
+            if cfg!(windows) {
+                r#"cargo-allow add --kind lint-exception --path src/lib.rs --line 1 --owner "<owner>" --reason "<reason>" --evidence "test:<test-name>" --dry-run"#
+            } else {
+                "cargo-allow add --kind lint-exception --path src/lib.rs --line 1 --owner '<owner>' --reason '<reason>' --evidence 'test:<test-name>' --dry-run"
+            },
             "cargo-allow check --kind lint-exception --mode no-new",
             "cargo-allow worklist --item-kind new_unreceipted_finding --format json",
             "cargo-allow worklist --kind lint-exception --format json",
@@ -228,15 +240,19 @@ fn proof_commands_cover_policy_family_aliases_and_unknown_policy_fallback() {
         entry.family = Some(family.to_string());
 
         assert_eq!(
-            proof_commands("review_due", None, Some(&entry)),
+            ProofCommands::default().for_outcome(
+                "review_due",
+                None,
+                Some(&entry),
+                Some(allow_core::MatchStatus::LocationDrift)
+            ),
             vec![
                 format!("cargo-allow explain allow-{family}"),
                 format!("cargo-allow list --allow-id allow-{family} --format json"),
                 format!("cargo-allow worklist --allow-id allow-{family} --format json"),
-                // #3181: review-due items carry the entry's real allow ID so the
-                // command is copy-pasteable, rather than a `<allow-id>` placeholder.
-                format!("cargo-allow refresh allow-{family} --dry-run"),
-                format!("cargo-allow refresh allow-{family} --format json"),
+                // #3181: drift previews must name the actual entry.
+                format!("cargo-allow refresh --allow-id allow-{family} --dry-run"),
+                format!("cargo-allow refresh --allow-id allow-{family} --format json"),
                 format!("cargo-allow check --kind {kind_arg} --mode no-new"),
                 "cargo-allow worklist --item-kind review_due --format json".to_string(),
                 "cargo-allow list --review-due --format json".to_string(),
@@ -269,8 +285,6 @@ fn proof_commands_cover_policy_family_aliases_and_unknown_policy_fallback() {
             "cargo-allow list --allow-id allow-policy --format json",
             "cargo-allow worklist --allow-id allow-policy --format json",
             // #3181: the entry's real allow ID, not a placeholder.
-            "cargo-allow refresh allow-policy --dry-run",
-            "cargo-allow refresh allow-policy --format json",
             "cargo-allow check --mode no-new",
             "cargo-allow worklist --item-kind review_due --format json",
             "cargo-allow list --review-due --format json",
@@ -368,13 +382,14 @@ fn stale_allow_proof_commands_include_prune_closeout() {
     assert!(
         commands
             .iter()
-            .any(|command| command == "cargo-allow prune --stale --dry-run"),
+            .any(|command| command == "cargo-allow prune --stale --dry-run --allow-id allow-stale"),
         "stale work items should point humans at dry-run cleanup"
     );
     assert!(
         commands
             .iter()
-            .any(|command| command == "cargo-allow prune --stale --format json"),
+            .any(|command| command
+                == "cargo-allow prune --stale --format json --allow-id allow-stale"),
         "stale work items should produce an artifact-ready prune preview"
     );
 }

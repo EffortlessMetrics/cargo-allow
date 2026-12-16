@@ -147,14 +147,26 @@ fn saved_worklist_output_includes_broken_evidence_items() {
         value
             .pointer("/work_items/0/proof_commands/1")
             .and_then(serde_json::Value::as_str),
-        Some("cargo-allow list --allow-id allow-broken-evidence --format json"),
+        Some(
+            scoped_proof(
+                &value,
+                "cargo-allow list --allow-id allow-broken-evidence --format json"
+            )
+            .as_str()
+        ),
         "worklist list allow-id proof command"
     );
     assert_eq!(
         value
             .pointer("/work_items/0/proof_commands/2")
             .and_then(serde_json::Value::as_str),
-        Some("cargo-allow worklist --allow-id allow-broken-evidence --format json"),
+        Some(
+            scoped_proof(
+                &value,
+                "cargo-allow worklist --allow-id allow-broken-evidence --format json"
+            )
+            .as_str()
+        ),
         "worklist worklist allow-id proof command"
     );
     assert_proof_commands_stay_cargo_allow(&value, "/work_items/0/proof_commands");
@@ -286,14 +298,26 @@ fn saved_worklist_output_includes_policy_missing_evidence_items() {
         value
             .pointer("/work_items/0/proof_commands/1")
             .and_then(serde_json::Value::as_str),
-        Some("cargo-allow list --allow-id allow-missing-evidence --format json"),
+        Some(
+            scoped_proof(
+                &value,
+                "cargo-allow list --allow-id allow-missing-evidence --format json"
+            )
+            .as_str()
+        ),
         "worklist list allow-id proof command"
     );
     assert_eq!(
         value
             .pointer("/work_items/0/proof_commands/2")
             .and_then(serde_json::Value::as_str),
-        Some("cargo-allow worklist --allow-id allow-missing-evidence --format json"),
+        Some(
+            scoped_proof(
+                &value,
+                "cargo-allow worklist --allow-id allow-missing-evidence --format json"
+            )
+            .as_str()
+        ),
         "worklist worklist allow-id proof command"
     );
     assert_proof_commands_stay_cargo_allow(&value, "/work_items/0/proof_commands");
@@ -455,21 +479,33 @@ fn saved_worklist_output_includes_policy_baseline_debt_items() {
         value
             .pointer("/work_items/0/proof_commands/0")
             .and_then(serde_json::Value::as_str),
-        Some("cargo-allow explain allow-baseline-debt"),
+        Some(scoped_proof(&value, "cargo-allow explain allow-baseline-debt").as_str()),
         "worklist explain proof command"
     );
     assert_eq!(
         value
             .pointer("/work_items/0/proof_commands/1")
             .and_then(serde_json::Value::as_str),
-        Some("cargo-allow list --allow-id allow-baseline-debt --format json"),
+        Some(
+            scoped_proof(
+                &value,
+                "cargo-allow list --allow-id allow-baseline-debt --format json"
+            )
+            .as_str()
+        ),
         "worklist list allow-id proof command"
     );
     assert_eq!(
         value
             .pointer("/work_items/0/proof_commands/2")
             .and_then(serde_json::Value::as_str),
-        Some("cargo-allow worklist --allow-id allow-baseline-debt --format json"),
+        Some(
+            scoped_proof(
+                &value,
+                "cargo-allow worklist --allow-id allow-baseline-debt --format json"
+            )
+            .as_str()
+        ),
         "worklist worklist allow-id proof command"
     );
     assert_proof_commands_stay_cargo_allow(&value, "/work_items/0/proof_commands");
@@ -588,21 +624,33 @@ fn saved_worklist_output_routes_unsafe_baseline_debt_closeout() {
         value
             .pointer("/work_items/0/proof_commands/0")
             .and_then(serde_json::Value::as_str),
-        Some("cargo-allow explain allow-unsafe-baseline-debt"),
+        Some(scoped_proof(&value, "cargo-allow explain allow-unsafe-baseline-debt").as_str()),
         "unsafe baseline-debt explain proof command"
     );
     assert_eq!(
         value
             .pointer("/work_items/0/proof_commands/1")
             .and_then(serde_json::Value::as_str),
-        Some("cargo-allow list --allow-id allow-unsafe-baseline-debt --format json"),
+        Some(
+            scoped_proof(
+                &value,
+                "cargo-allow list --allow-id allow-unsafe-baseline-debt --format json"
+            )
+            .as_str()
+        ),
         "unsafe baseline-debt list allow-id proof command"
     );
     assert_eq!(
         value
             .pointer("/work_items/0/proof_commands/2")
             .and_then(serde_json::Value::as_str),
-        Some("cargo-allow worklist --allow-id allow-unsafe-baseline-debt --format json"),
+        Some(
+            scoped_proof(
+                &value,
+                "cargo-allow worklist --allow-id allow-unsafe-baseline-debt --format json"
+            )
+            .as_str()
+        ),
         "unsafe baseline-debt worklist allow-id proof command"
     );
     assert_proof_commands_stay_cargo_allow(&value, "/work_items/0/proof_commands");
@@ -1058,7 +1106,29 @@ fn run_broken_evidence_worklist(fixture: &SourceTreeFixture) -> serde_json::Valu
     assert_source_syntax_artifact(&worklist, allow_report::WORKLIST_SCHEMA_ID, "worklist")
 }
 
+// All these saved reports select the same root-relative input. Assert the
+// whole display command, including the actual (possibly quoted) checkout.
+fn scoped_proof(value: &serde_json::Value, command: &str) -> String {
+    let root = value
+        .pointer("/inventory/root")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or_default();
+    let mut args = command
+        .split_ascii_whitespace()
+        .skip(1)
+        .map(str::to_string)
+        .collect::<Vec<_>>();
+    args.extend([
+        "--config".to_owned(),
+        "policy/allow.toml".to_owned(),
+        "--root".to_owned(),
+        root.to_owned(),
+    ]);
+    allow_report::render_argv_for_display("cargo-allow", &args)
+}
+
 fn assert_proof_command_present(value: &serde_json::Value, pointer: &str, expected: &str) {
+    let expected = scoped_proof(value, expected);
     let commands = value
         .pointer(pointer)
         .and_then(serde_json::Value::as_array)
@@ -1068,7 +1138,7 @@ fn assert_proof_command_present(value: &serde_json::Value, pointer: &str, expect
     assert!(
         commands
             .iter()
-            .any(|command| command.as_str() == Some(expected)),
+            .any(|command| command.as_str() == Some(expected.as_str())),
         "{pointer} should include `{expected}`: {commands:?}"
     );
 }

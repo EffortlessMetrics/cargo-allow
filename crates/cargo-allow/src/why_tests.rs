@@ -680,7 +680,8 @@ fn proof_plans_preserve_argument_identity_for_hostile_paths() {
             .iter()
             .position(|arg| arg == "--path")
             .and_then(|index| add.args.get(index + 1))
-            .map(String::as_str);
+            .map(String::as_str)
+            .or_else(|| add.args.iter().find_map(|arg| arg.strip_prefix("--path=")));
         assert_eq!(
             path_arg,
             Some(expected.as_str()),
@@ -875,10 +876,11 @@ fn parse_why_json(json: &str) -> Value {
 fn path_arg_from_plan(value: &Value, plan_index: usize) -> Option<String> {
     let args = value.pointer(&format!("/next/proof_plans/{plan_index}/args"))?;
     let arr = args.as_array()?;
-    let path_index = arr
-        .iter()
-        .position(|item| item.as_str() == Some("--path"))?;
-    arr.get(path_index + 1)?.as_str().map(str::to_string)
+    if let Some(index) = arr.iter().position(|item| item.as_str() == Some("--path")) {
+        return arr.get(index + 1)?.as_str().map(str::to_string);
+    }
+    arr.iter()
+        .find_map(|arg| arg.as_str()?.strip_prefix("--path=").map(str::to_string))
 }
 
 #[test]
@@ -1135,6 +1137,7 @@ fn why_human_text_names_the_requested_line_on_mismatch() {
         allow_report::Style::PLAIN,
         evaluation,
         WhyRenderMetadata {
+            scope: None,
             scanner_completeness: Some("complete"),
             line_targeting: Some(allow_report::WhyLineTargeting {
                 requested: 999,
@@ -1160,6 +1163,7 @@ fn why_human_text_names_the_requested_line_on_mismatch() {
         allow_report::Style::PLAIN,
         evaluation,
         WhyRenderMetadata {
+            scope: None,
             scanner_completeness: Some("complete"),
             line_targeting: None,
         },

@@ -1038,6 +1038,14 @@ callee = "unwrap"
             .map_err(|error| format!("read ambiguous why detail: {error}"))?,
     )
     .map_err(|error| format!("parse ambiguous why detail: {error}"))?;
+    let proof_root = field(&detailed, &["inventory", "root"])
+        .and_then(Value::as_str)
+        .ok_or("ambiguous why detail lost the selected repository")?;
+    require(
+        fs::canonicalize(proof_root).map_err(|error| error.to_string())?
+            == fs::canonicalize(&root).map_err(|error| error.to_string())?,
+        format!("wrong proof root: {proof_root}"),
+    )?;
     require(
         field(&detailed, &["outcome", "status"]) == Some(&Value::from("ambiguous"))
             && field(&detailed, &["outcome", "allow_id"]) == Some(&Value::Null)
@@ -1048,10 +1056,20 @@ callee = "unwrap"
                 .is_some_and(|plans| {
                     plans.iter().any(|plan| {
                         field(plan, &["args"])
-                            == Some(&Value::from(vec!["explain", "allow-tied-a"]))
+                            == Some(&Value::from(vec![
+                                "explain",
+                                "allow-tied-a",
+                                "--root",
+                                proof_root,
+                            ]))
                     }) && plans.iter().any(|plan| {
                         field(plan, &["args"])
-                            == Some(&Value::from(vec!["explain", "allow-tied-b"]))
+                            == Some(&Value::from(vec![
+                                "explain",
+                                "allow-tied-b",
+                                "--root",
+                                proof_root,
+                            ]))
                     })
                 }),
         format!("ambiguous why detail lost candidates or alternatives: {detailed}"),
