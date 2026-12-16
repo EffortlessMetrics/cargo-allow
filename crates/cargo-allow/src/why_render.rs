@@ -28,16 +28,26 @@ impl WhyNextSteps {
         scope: Option<crate::core_command_summary::CommandScope<'_>>,
     ) -> Self {
         if let Some(scope) = scope {
-            self.proof_plans = self
+            let plans = self
                 .proof_plans
                 .into_iter()
-                .filter_map(|plan| {
+                .map(|plan| {
                     Some(ProofPlan {
                         program: plan.program,
                         args: scope.command_args(plan.args)?,
                     })
                 })
-                .collect();
+                .collect::<Option<Vec<_>>>();
+            let Some(proof_plans) = plans else {
+                // A lossy root or policy would redirect every proposed action.
+                return Self {
+                    suggested_actions: vec![
+                        "Select the same repository and policy manually. A non-UTF-8 path prevents generating exact command arguments.".into(),
+                    ],
+                    proof_plans: Vec::new(),
+                };
+            };
+            self.proof_plans = proof_plans;
         }
         self
     }
@@ -340,22 +350,22 @@ The finding is unreceipted because no policy entry covers it.\n\n",
             out.push_str("## Already receipted\n\n");
             if let Some(id) = &outcome.allow_id {
                 out.push_str(&format!(
-                    "This finding is linked to `{}`. The `explain` command below shows the entry.\n\n",
+                    "This finding is linked to `{}`. Use `explain` to inspect the entry.\n\n",
                     terminal_text(id)
                 ));
             } else {
-                out.push_str("Use the list or check command below to review the ledger.\n\n");
+                out.push_str("Use `list` or `check` to review the selected ledger.\n\n");
             }
         }
         MatchStatus::Ambiguous => {
             out.push_str("## Ambiguous match\n\n");
             out.push_str(
                 "Multiple allow entries compete for this finding. \
-Use the explain commands below to compare candidates and narrow the selectors. \
+Compare the candidates and narrow the selectors. \
 Until then, no candidate is selected as authoritative.\n\n",
             );
             if !outcome.candidate_ids.is_empty() {
-                out.push_str("Candidate-specific explain plans:\n\n");
+                out.push_str("Candidate entries:\n\n");
                 for id in &outcome.candidate_ids {
                     out.push_str(&format!("- `{}`\n", terminal_text(id)));
                 }
@@ -369,7 +379,7 @@ Until then, no candidate is selected as authoritative.\n\n",
             out.push_str("## Policy health issue\n\n");
             out.push_str(
                 "A policy issue blocks this finding. Inspect the linked entry if present. \
-For a strict evaluation, change the check command below to `--mode strict`.\n\n",
+For a strict evaluation, use `check --mode strict`.\n\n",
             );
         }
         _ => {
@@ -385,22 +395,17 @@ For a strict evaluation, change the check command below to `--mode strict`.\n\n"
         out.push_str(&format!("{}. {}\n", index + 1, terminal_text(action)));
     }
     out.push('\n');
-    out.push_str("## Proof commands\n\n");
-    out.push_str(
-        "Commands below are rendered for the current platform shell when paste-safe. \
+    if !proof_commands.is_empty() {
+        out.push_str("## Proof commands\n\n");
+        out.push_str(
+            "Commands below are rendered for the current platform shell when paste-safe. \
 Structured argv is authoritative in `cargo-allow.why.v1` `next.proof_plans`.\n\n",
-    );
-    for command in &proof_commands {
-        let command = terminal_text(command);
-        if command.contains('\n') {
-            out.push_str("- \n```\n");
-            out.push_str(&command);
-            out.push_str("\n```\n");
-        } else {
-            out.push_str(&format!("- `{command}`\n"));
+        );
+        for command in &proof_commands {
+            out.push_str(&format!("- `{}`\n", terminal_text(command)));
         }
+        out.push('\n');
     }
-    out.push('\n');
 
     // `--quiet` drops the claim boundary the same way the check report does
     // (#4630): the finding, posture, and next-step sections stay. The JSON

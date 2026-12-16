@@ -442,7 +442,8 @@ fn why_summary(
             .to_string(),
     );
 
-    let next = why_render::why_next_steps(facts.finding, facts.outcome, facts.candidates);
+    let next = why_render::why_next_steps(facts.finding, facts.outcome, facts.candidates)
+        .with_scope(Some(scope));
     crate::core_command_summary::core_command_summary_from_why(
         crate::core_command_summary::WhySummaryFactsV1 {
             tool_version: env!("CARGO_PKG_VERSION").to_string(),
