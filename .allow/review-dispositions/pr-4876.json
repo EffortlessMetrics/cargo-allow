@@ -1,0 +1,34 @@
+{
+  "schema_id": "cargo-allow.review-disposition.v1",
+  "schema_version": 1,
+  "repository": "EffortlessMetrics/cargo-allow",
+  "pr_number": 4876,
+  "base_ref": "main",
+  "base_sha": "8ca7de8cb7c35c27ac57d6165ea54a98100d58c9",
+  "head_ref": "codex/revision-note-feedback",
+  "head_sha": "3e05a13bebd931a3280058be31402dc651576fa1",
+  "merge_base": "8ca7de8cb7c35c27ac57d6165ea54a98100d58c9",
+  "review_protocol": "review-current-head-gen1",
+  "scope_claim_boundary": "pull-request:4876",
+  "reviewed_diff_digest": "sha256:v2:a1638c1813efb34f05fe8446d5dc7767f21b04e4eeda71a5505ff325477aea7e",
+  "actor_class": "same_maintainer",
+  "reviewer_identity": "Codex, directed author review in the same thread. I wrote this change and paused editing to review the live diff, consumers and negative controls. No separate independent review was sought or claimed.",
+  "independent_review": "not_retained",
+  "claimed_verdict": "review_clean",
+  "findings": [],
+  "threads_inspected": [
+    "Intent. #4220 and #4221 call for the same committed notes and actionable JSON from either checkout. I ran the guide against this source with the default 1.95 profile. The Bash and jq example kept exit 1 for a local-only draft and reached 0 once committed. Local comparisons still accept drafts.",
+    "Counterexample. For 1e5023ad..407a659d, the old command exited 1 and 0 in different checkouts. The new command exited 0 in both with the same detailed diff. An empty directory produced both exact obligations. The real Git controls still rejected a stale transition, wrong kind, link, bad bytes and oversize content. Reversing 13 additions identified the five stale notes. A syntax error stopped the comparison and named the first three requirements.",
+    "Consumers. I traced the CLI, revision reader, matcher, core summary, receipt, JSON renderer and all three schema copies. Disabled output matched all 11,469 bytes of the #4874 control. A covered gate emits an empty list. The missing-note reason survives alongside current failures. A suggested rerun preserves the gate and inputs without repeating a write. Strict v1 validators need the updated schema. Receipts and artifact summaries keep their separate shapes.",
+    "Risk. The selected commit supplies regular blobs through one extra Git batch for 13 notes. Local checks refused a FIFO and protected untracked drafts and their targets. All five nested output destinations failed before creating even a directory. I repeated all 20 lifecycle tests with seven external Git settings. The disposable checkout kept its HEAD, index, config, objects and all other files byte-for-byte. This does not cover arbitrary environment overrides or concurrent replacement.",
+    "Scope. I reviewed all 33 paths. The existing revision reader, transition authority and public report adapter own the work. No exception or policy edits. The four inventory additions are two Changie fragments, this disposition and a test assertion. Three older assertions leave the inventory. Both enforcing comparisons passed. I matched eight files from run 49716271397 to the retained ZIP and checked all 35 rows. The 1,926 binary tests and 12 local pre-push checks passed.",
+    "Feedback. I checked both controlling issues and the combined scope allowed in #4221. There were no submitted reviews or inline conversations. Gemini and CodeRabbit reported limits and the Devin trial had expired. Code coverage is an external signal. None supplies independent source review. The prior disposition names 5c7aacf, a different head. Run 49722583400 rejected that stale record. Local projection confirmed all four moved dimensions including the merge base and diff digest.",
+    "Decision. No blocking source issue on this pair. A different base, input-selection mismatch, failed qualification or new material feedback reopens the decision. Hosted source CI is running. Verify the review-record-only delta and all required checks for the final head and the actual native group. Separate audit and proof work remains outside this verdict. No release approval."
+  ],
+  "evidence_class": "current_observation",
+  "required_ci": {
+    "owner": "Delivery lead verifies the review-only delta and all four required checks on the final PR head and the actual native merge group. Source review alone cannot qualify a merge or release.",
+    "observation_ref": "https://github.com/EffortlessMetrics/cargo-allow/actions/runs/49722583476"
+  },
+  "reviewed_at_utc": "2026-12-16T05:02:55Z"
+}

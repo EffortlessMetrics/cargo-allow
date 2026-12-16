@@ -13,6 +13,9 @@ pub fn isolate_repository(command: &mut Command) -> &mut Command {
         "GIT_COMMON_DIR",
         "GIT_OBJECT_DIRECTORY",
         "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+        // `git config user.*` can write outside the fixture even with a
+        // clean index and working directory.
+        "GIT_CONFIG",
     ] {
         command.env_remove(name);
     }
@@ -65,6 +68,8 @@ pub fn require_isolated_fixture_test(test_name: &str) -> Result<(), String> {
     }
     let git_dir = canary.0.join(".git");
     let index = git_dir.join("index");
+    let config = git_dir.join("config");
+    let config_before = fs::read(&config).map_err(|error| error.to_string())?;
     let index_before = fs::read(&index).map_err(|error| error.to_string())?;
     let head_before = fs::read(git_dir.join("HEAD")).map_err(|error| error.to_string())?;
     for index_only in [true, false] {
@@ -79,11 +84,13 @@ pub fn require_isolated_fixture_test(test_name: &str) -> Result<(), String> {
                 .env("GIT_DIR", &git_dir)
                 .env("GIT_WORK_TREE", &canary.0)
                 .env("GIT_COMMON_DIR", &git_dir)
+                .env("GIT_CONFIG", &config)
                 .env("GIT_OBJECT_DIRECTORY", git_dir.join("objects"))
                 .env("GIT_ALTERNATE_OBJECT_DIRECTORIES", git_dir.join("objects"));
         }
         let output = command.output().map_err(|error| error.to_string())?;
         if fs::read(&index).map_err(|error| error.to_string())? != index_before
+            || fs::read(&config).map_err(|error| error.to_string())? != config_before
             || fs::read(git_dir.join("HEAD")).map_err(|error| error.to_string())? != head_before
         {
             return Err(format!(
