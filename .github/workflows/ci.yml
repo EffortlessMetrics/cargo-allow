@@ -1169,8 +1169,8 @@ jobs:
     # class docs_only. Their if keeps success(), so an earlier failure in
     # this job stops the later heavy steps. Any other proof-route result
     # keeps them. This job is not skipped.
-    # Inventory, fmt, audit, no-new, the change-note gate, and if: always()
-    # uploads stay unconditional.
+    # The schema catalog, inventory, fmt, audit, no-new and change-note
+    # gates run on every route. Uploads keep if: always().
     if: ${{ !cancelled() && needs.pregate.result == 'success' && (needs.package-smoke.result == 'success' || needs.package-smoke.result == 'skipped') }}
     runs-on: ubuntu-latest
     env:

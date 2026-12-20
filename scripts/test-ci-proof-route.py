@@ -72,6 +72,7 @@ DOCS_ONLY_HEAVY_GUARD = (
     "needs.proof-route.outputs.class != 'docs_only')"
 )
 TEST_GATE_MARKERS = (
+    "run: python3 -B scripts/test-schema-catalog.py",
     "Evidence-surface inventory guard",
     "cargo fmt --all --check",
     "cargo run -p cargo-allow -- audit",
