@@ -159,11 +159,14 @@ pub(crate) fn cmd_prep_candidate_apply_with_root(
                 format!("write final preparation receipt: {error}"),
             )
         })?;
-        println!(
-            "candidate preparation receipt: state {:?}; written to {}",
-            final_receipt.state,
-            final_receipt_path.display()
-        );
+        crate::emit_text(
+            None,
+            &format!(
+                "candidate preparation receipt: state {:?}; written to {}",
+                final_receipt.state,
+                final_receipt_path.display()
+            ),
+        )?;
     }
     let rendered = serde_json::to_string_pretty(&receipt).map_err(|error| {
         CargoAllowError::with_kind(
@@ -179,7 +182,7 @@ pub(crate) fn cmd_prep_candidate_apply_with_root(
             )
         })?;
     }
-    println!("{}", receipt_human_summary(&receipt));
+    crate::emit_text(None, &receipt_human_summary(&receipt))?;
     match receipt.state {
         allow_report::CandidateApplyStateV1::Applied
         | allow_report::CandidateApplyStateV1::NoOp => Ok(()),

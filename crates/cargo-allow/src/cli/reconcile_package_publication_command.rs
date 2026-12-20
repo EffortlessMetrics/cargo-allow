@@ -124,7 +124,7 @@ pub(super) fn cmd_reconcile_package_publication(
             format!("failed to render reconciliation projection: {error}"),
         )
     })?;
-    println!("{rendered}");
+    crate::emit_text(None, &rendered)?;
     Ok(())
 }
 

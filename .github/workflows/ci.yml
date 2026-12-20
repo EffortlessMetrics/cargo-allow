@@ -50,6 +50,8 @@ jobs:
   # state exits zero. This changes workflow reachability only — the
   # proof denominator stays #2569's, Clippy stays in Stage 2, and no
   # release secrets are read here.
+  # Keep cheap local checks in scripts/pre-push-meta-gate.sh aligned with
+  # these steps and the package-smoke and test commands they mirror (#4338).
   pregate:
     needs: queue-subject
     # Run even when queue-subject fails: the default success() would skip
@@ -1202,6 +1204,8 @@ jobs:
         with:
           lane: release-set
           toolchain: ${{ env.LINT_TOOLCHAIN }}
+      - name: Check schema catalog links and identifiers (#4341)
+        run: python3 -B scripts/test-schema-catalog.py
       - name: Evidence-surface inventory guard (#3810)
         run: |
           python3 scripts/test-verify-evidence-surface-inventory.py

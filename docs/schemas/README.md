@@ -150,7 +150,16 @@ stderr for those two commands. The block's first line is
 labelled `Outcome` — not `Result` — so that a report tail which prints the
 enforcement gate verdict (for example `Result: passed (enforcing)`) can never
 be mistaken for a second, contradictory statement of the summary's `result_class`
-(#4393): one screen carries the `result_class` word exactly once.
+(#4393). Only the detailed report uses the `Result` label.
+
+On human stdout, an enforcing `check` leads with the gate verdict (#4477).
+For example, `Outcome: passed — advisory findings remain` accompanies a
+passing report whose summary still has `result_class: "findings"` and
+`posture: "advisory"`. Read the detailed report's `failed` field for the gate
+decision. A complete filesystem fallback can pass the check while the
+summary still marks coverage as partial. In that case the opening reads
+`Outcome: passed — review limited coverage`. Saved human reports
+(`--output`) keep the class-first opening.
 
 Consumers should rely on these properties:
 
@@ -274,12 +283,11 @@ runtime, reachability, or semantic analysis.
 |---|---|---|
 | Current topology-derived release payload and execution envelope | `cargo-allow.release-manifest.v2` | release workflow / topology receipt / typed `allow-report` contract |
 | [Topology candidate receipt](topology-publish-receipt.schema.json) | `cargo-allow.topology-publish-receipt.v1` | `scripts/release-topology-publisher.py` |
-| [Shared package candidate receipt](shared-package-candidate.v1.schema.json) | `cargo-allow.shared-package-candidate.v1` | Package-only evidence from `scripts/release-topology-publisher.py --mode shared --package-only` |
-| [Allow-files Changie package admission](allow-files-changie-package-admission.schema.json) | `cargo-allow.allow-files-changie-package-admission.v1` | Internal test record for the `allow-files` `changie` feature closure and API surface, built by `allow_files_changie_admission_tests::admission_record` |
-| [Mixed-version package candidate](package-candidate-v2.schema.json) | `cargo-allow.package-candidate.v2` | Internal package identity and manifest expectations from `scripts/exact-candidate-package-candidate.py` |
-| [Isolated local-registry install receipt](isolated-install-receipt-v2.schema.json) | `cargo-allow.isolated-install.v2` | Internal evidence of the exact candidate install and graph comparison from `scripts/exact-candidate-isolated-install.py` |
-| [Exact candidate qualification receipt](exact-candidate-receipt-v2.schema.json) | `cargo-allow.exact-candidate.v2` | Internal evidence binding the package candidate and isolated install to the installed-binary journey, assembled by `scripts/exact-candidate-qualification.sh` |
-| [GitHub PR check projection](github-pr-check-v1.schema.json) | `cargo-allow.github-pr-check.v1` | Advisory evidence for one exact-head diff evaluation from `allow_report::project_github_pr_check` |
+| [Shared package candidate receipt](shared-package-candidate.v1.schema.json) | `cargo-allow.shared-package-candidate.v1` | package-only evidence from `scripts/release-topology-publisher.py --mode shared --package-only` |
+| [Allow-files Changie package admission](allow-files-changie-package-admission.schema.json) | `cargo-allow.allow-files-changie-package-admission.v1` | internal test record for the `allow-files` `changie` feature closure and API surface, built by `allow_files_changie_admission_tests::admission_record` |
+| [Mixed-version package candidate](package-candidate-v2.schema.json) | `cargo-allow.package-candidate.v2` | internal package identity and manifest expectations from `scripts/exact-candidate-package-candidate.py` |
+| [Isolated local-registry install receipt](isolated-install-receipt-v2.schema.json) | `cargo-allow.isolated-install.v2` | internal evidence of the exact candidate install and graph comparison from `scripts/exact-candidate-isolated-install.py` |
+| [Exact candidate qualification receipt](exact-candidate-receipt-v2.schema.json) | `cargo-allow.exact-candidate.v2` | internal evidence binding the package candidate and isolated install to the installed-binary journey, assembled by `scripts/exact-candidate-qualification.sh` |
 | [RC publication incident reconciliation](rc-publication-incident-v1.schema.json) | `cargo-allow.rc-publication-incident.v1` | retained evidence record (`docs/release/evidence/`), typed `allow-report` contract (#3759) |
 | [Candidate preparation result](candidate-preparation-plan-v1.schema.json) | `cargo-allow.candidate-preparation-result.v1` (embedding `cargo-allow.candidate-preparation-plan.v1`) | hidden `cargo-allow prep-candidate plan` projection, typed `allow-report` contract (#3831) |
 | [Candidate preparation receipt](candidate-preparation-receipt-v1.schema.json) | `cargo-allow.candidate-preparation-receipt.v1` | hidden `cargo-allow prep-candidate apply --final-receipt`, typed `allow-report` contract (#3834) |
@@ -300,6 +308,13 @@ manifest, the release workflow emits only `ReleaseManifestV2`, and the retired
 scaffold's authentication law contradicted the shipped token-backed mechanism.
 The current V2 shape is defined by
 [release-manifest-v2.schema.json](release-manifest-v2.schema.json).
+
+## Pull request evidence
+
+The [GitHub PR check projection](github-pr-check-v1.schema.json)
+(`cargo-allow.github-pr-check.v1`) comes from
+`allow_report::project_github_pr_check`. It describes one diff evaluation at
+a specific commit. This advisory record grants no merge or release authority.
 
 ## Self-description contract (not a governed artifact)
 
@@ -621,6 +636,11 @@ and the exact `cargo-allow worklist --item-kind ... --format json` command for
 each repair queue. When `unsafe_count` is non-zero, queue rows may also include
 an `unsafe_command` with the corresponding `--kind unsafe` worklist route.
 Current migration repair queues use `route_kind = "worklist_item_kind"`.
+In the source candidate, rendered worklist and closeout commands include
+`--config` for the output ledger and `--root` when the source root is known.
+The no-new suggestion writes to stdout. A consumer replaying an older
+summary should check `output.path` and `inventory.root` before selecting
+a ledger.
 
 The shared report schema is emitted by `audit`, `check`, and `diff`, but the
 top-level `diff` posture extension is valid only on reports whose
@@ -653,6 +673,23 @@ scan the safe structural subset without losing lifecycle context. Work items
 also include optional `blocking_eligible` and `blocking_reason` fields so agents
 can route objective repairs separately from judgment-heavy lifecycle checks,
 which remain advisory.
+
+With `diff --require-change-note --format json`, the detailed report
+includes `diff.missing_change_notes` (#4221). Each row gives the `allow_id`,
+`change_kind`, `severity` (`review` or `fail`), `before_fingerprint` and
+`after_fingerprint` needed for a matching note. A fingerprint is `null`
+when that side has no entry. An empty array means the check found no
+outstanding notes. When the check was disabled, or when reading an older
+report, the field is absent. Always inspect the overall result too, since
+other checks can still fail. Strict v1 consumers should update their pinned
+report schema before enabling this option.
+
+For a complete comparison with outstanding notes, the command summary
+uses reason code `diff.missing_change_notes`. Its read-only follow-up
+keeps `--require-change-note` and any custom `--revisions-dir`. Use the
+detailed JSON report for the individual transitions. The receipt and
+`--emit json` artifact do not contain the detailed `diff` object.
+
 Diff reports may include optional `diff.summary.broken_evidence_links`,
 `diff.summary.missing_evidence`, and `diff.summary.weak_evidence_references`
 when the compared head policy has evidence-health signals. These duplicate the
@@ -792,6 +829,40 @@ include:
 Enum additions are reviewed contract changes even when they are additive. Update
 the schema file, renderer or parser, focused schema tests, and this index
 together so agent and CI consumers can adapt deliberately.
+
+### How to resolve a schema
+
+Start with the catalog link in the same checkout as the producer. Open that
+file locally. A validator that uses a schema registry can register the file
+under its exact `$id`. All current `$ref` values resolve inside their own
+documents, so validation needs no network access.
+
+Keep the payload ID, filename and schema URI separate. For example, the
+provider descriptor carries `schema_id = proof.cargo-allow-provider-contract.v1`.
+Its file `cargo-allow-provider-contract-v1.schema.json` has the
+`$id` `https://effortlessmetrics.dev/schemas/cargo-allow/provider-contract.v1.schema.json`.
+A path built from the payload ID would miss this file.
+
+Use the first namespace for new governed CLI schemas. Preserve existing
+identifiers when reorganizing files. Changing an identifier can break a
+consumer's registry even if the JSON fields stay the same.
+
+| Schema family | URI base |
+|---|---|
+| Governed CLI artifacts, shared fragments, provider descriptor and other default schemas | `https://effortlessmetrics.dev/schemas/cargo-allow/` |
+| Release, registry, package, extraction and PR check evidence, except the families below | `https://github.com/EffortlessMetrics/cargo-allow/blob/main/docs/schemas/` |
+| Candidate preparation plan and receipt | `https://raw.githubusercontent.com/EffortlessMetrics/cargo-allow/main/docs/schemas/` |
+| Command-case evidence and CLI reference schemas, where present | `https://cargo-allow.dev/schemas/` |
+| Worklist page coverage | `https://effortlessmetrics.com/schemas/` |
+| Shared package candidate | `https://effortlessmetrics.dev/schemas/` |
+
+The merge-group receipt omits `$id`. Load it by its local filename,
+`merge-group-receipt-v1.schema.json`.
+
+Link each schema by filename in this catalog and describe its producer and
+scope. Run `python3 -B scripts/test-schema-catalog.py`
+from the repository root to compare links and files in both directions and
+check the identifiers. Run the producer's conformance tests for payload changes.
 
 ## Baseline Debt Counts
 
@@ -1007,11 +1078,24 @@ missing-evidence entries.
 Worklist JSON items for broken or weak evidence/link diagnostics may include an
 optional `evidence_reference` object with the original evidence string,
 normalized prefix/target metadata, diagnostic status, optional diagnostic
-category, and diagnostic message. The stable `status` field preserves the
-machine compatibility vocabulary; the optional `category` field exposes the
-human-facing repair bucket (`present`, `missing`, `invalid_local_path`,
-`not_local`, `unknown_prefix`, or `untyped`) without requiring consumers to
-parse diagnostic text.
+category, and diagnostic message. Read `status` and the optional `category`
+to choose a repair without parsing the message. The same values appear in
+`explain` under `evidence_references` and `link_references`.
+
+| Local file status | Category | Action |
+| --- | --- | --- |
+| `local_file_present` | `present` | No path repair needed. Review what the file proves separately. |
+| `local_file_missing` | `missing` | Restore the file or correct the reference. |
+| `local_file_not_inventoried` | `outside_inventory` | The file exists locally. Track it if it belongs in the repository, or cite a tracked file. |
+| `invalid_local_path` | `invalid_local_path` | Use a valid file path relative to the repository root. |
+
+**Migration for v1 readers (#4345).** The source candidate adds
+`local_file_not_inventoried` and `outside_inventory`. Extend exhaustive
+matches and update pinned schemas before consuming these reports. Older
+reports used `local_file_missing` for both absent and uninventoried files.
+Both cases still count as broken links and block `check`. The other
+categories remain `not_local`, `unknown_prefix`, and `untyped`.
+
 This object is evidence metadata; `work_items[].path` remains the source-tree
 path for source-backed work or a local evidence path for broken local evidence
 links.

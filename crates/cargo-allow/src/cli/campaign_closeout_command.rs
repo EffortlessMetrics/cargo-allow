@@ -96,32 +96,33 @@ pub(super) fn cmd_campaign_closeout(args: &CampaignCloseoutArgs) -> CargoAllowRe
     let outcome = evaluate_campaign_closeout(&record, &state);
     match evaluate.format {
         CloseoutOutputFormat::Json => {
-            println!(
-                "{}",
-                serde_json::to_string_pretty(&outcome).map_err(|error| {
+            crate::emit_text(
+                None,
+                &serde_json::to_string_pretty(&outcome).map_err(|error| {
                     CargoAllowError::with_kind(
                         CargoAllowErrorKind::InstrumentFailure,
                         format!("result serialization: {error}"),
                     )
-                })?
-            );
+                })?,
+            )?;
         }
         CloseoutOutputFormat::Human => {
-            println!(
+            let mut text = format!(
                 "campaign-closeout: issue={} verdict={}",
                 outcome.child_issue,
                 outcome.verdict.label()
             );
             for outcome_row in &outcome.row_outcomes {
-                println!(
-                    "  row {}: {}",
+                text.push_str(&format!(
+                    "\n  row {}: {}",
                     outcome_row.row_id,
                     outcome_row.verdict.label()
-                );
+                ));
             }
             for reason in &outcome.blocking_reasons {
-                println!("  blocking: {reason}");
+                text.push_str(&format!("\n  blocking: {reason}"));
             }
+            crate::emit_text(None, &text)?;
         }
     }
 

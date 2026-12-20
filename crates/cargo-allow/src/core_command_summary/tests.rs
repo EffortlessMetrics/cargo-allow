@@ -448,7 +448,7 @@ fn core_command_summary_migrate_distinguishes_candidate_and_update() -> Result<(
             && candidate.posture == CoreCommandPostureV1::Advisory
             && candidate.primary_action.as_ref().is_some_and(|action| {
                 action.args
-                    == strings(&["diff", "--config", "policy/allow.toml", "--root", "/repo"])
+                    == strings(&["list", "--config", "policy/allow.toml", "--root", "/repo"])
             })
             && candidate.next_proof.is_none(),
         "migrate candidate must remain advisory and reviewable",
@@ -470,7 +470,16 @@ fn core_command_summary_migrate_distinguishes_candidate_and_update() -> Result<(
             && update.posture == CoreCommandPostureV1::Satisfied
             && update.operation_effects.writes_repository
             && update.next_proof.as_ref().is_some_and(|action| {
-                action.args == strings(&["check", "--mode", "no-new", "--root", "/repo"])
+                action.args
+                    == strings(&[
+                        "check",
+                        "--mode",
+                        "no-new",
+                        "--config",
+                        "policy/allow.toml",
+                        "--root",
+                        "/repo",
+                    ])
             }),
         "migrate update must name its write and full proof",
     )
@@ -523,11 +532,97 @@ fn core_command_summary_migrate_omits_external_output_from_portable_actions() ->
 }
 
 #[test]
+fn diff_summary_distinguishes_note_failures_from_current_findings() -> Result<(), String> {
+    use std::path::Path;
+
+    let mut facts = DiffSummaryFactsV1 {
+        repository_identity: "local-repository:test".to_string(),
+        portable_identity: "diff:base:current-worktree".to_string(),
+        root_path: Path::new("F:/fixture-root"),
+        selection: DiffSelection {
+            config: Some(Path::new("custom policy.toml")),
+            kind: Some("panic"),
+            include_untracked: true,
+            revisions_dir: Some(Path::new(".allow/revisions")),
+            missing_change_notes: 2,
+        },
+        base: "base".to_string(),
+        head: None,
+        result_class: ResultClassV1::Completed,
+        completeness: CompletenessV1::Complete,
+        currentness: CurrentnessV1::Current,
+        current_failures: 1,
+        failed: true,
+    };
+    let mixed = core_command_summary_from_diff(facts.clone())?;
+    ensure(
+        mixed.reason.message.contains("2 policy changes")
+            && mixed.reason.message.contains("1 current failure")
+            && mixed
+                .primary_action
+                .is_some_and(|action| action.args.iter().any(|arg| arg == "--require-change-note")),
+        "the note count cannot erase current failures or the default note check",
+    )?;
+    facts.current_failures = 3;
+    let multiple = core_command_summary_from_diff(facts.clone())?;
+    ensure(
+        multiple.reason.message.contains("2 policy changes")
+            && multiple
+                .reason
+                .message
+                .contains("3 current failures remain"),
+        "separate note obligations from multiple current failures",
+    )?;
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        let mut local = facts.clone();
+        local.selection.revisions_dir = Some(Path::new(std::ffi::OsStr::from_bytes(b"notes-\xff")));
+        let summary = core_command_summary_from_diff(local)?;
+        ensure(
+            summary
+                .primary_action
+                .is_some_and(|action| action.program.is_none() && action.args.is_empty()),
+            "a lossy path must not produce a replay for a different directory",
+        )?;
+    }
+
+    facts.current_failures = 0;
+    facts.selection.missing_change_notes = 0;
+    facts.selection.revisions_dir = None;
+    let policy = core_command_summary_from_diff(facts.clone())?;
+    ensure(
+        policy.reason.message.contains("policy changes")
+            && !policy.reason.message.contains("0 finding"),
+        "a policy-only failure must name the blocker",
+    )?;
+    facts.failed = false;
+    let passed = core_command_summary_from_diff(facts)?;
+    ensure(
+        passed.next_proof.is_some_and(|action| {
+            action.args
+                == strings(&[
+                    "check",
+                    "--mode",
+                    "no-new",
+                    "--config=custom policy.toml",
+                    "--include-untracked",
+                    "--root",
+                    "F:/fixture-root",
+                ])
+        }),
+        "the separate worktree gate must use the selected policy and cover all kinds",
+    )
+}
+
+#[test]
 fn core_command_summary_diff_preserves_revision_and_completeness_posture() -> Result<(), String> {
     let complete = core_command_summary_from_diff(DiffSummaryFactsV1 {
         repository_identity: "local-repository:test".to_string(),
         portable_identity: "diff:base:head".to_string(),
-        root_path: "F:/fixture-root".to_string(),
+        root_path: std::path::Path::new("F:/fixture-root"),
+        selection: DiffSelection::default(),
         base: "base".to_string(),
         head: Some("head".to_string()),
         result_class: ResultClassV1::Completed,
@@ -549,7 +644,8 @@ fn core_command_summary_diff_preserves_revision_and_completeness_posture() -> Re
     let partial = core_command_summary_from_diff(DiffSummaryFactsV1 {
         repository_identity: "local-repository:test".to_string(),
         portable_identity: "diff:base:current-worktree".to_string(),
-        root_path: "F:/fixture-root".to_string(),
+        root_path: std::path::Path::new("F:/fixture-root"),
+        selection: DiffSelection::default(),
         base: "base".to_string(),
         head: None,
         result_class: ResultClassV1::PartialData,
@@ -586,7 +682,8 @@ fn core_command_summary_diff_preserves_revision_and_completeness_posture() -> Re
     let policy = core_command_summary_from_diff(DiffSummaryFactsV1 {
         repository_identity: "local-repository:test".to_string(),
         portable_identity: "diff:base:head".to_string(),
-        root_path: "F:/fixture-root".to_string(),
+        root_path: std::path::Path::new("F:/fixture-root"),
+        selection: DiffSelection::default(),
         base: "base".to_string(),
         head: Some("head".to_string()),
         result_class: ResultClassV1::Completed,
@@ -981,6 +1078,16 @@ fn error_adapter_maps_typed_kind_without_parsing_message_text() -> Result<(), St
         summary.result_class == ResultClassV1::MalformedInput,
         "invalid policy should map to malformed input",
     )?;
+    // A policy error has no evaluated gate decision. Neither value of the
+    // enforcement flag should turn that error into a verdict on the source.
+    for failed in [false, true] {
+        let human = render_enforcing_check_summary_human(&summary, failed);
+        ensure(
+            human.starts_with("Outcome: malformed_input (")
+                && human == render_core_command_summary_human(&summary),
+            format!("enforcement hid the policy error: {human}"),
+        )?;
+    }
     ensure(
         summary.reason.code == "E0003_INVALID_POLICY",
         format!("typed code was not preserved: {}", summary.reason.code),

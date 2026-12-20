@@ -96,15 +96,15 @@ pub(super) fn cmd_min_version_drift(args: &MinVersionDriftArgs) -> CargoAllowRes
             // single array of the evaluations, while the human view
             // renders one block per product.
             if check.format == MinVersionDriftOutputFormat::Json {
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&evaluations).map_err(|error| {
+                crate::emit_text(
+                    None,
+                    &serde_json::to_string_pretty(&evaluations).map_err(|error| {
                         CargoAllowError::with_kind(
                             CargoAllowErrorKind::InstrumentFailure,
                             format!("evaluation serialization: {error}"),
                         )
-                    })?
-                );
+                    })?,
+                )?;
             } else {
                 for evaluation in &evaluations {
                     render(evaluation, check.format)?;
@@ -224,18 +224,18 @@ fn render(
 ) -> CargoAllowResult<()> {
     match format {
         MinVersionDriftOutputFormat::Json => {
-            println!(
-                "{}",
-                render_minimum_version_drift_json(evaluation).map_err(|error| {
+            crate::emit_text(
+                None,
+                &render_minimum_version_drift_json(evaluation).map_err(|error| {
                     CargoAllowError::with_kind(
                         CargoAllowErrorKind::InstrumentFailure,
                         format!("evaluation serialization: {error}"),
                     )
-                })?
-            );
+                })?,
+            )?;
         }
         MinVersionDriftOutputFormat::Human => {
-            println!("{}", render_minimum_version_drift_human(evaluation));
+            crate::emit_text(None, &render_minimum_version_drift_human(evaluation))?;
         }
     }
     Ok(())

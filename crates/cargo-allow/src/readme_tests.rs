@@ -205,7 +205,7 @@ fn ci_docs_preserve_source_tree_scan_boundary() {
     let ci = normalize_lf(include_str!("../../../docs/ci.md"));
 
     for required_text in [
-        "The examples install and run the standalone `cargo-allow` binary before\nscanning. They pin the published crates.io release by default:",
+        "The examples install and run the standalone `cargo-allow` binary before\nscanning. Because no published build carries the 0.2 artifact-emission\nsurface yet, they pin a source-candidate commit by default:",
         "cargo install --git https://github.com/EffortlessMetrics/cargo-allow cargo-allow --locked",
         "`cargo allow ...` remains optional Cargo external subcommand compatibility.",
         "The scan itself is source-tree only.",

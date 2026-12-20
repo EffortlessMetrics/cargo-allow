@@ -17,7 +17,7 @@ mod scoring;
 pub use evaluation::{MatchEvaluation, OccurrenceAccounting, evaluate, evaluate_detailed};
 pub use locality::scoped_locality_reasons;
 pub use messages::finding_location;
-pub use mode::CheckMode;
+pub use mode::{ACCEPTED_MODE_STRINGS, CheckMode};
 pub use scoring::{MatchStrength, classify_match, explain_match_failure, score_match};
 
 #[cfg(test)]

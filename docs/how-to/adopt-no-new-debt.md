@@ -14,18 +14,28 @@ Audit the current source-tree surface:
 cargo-allow audit
 ```
 
-Generate a starting policy:
+Preview the policy for a repository without an existing ledger. Review
+retained findings before generating any debt entries.
 
 ```bash
 cargo-allow propose \
-  --write policy/allow.toml \
   --summary-format json \
   --summary-output target/cargo-allow/propose.json
 ```
 
-Run the gate:
+By default, `propose` stops after 50 new debt entries. On current main,
+inspect `summary.truncated_new_findings` and
+`summary.unreceiptable_new_findings` in the JSON summary. Resolve omitted
+findings separately or use the same reviewed `--max` value in both preview
+and write. A successful write alone does not establish a passing baseline.
+
+Write the reviewed policy, then stage it so the gate sees the ledger itself.
+[Getting started](../getting-started.md#5-run-the-no-new-check) explains the
+difference between published and current starter ledgers.
 
 ```bash
+cargo-allow propose --write policy/allow.toml
+git add -- policy/allow.toml
 cargo-allow check --mode no-new
 ```
 

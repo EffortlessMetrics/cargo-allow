@@ -36,7 +36,7 @@ fi
 
 [[ "${target}" == "x86_64-unknown-linux-gnu" ]] \
   || fail "unsupported target ${target}; this lane is Linux-only"
-for command_name in cargo tar gzip sha256sum python3; do
+for command_name in cargo tar gzip sha256sum python3 cmp; do
   command -v "${command_name}" >/dev/null 2>&1 || fail "${command_name} is required"
 done
 
@@ -67,16 +67,29 @@ if [[ -z "${CARGO_ALLOW_BIN:-}" ]]; then
   cargo build -p cargo-allow --bin cargo-allow --release --locked --target "${target}"
 fi
 [[ -f "${bin}" && -x "${bin}" ]] || fail "expected executable at ${bin}"
-reported_version="$("${bin}" --version)" || fail "executable could not run --version"
-[[ "${reported_version}" == "cargo-allow ${version}" ]] \
-  || fail "executable reported ${reported_version}, expected cargo-allow ${version}"
+for file in "${archive_name}" "${archive_name}.sha256" "${archive_name}.executable.sha256" release-binary.receipt.json; do
+  path="${output_dir}/${file}"
+  [[ ! -L "${path}" && ! "${path}" -ef "${bin}" ]] || fail "unsafe package output: ${path}"
+  if [[ -e "${path}" ]]; then
+    [[ -f "${path}" && "$(stat -c %h -- "${path}")" == 1 ]] || fail "unsafe package output: ${path}"
+  fi
+done
 
+pending=""
 stage="$(mktemp -d "${TMPDIR:-/tmp}/cargo-allow-release.XXXXXX")"
-cleanup() { rm -rf "${stage:-}"; }
+cleanup() { rm -rf "${stage:-}" "${pending:-}"; }
 trap cleanup EXIT
+pending="$(mktemp -d "${output_dir}/.package.XXXXXX")"
 archive_tree="${stage}/${archive_root}"
 mkdir -p "${archive_tree}"
 cp "${bin}" "${archive_tree}/cargo-allow"
+chmod 0755 "${archive_tree}/cargo-allow"
+executable_sha256="$(sha256sum <"${archive_tree}/cargo-allow" | awk '{print $1}')"
+"${archive_tree}/cargo-allow" --version >"${stage}/version" || fail "executable could not run --version"
+printf 'cargo-allow %s\n' "${version}" | cmp -s - "${stage}/version" \
+  || fail "expected cargo-allow ${version}"
+[[ "$(sha256sum <"${archive_tree}/cargo-allow" | awk '{print $1}')" == "${executable_sha256}" ]] \
+  || fail "staged executable changed during --version"
 cp LICENSE-APACHE LICENSE-MIT "${archive_tree}/"
 if [[ "${candidate}" == true ]]; then
 cat >"${archive_tree}/README.md" <<EOF
@@ -127,33 +140,32 @@ Verify the exact GitHub attestation from a trusted checkout:
 
     gh attestation verify ${archive_name} --repo EffortlessMetrics/cargo-allow
 
-After extraction, check the executable identity:
+Check the executable checksum before invoking it from the extracted directory:
 
+    sha256sum --check ../${archive_name}.executable.sha256
     ./cargo-allow --version
 
 This archive does not claim universal Linux, musl, or CPU compatibility.
 EOF
 fi
-chmod 0755 "${archive_tree}/cargo-allow"
 chmod 0755 "${archive_tree}"
 chmod 0644 "${archive_tree}/LICENSE-APACHE" "${archive_tree}/LICENSE-MIT" \
   "${archive_tree}/README.md" "${archive_tree}/VERIFICATION.md"
 
-archive_path="${output_dir}/${archive_name}"
+archive_path="${pending}/${archive_name}"
 archive_sha_path="${archive_path}.sha256"
 executable_sha_path="${archive_path}.executable.sha256"
-receipt_path="${output_dir}/release-binary.receipt.json"
+receipt_path="${pending}/release-binary.receipt.json"
 log "creating deterministic archive ${archive_name}"
 tar --sort=name --owner=0 --group=0 --numeric-owner \
   --mtime='UTC 1970-01-01' -cf - -C "${stage}" "${archive_root}" \
   | gzip -n -c >"${archive_path}"
 
-archive_sha256="$(sha256sum "${archive_path}" | awk '{print $1}')"
-executable_sha256="$(sha256sum "${bin}" | awk '{print $1}')"
+archive_sha256="$(sha256sum <"${archive_path}" | awk '{print $1}')"
 printf '%s  %s\n' "${archive_sha256}" "${archive_name}" >"${archive_sha_path}"
 printf '%s  %s\n' "${executable_sha256}" "cargo-allow" >"${executable_sha_path}"
 
-python3 - "${receipt_path}" "${version}" "${target}" "${archive_name}" \
+python3 -I - "${receipt_path}" "${version}" "${target}" "${archive_name}" \
   "${archive_sha256}" "${executable_sha256}" "${release_tag}" "${release_commit}" \
   "${release_tree}" <<'PY'
 import json
@@ -183,7 +195,10 @@ payload = {
 pathlib.Path(receipt).write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
 PY
 
-log "archive: ${archive_path}"
+for path in "${archive_path}" "${archive_sha_path}" "${executable_sha_path}" "${receipt_path}"; do
+  mv -fT -- "${path}" "${output_dir}/${path##*/}"
+done
+log "archive: ${output_dir}/${archive_name}"
 log "archive sha256: ${archive_sha256}"
 log "executable sha256: ${executable_sha256}"
-log "receipt: ${receipt_path}"
+log "receipt: ${output_dir}/release-binary.receipt.json"

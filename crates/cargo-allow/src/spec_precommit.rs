@@ -7,7 +7,7 @@ use crate::check::CheckArgs;
 use crate::precommit_tool::CargoAllowToolIdentityV1;
 use crate::{
     OutputFormat, RootArgs, assert_path_within_root, current_dir, emit_text,
-    resolve_source_tree_root, root_relative_path, write_file,
+    resolve_source_tree_root, root_relative_path,
 };
 use allow_core::{CargoAllowError, CargoAllowErrorKind, CargoAllowResult};
 use effortless_repo_snapshot::{
@@ -236,7 +236,7 @@ fn emit_identity(args: &CheckArgs, identity: &StagedIdentityV1) -> CargoAllowRes
         emit_text(args.output.as_deref(), &rendered)?;
     }
     if let Some(receipt) = &args.receipt {
-        write_file(
+        crate::report_outputs::write(
             receipt,
             &serde_json::to_string_pretty(identity).map_err(|error| {
                 CargoAllowError::with_kind(
@@ -244,8 +244,7 @@ fn emit_identity(args: &CheckArgs, identity: &StagedIdentityV1) -> CargoAllowRes
                     format!("failed to render staged identity receipt: {error}"),
                 )
             })?,
-        )
-        .map_err(crate::extraction_repo_edit_runtime::map_repo_edit_error)?;
+        )?;
     }
     Ok(())
 }
@@ -278,8 +277,7 @@ fn emit_report(
     }
     if let Some(receipt) = &args.receipt {
         assert_path_within_root(root, receipt)?;
-        write_file(receipt, &json)
-            .map_err(crate::extraction_repo_edit_runtime::map_repo_edit_error)?;
+        crate::report_outputs::write(receipt, &json)?;
     }
     Ok(())
 }

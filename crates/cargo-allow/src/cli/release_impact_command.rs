@@ -259,10 +259,10 @@ fn cmd_classify(args: &ReleaseImpactClassifyArgs) -> CargoAllowResult<()> {
     write_output(&args.output, &rendered)?;
     match args.format {
         ReleaseImpactOutputFormat::Json => {
-            println!("{rendered}");
+            crate::emit_text(None, &rendered)?;
         }
         ReleaseImpactOutputFormat::Human => {
-            println!("{}", render_release_impact_receipt_human(&receipt));
+            crate::emit_text(None, &render_release_impact_receipt_human(&receipt))?;
         }
     }
     // Routing selects proof; a completed classification never blocks.
@@ -295,16 +295,20 @@ fn cmd_validate(args: &ReleaseImpactValidateArgs) -> CargoAllowResult<()> {
     }
     match args.format {
         ReleaseImpactOutputFormat::Json => {
-            println!(
-                "{}",
-                render_release_impact_receipt_json(&receipt).map_err(|error| {
-                    invalid_input(format!("receipt serialization: {error}"))
-                })?
-            );
+            crate::emit_text(
+                None,
+                &render_release_impact_receipt_json(&receipt)
+                    .map_err(|error| invalid_input(format!("receipt serialization: {error}")))?,
+            )?;
         }
         ReleaseImpactOutputFormat::Human => {
-            println!("Release impact receipt is valid and bound to the expected subject.",);
-            println!("{}", render_release_impact_receipt_human(&receipt));
+            crate::emit_text(
+                None,
+                &format!(
+                    "Release impact receipt is valid and bound to the expected subject.\n{}",
+                    render_release_impact_receipt_human(&receipt)
+                ),
+            )?;
         }
     }
     Ok(())
@@ -347,13 +351,13 @@ fn cmd_observe(args: &ReleaseImpactObserveArgs) -> CargoAllowResult<()> {
     write_output(&Some(args.output.clone()), &rendered)?;
     match args.format {
         ReleaseImpactOutputFormat::Json => {
-            println!("{rendered}");
+            crate::emit_text(None, &rendered)?;
         }
         ReleaseImpactOutputFormat::Human => {
-            println!(
-                "{}",
-                render_release_rehearsal_observation_human(&observation)
-            );
+            crate::emit_text(
+                None,
+                &render_release_rehearsal_observation_human(&observation),
+            )?;
         }
     }
     Ok(())
@@ -398,10 +402,10 @@ fn cmd_aggregate(args: &ReleaseImpactAggregateArgs) -> CargoAllowResult<()> {
     write_output(&args.output, &rendered)?;
     match args.format {
         ReleaseImpactOutputFormat::Json => {
-            println!("{rendered}");
+            crate::emit_text(None, &rendered)?;
         }
         ReleaseImpactOutputFormat::Human => {
-            println!("{}", render_release_rehearsal_required_human(&result));
+            crate::emit_text(None, &render_release_rehearsal_required_human(&result))?;
         }
     }
 

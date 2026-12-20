@@ -7,7 +7,7 @@ use crate::migrate_closeout::{
     MigrateCloseoutQueue, MigrateEvidenceDebt, NO_NEW_GATE_ITEM_KIND, NO_NEW_GATE_SIGNAL,
 };
 
-const CHECK_NO_NEW_COMMAND: &str = "cargo-allow check --mode no-new --format markdown --receipt target/cargo-allow/check.receipt.json --output target/cargo-allow/check.md";
+const CHECK_NO_NEW_COMMAND: &str = "cargo-allow check --mode no-new --format markdown";
 const MISSING_EVIDENCE_COMMAND: &str =
     "cargo-allow worklist --item-kind missing_evidence --format json";
 
