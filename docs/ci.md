@@ -386,6 +386,12 @@ the job reports `not applicable` and skips the upload. For a changed input,
 download the `dependency-graph-delta` artifact to review the JSON delta
 and Markdown evidence summary.
 
+The PR job takes its comparison script from the same merge commit as the
+workflow. It checks both parents, then runs that script at the submitted
+head. This keeps older branches compatible with the upload step and gives
+the report the exact PR base and head. A merge group compares its base
+with the entire queued change.
+
 For a single-commit push, check out the landed commit and replay the job locally.
 
 ```bash
