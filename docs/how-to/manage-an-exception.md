@@ -107,58 +107,45 @@ cargo-allow check --mode no-new \
   --output target/cargo-allow/check.md
 ```
 
-If `why` or `add` finds two occurrences equally close to the requested
-line, run the suggested read-only check. Inspect `path` and `line` in the
-JSON `findings` array, then retry with the exact line. The check may exit
-with status 1 when the findings fail the gate. It uses the same root,
-input policy and inventory, even if `add --write` would save a new file.
-If the CLI cannot print a safe command, select those inputs manually.
+For `why` or a manual `add`, two findings can be equally close to the
+requested line. Run the suggested read-only check. Inspect `path` and
+`line` in the JSON `findings` array, then retry with the exact line if it
+identifies one finding. The check can exit with status 1 when the findings
+fail the gate. It uses the same root, input policy and inventory, even if
+`add --write` would save a new file.
 
-If `add --from-plan` cannot read the file or rejects its format, check the
-path first. For a fresh plan, find the current `New` occurrence and use its
-kind, path and line with `why --plan`. Keep the same `--root`, `--config`
-and `--include-untracked` settings. Choose an unused output path and pass
-that new path to `add --from-plan`. Run `cargo-allow why --help` for the
-options. Leave the rejected file untouched.
+**If a saved plan fails**, leave the file untouched. The plan supplies its
+own selectors. `add --from-plan` rejects `--kind`, `--path` and `--line`.
 
-Why this route rather than a single mutating command:
+| What happened | Next step |
+| --- | --- |
+| The plan is missing, malformed or unsupported | Check the path and run `cargo-allow why --help`. For a current `New` finding, use `why --plan` with its kind, path and line and an unused output path. |
+| The plan names a different checkout or ledger | Verify `--root` and `--config`. Use a plan made for that checkout and policy. |
+| The finding is gone, ambiguous or replaced | Run the suggested `cargo-allow audit --format json`. Inspect `findings` before deciding whether to plan a different target. New findings alone do not make an audit fail. |
+| The same `New` finding moved | Review the suggested `why --plan` command. It uses the current line and an unused output path. Apply the new plan only after checking its contents. |
+| The finding is already covered | Inspect the ledger with `list` or `explain`. Only a `New` finding can be planned. |
 
-- `why --plan` is read-only and `New`-only. It does not touch policy.
-- `add --from-plan --update` re-scans and revalidates repository, inventory,
-  policy, source, finding, and selector identity. If anything moved between
-  the two commands it refuses to write against the stale plan. Regeneration
-  advice is offered only when the uniquely selected `New` finding retains the
-  recorded semantic identity and selector. A nearby replacement receives no
-  recovery command; inspect current findings before planning a different target.
-  Because the recorded plan path already exists (plans are never overwritten),
-  the advice names a fresh plan path. If the same finding moved, the command
-  uses its current line:
+Keep the same `--root`, `--config` and `--include-untracked` settings. If
+the CLI cannot safely print a command, select those inputs manually.
 
-  ```text
-  error: add --from-plan rejected: source inventory changed since the plan was
-  generated (policy unchanged); regenerate with cargo-allow why --plan
-  target/cargo-allow/add-plan.retry-1.json --kind panic --path src/lib.rs --line 44
-  (target/cargo-allow/add-plan.json already exists and add-finding plans are never
-  overwritten)
-  ```
+**What the workflow verifies**
 
+- `why --plan` leaves policy unchanged. It never overwrites an existing plan.
+- `add --from-plan --update` re-scans and checks the repository, inventory,
+  policy, source, finding and selector before it writes. A stale binding
+  stops the write. Regeneration advice for a moved finding requires a
+  unique match with the same semantic identity and selector.
 - Both `add --from-plan --update` and the expert `add --update` shortcut append
   only the new canonical entry. Existing policy bytes, comments, quoting, order,
   BOM and mixed line endings are preserved. A policy shape that cannot accept
-  the append without rewriting (such as a root `allow = []`) is rejected with
-  the policy unchanged; there is no whole-ledger normalization fallback. Entry
-  paths that cannot be represented as UTF-8 are rejected before rendering.
+  the append without rewriting (such as a root `allow = []`) leaves the
+  policy unchanged. Entry paths must be valid UTF-8.
   The complete appended policy must fit the existing 8 MiB loader limit. An
-  oversized result refuses before replacement, leaving the original policy
-  readable and unchanged; a result exactly at that byte limit is accepted.
-  When the finding is already receipted (for example after replaying a
-  satisfied plan), the rejection carries no regeneration clause at all —
-  regenerating could never succeed; use `list` or `explain` instead.
-
-- the third command is a **targeted recheck**: it proves the selected finding
-  now reports `status: matched` with its new `allow_id`. It is not a
-  repository proof.
-- the final full `check` is the CI-grade repository proof. A passing targeted
+  oversized result leaves the original policy intact. An entry that brings
+  the file to exactly 8 MiB is accepted.
+- The third command is a **targeted recheck**. It verifies that the selected
+  finding reports `status: matched` with its new `allow_id`.
+- The final full `check` is the CI-grade repository proof. A passing targeted
   recheck does not imply a passing check.
 
 A missing or untracked `doc:` file causes `add` to refuse the write.

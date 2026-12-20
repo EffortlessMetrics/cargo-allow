@@ -36,28 +36,19 @@ pub(super) fn case_alias_hint_for_inference(findings: &[Finding], path: &Path) -
     })
 }
 
-pub(crate) fn select_add_finding<'a>(
+pub(super) enum FindingMiss {
+    Missing,
+    Ambiguous(usize),
+}
+
+// Direct calls can correct their selectors. A saved plan owns its coordinates.
+// Keep the lookup identical and let each caller describe a valid recovery.
+pub(super) fn nearest_finding<'a>(
     findings: &'a [Finding],
     kind: KindFilter,
     path: &Path,
     line: u32,
-    scope: crate::core_command_summary::CommandScope<'_>,
-) -> CargoAllowResult<(usize, &'a Finding)> {
-    // A failed lookup has no candidate policy to inspect. Use the same
-    // checkout, input policy and inventory that produced these findings.
-    let listing = || {
-        let command = scope.display_command(vec![
-            "check".to_string(),
-            "--kind".to_string(),
-            kind.kind.to_string(),
-            "--format".to_string(),
-            "json".to_string(),
-        ]);
-        match command {
-            Some(command) => format!("run `{command}`"),
-            None => "use the same root, policy and inventory for a manual JSON check".to_string(),
-        }
-    };
+) -> Result<(usize, &'a Finding), FindingMiss> {
     let normalized_path = normalize_path(path);
     let mut candidates = findings
         .iter()
@@ -73,12 +64,49 @@ pub(crate) fn select_add_finding<'a>(
         .collect::<Vec<_>>();
     candidates.sort_by_key(|(distance, _, finding)| (*distance, normalize_path(&finding.path)));
     let Some((distance, index, finding)) = candidates.first().copied() else {
+        return Err(FindingMiss::Missing);
+    };
+    let tied = candidates
+        .iter()
+        .filter(|(candidate_distance, _, _)| *candidate_distance == distance)
+        .count();
+    if tied > 1 {
+        return Err(FindingMiss::Ambiguous(tied));
+    }
+    Ok((index, finding))
+}
+
+pub(crate) fn select_add_finding<'a>(
+    findings: &'a [Finding],
+    kind: KindFilter,
+    path: &Path,
+    line: u32,
+    scope: crate::core_command_summary::CommandScope<'_>,
+) -> CargoAllowResult<(usize, &'a Finding)> {
+    let miss = match nearest_finding(findings, kind, path, line) {
+        Ok(found) => return Ok(found),
+        Err(miss) => miss,
+    };
+    let normalized_path = normalize_path(path);
+    // A failed lookup has no candidate policy to inspect. Use the same
+    // checkout, input policy and inventory that produced these findings.
+    let command = scope.display_command(vec![
+        "check".to_string(),
+        "--kind".to_string(),
+        kind.kind.to_string(),
+        "--format".to_string(),
+        "json".to_string(),
+    ]);
+    let listing = match command {
+        Some(command) => format!("run `{command}`"),
+        None => "use the same root, policy and inventory for a manual JSON check".to_string(),
+    };
+    let FindingMiss::Ambiguous(tied) = miss else {
         // #4678: a wrong-case `--path` can never equal a finding path exactly
         // (matching is case-sensitive by law), and the generic advice then
         // claims the file is untracked when it is tracked. When a finding
         // path differs only by letter case, append the correct spelling to
         // the message; matching itself stays exact.
-        let listing = listing();
         let missing = format!(
             "no current {} finding found near {normalized_path}:{line}",
             kind.kind
@@ -115,27 +143,19 @@ pub(crate) fn select_add_finding<'a>(
              or pass a different --kind when the occurrence belongs to another finding class.",
         ));
     };
-    let tied = candidates
-        .iter()
-        .filter(|(candidate_distance, _, _)| *candidate_distance == distance)
-        .count();
-    if tied > 1 {
-        return Err(CargoAllowError::with_kind(
-            CargoAllowErrorKind::Usage,
-            format!(
-                "ambiguous finding location: {tied} findings are equally near {}:{}; \
-                     specify an exact --line that matches only one finding",
-                normalized_path, line
-            ),
-        )
-        // #4610: complement the in-message remedy with the read-only way
-        // to find the exact line numbers, not the generic syntax line.
-        .with_next_step(format!(
-            "{} to see the exact line numbers near {normalized_path}:{line}.",
-            listing()
-        )));
-    }
-    Ok((index, finding))
+    Err(CargoAllowError::with_kind(
+        CargoAllowErrorKind::Usage,
+        format!(
+            "ambiguous finding location: {tied} findings are equally near {}:{}; \
+                 specify an exact --line that matches only one finding",
+            normalized_path, line
+        ),
+    )
+    // #4610: complement the in-message remedy with the read-only way
+    // to find the exact line numbers, not the generic syntax line.
+    .with_next_step(format!(
+        "{listing} to see the exact line numbers near {normalized_path}:{line}."
+    )))
 }
 
 pub(super) fn ensure_addable_outcome(status: MatchStatus) -> CargoAllowResult<()> {
