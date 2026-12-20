@@ -124,10 +124,13 @@ Python child processes and symlinks ([#4493](https://github.com/EffortlessMetric
 3. Open **Floor proofs for** the selected SHA. On success, download
    `regenerated-floor-receipts-<SHA>` into a new directory. Expect exactly
    one JSON receipt and one `.selection.md` companion per requested product.
-   A subset run covers only the selected products.
+   A subset run covers only the selected products. For a branch or tag,
+   the run title shows the requested ref and the archive name uses the
+   commit SHA from checkout. If the ref is blank or differs after trimming,
+   the proof will refuse to start. Paste a full SHA without extra spaces.
 4. Check that each companion names the commit and product you selected.
-   Match its receipt SHA-256 to the downloaded JSON bytes. Copy only the verified pairs
-   into `docs/ci/receipts/` on the selected branch. Run the
+   Match its receipt SHA-256 to the downloaded JSON bytes. Copy only the
+   verified pairs into `docs/ci/receipts/` on the selected branch. Run the
    [checks for replacement receipts](#check-the-replacement-receipts), inspect
    the diff and commit the receipts for review. If a proof input has
    changed, collect again on the new source.

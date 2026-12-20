@@ -179,6 +179,8 @@ contains "$upload" "if: \${{ !cancelled() && steps.regenerate.outputs.files != '
 contains "$upload" 'name: ${{ steps.regenerate.outputs.name }}' "upload uses the proof outcome"
 contains "$upload" 'path: ${{ steps.regenerate.outputs.files }}' "upload uses the selected files"
 contains "$upload" "if-no-files-found: error" "missing files fail the upload"
+contains "$(cat "$workflow")" 'CHECKED_REF: ${{ steps.source.outputs.ref }}' "dispatch checks the selected ref"
+contains "$(cat "$workflow")" 'SOURCE_COMMIT: ${{ steps.source.outputs.commit }}' "dispatch uses the checked out commit"
 
 for product in cargo-allow shared cargo-intent cargo-proof; do
   base="$dispatch/docs/ci/receipts/direct-floor-proof-$product-v1"
@@ -193,15 +195,20 @@ printf 'new\n' >"$CI_PROOF_OUT"
 companion="${CI_PROOF_OUT%.json}.selection.md"
 if [[ "$MODE" == empty ]]; then
   : >"$companion"
+elif [[ "$MODE" == symlink ]]; then
+  ln -s "$CI_PROOF_OUT" "$companion"
 elif [[ "$MODE" != missing ]]; then
   printf 'new\n' >"$companion"
 fi
 if [[ "$MODE" == failed && "$CI_PROOF_PRODUCT" == cargo-allow ]]; then exit 7; fi
 STUB
 
+commit=0123456789abcdef0123456789abcdef01234567
+# mode, products, expected status, file count, optional request and checkout results
 dispatch_fixture() (
   cd "$dispatch"
-  export MODE="$1" PRODUCTS="$2" SOURCE_REF=fix/selected
+  export MODE="$1" PRODUCTS="$2"
+  export SOURCE_REF="${5-fix/selected}" CHECKED_REF="${6-fix/selected}" SOURCE_COMMIT="${7-$commit}"
   export GITHUB_OUTPUT="$PWD/outputs" RUNNER_TEMP="$PWD/runner temp"
   local expected="$3" count="$4" status=0 file prefix
   : >calls
@@ -220,13 +227,14 @@ dispatch_fixture() (
   fi
   prefix=regenerated-floor-receipts
   if (( status )); then prefix=floor-receipt-diagnostics; fi
-  grep -Fxq "name=$prefix-fix-selected" outputs || fail "wrong artifact label for $MODE"
+  grep -Fxq "name=$prefix-$commit" outputs || fail "wrong artifact label for $MODE"
   awk '/^END_OF_FILES$/ { files=0 } files { print } /^files<<END_OF_FILES$/ { files=1 }' outputs >paths
   [[ "$(tail -n 1 outputs)" == END_OF_FILES ]] || fail "unterminated upload list"
   [[ "$(sort -u paths | wc -l)" -eq "$count" && "$(wc -l <paths)" -eq "$count" ]] ||
     fail "expected $count distinct current output files for $MODE"
   while IFS= read -r file; do
-    [[ "$file" == "$RUNNER_TEMP/"* && "$(cat "$file")" == new ]] || fail "stale output for $MODE"
+    [[ "$file" == "$RUNNER_TEMP/"* && -f "$file" && ! -L "$file" ]] || fail "unexpected path for $MODE"
+    [[ "$(cat "$file")" == new ]] || fail "stale output for $MODE"
   done <paths
 )
 
@@ -241,14 +249,28 @@ for product in shared cargo-proof; do
       fail "subset omitted $product $suffix"
   done
 done
+dispatch_fixture clean cargo-allow 0 2 "$commit" ""
+dispatch_fixture clean cargo-allow 0 2 0123456789ABCDEF0123456789ABCDEF01234567 ""
 dispatch_fixture early cargo-allow 1 0
 dispatch_fixture missing cargo-allow 1 1
 dispatch_fixture empty cargo-allow 1 1
+dispatch_fixture symlink cargo-allow 1 1
 dispatch_fixture failed cargo-allow,shared 1 4
 for invalid in "shared," ",shared" "shared,,cargo-proof" "shared, shared" "shared,unknown" $'shared\ncargo-proof'; do
   dispatch_fixture invalid "$invalid" 2 0
   [[ ! -s "$dispatch/calls" ]] || fail "invalid request started a proof"
 done
+reject_source() {
+  dispatch_fixture clean cargo-allow 2 0 "$@"
+  [[ ! -s "$dispatch/calls" ]] || fail "incorrect source started a proof"
+}
+reject_source "" refs/heads/main
+reject_source " " refs/heads/main
+reject_source "fix/selected "
+reject_source $'\nfix/selected'
+reject_source "$commit" "" ffffffffffffffffffffffffffffffffffffffff
+reject_source fix/selected fix/selected ""
+ok "dispatch binds the request to checkout and uses the checked out commit in archive names"
 ok "dispatch isolates fresh selections, preserves diagnostics and rejects invalid requests"
 
 bash scripts/test-proof-direct-floors-protocol.sh

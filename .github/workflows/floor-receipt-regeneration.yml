@@ -32,6 +32,7 @@ jobs:
     timeout-minutes: 150
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: source
         with:
           ref: ${{ inputs.ref }}
           fetch-depth: 0
@@ -42,8 +43,21 @@ jobs:
           CI_PROOF_MSRV: '1.95'
           PRODUCTS: ${{ inputs.products }}
           SOURCE_REF: ${{ inputs.ref }}
+          CHECKED_REF: ${{ steps.source.outputs.ref }}
+          SOURCE_COMMIT: ${{ steps.source.outputs.commit }}
         run: |
           set -euo pipefail
+          # Checkout trims refs and can fall back to the workflow branch.
+          # A full SHA is reported as a commit with an empty ref.
+          if [[ ! "$SOURCE_COMMIT" =~ ^[0-9a-f]{40}$ ]]; then
+            echo 'Checkout did not report a commit SHA.' >&2
+            exit 2
+          fi
+          if [[ -z "$SOURCE_REF" || ( "$SOURCE_REF" != "$CHECKED_REF" && "${SOURCE_REF,,}" != "$SOURCE_COMMIT" ) ]]; then
+            echo 'Checkout did not match the requested ref. Use a full commit SHA without whitespace.' >&2
+            exit 2
+          fi
+
           # Check the entire request before starting an expensive proof.
           products="${PRODUCTS:-cargo-allow,shared,cargo-intent,cargo-proof}"
           if [[ "$products" == *, || "$products" == *$'\n'* || "$products" == *$'\r'* ]]; then
@@ -94,9 +108,8 @@ jobs:
           if (( ${#files[@]} )); then
             prefix=regenerated-floor-receipts
             if (( status )); then prefix=floor-receipt-diagnostics; fi
-            slug="${SOURCE_REF//\//-}"
             {
-              echo "name=$prefix-$slug"
+              echo "name=$prefix-$SOURCE_COMMIT"
               echo 'files<<END_OF_FILES'
               printf '%s\n' "${files[@]}"
               echo 'END_OF_FILES'
