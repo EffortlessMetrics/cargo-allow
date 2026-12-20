@@ -401,6 +401,7 @@ fn context_recovery_runs_verbatim(include_untracked: bool, source_path: &Path) -
             && rejection.contains("E0001_USAGE")
             && rejection.contains("(policy unchanged)")
             && rejection.contains("source inventory changed since the plan was generated")
+            && rejection.contains("Review the new file before passing it to `--from-plan`")
             && !refused_receipt.exists(),
         &format!("original stale plan must refuse before mutation: {rejection}"),
     )?;
@@ -470,6 +471,7 @@ fn require_plan_guidance(text: &str, reason: &str) -> TestResult {
             && next.contains("--config")
             && next.contains("--include-untracked")
             && next.contains("cargo-allow why --help")
+            && next.contains("Review the new file before passing it to `--from-plan`")
             && !text.contains("<kind>"),
         &format!("unexpected recovery for {reason}: {text}"),
     )
@@ -667,6 +669,7 @@ fn non_utf8_finding_recovery_requires_manual_guidance_without_mutation() -> Test
             && rejection.contains("(policy unchanged)")
             && rejection.contains("; regenerate manually: ")
             && rejection.contains("without data loss")
+            && rejection.contains("Review the new file before passing it to `--from-plan`")
             && !rejection.contains("regenerate with")
             && !rejection.contains('\u{fffd}')
             && !refused_receipt.exists()

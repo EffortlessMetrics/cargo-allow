@@ -481,44 +481,48 @@ issue-first lifecycle in [Manage an exception](how-to/manage-an-exception.md):
 | Generate a baseline for review | `propose` | Preview by default. Save with `--write <path>`. |
 | Preview a manually selected entry | `add` | Save a separate policy with `--write <new-path>` or edit the ledger with `--update`. |
 | Receipt one new finding (source candidate) | `why --plan` then `add --from-plan --update` | Review the plan file before applying it. `--from-plan` requires `--update` and conflicts with `--write`. |
-| Refresh one location | `refresh --allow-id <id>` | Preview with `--dry-run`. Apply with `--write`. |
+| Refresh one location | `refresh --allow-id=allow-0001 --dry-run` | Use the ID of the entry that moved. Keep that ID and replace `--dry-run` with `--write` after review. |
 | Refresh all drifted locations (source candidate) | `refresh --all` | Preview with `--dry-run`. Apply with `--write`. |
 | Remove stale entries | `prune --stale` | Preview with `--dry-run`. Apply with `--write`. |
 | Repair the source | Edit the code, then rerun `check` | Leaves policy unchanged. |
 
-On the **source candidate**, running `add` without `--write` or `--update`
-prints a candidate to stdout, even if you drop `--dry-run`. Choose a new
-path with `--write` to save it for review. The suggested check uses that
-file. If you included untracked files, keep `--include-untracked` when
-you follow the instructions to inspect, refresh or prune an entry.
+Start with `list` or `worklist`. For `explain`, replace the example ID
+with one from `list`. For `why`, use the kind, path and line from your
+actual finding.
+
+```bash
+cargo-allow list
+cargo-allow explain allow-0001
+cargo-allow worklist --format json
+```
 
 Keep the option separators in copied commands. For a policy called
 `-team.toml` and an entry called `--help`, run
 `cargo-allow explain --config=-team.toml -- --help`. The final argument
 is the entry ID.
 
-Published-channel diagnosis:
-
-```bash
-cargo-allow list
-cargo-allow explain <allow-id>
-cargo-allow worklist --format json
-```
-
-Published diagnosis (`why` is included in 0.1.11):
+To diagnose a new panic finding, use its path and line. On published
+`0.1.11`, worklist items omit the line. Find the matching entry in
+`findings` from `cargo-allow audit --format json`. Confirm the location
+in the source before running `why`.
 
 ```bash
 cargo-allow why --kind panic --path src/lib.rs --line 1
 ```
 
+On the **source candidate**, a manual `add` without `--write` or `--update`
+prints a candidate to stdout. To save it for review, give `--write` a new
+path. The suggested check uses that file. If you included untracked files,
+keep `--include-untracked` when you inspect, refresh or prune an entry.
+
 ### Receipt one finding: source-candidate plan-then-apply
 
 Use the **source candidate** binary in the repository you want to change.
 Published `0.1.11` lacks the plan flags. This example assumes an existing
-ledger and a new panic finding at `src/lib.rs:1`. Substitute the location
-reported by your check. Before planning, make sure `docs/design.md` exists,
-is tracked by Git and actually documents the exception, or choose relevant
-evidence for your finding.
+ledger and a new panic finding at `src/lib.rs:1`. Use the coordinates you
+confirmed above. Before planning, make sure `docs/design.md` exists, is
+tracked by Git and documents the exception, or choose relevant evidence
+for your finding.
 
 ```bash
 cargo-allow why \
@@ -526,10 +530,15 @@ cargo-allow why \
   --plan target/cargo-allow/add-plan.json
 ```
 
-Inspect the saved plan. The `add` example in the explanation and in
-`proof_plans` uses `--dry-run`. Copying it previews the example values
-and leaves the ledger unchanged. To accept the finding, supply the real
-owner, reason and evidence and run
+If planning fails, stop. A previous plan may still exist at that path.
+Retry with an unused `--plan` path. Open the file the successful command
+wrote and verify the repository, policy and finding.
+
+The `add` example in the explanation and in `proof_plans` uses `--dry-run`.
+It previews the example values and leaves the ledger unchanged. The next
+command **updates the ledger**. Pass the exact file you reviewed to
+`--from-plan`, replacing the example path if it changed. Supply your own
+owner, reason and evidence.
 
 ```bash
 cargo-allow add \
@@ -553,34 +562,35 @@ cargo-allow check --mode no-new \
   --output target/cargo-allow/check.md
 ```
 
-The boundary between those four commands is the point:
+**If the plan fails to apply**
 
-- `why --plan` is read-only and `New`-only for the ledger. It writes a plan file.
-- `add --from-plan --update` revalidates every plan binding against the live
-  tree, then performs one atomic ledger write. If the tree moved since the
-  plan was written it refuses and prints the exact regeneration command.
-- the `--evidence doc:docs/design.md` reference is validated against the
-  default source-tree inventory: **create the evidence file and `git add` it
-  before generating the plan**, or `add` refuses with
-  `error[E0007_ARTIFACT]` (the file is missing, or present but untracked).
+- For the ledger, `why --plan` is read-only and `New`-only. It writes a plan file.
+  `add --from-plan --update` checks the plan against the live tree before
+  one atomic ledger write. A stale plan leaves the ledger unchanged.
+- If the same finding moved and the CLI can identify it, review the suggested
+  `why --plan` command. If the finding is gone, ambiguous or replaced, inspect
+  `cargo-allow audit --format json` before choosing a target. Keep the same
+  `--root`, `--config` and `--include-untracked` settings. Review any new
+  plan before applying it.
+- With the default inventory, a missing or untracked `doc:` file causes
+  `error[E0007_ARTIFACT]`. Check the path before creating or tracking a file.
   For existing ledger entries, use `cargo-allow worklist --broken-evidence`
   to locate the reference. In the source candidate, `local_file_missing`
   means the file is absent. `local_file_not_inventoried` means it exists
   outside the default inventory. Inspect it locally with
-  `cargo-allow explain <allow-id> --include-untracked` before deciding
-  whether to track it. On the source candidate, `doctor --require-clean`
+  `cargo-allow explain --include-untracked -- allow-0001` using the ID from
+  `list`. On the source candidate, `doctor --require-clean`
   exits 1 for a broken local reference and points to the affected entries
   in the selected policy. After repairing the path or tracking the file,
   run it again with the same `--root` and `--config`.
-  If tracking the file stales the plan, `add` refuses and prints the exact
-  regeneration command — run it, then apply the regenerated plan. The
-  evidence doc may itself be a new source-tree finding. If the final
-  `check --mode no-new` reports `docs/design.md` as an unreceipted
-  `non_rust_file.documentation` finding, review and account for it in the
-  same change.
-- the third command is a **targeted recheck** proving that one finding now
-  reports `status: matched`. It is not a repository proof.
-- the final `check --mode no-new` is the CI-grade repository proof.
+  Tracking a file can invalidate an existing plan.
+
+**After a successful write**
+
+The targeted recheck with `why` should show `status: matched` for that
+finding. Run `check --mode no-new` for the CI-grade repository proof. If it reports
+`docs/design.md` as a new `non_rust_file.documentation` finding, review and
+account for that file in the same change.
 
 Full lifecycle detail, including the expert `add --update` shortcut, is in
 [Manage an exception](how-to/manage-an-exception.md).

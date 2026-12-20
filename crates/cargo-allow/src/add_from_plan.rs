@@ -195,7 +195,8 @@ fn stale(message: impl Into<String>) -> CargoAllowError {
 
 const PLAN_INPUT_RECOVERY: &str = "check the --from-plan path. For a current New finding, \
     regenerate the plan at an unused --plan path with the same --root, --config and \
-    --include-untracked settings. See `cargo-allow why --help`.";
+    --include-untracked settings. See `cargo-allow why --help`. \
+    Review the new file before passing it to `--from-plan`.";
 
 fn plan_input_error(error: CargoAllowError) -> CargoAllowError {
     error
@@ -288,7 +289,8 @@ fn enrich_with_regen_hint(
     let recorded = allow_report::sanitize_terminal_text(&plan_path.display().to_string());
     error
         .with_next_step(
-            "regenerate the plan with the printed `cargo-allow why --plan` command, then rerun this `add --from-plan` with the regenerated plan.",
+            "regenerate the plan with the printed `cargo-allow why --plan` command. \
+             Review the new file before passing it to `--from-plan`.",
         )
         .with_message_suffix(format!(
             "; regenerate with {command}\n\
@@ -299,7 +301,8 @@ fn enrich_with_regen_hint(
 fn manual_regen_hint(error: CargoAllowError, reason: &str) -> CargoAllowError {
     error
         .with_next_step(
-            "regenerate the plan manually as printed with an unused `why --plan` output path, then rerun this `add --from-plan`.",
+            "regenerate the plan manually with an unused `why --plan` output path. \
+             Review the new file before passing it to `--from-plan`.",
         )
         .with_message_suffix(format!(
             "; regenerate manually: {reason}. Run why --plan with an unused output path, \
