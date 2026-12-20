@@ -1,0 +1,3 @@
+kind: Fixed
+body: Use `cargo-allow why` to inspect introduced findings from `diff`. Human and Markdown reports keep the selected policy, quote paths and skip commands for missing locations. They no longer suggest a ledger write for every added finding.
+time: 2026-12-20T22:04:53Z

@@ -4,7 +4,7 @@ use allow_core::{
 };
 use allow_inventory::{InventorySource, resolve_source_tree_root};
 use allow_match::{CheckMode, evaluate};
-use allow_report::MissingChangeNote;
+use allow_report::{DiffInspectionScope, MissingChangeNote};
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -99,12 +99,25 @@ pub(crate) fn cmd_diff(args: &DiffArgs) -> CargoAllowResult<()> {
 
     let base_cfg = allow_diff::policy_config_at_revision(&root, &base, &policy_path)?
         .unwrap_or_else(AllowConfig::empty);
-    let head_cfg_for_diff = if let Some(head) = &args.head {
+    let head_policy = if let Some(head) = &args.head {
         allow_diff::policy_config_at_revision(&root, head, &policy_path)?
-            .unwrap_or_else(AllowConfig::empty)
     } else {
-        current_world_loaded(&current_world)?.cfg.clone()
+        Some(current_world_loaded(&current_world)?.cfg.clone())
     };
+    // A revision comparison can run in a different checkout, including CI.
+    // Never direct a reviewer to that checkout or the base-only policy.
+    let inspection = if args.head.is_some() {
+        DiffInspectionScope::Revision {
+            config: head_policy.as_ref().map(|_| policy_path.as_path()),
+        }
+    } else {
+        DiffInspectionScope::WorkingTree {
+            root: &root,
+            config: &policy_path,
+            include_untracked: args.include_untracked,
+        }
+    };
+    let head_cfg_for_diff = head_policy.unwrap_or_else(AllowConfig::empty);
     let base_revision_scan = allow_diff::scan_at_revision(&root, &base, &base_cfg)?;
     let mut base_findings = base_revision_scan.findings.clone();
     if let Some(kind) = &args.kind {
@@ -383,6 +396,7 @@ pub(crate) fn cmd_diff(args: &DiffArgs) -> CargoAllowResult<()> {
         &finding_changes,
         &head_cfg_for_diff,
         style,
+        inspection,
     );
     append_policy_changes_styled(
         &mut text,
@@ -461,7 +475,11 @@ pub(crate) fn cmd_diff(args: &DiffArgs) -> CargoAllowResult<()> {
         if !finding_changes.is_empty() {
             crate::emit_stderr_text(
                 None,
-                &render_finding_posture_changes_human(&finding_changes, &head_cfg_for_diff),
+                &render_finding_posture_changes_human(
+                    &finding_changes,
+                    &head_cfg_for_diff,
+                    inspection,
+                ),
             )?;
         }
     }
