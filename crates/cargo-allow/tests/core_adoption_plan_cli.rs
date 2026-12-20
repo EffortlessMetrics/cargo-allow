@@ -827,7 +827,75 @@ fn follow_ups_from_a_custom_ledger_keep_the_selected_inventory() -> Result<(), S
             )?;
         }
     }
+    check_lookup_retries(&scratch, &root, selection)?;
     remove_temp_root(scratch)
+}
+
+// The same line request is ambiguous for both commands. The new draft
+// would go to a different file from the policy we inspected.
+fn check_lookup_retries(caller: &Path, root: &Path, config: &str) -> Result<(), String> {
+    let path = "src/new.rs";
+    let draft = root.join("unwritten.toml");
+    let source = "pub fn a(x: Option<u8>) -> u8 { x.unwrap() }\n\n\
+                  pub fn b(x: Option<u8>) -> u8 { x.unwrap() }\n";
+    fs::write(root.join(path), source).map_err(|error| error.to_string())?;
+    for verb in ["add", "why"] {
+        let mut command = cargo_allow_command();
+        command
+            .current_dir(caller)
+            .arg(verb)
+            .arg("--root")
+            .arg(root)
+            .args([
+                config,
+                "--include-untracked",
+                "--kind",
+                "panic",
+                "--path",
+                path,
+                "--line",
+                "2",
+            ]);
+        if verb == "add" {
+            command
+                .args(["--owner", "team", "--reason", "review"])
+                .args(["--dry-run", "--write"])
+                .arg(&draft);
+        }
+        let output = command.output().map_err(|error| error.to_string())?;
+        require_exit_code(&output, 2, verb)?;
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let (printed, _) = stderr
+            .lines()
+            .find_map(|line| line.strip_prefix("Next: run `"))
+            .and_then(|step| step.rsplit_once('`'))
+            .ok_or_else(|| format!("missing line lookup for {verb}: {stderr}"))?;
+        require(
+            stderr.contains("ambiguous finding location")
+                && printed.starts_with("cargo-allow check --kind panic --format json ")
+                && printed.contains(config)
+                && printed.contains("--include-untracked")
+                && !printed.contains("unwritten.toml"),
+            &format!("wrong input for {verb}: {printed}"),
+        )?;
+        let replay = printed_command::run_printed_command(caller, printed)
+            .map_err(|error| error.to_string())?;
+        require_exit_code(&replay, 1, printed)?;
+        let report = parse_stdout(&replay)?;
+        let lines = report
+            .get("findings")
+            .and_then(Value::as_array)
+            .ok_or("missing findings")?
+            .iter()
+            .filter(|row| row.get("path").and_then(Value::as_str) == Some(path))
+            .filter_map(|row| row.get("line").and_then(Value::as_u64))
+            .collect::<Vec<_>>();
+        require(
+            lines == [1, 3] && !draft.exists(),
+            &format!("expected both lines and no write after {verb}: {lines:?}"),
+        )?;
+    }
+    Ok(())
 }
 
 #[test]

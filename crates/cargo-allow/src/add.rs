@@ -201,14 +201,20 @@ pub(crate) fn cmd_add(args: &AddArgs) -> CargoAllowResult<()> {
         .as_deref()
         .map(|path| portable_relative_under_root(&root, path))
         .transpose()?;
-    let selection = crate::core_command_summary::CommandScope {
+    // A failed lookup inspects the input, even when --write would save
+    // a different file on success.
+    let input_scope = crate::core_command_summary::CommandScope {
         root: &root,
-        config: if args.write.is_some() {
-            relative_target.as_deref()
-        } else {
-            args.config.as_deref()
-        },
+        config: args.config.as_deref(),
         include_untracked: args.include_untracked,
+    };
+    let selection = if args.write.is_some() {
+        crate::core_command_summary::CommandScope {
+            config: relative_target.as_deref(),
+            ..input_scope
+        }
+    } else {
+        input_scope
     };
     let context = AddContext {
         selection,
@@ -476,7 +482,8 @@ pub(crate) fn cmd_add(args: &AddArgs) -> CargoAllowResult<()> {
                 }
             }
         };
-        let (finding_index, finding) = select_add_finding(&findings, effective_kind, path, line)?;
+        let (finding_index, finding) =
+            select_add_finding(&findings, effective_kind, path, line, input_scope)?;
         let selected_outcome = selected_add_outcome(&outcomes, finding_index)?;
         ensure_addable_outcome(selected_outcome.status)?;
         require_add_evidence(finding, &args.evidence)?;

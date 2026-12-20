@@ -1254,11 +1254,11 @@ expires_or_review_after_required = true
         "an ambiguous add request must be a usage error: {stderr}"
     );
     assert!(
-        stderr.contains("ambiguous add request"),
+        stderr.contains("ambiguous finding location"),
         "the ambiguous message must render: {stderr}"
     );
     assert!(
-        stderr.contains("Next: run `cargo-allow check --kind panic --format json`"),
+        stderr.contains("Next: run `cargo-allow check --kind panic --format json --root "),
         "the typed next step must render: {stderr}"
     );
     assert!(
