@@ -107,6 +107,13 @@ cargo-allow check --mode no-new \
   --output target/cargo-allow/check.md
 ```
 
+If `why` or `add` finds two occurrences equally close to the requested
+line, run the suggested read-only check. Inspect `path` and `line` in the
+JSON `findings` array, then retry with the exact line. The check may exit
+with status 1 when the findings fail the gate. It uses the same root,
+input policy and inventory, even if `add --write` would save a new file.
+If the CLI cannot print a safe command, select those inputs manually.
+
 Why this route rather than a single mutating command:
 
 - `why --plan` is read-only and `New`-only. It does not touch policy.

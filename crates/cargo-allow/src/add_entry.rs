@@ -8,6 +8,18 @@ use std::path::Path;
 
 use crate::{KindFilter, selector_from_finding};
 
+fn path_retry(hit: &str) -> String {
+    let mut args = Vec::new();
+    allow_report::push_option_value(&mut args, "--path", hit);
+    let option = args
+        .split_first()
+        .and_then(|(flag, rest)| allow_report::try_render_argv_for_display(flag, rest).ok());
+    match option {
+        Some(option) => format!("retry with `{option}`"),
+        None => "pass the exact tracked spelling to --path manually".to_string(),
+    }
+}
+
 /// The #4678 case-alias remediation for the kind-inference failure path:
 /// when `add` without `--kind` finds no finding at the exact spelling, name
 /// the tracked spelling so the advice is reachable without `--kind`.
@@ -17,9 +29,9 @@ pub(super) fn case_alias_hint_for_inference(findings: &[Finding], path: &Path) -
         .map(|finding| finding.path.to_string_lossy().to_string())
         .collect::<Vec<_>>();
     case_insensitive_path_alias(&path.to_string_lossy(), &scanned_paths).map(|hit| {
+        let retry = path_retry(&hit);
         format!(
-            ". The tracked finding `{hit}` differs only by letter case — \
-             paths are matched case-sensitively; retry with `--path {hit}`"
+            ". The tracked finding `{hit}` differs only by letter case. To match it, {retry}."
         )
     })
 }
@@ -29,7 +41,23 @@ pub(crate) fn select_add_finding<'a>(
     kind: KindFilter,
     path: &Path,
     line: u32,
+    scope: crate::core_command_summary::CommandScope<'_>,
 ) -> CargoAllowResult<(usize, &'a Finding)> {
+    // A failed lookup has no candidate policy to inspect. Use the same
+    // checkout, input policy and inventory that produced these findings.
+    let listing = || {
+        let command = scope.display_command(vec![
+            "check".to_string(),
+            "--kind".to_string(),
+            kind.kind.to_string(),
+            "--format".to_string(),
+            "json".to_string(),
+        ]);
+        match command {
+            Some(command) => format!("run `{command}`"),
+            None => "use the same root, policy and inventory for a manual JSON check".to_string(),
+        }
+    };
     let normalized_path = normalize_path(path);
     let mut candidates = findings
         .iter()
@@ -50,45 +78,42 @@ pub(crate) fn select_add_finding<'a>(
         // claims the file is untracked when it is tracked. When a finding
         // path differs only by letter case, append the correct spelling to
         // the message; matching itself stays exact.
-        let mut error = CargoAllowError::with_kind(
-            CargoAllowErrorKind::Usage,
-            format!(
-                "no current {} finding found near {}:{}; \
-                     run `cargo-allow check --kind {} --format json` to list current findings, \
-                     or use `--include-untracked` if the source file is not git-tracked",
-                kind.kind, normalized_path, line, kind.kind
-            ),
-        )
-        // #4610: the message already carries the listing remedy; the typed
-        // next step complements it with what to do next instead of the
-        // contradictory generic "review the command syntax" line.
-        .with_next_step(
-            "pass the exact --line of one of the listed findings, \
-                 or pass a different --kind when the occurrence belongs to another finding class.",
+        let listing = listing();
+        let missing = format!(
+            "no current {} finding found near {normalized_path}:{line}",
+            kind.kind
         );
+        // Only a spelling the requested kind can select would fix the error.
         let finding_paths = findings
             .iter()
-            // Only alias findings the requested kind could actually select:
-            // a case-matched path of a different kind would still refuse.
             .filter(|candidate| kind.matches_finding(candidate))
             .map(|candidate| normalize_path(&candidate.path))
             .collect::<Vec<_>>();
         if let Some(hit) = case_insensitive_path_alias(&normalized_path, &finding_paths) {
-            error = error
-                .with_message_suffix(format!(
-                    ". The tracked finding `{hit}` differs only by letter case — paths are matched \
-                     case-sensitively; retry with `--path {hit}`"
-                ))
-                // When the case-alias remedy is present, the generic
-                // exact-line/different-kind Next contradicts it (#4693): the
-                // specific fix is the corrected spelling.
-                .with_next_step(format!(
-                    "retry with `--path {hit}`, the tracked spelling; run \
-                     `cargo-allow check --kind {} --format json` to list current findings.",
-                    kind.kind
-                ));
+            // #4693: Fix the spelling before suggesting a different kind or line.
+            let retry = path_retry(&hit);
+            return Err(CargoAllowError::with_kind(
+                CargoAllowErrorKind::Usage,
+                format!(
+                    "{missing}. The tracked finding `{hit}` differs only by letter case. \
+                     For an exact match, {retry}."
+                ),
+            )
+            .with_next_step(format!("{retry}. To list current findings, {listing}.")));
         }
-        return Err(error);
+        let untracked = if scope.include_untracked {
+            ""
+        } else {
+            ", or use `--include-untracked` if the source file is not git-tracked"
+        };
+        return Err(CargoAllowError::with_kind(
+            CargoAllowErrorKind::Usage,
+            format!("{missing}. To list current findings, {listing}{untracked}."),
+        )
+        .with_next_step(
+            "pass the exact --line of one of the listed findings, \
+             or pass a different --kind when the occurrence belongs to another finding class.",
+        ));
     };
     let tied = candidates
         .iter()
@@ -98,7 +123,7 @@ pub(crate) fn select_add_finding<'a>(
         return Err(CargoAllowError::with_kind(
             CargoAllowErrorKind::Usage,
             format!(
-                "ambiguous add request: {tied} findings are equally near {}:{}; \
+                "ambiguous finding location: {tied} findings are equally near {}:{}; \
                      specify an exact --line that matches only one finding",
                 normalized_path, line
             ),
@@ -106,9 +131,8 @@ pub(crate) fn select_add_finding<'a>(
         // #4610: complement the in-message remedy with the read-only way
         // to find the exact line numbers, not the generic syntax line.
         .with_next_step(format!(
-            "run `cargo-allow check --kind {} --format json` to see the exact line numbers \
-                 near {}:{}, then pass one of them.",
-            kind.kind, normalized_path, line
+            "{} to see the exact line numbers near {normalized_path}:{line}.",
+            listing()
         )));
     }
     Ok((index, finding))

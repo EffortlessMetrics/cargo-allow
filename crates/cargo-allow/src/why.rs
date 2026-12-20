@@ -5,6 +5,7 @@ use allow_core::{
 use allow_match::{CheckMode, evaluate, explain_match_failure, score_match};
 use allow_rust::RustFileScanOutcome;
 
+use crate::add::select_add_finding;
 use crate::{
     HumanJsonFormat, SourceTreeReportContext, current_dir, emit_text, load_world_for_path,
     load_world_from_resolved_policy_with_options, parse_kind_filter,
@@ -128,6 +129,11 @@ pub(crate) fn cmd_why(args: &WhyArgs) -> CargoAllowResult<()> {
         &target_path,
     )?;
     let scoped_root = &scoped_world.0.root;
+    let scope = crate::core_command_summary::CommandScope {
+        root: scoped_root,
+        config: args.config.as_deref(),
+        include_untracked: args.include_untracked,
+    };
     let target_repo_path = crate::world::normalize_to_repo_relative(scoped_root, &target_path);
     if let Some(target_scan) = scoped_world.1.as_ref()
         && !matches!(target_scan, RustFileScanOutcome::Scanned)
@@ -154,11 +160,7 @@ pub(crate) fn cmd_why(args: &WhyArgs) -> CargoAllowResult<()> {
         );
         let summary = why_target_summary(
             &detail_json,
-            crate::core_command_summary::CommandScope {
-                root: scoped_root,
-                config: args.config.as_deref(),
-                include_untracked: args.include_untracked,
-            },
+            scope,
             &source_context,
             &target_path_text,
             args.line,
@@ -178,11 +180,12 @@ pub(crate) fn cmd_why(args: &WhyArgs) -> CargoAllowResult<()> {
         emit_text(args.output.as_deref(), &text)?;
         return Ok(());
     }
-    let scoped_finding = crate::add::select_add_finding(
+    let scoped_finding = select_add_finding(
         &scoped_world.0.findings,
         parsed_kind,
         &target_repo_path,
         args.line,
+        scope,
     )?
     .1;
     // `select_add_finding` re-targets the nearest finding when the requested
@@ -261,7 +264,7 @@ pub(crate) fn cmd_why(args: &WhyArgs) -> CargoAllowResult<()> {
         ..
     } = selected_context;
     let (finding_index, finding) =
-        crate::add::select_add_finding(&findings, parsed_kind, &target_repo_path, args.line)?;
+        select_add_finding(&findings, parsed_kind, &target_repo_path, args.line, scope)?;
     let outcomes = evaluate(
         &cfg,
         &findings,
@@ -314,11 +317,6 @@ pub(crate) fn cmd_why(args: &WhyArgs) -> CargoAllowResult<()> {
     // The JSON artifact is rendered for every format: it supplies the
     // relocation-stable semantic identity the summary reports, and it is the
     // command's own artifact when JSON was requested.
-    let scope = crate::core_command_summary::CommandScope {
-        root: &root,
-        config: args.config.as_deref(),
-        include_untracked: args.include_untracked,
-    };
     let detail_json = render_why_json_with_evaluation_and_scanner_completeness(
         source_context.inventory(),
         evaluation,

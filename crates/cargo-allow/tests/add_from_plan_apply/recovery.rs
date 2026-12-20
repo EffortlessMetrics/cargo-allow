@@ -319,6 +319,26 @@ impl RecoveryFixture {
                 && !replay_receipt.exists(),
             &format!("matched replay must refuse without regeneration advice: {replay_text}"),
         )?;
+        let (printed, _) = replay_text
+            .lines()
+            .find_map(|line| line.strip_prefix("Next: run `"))
+            .and_then(|step| step.rsplit_once('`'))
+            .ok_or("missing ledger inspection command")?;
+        require(
+            printed.starts_with("cargo-allow list ")
+                && printed.contains("--include-untracked") == self.include_untracked,
+            "inspection must preserve the inventory",
+        )?;
+        let listed = run_printed_command(&self.paste_cwd, printed)?;
+        require_success("inspect the applied entry", &listed)?;
+        let id = receipt
+            .get("added_allow_id")
+            .and_then(Value::as_str)
+            .ok_or("missing applied ID")?;
+        require(
+            String::from_utf8(listed.stdout)?.contains(id),
+            "replay guidance inspected the wrong ledger",
+        )?;
         require(
             fs::read(self.root.join(SELECTED_POLICY))? == policy_after
                 && fs::read(retry_path)? == retry_before,
