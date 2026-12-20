@@ -415,6 +415,67 @@ fn context_recovery_runs_verbatim(include_untracked: bool, source_path: &Path) -
 }
 
 #[test]
+fn unusable_plans_offer_recovery_without_mutation() -> TestResult {
+    let fixture = RecoveryFixture::new(true, Path::new("src/lib.rs"))?;
+    let recorded = fs::read(fixture.caller.join(RECORDED_PLAN))?;
+    let mut future: Value = serde_json::from_slice(&recorded)?;
+    let version = future
+        .get_mut("schema_version")
+        .ok_or("missing plan schema version")?;
+    *version = Value::from(2);
+    let broken = b"not json".as_slice();
+    let future_bytes = serde_json::to_vec(&future)?;
+    let receipt = fixture.caller.join("refused receipt.json");
+
+    for (name, bytes, reason) in [
+        ("missing.json", None, "failed to read add-finding plan"),
+        ("broken.json", Some(broken), "plan is malformed"),
+        (
+            "future.json",
+            Some(future_bytes.as_slice()),
+            "unsupported plan schema version",
+        ),
+    ] {
+        let path = fixture.caller.join(name);
+        if let Some(content) = bytes {
+            fs::write(&path, content)?;
+        }
+        let refused = fixture.add(Path::new(name), &receipt)?;
+        let text = String::from_utf8(refused.stderr)?;
+        let mut steps = text.lines().filter(|line| line.starts_with("Next: "));
+        let next = steps.next().ok_or("missing recovery step")?;
+        require(
+            refused.status.code() == Some(2)
+                && text.contains("E0001_USAGE")
+                && text.contains(reason)
+                && steps.next().is_none()
+                && next.contains("regenerate the plan")
+                && next.contains("unused --plan")
+                && next.contains("--root")
+                && next.contains("--config")
+                && next.contains("--include-untracked")
+                && next.contains("cargo-allow why --help")
+                && !text.contains("review the command syntax")
+                && !text.contains("<kind>"),
+            &format!("unexpected recovery for {name}: {text}"),
+        )?;
+        require(
+            !receipt.exists()
+                && fs::read(fixture.root.join(SELECTED_POLICY))? == fixture.policy_before,
+            "an unusable plan must leave the selected policy intact and write no receipt",
+        )?;
+        if let Some(content) = bytes {
+            require(fs::read(&path)? == content, "refusal rewrote the plan")?;
+        } else {
+            require(!path.exists(), "refusal created the missing plan")?;
+        }
+        fixture.require_preserved()?;
+    }
+    remove_temp_root(fixture.container);
+    Ok(())
+}
+
+#[test]
 fn tracked_stale_plan_recovery_preserves_context_through_shell() -> TestResult {
     context_recovery_runs_verbatim(false, Path::new(SOURCE_PATH))
 }
