@@ -102,13 +102,17 @@ Core workflows (Published `0.1.11` and source candidate):
 > Command maturity is channel-specific. See the [command maturity table](docs/status/SUPPORT_TIERS.md#command-maturity)
 > before wiring a command into long-lived automation.
 
+Choose a command for your task. Replace `allow-0042` with an ID from
+`cargo-allow list`. For a new panic finding, use its actual file and line
+in place of `src/lib.rs` and `42`.
+
 ```bash
 cargo-allow doctor                    # validate local setup
 cargo-allow audit                     # inventory exceptions and policy health
 cargo-allow check --mode no-new       # CI gate for the exception ledger
 cargo-allow diff --base origin/main   # PR-oriented report with git changed files
 cargo-allow list                      # list allow entries
-cargo-allow explain <allow-id>        # explain one allow entry
+cargo-allow explain -- allow-0042     # explain one allow entry
 cargo-allow why --kind panic --path src/lib.rs --line 42  # diagnose an unreceipted finding
 cargo-allow add --kind panic --path src/lib.rs --line 42 --owner core --reason "reviewed invariant"  # preview
 cargo-allow worklist --format json    # actionable work items
@@ -124,8 +128,9 @@ using `add --update`, `propose --write <path>`, `refresh --write` or
 
 ```bash
 cargo-allow propose                  # preview temporary baseline_debt entries
-cargo-allow refresh --allow-id <id>  # preview a location update
 cargo-allow prune --stale            # preview stale entries
+# Replace allow-0042 with the ID of an entry whose location changed.
+cargo-allow refresh --allow-id=allow-0042 --dry-run
 ```
 
 With the **source candidate**, you can also page long worklists and inspect
