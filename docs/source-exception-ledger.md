@@ -835,13 +835,20 @@ The same command also compares source finding posture between the base git tree
 and the current checkout, or the optional `--head` git tree when provided. It
 uses source-syntax finding keys built from kind, family, path, AST kind,
 language, module/container/callee/macro/lint fields, symbols, fingerprints, and
-normalized snippet hash. Line and column remain hints, not identity: moving a
-finding without changing its structural source surface should not appear as a
-new exception. The diff reports new and removed syntax-visible exception
-findings, including count changes for repeated matching finding keys; it still
-does not claim macro expansion, macro token-tree expression parsing, type
-information, build awareness, proof adequacy, control-flow analysis, or
-data-flow analysis.
+normalized snippet hash. Line and column are navigation hints. Moving a
+finding without changing its structural key leaves the count unchanged.
+
+When the same key occurs several times, `diff` reports the change in count.
+Each added row points into the head and each removed row points into the base.
+For example, if one call on line 5 becomes three identical calls on lines
+2, 5 and 10, the two added rows point to lines 2 and 10. The comparison
+sets aside positions that appear on both sides before choosing hints in
+scan order. If several calls also moved, these hints show where to look.
+They cannot establish which copy moved or when a particular call was added.
+
+The comparison covers syntax-visible findings. It does not claim macro
+expansion, macro token-tree expression parsing, type information, build
+awareness, proof adequacy, control-flow analysis, or data-flow analysis.
 JSON finding rows omit unavailable scanner metadata such as `family` and
 `source_package`; navigation and identity-shape fields such as `line` and
 `container` retain nullable values when those observations are unavailable.

@@ -16,6 +16,57 @@ use support::{
 };
 
 #[test]
+fn repeated_removals_link_to_each_base_location() -> Result<(), Box<dyn std::error::Error>> {
+    let root = temp_root("diff-repeated-removals");
+    let policy = "policy = \"cargo-allow\"\n[workspace]\nignored = [\"policy/**\"]\n";
+    write_diff_fixture(&root, policy.into(), policy.into());
+    let source = root.join("src/lib.rs");
+    fs::write(&source, "fn check() {}\n")?;
+    git(&root, &["commit", "-am", "clean"]);
+    fs::write(
+        &source,
+        "fn check() {\n    assert_eq!(1, 1);\n    assert_eq!(1, 1);\n    assert_eq!(1, 1);\n}\n",
+    )?;
+    git(&root, &["commit", "-am", "three identical calls"]);
+    fs::write(&source, "fn unrelated() {}\n")?;
+
+    for format in ["json", "human", "markdown"] {
+        let output = cargo_allow_command()
+            .args(["diff", "--root"])
+            .arg(&root)
+            .args(["--base", "HEAD", "--head", "HEAD~1", "--format", format])
+            .output()?;
+        assert_status("diff repeated removals", &output, true);
+        let text = String::from_utf8(output.stdout)?;
+        if format == "json" {
+            let report: Value = serde_json::from_str(&text)?;
+            let changes = report
+                .pointer("/diff/finding_changes")
+                .and_then(Value::as_array)
+                .ok_or("missing finding changes")?;
+            if changes.len() != 3 {
+                return Err(format!("expected three removals, got {}", changes.len()).into());
+            }
+            for (row, line) in changes.iter().zip(2..=4) {
+                assert_json_str(row, "/change", "removed", "change direction");
+                assert_json_str(row, "/path", "src/lib.rs", "source path");
+                assert_json_u64(row, "/line", line, "base line");
+                assert_json_u64(row, "/column", 5, "base column");
+                assert_json_u64(row, "/identity/line_hint", line, "identity hint");
+            }
+        } else {
+            for line in 2..=4 {
+                if !text.contains(&format!("src/lib.rs:{line}:5")) {
+                    return Err(format!("{format} lost removed call on line {line}").into());
+                }
+            }
+        }
+    }
+    remove_temp_root(root);
+    Ok(())
+}
+
+#[test]
 fn core_command_summary_installed_diff_projection() {
     let root = temp_root("diff-summary-projection");
     write_diff_fixture(
