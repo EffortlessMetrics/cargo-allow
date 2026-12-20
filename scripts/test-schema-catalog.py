@@ -66,8 +66,23 @@ def document_id(name: str) -> str | None:
 
 
 def schema_links(text: str) -> set[str]:
-    # The catalog uses inline links. Examples and bare filenames are not entries.
-    prose = re.sub(r"<!--.*?-->|~~~.*?~~~|```.*?```|`[^`\n]*`", "code", text, flags=re.S)
+    # Fenced examples can themselves show shorter fences. Only a complete
+    # closing line with the original marker ends the example.
+    lines = []
+    fence = ""
+    for line in text.splitlines():
+        marker = re.match(r" {0,3}(`{3,}|~{3,})(.*)", line)
+        if fence:
+            if marker and marker[1].startswith(fence) and not marker[2].strip(" \t"):
+                fence = ""
+        elif marker and (marker[1][0] == "~" or "`" not in marker[2]):
+            fence = marker[1]
+        else:
+            lines.append(line)
+
+    # A code span inside a link label still leaves a real link.
+    span = r"(?<!`)(`+)(?!`)[^\n]*?(?<!`)\1(?!`)"
+    prose = re.sub(r"<!--.*?-->|" + span, "code", "\n".join(lines), flags=re.S)
     pattern = r"(?<![!\\])\[[^\[\]\n]+\]\(([^():\s]+\.json)(?:#[^)\s]*)?\)"
     return set(re.findall(pattern, prose))
 
@@ -101,15 +116,31 @@ class SchemaCatalog(unittest.TestCase):
                 self.assertIn(f"`{base}`", index, "Document this URI base in the catalog")
 
     def test_only_local_catalog_links_count(self):
-        sample = """[one](one.json), [two](two.schema.json#/$defs/foo)
-        `three.schema.json` and `[example](four.json)`
-        <!-- [retired](five.json) -->
-        [external](https://example.com/six.json)
-        ```text
-        [fixture](seven.json)
-        ```
-        """
+        sample = """
+[one](one.json), [`two`](two.schema.json#/$defs/foo)
+`three.schema.json` and `[example](four.json)`
+<!-- [retired](five.json) -->
+[external](https://example.com/six.json)
+```text
+[fixture](seven.json)
+```
+``[example](eight.json)``
+"""
         self.assertEqual(schema_links(sample), {"one.json", "two.schema.json"})
+
+    def test_fenced_examples(self):
+        for opening, inside, closing in (
+            ("~~~~text", "~~~", "~~~~"),
+            ("````python", "```", "````"),
+            ("```", "~~~", "  ````\t"),
+            ("~~~", "~~~more", "~~~"),
+            ("  ```", "    ```", " ```"),
+        ):
+            with self.subTest(opening=opening, inside=inside):
+                example = f"{opening}\n{inside}\n[fixture](ghost.json)\n"
+                self.assertEqual(schema_links(example), set())
+                sample = example + closing + "\n[real](one.json)"
+                self.assertEqual(schema_links(sample), {"one.json"})
 
 
 if __name__ == "__main__":
