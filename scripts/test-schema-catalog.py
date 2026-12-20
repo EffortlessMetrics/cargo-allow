@@ -105,6 +105,10 @@ def render_catalog(text: str) -> Catalog:
     # Standalone Markdown mode uses the toolchain's Markdown parser. No
     # crate build or doctest. Supply a title so even the first input line
     # is parsed as Markdown instead of rustdoc title metadata.
+    # CommonMark permits tabs after a closing fence. The Markdown
+    # parser in rustdoc 1.100 accepts only spaces there. Strip padding
+    # on fence lines in this copy, preserving indentation and prose.
+    text = re.sub(r"^([ \t>]*(?:`{3,}|~{3,}))[ \t]+$", r"\1", text, flags=re.MULTILINE)
     with tempfile.TemporaryDirectory() as directory:
         source = Path(directory) / "catalog.md"
         source.write_text("% Schema catalog\n\n" + text, encoding="utf-8")
@@ -180,6 +184,8 @@ class SchemaCatalog(unittest.TestCase):
             ("````python", "```", "````"),
             ("```", "~~~", "  ````\t"),
             ("~~~", "~~~more", "~~~"),
+            ("~~~md", "~~~\tnotes", "  ~~~~ \t \t "),
+            ("```text", "``", "```\t\t"),
             ("  ```", "    ```", " ```"),
         ):
             with self.subTest(opening=opening, inside=inside):
@@ -224,6 +230,7 @@ class SchemaCatalog(unittest.TestCase):
             "`open\n---\n[real](one.json)`",
             "`open\n===\n[real](one.json)`",
             "> [real](one.json)\n>\n>     [fixture](ghost.json)",
+            "> ~~~md\n> [fixture](ghost.json)\n> ~~~\t\n> [real](one.json)",
             "| Schema |\n| --- |\n| [real](one.json) |",
             "[real][schema]\n\n[schema]: one.json",
         ):
