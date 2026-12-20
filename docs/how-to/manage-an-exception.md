@@ -17,25 +17,39 @@ Sibling references (do not duplicate every flag here):
 
 ## 1. Understand the finding
 
-Start with the inventory and the gate. A new finding without a ledger
-entry appears in `worklist --status new`. Only retained entries appear in `list`.
+Start at the root of a Git checkout. These examples use the default
+policy and tracked files. Use the same checkout, policy and inventory
+throughout. A new finding without a ledger entry appears in
+`worklist --status new`. Only retained entries appear in `list`.
 
 ```bash
 cargo-allow audit --format json --output target/cargo-allow/audit.json
-cargo-allow check --mode no-new --format markdown \
-  --receipt target/cargo-allow/check.receipt.json \
-  --output target/cargo-allow/check.md
 cargo-allow worklist --status new --format json
 cargo-allow list --format json
 ```
 
-For an existing entry, replace `allow-0042` with its ID from `list`. For
-a new finding, replace `panic`, `src/lib.rs` and `42` with its kind, path
-and line from `check`. Choose the command that matches your case.
+Run the gate separately. A new finding can make it fail. The Markdown
+report can omit some outcomes, so use the JSON worklist for coordinates.
+
+```bash
+cargo-allow check --mode no-new --format markdown \
+  --receipt target/cargo-allow/check.receipt.json \
+  --output target/cargo-allow/check.md
+```
+
+For an **existing entry**, replace `allow-0042` with its ID from `list`.
 
 ```bash
 cargo-allow explain --format json -- allow-0042
-cargo-allow why --kind panic --path src/lib.rs --line 42 --format json
+```
+
+For a **new panic finding**, find an item in `work_items` with
+`exception_kind` set to `panic`. Use its `path` and `line` in place of
+`src/lib.rs` and `42`. Quote the path as a single shell argument. If the
+item has no line, stop and inspect the audit report. Do not guess.
+
+```bash
+cargo-allow why --kind panic --path 'src/lib.rs' --line 42 --format json
 ```
 
 Confirm the exact allow ID or finding location, source path, selector, current
