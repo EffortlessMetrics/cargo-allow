@@ -123,6 +123,14 @@ struct RecoveryFixture {
 
 impl RecoveryFixture {
     fn new(include_untracked: bool, source_path: &Path) -> TestResult<Self> {
+        Self::prepare(include_untracked, source_path, None)
+    }
+
+    fn prepare(
+        include_untracked: bool,
+        source_path: &Path,
+        audit_source: Option<&str>,
+    ) -> TestResult<Self> {
         let container = temp_root("add-plan-shell-recovery");
         let root = container.join("selected repo ' & (literal)");
         let caller = container.join("original caller outside repo");
@@ -183,9 +191,18 @@ impl RecoveryFixture {
         fs::create_dir(&second)?;
         let directory_canary = second.join("keep.txt");
         fs::write(&directory_canary, "occupied retry directory")?;
+        if audit_source.is_some() {
+            // A suggested audit that loses --config must fail the control
+            // even though both ledgers started with the same contents.
+            fs::write(
+                fixture.root.join(DEFAULT_POLICY),
+                "schema_version = \"0.1\"\npolicy = \"cargo-allow\"\nowner = [",
+            )?;
+        }
+        let moved = format!("// same finding moved\n\n{SOURCE_TEXT}");
         fs::write(
             fixture.root.join(&fixture.source_path),
-            format!("// same finding moved\n\n{SOURCE_TEXT}"),
+            audit_source.unwrap_or(&moved),
         )?;
         if !include_untracked {
             git(
@@ -255,6 +272,32 @@ impl RecoveryFixture {
             ])
             .arg(receipt_path)
             .output()?)
+    }
+
+    fn refusal(&self, name: &str, exit: i32, code: &str) -> TestResult<String> {
+        let receipt = self.caller.join("refused receipt.json");
+        let refused = self.add(Path::new(name), &receipt)?;
+        let text = String::from_utf8(refused.stderr)?;
+        let mut steps = text.lines().filter(|line| line.starts_with("Next: "));
+        let next = steps.next().ok_or("missing recovery step")?;
+        require(
+            refused.status.code() == Some(exit)
+                && text.contains(code)
+                && steps.next().is_none()
+                && !text.contains("review the command syntax")
+                && !text.contains("pass the exact --line")
+                && !text.contains("specify an exact --line")
+                && !text.contains("retry with `--path")
+                && !next.contains("--kind")
+                && !next.contains("--line"),
+            &format!("unexpected plan refusal for {name}: {text}"),
+        )?;
+        require(
+            !receipt.exists() && fs::read(self.root.join(SELECTED_POLICY))? == self.policy_before,
+            "plan refusal must preserve the selected policy and write no receipt",
+        )?;
+        self.require_preserved()?;
+        Ok(text)
     }
 
     fn require_preserved(&self) -> TestResult {
@@ -414,64 +457,161 @@ fn context_recovery_runs_verbatim(include_untracked: bool, source_path: &Path) -
     Ok(())
 }
 
+fn require_plan_guidance(text: &str, reason: &str) -> TestResult {
+    let next = text
+        .lines()
+        .find(|line| line.starts_with("Next: "))
+        .ok_or("missing plan recovery")?;
+    require(
+        text.contains(reason)
+            && next.contains("regenerate the plan")
+            && next.contains("unused --plan")
+            && next.contains("--root")
+            && next.contains("--config")
+            && next.contains("--include-untracked")
+            && next.contains("cargo-allow why --help")
+            && !text.contains("<kind>"),
+        &format!("unexpected recovery for {reason}: {text}"),
+    )
+}
+
 #[test]
 fn unusable_plans_offer_recovery_without_mutation() -> TestResult {
     let fixture = RecoveryFixture::new(true, Path::new("src/lib.rs"))?;
     let recorded = fs::read(fixture.caller.join(RECORDED_PLAN))?;
-    let mut future: Value = serde_json::from_slice(&recorded)?;
-    let version = future
-        .get_mut("schema_version")
-        .ok_or("missing plan schema version")?;
-    *version = Value::from(2);
     let broken = b"not json".as_slice();
-    let future_bytes = serde_json::to_vec(&future)?;
-    let receipt = fixture.caller.join("refused receipt.json");
-
     for (name, bytes, reason) in [
         ("missing.json", None, "failed to read add-finding plan"),
         ("broken.json", Some(broken), "plan is malformed"),
-        (
-            "future.json",
-            Some(future_bytes.as_slice()),
-            "unsupported plan schema version",
-        ),
     ] {
         let path = fixture.caller.join(name);
         if let Some(content) = bytes {
             fs::write(&path, content)?;
         }
-        let refused = fixture.add(Path::new(name), &receipt)?;
-        let text = String::from_utf8(refused.stderr)?;
-        let mut steps = text.lines().filter(|line| line.starts_with("Next: "));
-        let next = steps.next().ok_or("missing recovery step")?;
-        require(
-            refused.status.code() == Some(2)
-                && text.contains("E0001_USAGE")
-                && text.contains(reason)
-                && steps.next().is_none()
-                && next.contains("regenerate the plan")
-                && next.contains("unused --plan")
-                && next.contains("--root")
-                && next.contains("--config")
-                && next.contains("--include-untracked")
-                && next.contains("cargo-allow why --help")
-                && !text.contains("review the command syntax")
-                && !text.contains("<kind>"),
-            &format!("unexpected recovery for {name}: {text}"),
-        )?;
-        require(
-            !receipt.exists()
-                && fs::read(fixture.root.join(SELECTED_POLICY))? == fixture.policy_before,
-            "an unusable plan must leave the selected policy intact and write no receipt",
-        )?;
+        let text = fixture.refusal(name, 2, "E0001_USAGE")?;
+        require_plan_guidance(&text, reason)?;
         if let Some(content) = bytes {
             require(fs::read(&path)? == content, "refusal rewrote the plan")?;
         } else {
             require(!path.exists(), "refusal created the missing plan")?;
         }
-        fixture.require_preserved()?;
+    }
+    let path = fixture.caller.join("different.json");
+    for (pointer, value, reason) in [
+        (
+            "/schema_version",
+            Value::from(2),
+            "unsupported plan schema version",
+        ),
+        ("/finding/line", Value::Null, "no usable source line"),
+        ("/finding/line", Value::from(0), "no usable source line"),
+        (
+            "/finding/line",
+            Value::from(u64::from(u32::MAX) + 2),
+            "add --from-plan rejected",
+        ),
+        (
+            "/finding/kind",
+            Value::from("future"),
+            "unsupported finding kind",
+        ),
+    ] {
+        let mut plan: Value = serde_json::from_slice(&recorded)?;
+        *plan.pointer_mut(pointer).ok_or("missing plan field")? = value;
+        let bytes = serde_json::to_vec(&plan)?;
+        fs::write(&path, &bytes)?;
+        // Preserve the existing unknown-kind classification.
+        let text = if pointer == "/finding/kind" {
+            fixture.refusal("different.json", 1, "E0009_UNKNOWN")?
+        } else {
+            fixture.refusal("different.json", 2, "E0001_USAGE")?
+        };
+        require_plan_guidance(&text, reason)?;
+        require(fs::read(&path)? == bytes, "refusal rewrote the plan")?;
     }
     remove_temp_root(fixture.container);
+    Ok(())
+}
+
+#[test]
+fn a_different_checkout_or_ledger_never_gets_a_regeneration_command() -> TestResult {
+    let fixture = RecoveryFixture::new(true, Path::new("src/lib.rs"))?;
+    let recorded = fs::read(fixture.caller.join(RECORDED_PLAN))?;
+    for field in ["/repository/root", "/policy/path"] {
+        let mut plan: Value = serde_json::from_slice(&recorded)?;
+        *plan.pointer_mut(field).ok_or("missing plan target")? = Value::from("other.toml");
+        let path = fixture.caller.join("other.json");
+        let bytes = serde_json::to_vec(&plan)?;
+        fs::write(&path, &bytes)?;
+        let text = fixture.refusal("other.json", 2, "E0001_USAGE")?;
+        require(
+            text.contains("plan targets")
+                && text.contains("Next: check --root and --config")
+                && !text.contains("regenerate")
+                && fs::read(&path)? == bytes,
+            &format!("wrong target for {field}: {text}"),
+        )?;
+    }
+    remove_temp_root(fixture.container);
+    Ok(())
+}
+
+#[test]
+fn a_missing_ambiguous_or_replaced_plan_target_offers_a_scoped_audit() -> TestResult {
+    let missing = "pub fn load() -> usize { 1 }\n";
+    let tied = "pub fn load() -> usize { Some(1).unwrap() + Some(2).expect(\"two\") }\n";
+    let replaced = "pub fn load() -> usize { Some(1).expect(\"one\") }\n";
+    for (source, count) in [(missing, 0), (tied, 2), (replaced, 1)] {
+        let fixture = RecoveryFixture::prepare(true, Path::new("src/lib.rs"), Some(source))?;
+        let unscoped = cargo_allow_command()
+            .current_dir(&fixture.paste_cwd)
+            .args(["audit", "--format", "json", "--include-untracked", "--root"])
+            .arg(&fixture.root)
+            .output()?;
+        require(
+            unscoped.status.code() == Some(1)
+                && String::from_utf8_lossy(&unscoped.stderr).contains("E0003_INVALID_POLICY"),
+            "the same audit without --config must reject the malformed default policy",
+        )?;
+        fixture.require_preserved()?;
+        let text = fixture.refusal(RECORDED_PLAN, 2, "E0001_USAGE")?;
+        let (printed, _) = text
+            .lines()
+            .find_map(|line| line.strip_prefix("Next: run `"))
+            .and_then(|step| step.rsplit_once('`'))
+            .ok_or_else(|| format!("missing audit command: {text}"))?;
+        require(
+            printed.starts_with("cargo-allow audit --format json ")
+                && printed.contains("--include-untracked")
+                && printed.contains("--config")
+                && printed.contains("--root")
+                && printed.contains("policy.toml")
+                && !printed.contains("allow.toml")
+                && !text.contains("regenerate")
+                && text.contains("(policy unchanged)"),
+            &format!("saved plan must not retarget a finding: {text}"),
+        )?;
+        let audit = run_printed_command(&fixture.paste_cwd, printed)?;
+        require_success("inspect the live finding set", &audit)?;
+        let report: Value = serde_json::from_slice(&audit.stdout)?;
+        let findings = report
+            .get("findings")
+            .and_then(Value::as_array)
+            .ok_or("audit omitted findings")?;
+        let live = findings
+            .iter()
+            .filter(|row| {
+                row.get("path").and_then(Value::as_str) == Some("src/lib.rs")
+                    && row.get("kind").and_then(Value::as_str) == Some("panic")
+            })
+            .count();
+        require(
+            live == count && fs::read(fixture.root.join(SELECTED_POLICY))? == fixture.policy_before,
+            &format!("expected {count} occurrences in selected inventory, saw {live}"),
+        )?;
+        fixture.require_preserved()?;
+        remove_temp_root(fixture.container);
+    }
     Ok(())
 }
 
