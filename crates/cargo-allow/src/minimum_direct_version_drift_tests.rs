@@ -33,7 +33,7 @@ fn observation(product: &str) -> MinimumVersionDriftObservationV1 {
         target: "host (product closure default target)".to_string(),
         manifest_set_digest: "manifests-current".to_string(),
         lock_digest: "lock-current".to_string(),
-        selected_source_digest: None,
+        selected_source_digest: Some("0".repeat(64)),
         floors: vec![floor_row("serde")],
     }
 }
@@ -68,7 +68,7 @@ fn receipt(product: &str, rows: Vec<MinimumVersionRowResultV1>) -> MinimumVersio
         rows,
         commands: vec!["cargo check --locked".to_string()],
         floor_lock_digest: "sha256:v1:floor-lock".to_string(),
-        execution_provenance: None,
+        execution_provenance: Some(provenance(&"0".repeat(64))),
         limitations: Vec::new(),
         claim_boundary: "bounded".to_string(),
     }
@@ -343,43 +343,57 @@ fn minimum_direct_version_drift_restored_selected_source_requalifies() {
 }
 
 #[test]
-fn minimum_direct_version_drift_historical_receipt_without_provenance_stays_graded() {
-    // A receipt that predates the execution-provenance section stays
-    // decodable historical evidence graded on the fields it carries:
-    // no source movement is invented for it, and the missing section
-    // cannot manufacture missing current-source proof.
-    let mut observation = observation("cargo-allow");
-    observation.selected_source_digest = Some("4".repeat(64));
-    let receipt = receipt(
-        "cargo-allow",
-        vec![row("serde", MinimumFloorResultV1::Proven)],
-    );
-    assert!(receipt.execution_provenance.is_none());
-    let evaluation = evaluate_minimum_version_drift(&observation, Some(&receipt));
-    assert_eq!(
-        evaluation.verdict,
-        MinimumVersionDriftVerdictV1::Current,
-        "no source movement is invented for a historical receipt: {:?}",
-        evaluation.reasons
-    );
+fn minimum_direct_version_drift_missing_source_is_unproven() -> Result<(), serde_json::Error> {
+    for product in ["cargo-allow", "shared", "cargo-intent", "cargo-proof"] {
+        let mut live = observation(product);
+        let proof = receipt(product, vec![row("serde", MinimumFloorResultV1::Proven)]);
+
+        // Omit the field entirely, as in receipts produced before #4214.
+        let mut old = serde_json::to_value(&proof)?;
+        if let serde_json::Value::Object(fields) = &mut old {
+            fields.remove("execution_provenance");
+        }
+        let legacy: MinimumVersionProofReceiptV1 = serde_json::from_value(old)?;
+        assert!(legacy.execution_provenance.is_none());
+        let no_provenance = evaluate_minimum_version_drift(&live, Some(&legacy));
+
+        live.selected_source_digest = None;
+        let no_digest = evaluate_minimum_version_drift(&live, Some(&proof));
+        let neither = evaluate_minimum_version_drift(&live, Some(&legacy));
+        for result in [&no_provenance, &no_digest, &neither] {
+            assert_eq!(result.verdict, MinimumVersionDriftVerdictV1::Unproven);
+            assert_eq!(result.blocking, product == DRIFT_RELEASE_SET_PRODUCT);
+            assert!(!result.reasons.join(" ").contains("moved"));
+            let human = allow_report::render_minimum_version_drift_human(result);
+            assert!(human.contains("verdict=unproven"));
+            let json = allow_report::render_minimum_version_drift_json(result)?;
+            let parsed: MinimumVersionDriftEvaluationV1 = serde_json::from_str(&json)?;
+            assert_eq!(&parsed, result);
+        }
+        let receipt_gap = "receipt lacks execution provenance";
+        let live_gap = "live observation lacks the selected-source digest";
+        assert!(no_provenance.reasons.join(" ").contains(receipt_gap));
+        assert!(no_digest.reasons.join(" ").contains(live_gap));
+        assert!(neither.reasons.join(" ").contains(receipt_gap));
+        assert!(neither.reasons.join(" ").contains(live_gap));
+    }
+    Ok(())
 }
 
 #[test]
-fn minimum_direct_version_drift_observation_without_projection_does_not_invent_movement() {
-    // The symmetric legacy shape: an observation that cannot derive the
-    // projection grades the receipt on its carried fields alone.
-    let mut receipt = receipt(
+fn minimum_direct_version_drift_malformed_live_digest_is_incomplete() {
+    let mut live = observation("cargo-allow");
+    live.selected_source_digest = Some("g".repeat(64));
+    let proof = receipt(
         "cargo-allow",
         vec![row("serde", MinimumFloorResultV1::Proven)],
     );
-    receipt.execution_provenance = Some(provenance(&"5".repeat(64)));
-    let evaluation = evaluate_minimum_version_drift(&observation("cargo-allow"), Some(&receipt));
-    assert_eq!(
-        evaluation.verdict,
-        MinimumVersionDriftVerdictV1::Current,
-        "no source movement is invented without a live projection: {:?}",
-        evaluation.reasons
-    );
+    let result = evaluate_minimum_version_drift(&live, Some(&proof));
+    assert_eq!(result.verdict, MinimumVersionDriftVerdictV1::Incomplete);
+    assert!(result.blocking);
+    let reasons = result.reasons.join(" ");
+    assert!(reasons.contains("live selected-source digest"));
+    assert!(!reasons.contains("moved"));
 }
 
 #[test]
@@ -687,9 +701,7 @@ fn minimum_direct_version_drift_retained_receipts_are_current_with_the_live_tree
     .canonicalize()
     .expect("workspace root resolves");
     let msrv = workspace_msrv(&root).expect("the workspace MSRV derives");
-    // The live selected-source projection (#4214): receipts carrying
-    // execution provenance grade against this digest; retained receipts
-    // that predate the section stay graded on their carried fields.
+    // Each retained proof must cover this live source projection (#4214).
     let live_source_digest = selected_source_digest(&root).expect("the source digest derives");
     assert_eq!(
         live_source_digest.len(),

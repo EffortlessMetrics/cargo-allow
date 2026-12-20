@@ -291,17 +291,22 @@ self-invalidates the proof; the manifests and `Cargo.lock`, already bound by
 Uncommitted working-tree Rust sources move the digest exactly like committed
 ones, matching the producer's clean-source admission.
 
-The drift evaluator enforces a present section: with equal manifest and lock
-digests, a selected-source mismatch still grades the receipt `stale`, so a
-Rust-source-only edit cannot inherit the earlier proof, and restoring the
-exact source (or regenerating on it) requalifies. A present-but-invalid row —
-empty identity fields, a non-canonical selected-source digest, or an
-executable path recorded without its canonical `sha256:v1:` digest — is a
-named `incomplete` failure, never a silent pass. Receipts predating the
-section stay decodable historical evidence valid for their recorded subject:
-they are graded on the fields they carry, no source movement is invented for
-them, and the missing section cannot manufacture missing current-source
-proof.
+### Reading the source check
+
+Run `cargo run -p cargo-allow --locked -- min-version-drift check --format human`.
+Read each product’s verdict and reason. Only a non-current
+`cargo-allow` row blocks the check. The other three products are advisory.
+
+Once the MSRV, manifests, lockfile and recorded package roots match,
+the drift guard compares the source evidence.
+
+| Source evidence | Verdict and next step |
+| --- | --- |
+| Missing receipt provenance | `unproven`. Older receipts still decode for historical use. [Regenerate](#local-environment-limitation-and-runner-based-regeneration) to check the live tree. |
+| Missing live digest | `unproven`. The CLI computes this value. Library callers should derive it from the same checkout as the manifest and lock inputs. |
+| Empty identity field, malformed digest or unpaired executable details | `incomplete`. Inspect the named field and collect fresh evidence. |
+| Different valid source digests | `stale`. Restore the exact sources or regenerate on the new commit. A Rust-only change can cause this. |
+| Matching valid source digests | The guard continues checking toolchain, target, coverage and row results. All checks must pass for `current`. |
 
 ### Which commit does the build use?
 

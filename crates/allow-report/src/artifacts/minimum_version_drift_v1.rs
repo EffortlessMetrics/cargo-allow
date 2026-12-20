@@ -8,14 +8,10 @@
 //! - a missing or wrong-product receipt is `unproven`, never current;
 //! - MSRV, manifest-set, lock, or package-roots movement is `stale`
 //!   with the exact movement named;
-//! - a receipt execution-provenance row (#4214) whose selected-source
-//!   projection digest moved against the observation's digest is
-//!   `stale` even when the manifest-set and lock digests are equal: a
-//!   Rust-source-only edit cannot inherit the earlier proof. A receipt
-//!   predating the section stays decodable historical evidence graded
-//!   on the fields it carries, and a present-but-invalid provenance
-//!   row (blank identity fields, non-canonical digests, an executable
-//!   path without its digest) is a named `incomplete` failure;
+//! - missing receipt provenance or a missing live source digest makes
+//!   source identity `unproven` (#4214). Older receipts still decode.
+//!   Malformed identity is `incomplete`. A changed, well-formed digest
+//!   is `stale` even when the manifests and lockfile are unchanged.
 //! - coverage is graded only against an identity-current receipt: a
 //!   declared floor without a receipt row and a receipt row that is no
 //!   longer declared are both named;
@@ -66,8 +62,8 @@ pub struct MinimumVersionDriftObservationV1 {
     pub lock_digest: String,
     /// The live selected-source projection digest (#4214), derived the
     /// same way the producer derives the receipt's provenance digest.
-    /// `None` when the caller cannot derive it; a receipt provenance
-    /// row is then not source-graded rather than silently passed.
+    /// Callers that cannot derive it may pass `None`, which cannot
+    /// establish that a historical receipt covers the live sources.
     #[serde(default)]
     pub selected_source_digest: Option<String>,
     pub floors: Vec<MinimumVersionDriftFloorRowV1>,
@@ -164,27 +160,6 @@ pub fn evaluate_minimum_version_drift(
         reasons.push("Cargo.lock moved since the receipt".to_string());
         return finish(MinimumVersionDriftVerdictV1::Stale, reasons);
     }
-    // #4214: a present execution provenance binds the receipt to the
-    // executed selected-source projection. When the manifest and lock
-    // digests above are equal, a projection mismatch still stales the
-    // receipt — a Rust-source-only edit (for example, a new dependency
-    // API use above the recorded floor) must not inherit the earlier
-    // proof. A receipt predating the section carries no projection
-    // binding and stays graded on the fields it recorded; the missing
-    // section cannot manufacture missing current-source proof, and no
-    // source movement is invented for it.
-    if let (Some(provenance), Some(current_source)) = (
-        &receipt.execution_provenance,
-        &observation.selected_source_digest,
-    ) && provenance.selected_source_digest != *current_source
-    {
-        reasons.push(format!(
-            "selected source moved since the receipt: receipt projection {} vs current {} \
-             (manifests and Cargo.lock are unchanged; the selected Rust source inputs moved)",
-            provenance.selected_source_digest, current_source
-        ));
-        return finish(MinimumVersionDriftVerdictV1::Stale, reasons);
-    }
     // Receipts that predate root recording carry no roots binding; the
     // observation's roots then govern the coverage grading alone.
     if !receipt.package_roots.is_empty() && receipt.package_roots != observation.package_roots {
@@ -195,6 +170,36 @@ pub fn evaluate_minimum_version_drift(
         return finish(MinimumVersionDriftVerdictV1::Stale, reasons);
     }
 
+    // #4214: Compare only well-formed digests. Keep malformed
+    // evidence distinct from an observed change in the source tree.
+    let provenance = receipt.execution_provenance.as_ref();
+    let source = observation.selected_source_digest.as_deref();
+    if let Some(identity) = provenance {
+        reasons.extend(execution_provenance_shape_failures(identity));
+    }
+    if source.is_some_and(|digest| !canonical_selected_source_digest(digest)) {
+        reasons.push("the live selected-source digest is not bare sha256 hex".to_string());
+    }
+    if !reasons.is_empty() {
+        return finish(MinimumVersionDriftVerdictV1::Incomplete, reasons);
+    }
+    let (Some(provenance), Some(current_source)) = (provenance, source) else {
+        if provenance.is_none() {
+            reasons.push("receipt lacks execution provenance. Regenerate it".to_string());
+        }
+        if source.is_none() {
+            reasons.push("live observation lacks the selected-source digest".to_string());
+        }
+        return finish(MinimumVersionDriftVerdictV1::Unproven, reasons);
+    };
+    if provenance.selected_source_digest != current_source {
+        reasons.push(format!(
+            "selected source moved since the receipt: receipt projection {} vs current {} \
+             (manifests and Cargo.lock are unchanged; the selected Rust source inputs moved)",
+            provenance.selected_source_digest, current_source
+        ));
+        return finish(MinimumVersionDriftVerdictV1::Stale, reasons);
+    }
     // Identity-current: grade the receipt's full proof contract, not
     // merely package-name coverage — schema identity, toolchain,
     // execution evidence, complete floor-row identity, and non-clean
@@ -228,11 +233,6 @@ pub fn evaluate_minimum_version_drift(
     }
     if receipt.commands.is_empty() {
         reasons.push("receipt records no executed commands".to_string());
-    }
-    // #4214/#4225: a present-but-invalid provenance row is a named
-    // failure, never a silent pass. A missing row stays historical.
-    if let Some(provenance) = &receipt.execution_provenance {
-        reasons.extend(execution_provenance_shape_failures(provenance));
     }
     for floor in &observation.floors {
         let Some(row) = receipt.rows.iter().find(|row| row.package == floor.package) else {
@@ -303,7 +303,7 @@ pub fn evaluate_minimum_version_drift(
 /// be internally valid — identity fields non-empty, the selected-source
 /// digest bare sha256 hex, and an executable path never recorded
 /// without its canonical `sha256:v1:` digest. A malformed row is a
-/// named failure, never a silent pass; a missing row stays historical.
+/// named failure. A missing row is handled separately as unproven.
 fn execution_provenance_shape_failures(
     provenance: &MinimumVersionExecutionProvenanceV1,
 ) -> Vec<String> {
