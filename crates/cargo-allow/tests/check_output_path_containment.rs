@@ -561,6 +561,176 @@ fn redirected_parents_and_artifact_links_preserve_their_targets()
 }
 
 #[test]
+fn changie_outputs_preserve_untracked_and_ignored_drafts() -> Result<(), Box<dyn std::error::Error>>
+{
+    let caller = temp_root("changie-output");
+    let root = caller.join("repo");
+    let queue = root.join("notes here/next");
+    fs::create_dir_all(queue.join("nested"))?;
+    fs::write(root.join(".gitignore"), "ignored.yml\n")?;
+    fs::write(
+        root.join(".changie.yaml"),
+        "changesDir: drafts/../notes here\nunreleasedDir: old/../next\nkinds:\n  - label: Fixed\n",
+    )?;
+    let draft = "kind: Added\nbody: work in progress\n";
+    fs::write(queue.join("draft.yaml"), draft)?;
+    fs::write(queue.join("nested/ignored.yml"), draft)?;
+    for args in [
+        ["init", "-q"].as_slice(),
+        &["add", "--", ".changie.yaml", ".gitignore"],
+        &[
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.invalid",
+            "-c",
+            "maintenance.auto=false",
+            "commit",
+            "-qm",
+            "config",
+        ],
+    ] {
+        writer_checks::require(
+            isolated("git")
+                .current_dir(&root)
+                .args(args)
+                .status()?
+                .success(),
+            "could not prepare the Changie fixture",
+        )?;
+    }
+    let run = |args: &[&str]| {
+        cargo_allow_command()
+            .current_dir(&caller)
+            .args(["changie", "--root", "repo"])
+            .args(args)
+            .output()
+    };
+    let index = || {
+        isolated("git")
+            .current_dir(&root)
+            .args(["ls-files", "--stage"])
+            .output()
+    };
+    let before = index()?;
+    writer_checks::require(before.status.success(), "could not read fixture index")?;
+    for command in [
+        "lint",
+        "lint --staged",
+        "lint --committed HEAD",
+        "schema --fragments",
+        "schema --fragments --association",
+    ] {
+        for output in [
+            "repo/notes here/next/nested/../draft.yaml",
+            "repo/notes here/next/nested/ignored.yml",
+            "repo/notes here/next/new.yaml",
+        ] {
+            let args = command
+                .split_whitespace()
+                .chain(["--output", output])
+                .collect::<Vec<_>>();
+            let result = run(&args)?;
+            let stderr = String::from_utf8_lossy(&result.stderr);
+            writer_checks::equal(
+                &fs::read_to_string(queue.join("draft.yaml"))?,
+                &draft,
+                command,
+            )?;
+            writer_checks::equal(
+                &fs::read_to_string(queue.join("nested/ignored.yml"))?,
+                &draft,
+                command,
+            )?;
+            writer_checks::require(!queue.join("new.yaml").exists(), "created a bogus fragment")?;
+            writer_checks::require(
+                result.status.code() == Some(2)
+                    && stderr.contains("--output")
+                    && stderr.contains("fragment"),
+                format_args!("{args:?}: {stderr}"),
+            )?;
+        }
+    }
+    writer_checks::equal(
+        &before.stdout,
+        &index()?.stdout,
+        "index after refused writes",
+    )?;
+    let association = run(&[
+        "schema",
+        "--fragments",
+        "--association",
+        "--config",
+        "./.changie.yaml",
+    ])?;
+    writer_checks::require(
+        association.status.success()
+            && String::from_utf8_lossy(&association.stdout).contains("notes%20here/next/*.yaml"),
+        "a relative config must select the same directory as lint",
+    )?;
+    for path in [
+        "repo/target/schema.json",
+        "repo/notes here/next/report.json",
+        "repo/notes here/next-door/safe.yaml",
+    ] {
+        let result = run(&["schema", "--fragments", "--output", path])?;
+        writer_checks::require(
+            result.status.success(),
+            String::from_utf8_lossy(&result.stderr),
+        )?;
+        let bytes = fs::read(caller.join(path))?;
+        writer_checks::equal(&bytes, &run(&["schema", "--fragments"])?.stdout, path)?;
+    }
+    let saved = run(&["lint"])?;
+    let text = String::from_utf8_lossy(&saved.stdout);
+    writer_checks::require(
+        saved.status.success()
+            && text.contains("inspected: 0")
+            && text.contains("untracked")
+            && text.contains("--staged"),
+        &text,
+    )?;
+    writer_checks::require(
+        isolated("git")
+            .current_dir(&root)
+            .args(["add", "--", "notes here/next/draft.yaml"])
+            .status()?
+            .success(),
+        "could not stage the new note",
+    )?;
+    fs::write(
+        queue.join("draft.yaml"),
+        "kind: Fixed\nbody: repaired in worktree\n",
+    )?;
+    let staged = run(&["lint", "--staged"])?;
+    let text = String::from_utf8_lossy(&staged.stdout);
+    writer_checks::require(
+        staged.status.code() == Some(1)
+            && text.contains("inspected: 1")
+            && text.contains("draft.yaml")
+            && !text.contains("untracked"),
+        &text,
+    )?;
+    writer_checks::require(run(&["lint"])?.status.success(), "saved bytes must pass")?;
+    for format in ["human", "json", "sarif"] {
+        let args = ["lint", "--staged", "--format", format];
+        let path = "repo/target/diagnostics";
+        let stdout = run(&args)?;
+        let report = run(&[args.as_slice(), &["--output", path]].concat())?;
+        writer_checks::require(
+            stdout.status.code() == Some(1)
+                && report.status.code() == Some(1)
+                && report.stdout.is_empty()
+                && !stdout.stdout.is_empty(),
+            format,
+        )?;
+        writer_checks::equal(&fs::read(caller.join(path))?, &stdout.stdout, format)?;
+    }
+    remove_temp_root(caller);
+    Ok(())
+}
+
+#[test]
 fn git_inputs_are_preserved_on_success_and_failure_paths() -> Result<(), Box<dyn std::error::Error>>
 {
     let root = temp_root("selected-inventory");

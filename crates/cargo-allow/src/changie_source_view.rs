@@ -201,6 +201,13 @@ pub fn analyze_source_view(
     let view_kind = view_kind_of(view);
     let view_identity = view.source_identity().map(str::to_string);
     let mut limitations: Vec<String> = view.limitations().to_vec();
+    if view_kind == ChangieSourceViewKind::SavedWorktree
+        && view.inventory().source == effortless_repo_snapshot::SourceInventorySource::GitTracked
+    {
+        limitations.push(
+            "Saved worktree scans Git-tracked fragments only. To check an untracked note, stage it and rerun with --staged.".into(),
+        );
+    }
     let mut completeness = ChangieAcquisitionCompleteness::Complete;
 
     // --- config selection ---------------------------------------------------
@@ -333,11 +340,17 @@ fn select_config(
         inventory
             .files
             .iter()
-            .any(|file| file.to_string_lossy() == path)
+            .any(|file| file == std::path::Path::new(path))
     };
     match selection {
         ChangieConfigSelectionV1::Explicit(path) => {
-            if !contains(path) {
+            let normalized = ChangieRepoPath::from_repo_relative(path).map_err(|reason| {
+                ChangieSourceViewError::ConfigPathUnsafe {
+                    path: path.clone(),
+                    reason,
+                }
+            })?;
+            if !contains(normalized.as_str()) {
                 return Err(ChangieSourceViewError::ConfigNotFound {
                     mode: format!("explicit {path:?}"),
                     view: view_kind_of(view).as_str(),
@@ -345,7 +358,7 @@ fn select_config(
             }
             Ok(ChangieConfigSelectionRecord {
                 mode: selection.clone(),
-                selected_path: path.clone(),
+                selected_path: normalized.as_str().to_owned(),
                 candidates_present: Vec::new(),
                 ambiguous: false,
             })
@@ -390,32 +403,6 @@ fn select_config(
     }
 }
 
-fn safe_repo_relative(raw: &str) -> Result<(), String> {
-    if raw.is_empty() {
-        return Err("empty path".into());
-    }
-    if raw.starts_with('/') || raw.starts_with('\\') {
-        return Err("absolute path".into());
-    }
-    if raw.contains(':') {
-        return Err("drive letter or scheme separator".into());
-    }
-    let mut depth: i64 = 0;
-    for segment in raw.replace('\\', "/").split('/') {
-        match segment {
-            "" | "." => {}
-            ".." => {
-                depth -= 1;
-                if depth < 0 {
-                    return Err("escapes the repository root".into());
-                }
-            }
-            _ => depth += 1,
-        }
-    }
-    Ok(())
-}
-
 fn normalize_repo_relative(raw: &str) -> String {
     let owned = raw.replace('\\', "/");
     let mut parts: Vec<&str> = Vec::new();
@@ -435,22 +422,6 @@ fn population_from_view(
     completeness: &mut ChangieAcquisitionCompleteness,
     limitations: &mut Vec<String>,
 ) -> Result<PopulationAssembly, ChangieSourceViewError> {
-    // Derive the root only from the parsed config's own fields.
-    let string_field = |key: &str| -> Option<String> {
-        config
-            .root
-            .as_ref()
-            .and_then(|node| match &node.value {
-                allow_files::changie::ChangieValue::Mapping(mapping) => {
-                    mapping.first(key).map(|node| &node.value)
-                }
-                _ => None,
-            })
-            .and_then(|value| match value {
-                allow_files::changie::ChangieValue::String(text) => Some(text.clone()),
-                _ => None,
-            })
-    };
     // A malformed or non-mapping config carries no derivable path
     // fields: its malformed content flows into the sensor with an empty
     // population instead of failing before the sensor can report it.
@@ -466,20 +437,7 @@ fn population_from_view(
             omitted: Vec::new(),
         });
     }
-    let changes_dir = string_field("changesDir").unwrap_or_default();
-    let unreleased_dir = string_field("unreleasedDir").unwrap_or_default();
-    for (field, value) in [
-        ("changesDir", &changes_dir),
-        ("unreleasedDir", &unreleased_dir),
-    ] {
-        if let Err(reason) = safe_repo_relative(value) {
-            return Err(ChangieSourceViewError::ConfigPathUnsafe {
-                path: format!("{field}={value}"),
-                reason,
-            });
-        }
-    }
-    let root = normalize_repo_relative(&format!("{changes_dir}/{unreleased_dir}"));
+    let root = population_root(config)?;
     let root_prefix = format!("{root}/");
 
     // Enumerate candidates from the view's inventory — the same view
@@ -725,33 +683,14 @@ pub fn selected_config(
     Ok(ChangieSensor.parse_config(source))
 }
 
-/// The config-derived fragment root (`<changesDir>/<unreleasedDir>`),
-/// normalized, for schema-association patterns.
-pub fn population_root(config: &allow_files::changie::ChangieConfigDocument) -> String {
-    let string_field = |key: &str| -> Option<String> {
-        config
-            .root
-            .as_ref()
-            .and_then(|node| match &node.value {
-                allow_files::changie::ChangieValue::Mapping(mapping) => {
-                    mapping.first(key).map(|node| &node.value)
-                }
-                _ => None,
-            })
-            .and_then(|value| match value {
-                allow_files::changie::ChangieValue::String(text) => Some(text.clone()),
-                _ => None,
-            })
-    };
-    let changes_dir = string_field("changesDir").unwrap_or_default();
-    let unreleased_dir = string_field("unreleasedDir").unwrap_or_default();
-    let owned = format!("{changes_dir}/{unreleased_dir}").replace('\\', "/");
-    let mut parts: Vec<&str> = Vec::new();
-    for segment in owned.split('/') {
-        match segment {
-            "" | "." | ".." => {}
-            other => parts.push(other),
+/// Select the same directory for both commands, without opening another view.
+pub fn population_root(
+    config: &allow_files::changie::ChangieConfigDocument,
+) -> Result<String, ChangieSourceViewError> {
+    allow_files::changie_lint::fragment_root(config).map_err(|reason| {
+        ChangieSourceViewError::ConfigPathUnsafe {
+            path: "changesDir/unreleasedDir".into(),
+            reason,
         }
-    }
-    parts.join("/")
+    })
 }

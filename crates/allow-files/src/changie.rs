@@ -46,6 +46,16 @@ pub struct ChangieRepoPath(String);
 impl ChangieRepoPath {
     pub fn from_repo_relative(path: impl Into<String>) -> Result<Self, String> {
         let raw = path.into();
+        let normalized = Self::normalize_directory(&raw)?;
+        if normalized.is_empty() {
+            return Err(format!("path {raw:?} has no effective segments"));
+        }
+        Ok(Self(normalized))
+    }
+
+    /// A directory setting may resolve to the repository root (`.`).
+    /// In a Git view, resolve parents lexically without consulting disk.
+    pub(crate) fn normalize_directory(raw: &str) -> Result<String, String> {
         if raw.is_empty() {
             return Err("repository-relative path must be non-empty".into());
         }
@@ -55,7 +65,7 @@ impl ChangieRepoPath {
             ));
         }
         let mut parts = Vec::new();
-        for segment in raw.replace('\\', "/").split('/') {
+        for segment in raw.split(['/', '\\']) {
             match segment {
                 "" | "." => {}
                 ".." => {
@@ -64,13 +74,10 @@ impl ChangieRepoPath {
                     }
                     parts.pop();
                 }
-                other => parts.push(other.to_string()),
+                other => parts.push(other),
             }
         }
-        if parts.is_empty() {
-            return Err(format!("path {raw:?} has no effective segments"));
-        }
-        Ok(Self(parts.join("/")))
+        Ok(parts.join("/"))
     }
 
     pub fn as_str(&self) -> &str {
@@ -487,8 +494,16 @@ fn parse_source(source: &ChangieSourceDocument) -> ParsedSource {
         }
     };
     let mut events = Vec::new();
+    // yaml-rust2 consumes chars, so the scanner index is a character
+    // offset. Build the byte lookup once and only for non-ASCII sources.
     let mut receiver = CaptureReceiver {
         events: &mut events,
+        byte_offsets: (!text.is_ascii()).then(|| {
+            text.char_indices()
+                .map(|(offset, _)| offset)
+                .chain(std::iter::once(text.len()))
+                .collect()
+        }),
     };
     let mut parser = yaml_rust2::parser::Parser::new(text.chars());
     if let Err(error) = parser.load(&mut receiver, true) {
@@ -521,36 +536,28 @@ fn parse_source(source: &ChangieSourceDocument) -> ParsedSource {
 }
 
 struct CaptureReceiver<'a> {
-    events: &'a mut Vec<(yaml_rust2::parser::Event, yaml_rust2::scanner::Marker)>,
+    events: &'a mut Vec<(yaml_rust2::parser::Event, ChangieSourcePos)>,
+    byte_offsets: Option<Vec<usize>>,
 }
 
 impl yaml_rust2::parser::MarkedEventReceiver for CaptureReceiver<'_> {
     fn on_event(&mut self, event: yaml_rust2::parser::Event, marker: yaml_rust2::scanner::Marker) {
-        self.events.push((event, marker));
-    }
-}
-
-fn pos(marker: &yaml_rust2::scanner::Marker) -> ChangieSourcePos {
-    // yaml-rust2 markers are 1-indexed on both axes.
-    ChangieSourcePos {
-        line: marker.line() as u32,
-        column: marker.col() as u32,
-        index: marker.index(),
-    }
-}
-
-fn range_for(
-    start: &yaml_rust2::scanner::Marker,
-    end: &yaml_rust2::scanner::Marker,
-) -> ChangieSourceRange {
-    ChangieSourceRange {
-        start: pos(start),
-        end: pos(end),
+        // The scanner resets its column to zero at each line break.
+        let pos = ChangieSourcePos {
+            line: marker.line() as u32,
+            column: (marker.col() as u32).saturating_add(1),
+            index: self
+                .byte_offsets
+                .as_ref()
+                .and_then(|offsets| offsets.get(marker.index()).copied())
+                .unwrap_or(marker.index()),
+        };
+        self.events.push((event, pos));
     }
 }
 
 struct Walker<'a> {
-    events: &'a [(yaml_rust2::parser::Event, yaml_rust2::scanner::Marker)],
+    events: &'a [(yaml_rust2::parser::Event, ChangieSourcePos)],
     cursor: usize,
     path: Vec<String>,
     unsupported_fields: Vec<ChangieUnsupportedField>,
@@ -588,7 +595,7 @@ impl<'a> Walker<'a> {
                 };
                 Some(ChangieNode {
                     value: node_value,
-                    range: range_for(&start, &end),
+                    range: ChangieSourceRange { start, end },
                 })
             }
             yaml_rust2::parser::Event::SequenceStart(..) => {
@@ -601,7 +608,7 @@ impl<'a> Walker<'a> {
                             self.cursor += 1;
                             return Some(ChangieNode {
                                 value: ChangieValue::Sequence(items),
-                                range: range_for(&start, &end),
+                                range: ChangieSourceRange { start, end },
                             });
                         }
                         Some(_) => {
@@ -629,7 +636,7 @@ impl<'a> Walker<'a> {
                         self.cursor += 1;
                         return Some(ChangieNode {
                             value: ChangieValue::Mapping(mapping),
-                            range: range_for(&start, &end),
+                            range: ChangieSourceRange { start, end },
                         });
                     }
                     // Key: the next scalar (non-scalar keys are malformed
@@ -674,18 +681,18 @@ impl<'a> Walker<'a> {
                     .unwrap_or(start);
                 self.unsupported_fields.push(ChangieUnsupportedField {
                     path: ChangieFieldPath(self.path.clone()),
-                    range: range_for(&start, &end),
+                    range: ChangieSourceRange { start, end },
                 });
                 self.diagnostics.push(ChangieParseDiagnostic {
                     kind: ChangieParseDiagnosticKind::UnsupportedConstruct,
                     path: Some(ChangieFieldPath(self.path.clone())),
-                    range: Some(range_for(&start, &end)),
+                    range: Some(ChangieSourceRange { start, end }),
                     message: "YAML alias/anchor: the static sensor does not evaluate aliases"
                         .into(),
                 });
                 Some(ChangieNode {
                     value: ChangieValue::UnsupportedAlias,
-                    range: range_for(&start, &end),
+                    range: ChangieSourceRange { start, end },
                 })
             }
             yaml_rust2::parser::Event::Nothing
