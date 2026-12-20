@@ -182,11 +182,14 @@ cargo-allow why --kind panic --path src/lib.rs --line 42 \
 ```
 
 If the plan command failed, stop. An older file may still exist at that
-path. Use a fresh path for a new plan and pass it to `--from-plan`.
+path. Use a fresh path for `--plan` when you retry.
 
-Open `target/cargo-allow/add-plan.json` and check the repository, policy,
-path and line against the finding. After review, supply your own owner,
-reason and evidence. This step updates the ledger.
+Open the file written by the successful `why --plan` command. Check the
+repository, policy, path and line against the finding. Pass that exact
+file to `--from-plan` below, replacing the example path if it changed.
+
+After review, supply your own owner, reason and evidence. This step
+updates the ledger.
 
 ```bash
 cargo-allow add --from-plan target/cargo-allow/add-plan.json --update \

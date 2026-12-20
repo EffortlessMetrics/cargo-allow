@@ -29,7 +29,7 @@ cargo-allow list --format json
 ```
 
 Run the gate separately. A new finding can make it fail. The Markdown
-report can omit some outcomes, so use the JSON worklist for coordinates.
+report can omit some outcomes. Use the JSON reports to locate a finding.
 
 ```bash
 cargo-allow check --mode no-new --format markdown \
@@ -43,10 +43,17 @@ For an **existing entry**, replace `allow-0042` with its ID from `list`.
 cargo-allow explain --format json -- allow-0042
 ```
 
-For a **new panic finding**, find an item in `work_items` with
-`exception_kind` set to `panic`. Use its `path` and `line` in place of
-`src/lib.rs` and `42`. Quote the path as a single shell argument. If the
-item has no line, stop and inspect the audit report. Do not guess.
+For a **new panic finding**, look in `work_items` for an item with
+`exception_kind` set to `panic`.
+
+- On current source builds, use its `path` and `line` when present.
+- Published `0.1.11` omits `line` from worklist items. Open
+  `target/cargo-allow/audit.json` from the successful audit above. Look in
+  `findings` for the corresponding `panic` finding and use its path and line.
+
+Check the location against the source. If the line is missing or the
+match is unclear, stop. Otherwise, replace `src/lib.rs` and `42` below.
+Quote the path as a single shell argument.
 
 ```bash
 cargo-allow why --kind panic --path 'src/lib.rs' --line 42 --format json
@@ -107,11 +114,14 @@ cargo-allow why \
 ```
 
 If the plan command failed, stop. An older file may still exist at that
-path. Use a fresh path for a new plan and pass it to `--from-plan`.
+path. Use a fresh path for `--plan` when you retry.
 
-Open `target/cargo-allow/add-plan.json` and check the repository, policy,
-path and line against the finding. After review, supply your own owner,
-reason and evidence. This step updates the ledger.
+Open the file written by the successful `why --plan` command. Check the
+repository, policy, path and line against the finding. Pass that exact
+file to `--from-plan` below, replacing the example path if it changed.
+
+After review, supply your own owner, reason and evidence. This step
+updates the ledger.
 
 ```bash
 cargo-allow add \

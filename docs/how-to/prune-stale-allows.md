@@ -47,9 +47,12 @@ full projection of each policy entry. Each `stale_entries` item includes the
 entry identity, kind, optional family, owner, classification, effective scope,
 and reason. It intentionally omits source `path`, `glob`, and `selector`
 details; use `list` or `explain` when you need that source context before
-approving removal. The `removed_toml_blocks` array preserves the rendered TOML
-blocks that the candidates would remove, so JSON previews retain the same
-reviewable removal context as human output.
+approving removal.
+
+On current source builds, `removed_toml_blocks` in the JSON preview shows
+the rendered TOML that the candidates would remove. Published `0.1.11`
+shows these blocks only in the human preview. Run
+`cargo-allow prune --stale --dry-run` to inspect them on that release.
 
 ## Write
 
