@@ -1162,14 +1162,17 @@ source-tree outcomes rather than synthetic policy-health rows.
 
 ## Boundary
 
-Every schema carries explicit source-tree claim-boundary and scanner-limitation
-fields. Current cargo-allow artifacts mean:
+A passing check can include new findings in shadow or advisory lanes.
+For a [no-new claim](../claim-boundaries.md#current-valid-claims), use a
+passing `check --mode no-new` report with complete coverage of the
+selected inventory and `summary.new = 0`. In the corresponding check
+receipt, look for `counts.new`.
 
 ```text
 No new unreceipted findings were found in scanned source-tree inventory.
 ```
 
-They do not mean:
+The scan cannot establish the following stronger claim.
 
 ```text
 No unsafe, panic, lint suppression, or policy exception exists outside the

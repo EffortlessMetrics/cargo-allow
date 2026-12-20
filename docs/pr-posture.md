@@ -135,9 +135,12 @@ metadata, compilation, rustc, Clippy, build scripts, proc macro expansion,
 type analysis, MIR, proof-tool execution, network access, or repository code
 execution.
 
-For a no-new claim, run `cargo-allow check --mode no-new` on a clean
-checkout of the selected head with the same policy. A passing result on
-a complete scan supports this limited statement.
+Run `cargo-allow check --mode no-new --format json` on a clean checkout
+of the selected head with the same policy and inventory. Advisory and
+shadow lanes can report new findings even on a passing check. Verify
+that the check passed, covered the selected inventory and reported
+`summary.new = 0` before
+making this [limited claim](claim-boundaries.md#current-valid-claims).
 
 ```text
 No new unreceipted findings were found in scanned source-tree inventory.

@@ -162,9 +162,14 @@ cargo-allow worklist --allow-id allow-0042 --format json
 
 ## Close the Review
 
-Before making the following claim, run `cargo-allow check --mode no-new`
-on the same complete checkout with the same policy and inventory. Require
-a passing result and check the inventory and scanner limitations.
+Use a clean checkout of the selected PR commit. Check that
+`git rev-parse HEAD` matches its SHA and `git status --porcelain` is
+empty. The default check reads working files, including unstaged edits.
+
+Run `cargo-allow check --mode no-new --format json` with the same policy
+and inventory. A shadow or advisory lane can report a new finding and
+still pass. Require a passing check, complete coverage of the selected
+inventory and `summary.new = 0` before making this claim.
 
 ```text
 No new unreceipted findings were found in scanned source-tree inventory.

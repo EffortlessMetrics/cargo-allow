@@ -174,7 +174,10 @@ It does not require:
 Other tools can provide evidence. `cargo-allow` owns the durable
 source-exception ledger.
 
-Current reports may claim:
+Advisory and shadow lanes can report new findings on a passing check.
+Reviewers can make the following [claim](docs/claim-boundaries.md#current-valid-claims)
+when `cargo-allow check --mode no-new --format json` passed, covered the
+intended inventory and reported `summary.new = 0`.
 
 ```text
 No new unreceipted findings were found in scanned source-tree inventory.

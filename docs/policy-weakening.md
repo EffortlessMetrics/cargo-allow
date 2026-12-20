@@ -73,21 +73,25 @@ as removing the owner still produces its own failure.
 
 ## Evidence and link changes
 
-A reference such as `test:parser_invariant` has a recognized prefix and a
-nonempty target. A free-form string, an unknown prefix or an empty target
-is weak. For a local reference such as `doc:docs/parser.md`, also check
-that the file exists in the compared inventory. Read this table for one
-change at a time. A broken addition or a removed local file link takes
-precedence over the weak-reference rules in its row.
+For each retained entry, `diff` groups additions to `evidence` into one
+`evidence_added` row. It groups additions to `links` separately in a
+`link_added` row. Each list also has its own removal row when values
+are removed. Use the first matching rule for each row.
 
-| Change | Row severity |
+| Values in one row | Severity |
 | --- | --- |
-| Add valid typed evidence or a typed link | `improvement` |
-| Add a weak reference | `review` |
-| Add a broken local reference | `fail` |
-| Remove typed evidence or a local file link | `fail` |
+| Add any broken local reference | `fail` |
+| Add any weak value, even alongside a typed reference | `review` |
+| Add only valid typed references | `improvement` |
+| Remove any typed evidence or any local file link | `fail` |
 | Remove only weak values and leave a typed value in the same list | `improvement` |
-| Remove the last weak value with no typed value left, or remove a nonlocal typed link | `review` |
+| Any other removal | `review` |
+
+A free-form string, unknown prefix or empty target is weak. Adding both
+`test:parser` and `manual review` produces one `review` row. Removing one
+of two weak references also requires review when no typed value remains.
+Removing a nonlocal typed link requires review. Removing a local file
+link such as `doc:docs/parser.md` fails.
 
 Read the added and removed values separately. Replacing a local evidence
 path can produce both an improvement and a failure. Verify the new target

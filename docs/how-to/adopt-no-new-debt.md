@@ -58,8 +58,9 @@ owner/reason/lifecycle/evidence, or deleting stale policy. Do not convert
 
 ## Claim Boundary
 
-A passing no-new check means no new unreceipted findings were found in scanned
-source-tree inventory. It does not prove the project is safe, buildable,
-type-checked, or free of all possible exceptions.
+Advisory and shadow lanes can report new findings on a passing check.
+To report zero new findings, verify that the check passed, covered the
+selected inventory and reported `summary.new = 0` in JSON. See
+[claim boundaries](../claim-boundaries.md#current-valid-claims).
 
 Next: [Getting Started](../getting-started.md).
