@@ -1,0 +1,35 @@
+{
+  "schema_id": "cargo-allow.review-disposition.v1",
+  "schema_version": 1,
+  "repository": "EffortlessMetrics/cargo-allow",
+  "pr_number": 4858,
+  "base_ref": "main",
+  "base_sha": "8163070e2c8aaff9fc3a65e2dcbf989a0763db62",
+  "head_ref": "codex/4341-schema-catalog-links",
+  "head_sha": "e530f7860e15c727f818fa00cce20b8b98496580",
+  "merge_base": "8163070e2c8aaff9fc3a65e2dcbf989a0763db62",
+  "reviewed_diff_digest": "sha256:v2:8ceef2a7a1f19c153fe9b21053cacda3355a2c34f97615fbf573ad79c0769418",
+  "review_protocol": "review-current-head-gen1",
+  "actor_class": "same_maintainer",
+  "reviewer_identity": "Codex, author-side directed review in this thread. Paused source edits for the review.",
+  "independent_review": "not_retained",
+  "claimed_verdict": "review_clean",
+  "findings": [],
+  "threads_inspected": [
+    "How does a consumer find the right schema? The catalog links all 64 JSON files in this checkout. Its provider example distinguishes the payload ID, filename and document URI. I checked 63 document IDs in six namespaces, one ID-less merge-group receipt and all 674 local references. The only changed file in docs/schemas is README.md.",
+    "What would hide a missing link? Main lacked six entries. On 2368edf1 a shorter closing fence let a link inside an example stand in for add.schema.json. With e530f786 the reproduction counted 63 files until the link returned. CI job 156273626402 passed all four Python tests, including test_fenced_examples. A separate model checked 16,800 fence cases and 129 missing entries across this tree and the prospective CLI tree. The parser targets the catalog's inline links and top-level examples. It is not a general Markdown or payload validator.",
+    "Who writes and reads these records? I traced the six schema IDs through the allow-files Changie admission test, the shared package publisher, both package and install producers, the exact qualification harness and project_github_pr_check. The PR check is advisory. The test job runs the catalog guard even on the docs route. The proof router classifies the test script explicitly and retains the release check for schema changes.",
+    "Can the check hide debt? The new policy entry binds the Python tool to one path, symbol and file type. I recomputed its change-note fingerprint and checked the base and head used for diff --require-change-note. The release inventory attributes one filename expression. An extra pattern, stale anchor and wrong marker class failed the model. All seven release identity tests passed on Rust 1.95 and each platform. The enforcing check counted 17,733 findings and zero new.",
+    "Can this be narrower? The script uses the standard library offline. The other edits register it with existing CI, routing and policy controls. I reapplied all nine patches and reproduced the published diff digest and Git tree. The two pages had 104 valid local links. The comparison including the pending CLI guide covered 258 links and 45 anchors. Five overlapping paths among the pending fixes produced the same source content in all 120 simulated orders. No live group was tested.",
+    "What did the reviews establish? I inspected six submitted reviews, three inline threads including old comments, and three conversation comments. The earlier review covered the former links. I checked the producer wording and PR authority boundary. CodeRabbit marked 4993489607 addressed in e530f78 and resolved it. No threads remain open. CodeRabbit and Graphite hit limits on this source. I claim no independent review.",
+    "What passed? CI 50642768504 attempt 1 checked merge preview 930bd800c31baf3d38e3988a355ccabe238b97d4 with the reviewed source tree. All 32 applicable jobs passed. Linux passed 5,613 tests, Windows 5,536 and each Mac 5,610 with seven ignored on each. I verified package, compatibility and operator evidence and compared 32 uploaded digests with GitHub metadata. I did not rehash the ZIP archives.",
+    "What would reverse the decision? No blocking defect remains on this pair. The missing disposition is expected before this record. Recheck the record-only change, required checks and feedback before queue admission. New input, lost coverage or a changed base requires reassessment. Verify the actual queue group and main push separately. The rehearsal still reports a shared-prerequisite mismatch and incomplete authorization. This review makes no publication claim."
+  ],
+  "required_ci": {
+    "owner": "The delivery lead verifies required results on the admission head and the native merge group separately.",
+    "observation_ref": "https://github.com/EffortlessMetrics/cargo-allow/actions/runs/50642768504"
+  },
+  "evidence_class": "current_observation",
+  "scope_claim_boundary": "pull-request:4858",
+  "reviewed_at_utc": "2026-12-20T15:56:29Z"
+}
