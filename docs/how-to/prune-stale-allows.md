@@ -7,35 +7,38 @@ Use `prune` when policy entries no longer match current source-tree findings.
 
 ## Preview First
 
+The following commands preview **all stale entries**.
+
 ```bash
 cargo-allow prune --stale --dry-run
 ```
 
-Save a machine-readable preview:
+Use a separate file to save the preview as JSON.
 
 ```bash
 cargo-allow prune \
   --stale \
   --dry-run \
   --format json \
-  --output target/cargo-allow/prune.json
+  --output target/cargo-allow/prune-preview.json
 ```
 
 Review the candidate list before writing. Do not prune entries that are
 ambiguous or poorly understood.
 
-On current source builds, select one entry for preview or removal:
+### Preview one entry on a source build
+
+Replace `allow-0042` with one ID from the preview. Use the same checkout,
+policy and inventory for both commands. If you used `--include-untracked`,
+keep it when you narrow the selection.
 
 ```bash
-cargo-allow prune --allow-id <allow-id> --dry-run
+cargo-allow prune --allow-id=allow-0042 --dry-run
 ```
 
-Keep the same `--allow-id` when using `--write` after review. The preview,
-receipt, and policy change contain only that selected stale entry. An existing
-entry that is not stale produces no removal; an unknown ID returns a usage
-error. Omitting `--allow-id` keeps the all-stale behavior shown above.
-The preview's command-summary apply action also preserves `--include-untracked`
-when selected, so the follow-up scan uses the same inventory option.
+Only the selected stale entry can appear in this preview or its removal
+receipt. A known ID that is still in use yields no removal. An unknown ID
+returns a usage error.
 
 ## Artifact Scope
 
@@ -50,13 +53,19 @@ reviewable removal context as human output.
 
 ## Write
 
-When the preview is correct:
+Keep the selection you reviewed. Prune scans again when it writes. If the
+source, inventory or policy changed, preview again before proceeding.
 
-```bash
-cargo-allow prune --stale --write
-```
+- **One entry on a source build.** Repeat the single-entry preview with
+  the same `--allow-id` and replace `--dry-run` with `--write`.
+- **All stale entries.** Only after reviewing every candidate, repeat
+  the `--stale` preview with `--write` in place of `--dry-run`. Omitting
+  `--allow-id` selects every entry that the new scan finds stale.
 
-Then verify:
+Keep any `--root`, `--config` and `--include-untracked` options. If you saved
+a JSON preview, choose a different `--output` path for the write. Check the
+policy diff and rerun the gate with the same settings. For a default setup,
+run the following command.
 
 ```bash
 cargo-allow check --mode no-new

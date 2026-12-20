@@ -179,7 +179,16 @@ reason and evidence. Track the evidence file in Git before planning.
 ```bash
 cargo-allow why --kind panic --path src/lib.rs --line 42 \
   --plan target/cargo-allow/add-plan.json
+```
 
+If the plan command failed, stop. An older file may still exist at that
+path. Use a fresh path for a new plan and pass it to `--from-plan`.
+
+Open `target/cargo-allow/add-plan.json` and check the repository, policy,
+path and line against the finding. After review, supply your own owner,
+reason and evidence. This step updates the ledger.
+
+```bash
 cargo-allow add --from-plan target/cargo-allow/add-plan.json --update \
   --owner core \
   --reason "bounded fixture exception" \
@@ -200,16 +209,22 @@ then run the full `check` against the changed head.
 ## 5. Repair one location drift
 
 `refresh` is only for an existing entry whose status is `location_drift`. Find
-the ID first, preview the proposed `last_seen` update, then write that same
-subject after review:
+the entry first.
 
 ```bash
 cargo-allow worklist --status location_drift --format json
-cargo-allow refresh --allow-id <allow-id> --dry-run \
-  --format json --output target/cargo-allow/refresh-preview.json
-cargo-allow refresh --allow-id <allow-id> --write \
-  --format json --output target/cargo-allow/refresh.json
 ```
+
+Replace `allow-0042` with the ID of the entry that moved.
+
+```bash
+cargo-allow refresh --allow-id=allow-0042 --dry-run \
+  --format json --output target/cargo-allow/refresh-preview.json
+```
+
+Check the ID and the proposed location in `refresh-preview.json`. To apply
+the change, repeat the command with the same ID. Replace `--dry-run` with
+`--write` and save the result to `target/cargo-allow/refresh.json`.
 
 Refresh updates the selected entry's source coordinates; it does not change its
 owner, reason, evidence, lifecycle, or accepted scope. It rejects matched,
