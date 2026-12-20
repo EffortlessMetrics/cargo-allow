@@ -197,7 +197,9 @@ fn plan_input_error(error: CargoAllowError) -> CargoAllowError {
     error
         .with_kind_preserving_metadata(CargoAllowErrorKind::Usage)
         .with_next_step(
-            "regenerate the plan with `cargo-allow why --kind <kind> --path <path> --line <n> --plan <file>` or repair the plan file, then retry.",
+            "check the --from-plan path. For a current New finding, regenerate the plan \
+             at an unused --plan path with the same --root, --config and --include-untracked \
+             settings. See `cargo-allow why --help`.",
         )
 }
 
@@ -351,8 +353,8 @@ pub(super) fn cmd_add_from_plan(args: &AddArgs, plan_path: &Path) -> CargoAllowR
 
     let plan_bytes = read_bound_file(plan_path, "add-finding plan").map_err(plan_input_error)?;
     let plan_digest = sha256_v1_bytes(&plan_bytes);
-    let plan = parse_plan_strict(&plan_bytes)?;
-    validate_plan_generation(&plan)?;
+    let plan = parse_plan_strict(&plan_bytes).map_err(plan_input_error)?;
+    validate_plan_generation(&plan).map_err(plan_input_error)?;
 
     // Acquire the live-ledger mutation lock before the scan, so the recompute,
     // validate, and atomic replace are serialized against a concurrent writer.
