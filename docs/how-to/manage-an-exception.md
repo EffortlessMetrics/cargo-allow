@@ -168,8 +168,10 @@ broad mutation until its selection is understood.
 
 ## 4. Repair lifecycle and evidence
 
-Start with `cargo-allow explain <allow-id>`. In the [worklist](feed-agent-worklists.md#follow-one-item),
-check the item's `status`. The `review_due` queue includes both moved findings
+Replace `allow-0042` with the entry ID from `list` and run
+`cargo-allow explain -- allow-0042`. In the
+[worklist](feed-agent-worklists.md#follow-one-item), check the item's
+`status`. The `review_due` queue includes both moved findings
 and scheduled reviews. A scheduled review takes precedence when both apply.
 
 | What you see | What to do |
