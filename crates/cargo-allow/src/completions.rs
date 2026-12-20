@@ -9,36 +9,16 @@ use crate::emit_text;
 
 /// Generate a shell completion script for cargo-allow.
 ///
-/// The script is produced from the same clap command graph the binary parses
-/// with, so completions cannot drift from the real flags and subcommands.
-///
-/// Write the script somewhere your shell loads at startup:
-///
-/// ```text
-/// # bash
-/// cargo-allow completions bash > ~/.local/share/bash-completion/completions/cargo-allow
-///
-/// # zsh (a directory already on your $fpath)
-/// cargo-allow completions zsh > ~/.zfunc/_cargo-allow
-///
-/// # fish
-/// cargo-allow completions fish > ~/.config/fish/completions/cargo-allow.fish
-///
-/// # powershell (append to your profile)
-/// cargo-allow completions powershell >> $PROFILE
-/// ```
-///
-/// `elvish` is also supported. Run with `--help` for the current list.
-///
-/// Completions are for the `cargo-allow` binary. Invoked through cargo as
-/// `cargo allow ...`, argument completion is handled by cargo, not by this
-/// script.
+/// Generate from this binary's public command graph. Cargo handles
+/// completion for `cargo allow`. See `docs/how-to/install-shell-completions.md`
+/// for loading the generated file in each supported shell.
 #[derive(Debug, Clone, Parser)]
 pub(crate) struct CompletionsArgs {
     /// Shell to generate a completion script for.
     #[arg(value_enum)]
     pub(crate) shell: Shell,
-    /// Write the script to a file instead of stdout.
+    /// Save to a dedicated script file. A successful run replaces the file.
+    /// Omit this option to print the script to stdout.
     #[arg(long)]
     pub(crate) output: Option<PathBuf>,
 }

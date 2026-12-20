@@ -1,12 +1,17 @@
 use std::fs;
-use std::process::{Command, Output};
+use std::process::Output;
+
+#[path = "support/command_root.rs"]
+mod command_root;
+#[path = "support/isolated_command.rs"]
+mod isolated_command;
 
 const SHELLS: [&str; 5] = ["bash", "zsh", "fish", "powershell", "elvish"];
 
 /// Single fallible boundary for the whole file: spawning the binary. Keeping
 /// it in one place means one error path rather than one per call site.
 fn run(args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_cargo-allow"))
+    isolated_command::isolated(env!("CARGO_BIN_EXE_cargo-allow"))
         .args(args)
         .output()
         .unwrap_or_else(|err| std::panic::panic_any(format!("run cargo-allow {args:?}: {err}")))
@@ -31,28 +36,28 @@ fn completions_write_a_clean_script_to_stdout() {
     }
 }
 
-/// `--output` is the documented way to install a completion script, so the
-/// file it writes must match what stdout produces.
-///
-/// `emit_text` writes files verbatim but prints to stdout with `println!`, so
-/// the piped form carries one extra trailing newline. That is the shared
-/// convention for every `--output` command, not something specific to
-/// completions; the script content itself must be identical.
+/// A failed upgrade must leave a working completion file intact. On
+/// success, `emit_text` adds one extra newline only to the piped form.
 #[test]
-fn output_flag_writes_the_same_script_as_stdout() {
-    let path = std::env::temp_dir().join(format!("cargo-allow-comp-{}.bash", std::process::id()));
-    let path_arg = path.display().to_string();
-
-    let piped = run(&["completions", "bash"]);
-    let written = run(&["completions", "bash", "--output", &path_arg]);
-    let from_file = fs::read_to_string(&path).unwrap_or_default();
-    let _ = fs::remove_file(&path);
-
-    assert!(piped.status.success(), "piped form should succeed");
-    assert!(written.status.success(), "--output form should succeed");
-    assert!(!from_file.is_empty(), "--output should write a script");
-    assert!(from_file.ends_with('\n'), "file should end in a newline");
-    assert_eq!(stdout_of(&piped), format!("{from_file}\n"), "same script");
+fn output_flag_writes_the_same_script_as_stdout() -> Result<(), Box<dyn std::error::Error>> {
+    let root = command_root::create("shell completions")?;
+    let path = root.join("cargo-allow");
+    let output = path.to_str().ok_or("expected a displayable test path")?;
+    for shell in SHELLS {
+        let piped = generated(&["completions", shell])?;
+        let stdout = generated(&["completions", shell, "--output", output])?;
+        let installed = fs::read_to_string(&path)?;
+        if !stdout.is_empty() || !installed.ends_with('\n') || piped != format!("{installed}\n") {
+            return Err(format!("unexpected {shell} script or output on stdout").into());
+        }
+    }
+    let previous = fs::read(&path)?;
+    let rejected = run(&["completions", "--output", output, "unknown"]);
+    if rejected.status.success() || fs::read(&path)? != previous {
+        return Err("invalid shell must fail and preserve the installed script".into());
+    }
+    fs::remove_dir_all(root)?;
+    Ok(())
 }
 
 /// An unknown shell must fail loudly rather than emit an empty script that a
@@ -79,7 +84,7 @@ fn generated(args: &[&str]) -> Result<String, Box<dyn std::error::Error>> {
 #[test]
 fn bash_completions_dispatch_to_subcommands() -> Result<(), Box<dyn std::error::Error>> {
     use std::io::Write;
-    use std::process::Stdio;
+    use std::process::{Command, Stdio};
 
     let script = generated(&["completions", "bash"])?;
     let mut bash = Command::new("bash")
