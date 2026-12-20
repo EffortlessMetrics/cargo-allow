@@ -267,7 +267,14 @@ fn byte_length_fields(min: usize, max: Option<usize>) -> Vec<String> {
 }
 
 fn body_schema(compiled: &ChangieCompiledFragmentContractV1) -> String {
-    let mut fields = vec![r#""type": "string""#.into(), r#""pattern": "\\S""#.into()];
+    // Match str::trim's Unicode White_Space set. JavaScript \s additionally
+    // includes U+FEFF and omits U+0085. JSON decodes the escapes before the
+    // regex engine sees the class, including in non-JavaScript validators.
+    const NON_BLANK: &str = concat!(
+        r#""pattern": "[^\u0009-\u000D\u0020\u0085\u00A0\u1680"#,
+        r#"\u2000-\u200A\u2028\u2029\u202F\u205F\u3000]""#,
+    );
+    let mut fields = vec![r#""type": "string""#.into(), NON_BLANK.into()];
     fields.extend(byte_length_fields(
         compiled.body.min_length.unwrap_or(0).max(1),
         compiled.body.max_length,

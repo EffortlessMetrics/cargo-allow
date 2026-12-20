@@ -68,10 +68,10 @@ The sensor validates, against the configuration you selected:
   and custom values — requiredness from the config, upstream UTF-8 byte
   length semantics, canonical persisted identities.
 
-Every diagnostic carries a stable `changie.*` rule id, a provenance
-class (which layer's observed behavior the rule encodes), the source
-location, related config-declaration locations where applicable, and a
-safe action descriptor.
+Each diagnostic carries a stable `changie.*` rule ID and identifies the
+source of the rule. Follow the source location, related settings and
+suggested actions when present. For a deleted or renamed note, the sensor
+can report an unsupported path even if there is no file left to open.
 
 ## Check fragments in an editor
 
@@ -151,7 +151,8 @@ Changie 1.25 can write `time` even when the config omits `timeFormat`.
 Keep the timestamp it generates, for example
 `time: 2026-12-15T17:18:45.558435324-05:00`. With the default settings,
 you can also omit the field or use `null`. The sensor recognizes plain
-YAML dates and space-separated local date and time values in this mode.
+YAML dates and local date and time values separated by one or more
+spaces in this mode, such as `time: 2026-12-15  10:02:12`.
 An explicit `timeFormat` makes the field required and selects the static
 RFC 3339 shape check.
 

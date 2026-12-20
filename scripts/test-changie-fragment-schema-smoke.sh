@@ -46,7 +46,13 @@ assert set(schema["properties"]["time"]["type"]) == {"string", "null"}
 assert "time" not in schema["required"]
 time_shape = re.compile(schema["properties"]["time"]["pattern"])
 assert time_shape.fullmatch("2026-12-15T17:18:45.558435324-05:00")
+assert time_shape.fullmatch("2026-12-15  10:02:12")
+assert not time_shape.fullmatch("2026-12-15\t10:02:12")
 assert not time_shape.fullmatch("yesterday")
+body_shape = re.compile(schema["properties"]["body"]["pattern"])
+assert body_shape.search("ordinary text")
+assert body_shape.search("\ufeff")
+assert not body_shape.search(" \t\u0085\u2009\u3000")
 # Independent validation when jsonschema is present.
 try:
     import jsonschema

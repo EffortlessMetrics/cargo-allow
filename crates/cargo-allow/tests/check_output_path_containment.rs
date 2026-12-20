@@ -583,6 +583,8 @@ fn changie_outputs_preserve_untracked_and_ignored_drafts() -> Result<(), Box<dyn
             "user.name=Test",
             "-c",
             "user.email=test@example.invalid",
+            "-c",
+            "maintenance.auto=false",
             "commit",
             "-qm",
             "config",

@@ -527,7 +527,7 @@ fn validate_time(
 pub(super) const OPTIONAL_TIME_PATTERN: &str = concat!(
     "^[0-9]{4}-[0-9]{1,2}-[0-9]{1,2}(",
     "[Tt][0-9]{1,2}:[0-9]{1,2}:[0-9]{1,2}([.,][0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})",
-    "| [0-9]{1,2}:[0-9]{1,2}:[0-9]{1,2}([.,][0-9]+)?)?$"
+    "| +[0-9]{1,2}:[0-9]{1,2}:[0-9]{1,2}([.,][0-9]+)?)?$"
 );
 
 fn component(text: &str, padded: bool) -> Option<u32> {
@@ -597,7 +597,8 @@ fn timestamp_shaped(text: &str, syntax: TimestampSyntax) -> bool {
         return false;
     }
     let clock = if plain && separator == Some(&b' ') {
-        value
+        // The YAML loader's local-time layout treats runs of ASCII spaces as one.
+        value.trim_start_matches(' ')
     } else if let Some(clock) = without_zone(value, configured) {
         clock
     } else {

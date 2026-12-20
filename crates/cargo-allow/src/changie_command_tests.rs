@@ -222,6 +222,29 @@ custom:
 }
 
 #[test]
+fn editor_body_and_local_time_match_the_sensor() -> Result<(), String> {
+    use serde_json::json;
+    let (schema, _) = editor_documents("changesDir: notes\nunreleasedDir: next\n")?;
+    for body in ["text", "\u{feff}", " \t", "\u{85}", "\u{2009}\n\u{3000}"] {
+        if schema.is_valid(&json!({"body": body})) == body.trim().is_empty() {
+            return Err(format!("body whitespace mismatch for {body:?}"));
+        }
+    }
+    for (time, expected) in [
+        ("2026-12-15  10:02:12", true),
+        ("2026-12-15    10:02:12.123", true),
+        ("2026-12-15\t10:02:12", false),
+        ("2026-12-15  10:02:12Z", false),
+        ("2026-12-15T 10:02:12Z", false),
+    ] {
+        if schema.is_valid(&json!({"body": "text", "time": time})) != expected {
+            return Err(format!("unexpected editor verdict for {time:?}"));
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn editor_schema_requires_global_choices_without_kinds() -> Result<(), String> {
     use serde_json::json;
     let (schema, _) = editor_documents(

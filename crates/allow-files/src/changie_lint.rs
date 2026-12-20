@@ -1120,10 +1120,27 @@ fn classify_entries(
     let prefix = fragment_root(config).map(|root| format!("{root}/")).ok();
     for entry in entries {
         let normalized = ChangieRepoPath::normalize_directory(&entry.repo_path);
-        let remainder = prefix
-            .as_deref()
-            .and_then(|prefix| normalized.as_deref().ok()?.strip_prefix(prefix))
-            .unwrap_or_default();
+        // Deleted entries can reach discovery without a parsed document.
+        // A failed path check is never proof that the entry is outside the root.
+        let remainder = match &normalized {
+            Ok(path) => prefix.as_deref().and_then(|root| path.strip_prefix(root)),
+            Err(reason) => {
+                let state = entry.state.as_str();
+                diagnostics.push(ChangieDiagnostic {
+                    rule: ChangieRule::FragmentEntryUnsupported,
+                    result_class: ChangieResultClass::Partial,
+                    repo_path: entry.repo_path.clone(),
+                    field_path: None,
+                    range: None,
+                    related_config_ranges: Vec::new(),
+                    expected_actual: None,
+                    message: format!("cannot classify {state} entry: {reason}"),
+                    actions: vec![ChangieAction::ShowStaticVersusRenderLimitation],
+                });
+                None
+            }
+        }
+        .unwrap_or_default();
         let direct_child = !remainder.contains('/');
         let exact_extension = remainder.ends_with(".yaml");
         let under_discovery_root = !remainder.is_empty();
