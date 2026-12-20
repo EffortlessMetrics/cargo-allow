@@ -114,6 +114,13 @@ with status 1 when the findings fail the gate. It uses the same root,
 input policy and inventory, even if `add --write` would save a new file.
 If the CLI cannot print a safe command, select those inputs manually.
 
+If `add --from-plan` cannot read the file or rejects its format, check the
+path first. For a fresh plan, find the current `New` occurrence and use its
+kind, path and line with `why --plan`. Keep the same `--root`, `--config`
+and `--include-untracked` settings. Choose an unused output path and pass
+that new path to `add --from-plan`. Run `cargo-allow why --help` for the
+options. Leave the rejected file untouched.
+
 Why this route rather than a single mutating command:
 
 - `why --plan` is read-only and `New`-only. It does not touch policy.
