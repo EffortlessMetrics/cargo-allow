@@ -2875,7 +2875,8 @@ fn check_emit_route_control(route: &str, scenario: &str) -> Result<(), String> {
             canary,
         ];
         let emit = match scenario {
-            "usage" => "not-a-renderer",
+            // A rejected token can contain a label without supplying any guidance.
+            "usage" => "Next:not-a-renderer",
             "directory" => {
                 fs::write(&artifacts, b"prior owner of the artifact path\n")
                     .map_err(|error| error.to_string())?;
@@ -3115,15 +3116,25 @@ fn check_emit_route_control(route: &str, scenario: &str) -> Result<(), String> {
             } else {
                 (1, "instrument_failure", "E0007_ARTIFACT")
             };
+            let stderr = String::from_utf8_lossy(&output.stderr);
             require(
-                output.status.code() == Some(exit)
-                    && String::from_utf8_lossy(&output.stderr).contains(code),
+                output.status.code() == Some(exit) && stderr.contains(code),
                 format!(
-                    "late emit failure must return {code}: exit {:?}; stderr {}",
+                    "late emit failure must return {code}: exit {:?}; stderr {stderr}",
                     output.status.code(),
-                    String::from_utf8_lossy(&output.stderr),
                 ),
             )?;
+            if scenario == "usage" {
+                let mut steps = stderr
+                    .lines()
+                    .filter_map(|line| line.strip_prefix("Next: "));
+                require(
+                    stderr.contains(emit)
+                        && steps.next().is_some_and(|step| !step.trim().is_empty())
+                        && steps.next().is_none(),
+                    format!("keep the invalid token and one separate next action: {stderr}"),
+                )?;
+            }
             require(
                 field(&summary, &["result_class"]) == Some(&Value::from(class))
                     && field(&summary, &["completeness"]) == Some(&Value::from("unknown"))
