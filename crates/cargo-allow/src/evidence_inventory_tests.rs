@@ -396,8 +396,12 @@ fn validate_evidence_references_for_source_tree_returns_err_for_missing_local_fi
     assert!(message.contains("doc:docs/missing.md"));
     assert!(message.contains("local evidence file is missing"));
     require_fixture(
-        err.next_step()
-            .is_some_and(|step| step.contains("create the referenced evidence file")),
+        err.next_step().is_some_and(|step| {
+            step.contains("create the referenced evidence file")
+                && step.contains("unused `--plan` path")
+                && step.contains("Review the new file")
+                && !step.contains("<path>")
+        }),
         "a missing file needs a creation step",
     )?;
     fs::remove_dir_all(&root)
@@ -453,8 +457,12 @@ fn validate_evidence_references_for_source_tree_returns_err_for_outside_inventor
     assert!(message.contains("doc:docs/untracked.md"));
     assert!(message.contains(DEFAULT_SOURCE_TREE_INVENTORY_EVIDENCE_MESSAGE));
     require_fixture(
-        err.next_step()
-            .is_some_and(|step| step.contains("track the existing file")),
+        err.next_step().is_some_and(|step| {
+            step.contains("track the existing file")
+                && step.contains("unused `--plan` path")
+                && step.contains("Review the new file")
+                && !step.contains("<path>")
+        }),
         "existing evidence needs a tracking step",
     )?;
     fs::remove_dir_all(&root)

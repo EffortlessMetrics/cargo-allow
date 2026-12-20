@@ -111,6 +111,37 @@ fn every_public_command_is_grouped_once_and_remains_reachable() -> TestResult {
 }
 
 #[test]
+fn introductory_ledger_examples_select_one_entry() -> TestResult {
+    let readme = include_str!("../../../../README.md");
+    let guide = include_str!("../../../../docs/getting-started.md");
+    for (page, command, field, expected) in [
+        (readme, "explain", "id", "allow-0042"),
+        (guide, "explain", "id", "allow-0001"),
+        (readme, "refresh", "allow_id", "allow-0042"),
+    ] {
+        let prefix = format!("cargo-allow {command} ");
+        let example = page
+            .lines()
+            .find(|line| line.starts_with(&prefix))
+            .ok_or_else(|| format!("missing example for {command}"))?;
+        // These single-line examples use plain arguments and optional trailing comments.
+        let words = example.split_ascii_whitespace();
+        let argv = words.take_while(|word| *word != "#");
+        let matches = CargoAllowCli::command().try_get_matches_from(argv)?;
+        let args = matches
+            .subcommand_matches(command)
+            .ok_or_else(|| format!("expected {command} in {example}"))?;
+        if args.get_one::<String>(field).map(String::as_str) != Some(expected) {
+            return Err(format!("expected {expected} in {example}").into());
+        }
+        if command == "refresh" && (!args.get_flag("dry_run") || args.get_flag("write")) {
+            return Err(format!("expected a preview in {example}").into());
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn command_maturity_and_primary_guides_match_the_parser() -> TestResult {
     let docs = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs");
     let support = std::fs::read_to_string(docs.join("status/SUPPORT_TIERS.md"))?;
