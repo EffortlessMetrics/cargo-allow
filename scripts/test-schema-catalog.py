@@ -5,7 +5,11 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
+import subprocess
+import tempfile
 import unittest
+from html.parser import HTMLParser
 from pathlib import Path
 
 SCHEMAS = Path(__file__).resolve().parents[1] / "docs" / "schemas"
@@ -65,56 +69,78 @@ def document_id(name: str) -> str | None:
     return DEFAULT + versioned.get(stem, stem + ".v1") + ".schema.json"
 
 
-def schema_links(text: str) -> set[str]:
-    """Collect direct local links in the catalog's paragraphs, lists and tables."""
-    # A block comment can show a fence, and a fenced example can show a
-    # comment. Only the outer block's closing delimiter ends that block.
-    lines = []
-    fence = ""
-    comment = False
-    for line in text.splitlines():
-        marker = re.match(r" {0,3}(`{3,}|~{3,})(.*)", line)
-        if fence:
-            if marker and marker[1].startswith(fence) and not marker[2].strip(" \t"):
-                fence = ""
-        elif comment or re.match(r" {0,3}<!--", line):
-            comment = "-->" not in line
-        elif marker and (marker[1][0] == "~" or "`" not in marker[2]):
-            fence = marker[1]
-        elif re.match(r" {0,3}(?:#{1,6}\s|\|)", line):
-            lines.extend(("", line))  # Headings and table rows stand alone.
-        elif line.strip():
-            if (not lines or not lines[-1]) and re.match(r" {4}| {0,3}\t", line):
-                continue  # Indented code cannot interrupt a paragraph.
-            if re.match(r" {0,3}(?:[-+*]|[0-9]{1,9}[.)])\s", line):
-                lines.append("")
-            lines.append(line)
-            continue
-        lines.append("")
+class Catalog(HTMLParser):
+    """Read links and documented URI bases from rendered prose."""
 
-    # A code span may cross lines within a block. Require a matching run of
-    # backticks. Keep a placeholder so a code-formatted link label still counts.
-    span = r"(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)"
-    pattern = r"(?<![!\\])\[[^\[\]\n]+\]\(([^():\s]+\.json)(?:#[^)\s]*)?\)"
-    links = set()
-    for block in "\n".join(lines).split("\n\n"):
-        prose = re.sub(r"<!--.*?-->|" + span, "code", block, flags=re.S)
-        links.update(re.findall(pattern, prose))
-    return links
+    def __init__(self):
+        super().__init__()
+        self.links: set[str] = set()
+        self.inline_code: set[str] = set()
+        self.in_pre = False
+        self.in_code = False
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "pre":
+            self.in_pre = True
+        elif tag == "code":
+            self.in_code = True
+        elif tag == "a" and not self.in_pre:
+            href = dict(attrs).get("href") or ""
+            path = href.partition("#")[0]
+            if path.endswith(".json") and ":" not in path and not path.startswith("/"):
+                self.links.add(path)
+
+    def handle_endtag(self, tag):
+        if tag == "pre":
+            self.in_pre = False
+        elif tag == "code":
+            self.in_code = False
+
+    def handle_data(self, data):
+        if self.in_code and not self.in_pre:
+            self.inline_code.add(data)
+
+
+def render_catalog(text: str) -> Catalog:
+    # Standalone Markdown mode uses the toolchain's Markdown parser. No
+    # crate build or doctest. Supply a title so even the first input line
+    # is parsed as Markdown instead of rustdoc title metadata.
+    with tempfile.TemporaryDirectory() as directory:
+        source = Path(directory) / "catalog.md"
+        source.write_text("% Schema catalog\n\n" + text, encoding="utf-8")
+        subprocess.run(
+            ["rustdoc", "--markdown-no-toc", "-o", directory, str(source)],
+            check=True,
+        )
+        catalog = Catalog()
+        catalog.feed(source.with_suffix(".html").read_text(encoding="utf-8"))
+        catalog.close()
+        return catalog
+
+
+def schema_links(text: str) -> set[str]:
+    return render_catalog(text).links
 
 
 class SchemaCatalog(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        if not shutil.which("rustdoc"):
+            raise RuntimeError("Install rustdoc and put it on PATH to check the schema catalog")
+        index = (SCHEMAS / "README.md").read_text(encoding="utf-8")
+        cls.catalog = render_catalog(index)
+
     def test_index_and_schema_directory_agree(self):
         files = {path.name for path in SCHEMAS.glob("*.json")}
         self.assertIn("common.v1.json", files)
-        links = schema_links((SCHEMAS / "README.md").read_text(encoding="utf-8"))
         self.assertEqual(
-            files, links, "Link every JSON schema by filename from docs/schemas/README.md"
+            files,
+            self.catalog.links,
+            "Link every JSON schema by filename from docs/schemas/README.md",
         )
 
     def test_document_ids(self):
         seen = {}
-        index = (SCHEMAS / "README.md").read_text(encoding="utf-8")
         for path in sorted(SCHEMAS.glob("*.json")):
             with self.subTest(schema=path.name):
                 schema = json.loads(path.read_text(encoding="utf-8"))
@@ -129,7 +155,9 @@ class SchemaCatalog(unittest.TestCase):
                 seen[actual] = path.name
                 self.assertEqual(actual, expected, "Review schema URI compatibility")
                 base = actual.rsplit("/", 1)[0] + "/"
-                self.assertIn(f"`{base}`", index, "Document this URI base in the catalog")
+                self.assertIn(
+                    base, self.catalog.inline_code, "Document this URI base in the catalog"
+                )
 
     def test_only_local_catalog_links_count(self):
         sample = """
@@ -137,6 +165,8 @@ class SchemaCatalog(unittest.TestCase):
 `three.schema.json` and `[example](four.json)`
 <!-- [retired](five.json) -->
 [external](https://example.com/six.json)
+![image](nine.json)
+[remote](//example.com/ten.json)
 ```text
 [fixture](seven.json)
 ```
@@ -186,6 +216,23 @@ class SchemaCatalog(unittest.TestCase):
             with self.subTest(boundary=boundary):
                 sample = "`open" + boundary + "[real](one.json)`"
                 self.assertEqual(schema_links(sample), {"one.json"})
+
+    def test_nested_lists_and_headings(self):
+        for sample in (
+            "- Schemas\n\n    - [real](one.json)",
+            "1. Schemas\n\n    1. [real](one.json)",
+            "`open\n---\n[real](one.json)`",
+            "`open\n===\n[real](one.json)`",
+            "> [real](one.json)\n>\n>     [fixture](ghost.json)",
+            "| Schema |\n| --- |\n| [real](one.json) |",
+            "[real][schema]\n\n[schema]: one.json",
+        ):
+            with self.subTest(sample=sample):
+                self.assertEqual(schema_links(sample), {"one.json"})
+
+    def test_examples_cannot_stand_in_for_documented_bases(self):
+        sample = f"`{DEFAULT}`\n\n<!-- `{RAW}` -->\n\n    {BLOB}\n"
+        self.assertEqual(render_catalog(sample).inline_code, {DEFAULT})
 
 
 if __name__ == "__main__":

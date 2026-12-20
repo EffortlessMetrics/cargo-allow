@@ -861,8 +861,12 @@ The merge-group receipt omits `$id`. Load it by its local filename,
 
 Link each schema by filename in this catalog and describe its producer and
 scope. Run `python3 -B scripts/test-schema-catalog.py`
-from the repository root to compare links and files in both directions and
-check the identifiers. Run the producer's conformance tests for payload changes.
+from the repository root with Python 3 and `rustdoc` on your path. The test
+renders this page in a temporary directory, compares local JSON links with
+files in both directions and checks the documented URI bases and identifiers.
+It uses the Python standard library and the installed Rust toolchain. It
+does not build a crate, run the examples or fetch schema URLs. Run the
+producer's conformance tests for payload changes.
 
 ## Baseline Debt Counts
 
