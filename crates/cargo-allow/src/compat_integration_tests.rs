@@ -3,7 +3,10 @@ use allow_inventory::InventorySource;
 use allow_match::{CheckMode, evaluate};
 use std::fs;
 
-use crate::{compat_test_support::migrate_fixture_dir, load_compat_world};
+use crate::{
+    compat_test_support::{MATCH_AS_OF, migrate_fixture_dir},
+    load_compat_world,
+};
 
 #[test]
 fn unsupported_parsed_compat_kind_lists_generated_as_supported() {
@@ -62,12 +65,7 @@ fn load() {}
         ..
     } = load_compat_world(Some(&dir), None, Some("lint-exception"), false)
         .unwrap_or_else(|err| std::panic::panic_any(format!("clippy compat world loads: {err}")));
-    let outcomes = evaluate(
-        &cfg,
-        &findings,
-        CheckMode::NoNew,
-        allow_core::SimpleDate::today_utc_approx(),
-    );
+    let outcomes = evaluate(&cfg, &findings, CheckMode::NoNew, MATCH_AS_OF);
 
     assert_eq!(inventory_facts.source, InventorySource::FilesystemFallback);
     assert!(inventory_facts.files_scanned.is_some());
@@ -132,12 +130,7 @@ container = "read"
         ..
     } = load_compat_world(Some(&dir), None, Some("unsafe"), false)
         .unwrap_or_else(|err| std::panic::panic_any(format!("unsafe compat world loads: {err}")));
-    let outcomes = evaluate(
-        &cfg,
-        &findings,
-        CheckMode::NoNew,
-        allow_core::SimpleDate::today_utc_approx(),
-    );
+    let outcomes = evaluate(&cfg, &findings, CheckMode::NoNew, MATCH_AS_OF);
 
     assert_eq!(inventory_facts.source, InventorySource::FilesystemFallback);
     assert!(inventory_facts.files_scanned.is_some());
