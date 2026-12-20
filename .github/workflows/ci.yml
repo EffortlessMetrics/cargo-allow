@@ -312,19 +312,23 @@ jobs:
       - uses: ./.github/actions/rust-cache
         with:
           lane: dependency-graph-delta
+      - name: Test dependency input selection and artifact handling
+        run: python3 -B scripts/test-dependency-delta-inputs.py
       - name: Compile and enrich the base/head delta
+        id: delta
         env:
-          GITHUB_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          # On a push, origin/main can already equal the checked-out head.
+          GITHUB_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
         run: bash scripts/check-dependency-graph-delta.sh
       - name: Retain the delta and evidence artifacts
-        if: always()
+        if: success() && steps.delta.outputs.applicable != 'false'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dependency-graph-delta
           path: |
             dependency-graph-delta.json
             dependency-graph-evidence-summary.md
-          if-no-files-found: warn
+          if-no-files-found: error
 
   msrv:
     needs: [pregate, proof-route, queue-subject]

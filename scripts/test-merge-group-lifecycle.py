@@ -347,6 +347,17 @@ class WorkflowWiringTests(unittest.TestCase):
         self.assertIn('--base "$QUEUE_BASE_SHA" --head "$QUEUE_HEAD_SHA"', policy["run"])
         self.assertNotIn("origin/", policy["run"])
 
+    def test_dependency_delta_preserves_event_base_and_skips_only_inapplicable_uploads(self):
+        steps = self.workflows["ci.yml"]["jobs"]["dependency-graph-delta"]["steps"]
+        delta = next(s for s in steps if "GITHUB_BASE_SHA" in s.get("env", {}))
+        self.assertEqual(
+            delta["env"]["GITHUB_BASE_SHA"],
+            "${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}",
+        )
+        upload = next(s for s in steps if s.get("with", {}).get("name") == "dependency-graph-delta")
+        self.assertEqual(upload["if"], f"success() && steps.{delta['id']}.outputs.applicable != 'false'")
+        self.assertEqual(upload["with"]["if-no-files-found"], "error")
+
     def test_feature_configuration_routing_base_falls_back_on_push(self):
         routing = next(
             s for s in self.workflows["ci.yml"]["jobs"]["feature-configuration-proof"]["steps"]
