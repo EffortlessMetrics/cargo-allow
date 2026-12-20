@@ -1,0 +1,35 @@
+{
+  "schema_id": "cargo-allow.review-disposition.v1",
+  "schema_version": 1,
+  "repository": "EffortlessMetrics/cargo-allow",
+  "pr_number": 4858,
+  "base_ref": "main",
+  "base_sha": "8163070e2c8aaff9fc3a65e2dcbf989a0763db62",
+  "head_ref": "codex/4341-schema-catalog-links",
+  "head_sha": "6abe2d24b391c4cc018cc52e6f3b09dadcaf359e",
+  "merge_base": "8163070e2c8aaff9fc3a65e2dcbf989a0763db62",
+  "reviewed_diff_digest": "sha256:v2:473a7334679dbd19a24c3aef22490430aedae28418ac9b8aaacebabe1548b34f",
+  "review_protocol": "review-current-head-gen1",
+  "actor_class": "same_maintainer",
+  "reviewer_identity": "Codex, author-side directed review in this thread. Paused source edits for the review.",
+  "independent_review": "not_retained",
+  "claimed_verdict": "review_clean",
+  "findings": [],
+  "threads_inspected": [
+    "Can a reader find each schema offline? I compared the catalog with all 64 JSON files. Its provider example distinguishes a payload ID from the filename and URI. I verified 63 document IDs in six namespaces, the merge-group receipt without an ID, and 674 local references. The only file changed in docs/schemas is README.md.",
+    "What failed before this change? Main omitted six links. The first script confused examples with links around fences, comments, multiline spans, nested lists and setext headings. Job 156329416305 exposed a trailing tab that hid the next link. The parser in rustdoc 1.100 accepts only spaces after a closing fence. Job 156339314251 passed all eight tests with this regression intact. I modeled 31,680 closing fence cases, including 3,200 where tabs mattered, and separately detected all 129 link omissions on the current and prospective CLI catalogs.",
+    "Who writes and reads these records? I traced the six schema IDs through the allow-files Changie admission test, the shared package publisher, both package and install producers, the exact qualification harness and project_github_pr_check. The PR check is advisory. The test job runs the catalog guard even on the docs route. The proof router classifies the test script explicitly and retains the release check for schema changes.",
+    "Can the check hide debt? The new policy entry binds the Python tool to one path, symbol and file type. I recomputed its change-note fingerprint and checked the base and head used for diff --require-change-note. The release inventory attributes one filename expression. An extra pattern, stale anchor and wrong marker class failed the model. All seven release identity tests passed on Rust 1.95 and each platform. The enforcing check counted 17,733 findings and zero new.",
+    "Is a separate Markdown parser needed? Existing rustdoc renders a standalone temporary copy. The script strips padding only on fence lines, reads links and URI examples from rendered HTML and runs no doctests or crate build. I inspected standalone support in Rust 1.95 and 1.100. I reapplied the nine patches and reproduced the Git tree and review digest. I checked 104 local links here and 258 links with 45 anchors on the combined docs. The same 19 files resulted from all 120 simulated orders of five source changes. No live merge group was tested.",
+    "Which review evidence counts? I paused editing to review my own work. I never sought a separate review. The timeline has no reviewer request. I checked ten review submissions, eight threads with twelve comments, and three conversation comments. All threads are resolved. CodeRabbit marked five Markdown findings addressed in e530f78, 708a389 and 9841517. I replied to 4994171737 and CodeRabbit withdrew it in 4994316764. On 6abe2d2 Graphite and CodeRabbit reported no new actionable feedback. CodeRabbit then paused automatic reviews. I retain only this same-maintainer review.",
+    "What passed? CI 50663931050 attempt 1 used merge preview 83404d5630739e97d4ff6a5bfeeb8402fc602d87 with the reviewed tree. All 32 applicable jobs passed. I matched the full passing test lists against run 50642768504. Linux passed 5,613, Windows 5,536 and each Mac 5,610 with seven ignored per platform. I verified package, compatibility and operator logs and matched 32 upload digests with GitHub metadata. I did not independently hash the archives.",
+    "What could reverse the verdict? I found no blocking defect on this base and source. The review check identified the missing disposition. Inspect the record-only delta and required checks again. A changed base, new input, material feedback or lost coverage calls for fresh review. Qualify the actual queue group and main push separately. The release rehearsal still reports a shared-prerequisite mismatch and incomplete authorization. Publication remains blocked."
+  ],
+  "required_ci": {
+    "owner": "The delivery lead verifies required results on the admission head and the native merge group separately.",
+    "observation_ref": "https://github.com/EffortlessMetrics/cargo-allow/actions/runs/50663931050"
+  },
+  "evidence_class": "current_observation",
+  "scope_claim_boundary": "pull-request:4858",
+  "reviewed_at_utc": "2026-12-20T19:16:39Z"
+}
