@@ -66,25 +66,41 @@ def document_id(name: str) -> str | None:
 
 
 def schema_links(text: str) -> set[str]:
-    # Fenced examples can themselves show shorter fences. Only a complete
-    # closing line with the original marker ends the example.
+    """Collect direct local links in the catalog's paragraphs, lists and tables."""
+    # A block comment can show a fence, and a fenced example can show a
+    # comment. Only the outer block's closing delimiter ends that block.
     lines = []
     fence = ""
+    comment = False
     for line in text.splitlines():
         marker = re.match(r" {0,3}(`{3,}|~{3,})(.*)", line)
         if fence:
             if marker and marker[1].startswith(fence) and not marker[2].strip(" \t"):
                 fence = ""
+        elif comment or re.match(r" {0,3}<!--", line):
+            comment = "-->" not in line
         elif marker and (marker[1][0] == "~" or "`" not in marker[2]):
             fence = marker[1]
-        else:
+        elif re.match(r" {0,3}(?:#{1,6}\s|\|)", line):
+            lines.extend(("", line))  # Headings and table rows stand alone.
+        elif line.strip():
+            if (not lines or not lines[-1]) and re.match(r" {4}| {0,3}\t", line):
+                continue  # Indented code cannot interrupt a paragraph.
+            if re.match(r" {0,3}(?:[-+*]|[0-9]{1,9}[.)])\s", line):
+                lines.append("")
             lines.append(line)
+            continue
+        lines.append("")
 
-    # A code span inside a link label still leaves a real link.
-    span = r"(?<!`)(`+)(?!`)[^\n]*?(?<!`)\1(?!`)"
-    prose = re.sub(r"<!--.*?-->|" + span, "code", "\n".join(lines), flags=re.S)
+    # A code span may cross lines within a block. Require a matching run of
+    # backticks. Keep a placeholder so a code-formatted link label still counts.
+    span = r"(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)"
     pattern = r"(?<![!\\])\[[^\[\]\n]+\]\(([^():\s]+\.json)(?:#[^)\s]*)?\)"
-    return set(re.findall(pattern, prose))
+    links = set()
+    for block in "\n".join(lines).split("\n\n"):
+        prose = re.sub(r"<!--.*?-->|" + span, "code", block, flags=re.S)
+        links.update(re.findall(pattern, prose))
+    return links
 
 
 class SchemaCatalog(unittest.TestCase):
@@ -140,6 +156,35 @@ class SchemaCatalog(unittest.TestCase):
                 example = f"{opening}\n{inside}\n[fixture](ghost.json)\n"
                 self.assertEqual(schema_links(example), set())
                 sample = example + closing + "\n[real](one.json)"
+                self.assertEqual(schema_links(sample), {"one.json"})
+
+    def test_comments_and_fences_keep_their_own_boundaries(self):
+        for example in (
+            "<!--\n```\n-->",
+            "  <!--\n\n~~~~\n[fixture](ghost.json)\n  -->",
+            "```\n<!--\n```",
+            "~~~md\n<!--\n[fixture](ghost.json)\n~~~",
+        ):
+            with self.subTest(example=example):
+                sample = example + "\n\n[real](one.json)"
+                self.assertEqual(schema_links(sample), {"one.json"})
+
+    def test_code_spans_and_indented_examples(self):
+        for example in (
+            "`example\n[fixture](ghost.json)`",
+            "``a ` shorter run\n[fixture](ghost.json)``",
+            "    [fixture](ghost.json)",
+            "\t[fixture](ghost.json)",
+            "literal `<!--` and `[fixture](ghost.json)`",
+        ):
+            with self.subTest(example=example):
+                sample = example + "\n[`real`](one.json)"
+                self.assertEqual(schema_links(sample), {"one.json"})
+
+        # An unmatched opener cannot swallow links in a later block.
+        for boundary in ("\n\n", "\n- ", "\n```\n```\n", "\n<!-- comment -->\n"):
+            with self.subTest(boundary=boundary):
+                sample = "`open" + boundary + "[real](one.json)`"
                 self.assertEqual(schema_links(sample), {"one.json"})
 
 
