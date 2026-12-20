@@ -846,6 +846,23 @@ sets aside positions that appear on both sides before choosing hints in
 scan order. If several calls also moved, these hints show where to look.
 They cannot establish which copy moved or when a particular call was added.
 
+On current source builds, the **Inspect introduced findings** section of a
+human or Markdown report suggests `cargo-allow why` for each location it can
+identify. An entry or a counted selector may already cover a new occurrence.
+
+- For a working tree comparison, the command keeps the selected repository,
+  policy and `--include-untracked` setting.
+- With `--head`, run the command from the root of a clean checkout of the
+  compared commit. It uses that commit's policy path. If only the base has
+  the policy, inspect the policy change first.
+- When the location is missing or a path cannot be quoted for the indicated
+  shell, check the audit JSON in the same checkout. Stop if the finding is
+  ambiguous.
+
+Check the exact location and status. If `why` reports `matched`, inspect the
+existing entry. For `new`, decide whether to repair the source or review the
+`add` preview before changing the ledger.
+
 The comparison covers syntax-visible findings. It does not claim macro
 expansion, macro token-tree expression parsing, type information, build
 awareness, proof adequacy, control-flow analysis, or data-flow analysis.

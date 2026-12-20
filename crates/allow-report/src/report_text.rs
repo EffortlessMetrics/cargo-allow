@@ -17,6 +17,8 @@ const MARKDOWN_NON_MATCHED_OUTCOME_LIMIT: usize = 100;
 const AUDIT_REVIEW_QUEUE_LIMIT: usize = 20;
 const EXAMPLE_SCOPE: &str =
     "\nRun examples from the repo root. Keep --config and --include-untracked if used.\n";
+const NEW_FINDING_HINT: &str =
+    "To inspect a new finding, pass its --kind, --path and --line to cargo-allow why.";
 const INDEX_SCOPE: &str =
     "\nThis check reads the Git index. Stage any fixes before repeating the check.\n";
 
@@ -763,9 +765,7 @@ fn append_remediation_roadmap_human(summary: &Summary, signals: ReviewSignals, o
         out.push_str(&format!("  {}: {}\n", item.label, item.command));
     }
     if summary.count(MatchStatus::New) > 0 {
-        out.push_str(
-            "  To diagnose and receipt a new finding: cargo-allow why --kind <kind> --path <path> --line <line>\n",
-        );
+        out.push_str(&format!("  {NEW_FINDING_HINT}\n"));
     }
     if let Some(hint) = unreceipted_ledger_bootstrap_hint(summary) {
         out.push_str(&format!("  {hint}\n"));
@@ -805,7 +805,7 @@ fn append_remediation_roadmap_markdown(
         out.push_str(&format!("| {} | `{}` |\n", item.label, item.command));
     }
     if summary.count(MatchStatus::New) > 0 {
-        out.push_str("\nTo diagnose and receipt a new finding: `cargo-allow why --kind <kind> --path <path> --line <line>`\n");
+        out.push_str(&format!("\n{NEW_FINDING_HINT}\n"));
     }
     if let Some(hint) = unreceipted_ledger_bootstrap_hint(summary) {
         out.push_str(&format!("\n{hint}\n"));

@@ -1,4 +1,6 @@
-use crate::diff_finding_detail::structural_identity_summary;
+use crate::diff_finding_detail::{
+    DiffInspectionScope, append_finding_inspection, structural_identity_summary,
+};
 use crate::diff_movement::append_movement_summary_markdown;
 use crate::diff_policy_detail::policy_change_detail;
 use crate::diff_posture::{
@@ -508,6 +510,14 @@ pub fn insert_markdown_pr_summary(text: &mut String, summary: &str) {
 }
 
 pub fn render_diff_finding_changes_markdown(changes: &[DiffFindingChange<'_>]) -> String {
+    render_diff_finding_changes_markdown_scoped(changes, DiffInspectionScope::Unspecified)
+}
+
+/// Render finding movement and read-only inspection commands for the selected scope.
+pub fn render_diff_finding_changes_markdown_scoped(
+    changes: &[DiffFindingChange<'_>],
+    scope: DiffInspectionScope<'_>,
+) -> String {
     let mut out = String::new();
     out.push_str("\n## Finding Posture Changes\n\n");
     if changes.is_empty() {
@@ -520,7 +530,7 @@ pub fn render_diff_finding_changes_markdown(changes: &[DiffFindingChange<'_>]) -
         changes,
         FINDING_ATTENTION_LABEL,
     );
-    append_finding_receipt_commands_markdown(&mut out, changes);
+    append_finding_inspection(&mut out, changes, scope, DIFF_MARKDOWN_CHANGE_LIMIT, true);
     append_finding_changes_markdown_section(
         &mut out,
         "Finding Improvements",
@@ -556,31 +566,6 @@ fn append_finding_changes_markdown_section<'a>(
         out,
         changes.iter().filter(|change| change.change == change_kind),
     );
-}
-
-fn append_finding_receipt_commands_markdown(out: &mut String, changes: &[DiffFindingChange<'_>]) {
-    let introduced: Vec<_> = changes
-        .iter()
-        .filter(|change| change.change == FINDING_ATTENTION_LABEL)
-        .take(DIFF_MARKDOWN_CHANGE_LIMIT)
-        .collect();
-    if introduced.is_empty() {
-        return;
-    }
-    out.push_str("### Receipt Commands\n\n");
-    out.push_str("| Command |\n|---|\n");
-    for change in introduced {
-        let line = change.line.unwrap_or(1);
-        out.push_str(&format!(
-            "| `cargo-allow why --kind {} --path {} --line {line}` |\n",
-            change.kind, change.path,
-        ));
-        out.push_str(&format!(
-            "| `cargo-allow add --kind {} --path {} --line {line} --owner <owner> --reason ... --evidence <ref> --update` |\n",
-            change.kind, change.path,
-        ));
-    }
-    out.push('\n');
 }
 
 fn append_finding_changes_markdown_table<'a>(

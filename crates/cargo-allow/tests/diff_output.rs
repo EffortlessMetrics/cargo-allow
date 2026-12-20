@@ -2,6 +2,12 @@ mod diff_support;
 mod json_assertions;
 mod support;
 
+#[path = "support/repository_environment.rs"]
+mod repository_environment;
+
+#[path = "support/printed_command.rs"]
+mod printed_command;
+
 use std::fs;
 
 use diff_support::{
@@ -14,6 +20,132 @@ use support::{
     assert_saved_json_artifact, assert_status, assert_stderr_empty, assert_stdout_empty,
     cargo_allow_command, remove_temp_root, temp_root,
 };
+
+#[test]
+fn diff_replays_inspections_with_the_selected_policy() -> Result<(), Box<dyn std::error::Error>> {
+    use printed_command::{isolated, run_printed_command};
+    use std::process::Command;
+
+    let root = temp_root("diff inspection");
+    let caller = temp_root("diff caller");
+    let run_git = |args: &[&str]| -> Result<(), std::io::Error> {
+        let output = isolated(Command::new("git"))
+            .arg("-C")
+            .arg(&root)
+            .args(["-c", "user.name=diff fixture"])
+            .args(["-c", "user.email=test@example.invalid"])
+            .args(["-c", "commit.gpgsign=false", "-c", "maintenance.auto=false"])
+            .args(args)
+            .output()?;
+        assert_status("diff fixture", &output, true);
+        Ok(())
+    };
+    let config = "policy/review ledger.toml";
+    let selected = policy_with_evidence(Some("test:parser_invariant"));
+    let other = "invalid default policy";
+    fs::create_dir_all(root.join("src"))?;
+    fs::create_dir_all(root.join("policy"))?;
+    fs::write(root.join(config), &selected)?;
+    fs::write(root.join("policy/allow.toml"), other)?;
+    fs::write(root.join("src/lib.rs"), "fn clean() {}\n")?;
+    run_git(&["init", "-q"])?;
+    run_git(&["add", "policy", "src"])?;
+    run_git(&["commit", "-qm", "before"])?;
+
+    // Both calls are introduced, but only the second one needs a decision.
+    fs::write(
+        root.join("src/lib.rs"),
+        "fn load(value: Option<u8>) -> u8 { value.unwrap() }\n",
+    )?;
+    fs::write(
+        root.join("src/next & last.rs"),
+        "fn other(v: Option<u8>) -> u8 { v.unwrap() }\n",
+    )?;
+    for revision in [false, true] {
+        if revision {
+            run_git(&["add", "src"])?;
+            run_git(&["commit", "-qm", "after"])?;
+        }
+        for format in ["human", "markdown"] {
+            let mut diff = isolated(cargo_allow_command());
+            diff.current_dir(&caller)
+                .args(["diff", "--root"])
+                .arg(&root)
+                .args(["--config", config, "--kind", "panic"])
+                .args(["--format", format]);
+            if revision {
+                diff.args(["--base", "HEAD~1", "--head", "HEAD"]);
+            } else {
+                diff.args(["--base", "HEAD", "--include-untracked"]);
+            }
+            let output = diff.output()?;
+            let report = String::from_utf8(output.stdout)?;
+            let diagnostic = String::from_utf8_lossy(&output.stderr);
+            let commands: Vec<_> = report
+                .lines()
+                .filter_map(|line| line.strip_prefix("    "))
+                .filter(|line| line.starts_with("cargo-allow why "))
+                .collect();
+            if output.status.code() != Some(1)
+                || commands.len() != 2
+                || report.contains("cargo-allow add --kind")
+                || report.contains("--owner <owner>")
+                || report.contains("why --kind <kind>")
+                || !report.contains("pass its --kind, --path and --line to cargo-allow why")
+            {
+                return Err(format!("unexpected diff: {report}\n{diagnostic}").into());
+            }
+            let mut matched = 0;
+            let mut new = 0;
+            for command in commands {
+                if !diagnostic.contains(command)
+                    || command.contains("--root") == revision
+                    || command.contains("--include-untracked") == revision
+                    || !command.contains("--config")
+                {
+                    return Err(format!("wrong scope: {command}").into());
+                }
+                let cwd = if revision { &root } else { &caller };
+                let replay = run_printed_command(cwd, command)?;
+                assert_status("why from diff", &replay, true);
+                let text = String::from_utf8(replay.stdout)?;
+                if command.contains("src/lib.rs")
+                    && text.contains("status: matched")
+                    && text.contains("allow-unwrap")
+                    && !text.contains("cargo-allow add")
+                {
+                    matched += 1;
+                } else if command.contains("next & last.rs")
+                    && text.contains("status: new")
+                    && text.contains("cargo-allow add")
+                    && text.contains("--dry-run")
+                {
+                    new += 1;
+                } else {
+                    return Err(format!("wrong inspection for {command}: {text}").into());
+                }
+            }
+            if (matched, new) != (1, 1) {
+                return Err("expected one existing entry and one new finding".into());
+            }
+        }
+    }
+    if fs::read_to_string(root.join(config))? != selected
+        || fs::read_to_string(root.join("policy/allow.toml"))? != other
+    {
+        return Err("inspection changed a policy".into());
+    }
+    remove_temp_root(caller);
+    remove_temp_root(root);
+    Ok(())
+}
+
+#[test]
+fn diff_inspection_fixture_ignores_repository_environment() -> Result<(), String> {
+    repository_environment::require_isolated_fixture_test(
+        "diff_replays_inspections_with_the_selected_policy",
+    )
+}
 
 #[test]
 fn repeated_removals_link_to_each_base_location() -> Result<(), Box<dyn std::error::Error>> {
