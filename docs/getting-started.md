@@ -105,7 +105,11 @@ For strict defaults on a clean tree without a policy, run
 and defaults, then follow `Next:` to write it. The write keeps `--strict`
 and the selected target. In Git, stage the reviewed file before running
 `check --mode strict` so the scan can see the policy's own receipt.
-If the preview says `would keep`, the existing file stays unchanged.
+If Git tracks a missing `policy/allow.toml`, review the deletion with
+`git status -- policy/allow.toml` before deciding whether to restore it.
+If the default location is occupied or unusable, inspect it with
+`cargo-allow doctor --require-clean` or select an existing policy with
+`--config`. A manual preview that says `would keep` leaves the file unchanged.
 For a custom `--config`, choose a trackable file inside the repository,
 such as `policy/team.toml`. The source candidate uses the scanner's file
 family for a new ledger's own receipt. `init` checks that the rule can

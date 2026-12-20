@@ -216,7 +216,9 @@ Consumers should rely on these properties:
   The separate `adopt --format json` plan keeps its portable root and
   action templates, which can contain placeholders such as `<finding>`.
 - For the source candidate's starter policy, `adopt --strict` on a clean
-  tree without a policy recommends `init --dry-run --strict`. The preview's
+  tree without a policy recommends `init --dry-run --strict` when that
+  preview can create a ledger. A blocked location or a file the preview
+  would keep routes the plan to `RepairPolicy` instead. The preview's
   write action retains the requested mode, root and policy path. If the
   preview would keep an existing file, the action is a `decision`.
   After a write, the suggested check selects the same policy and mode.

@@ -167,6 +167,30 @@ fn capabilities_with_missing_custom_policy_names_the_path_remedy() -> TestResult
     Ok(())
 }
 
+#[cfg(unix)]
+#[test]
+fn capabilities_distinguishes_policy_paths_with_identical_display_text() -> TestResult {
+    use std::os::unix::ffi::OsStrExt;
+
+    let fixture = Fixture::new("distinct-policy-paths")?;
+    let root = fixture.0.join("repo-\u{fffd}");
+    let other = fixture.0.join(std::ffi::OsStr::from_bytes(b"repo-\xff"));
+    fs::create_dir(&root)?;
+    fs::create_dir(&other)?;
+    let output = command(&root)
+        .args(["--root", ".", "--config"])
+        .arg(other.join("policy/allow.toml"))
+        .output()?;
+    let error = String::from_utf8(output.stderr)?;
+    if output.status.code() != Some(1)
+        || !error.contains("create a cargo-allow policy at the reported path")
+        || error.contains("cargo-allow init")
+    {
+        return Err(format!("different native paths need custom policy guidance: {error}").into());
+    }
+    Ok(())
+}
+
 #[test]
 fn capabilities_with_explicit_policy_before_adoption_fails_e0003() -> TestResult {
     // #4529 pins the documented prerequisite (docs/getting-started.md §2b):

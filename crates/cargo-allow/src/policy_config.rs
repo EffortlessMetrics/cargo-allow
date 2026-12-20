@@ -4,7 +4,8 @@ use allow_policy::federation::{FederationLoadOutcome, load_federation_config};
 use allow_policy::load_policy;
 use allow_policy::{
     PrecedenceTier, SkippedPolicyCandidate, discover_config, evaluate_source_exception_policy,
-    parse_policy_at, parse_policy_with_reportable_evidence_at,
+    missing_policy_config_error as missing_config_error, parse_policy_at,
+    parse_policy_with_reportable_evidence_at,
 };
 #[cfg(test)]
 use allow_policy::{
@@ -132,74 +133,16 @@ pub(crate) fn reserve_fresh_backup(
     Ok(None)
 }
 
-/// Whether `path` names the default `policy/allow.toml` under `root`,
-/// compared spelling-insensitively: an explicit `--config
-/// "$PWD/policy/allow.toml"` resolves to the same missing file as the
-/// relative default spelling, and both deserve the init remedy (#4558).
-/// The file is confirmed missing, so canonicalization cannot run on it
-/// directly; the deepest existing ancestor is canonicalized instead, which
-/// also resolves symlinked temp ancestors (macOS `/var` → `/private/var`)
-/// and Windows verbatim prefixes, then separators are normalized and the
-/// comparison case-folds on Windows, where path case is not significant.
+/// Only suggest `init` for the file it would create. Resolve existing
+/// symlinks before folding `..` in the missing suffix, then compare native
+/// paths so distinct names cannot collapse to the same display string.
 fn is_default_policy_path(path: &Path, root: &Path) -> bool {
-    /// Fold `.` and `..` lexically before canonicalization: canonicalize
-    /// resolves parent segments on the EXISTING prefix, so a missing file
-    /// under `policy/..` would otherwise reconstruct against the wrong
-    /// base (#4574 review).
-    fn lexically_normalized(path: &Path) -> PathBuf {
-        let mut result = PathBuf::new();
-        for component in path.components() {
-            match component {
-                std::path::Component::CurDir => {}
-                std::path::Component::ParentDir => {
-                    if !result.pop() {
-                        result.push(component);
-                    }
-                }
-                other => result.push(other.as_os_str()),
-            }
-        }
-        result
-    }
-    fn best_effort_canonical(path: &Path) -> PathBuf {
-        let mut missing: Vec<std::ffi::OsString> = Vec::new();
-        let mut cursor = lexically_normalized(path);
-        loop {
-            if let Ok(resolved) = cursor.canonicalize() {
-                let mut result = resolved;
-                for component in missing.iter().rev() {
-                    result.push(component);
-                }
-                return result;
-            }
-            match cursor.file_name() {
-                Some(name) => {
-                    missing.push(name.to_os_string());
-                    if !cursor.pop() {
-                        return path.to_path_buf();
-                    }
-                }
-                None => return path.to_path_buf(),
-            }
-        }
-    }
-    fn normalized(path: &Path) -> String {
-        let text = allow_core::strip_win32_verbatim_prefix(&path.display().to_string());
-        let text = text.replace(std::path::MAIN_SEPARATOR, "/");
-        // A canonicalized Windows UNC root collapses to one leading slash
-        // while a user-spelled UNC path keeps two; compare past the
-        // leading slashes (#4573 review).
-        let text = text.trim_start_matches('/');
-        if cfg!(windows) {
-            text.to_ascii_lowercase()
-        } else {
-            text.to_string()
-        }
-    }
-    normalized(&best_effort_canonical(path))
-        == normalized(&best_effort_canonical(
-            &root.join("policy").join("allow.toml"),
-        ))
+    use crate::artifact_emit::best_effort_canonical;
+
+    crate::report_outputs::same_target(
+        &best_effort_canonical(path),
+        &best_effort_canonical(&root.join("policy/allow.toml")),
+    )
 }
 
 #[cfg(test)]
@@ -232,7 +175,13 @@ pub(crate) fn with_policy_path_hint(
 
 /// Offer a preview only when discovery really found no policy. An arbitrary
 /// E0002 can also mean a bad option, an unreadable file or an invalid registry.
-pub(crate) fn starter_policy_guidance(root: &Path) -> String {
+fn starter_policy_guidance(root: &Path) -> String {
+    crate::init::default_preview_issue(root, false)
+        .map_or_else(|| starter_preview_hint(root), str::to_owned)
+}
+
+/// The caller has already checked the default preview for this root.
+pub(crate) fn starter_preview_hint(root: &Path) -> String {
     let scope = crate::core_command_summary::CommandScope {
         root,
         config: None,
@@ -256,10 +205,6 @@ pub(crate) fn with_policy_hint(root: &Path, error: CargoAllowError) -> CargoAllo
     } else {
         error
     }
-}
-
-pub(crate) fn missing_policy_config_error() -> CargoAllowError {
-    CargoAllowError::with_kind(CargoAllowErrorKind::InvalidConfig, "no policy config found")
 }
 
 pub(crate) fn is_missing_policy_config_error(error: &CargoAllowError) -> bool {
@@ -537,26 +482,6 @@ fn federation_config_observed(root: &Path) -> bool {
         .unwrap_or(false)
 }
 
-fn missing_config_error(skipped: &[SkippedPolicyCandidate]) -> CargoAllowError {
-    if skipped.is_empty() {
-        return missing_policy_config_error();
-    }
-    let details = skipped
-        .iter()
-        .map(|candidate| format!("{} ({})", candidate.path.display(), candidate.reason))
-        .collect::<Vec<_>>()
-        .join("; ");
-    CargoAllowError::with_kind(
-        CargoAllowErrorKind::InvalidConfig,
-        format!(
-            "no cargo-allow policy config found; skipped {} foreign-dialect candidate(s): {}",
-            skipped.len(),
-            details
-        ),
-    )
-    .with_next_step("inspect the skipped files and select a cargo-allow policy with --config.")
-}
-
 pub(crate) fn root_relative_path(root: &Path, path: &Path) -> PathBuf {
     if path.is_absolute() {
         path.to_path_buf()
@@ -813,7 +738,7 @@ mod tests {
 
     #[test]
     fn missing_policy_classifier_rejects_other_invalid_config_errors() {
-        let missing = missing_policy_config_error();
+        let missing = missing_config_error(&[]);
         assert!(is_missing_policy_config_error(&missing));
 
         let foreign = missing_config_error(&[SkippedPolicyCandidate {

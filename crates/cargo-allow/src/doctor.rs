@@ -166,9 +166,11 @@ pub(crate) fn cmd_doctor_with_summary_disposition(
         }
     } else if config.is_none() && !config_discovery.skipped.is_empty() {
         config_diagnostic = Some(format!(
-            "skipped {} foreign-dialect candidate(s). Select a cargo-allow policy with --config.",
-            config_discovery.skipped.len(),
+            "{}. Select a cargo-allow policy with --config.",
+            allow_policy::skipped_policy_summary(&config_discovery.skipped),
         ));
+    } else if config.is_none() && config_diagnostic.is_none() {
+        config_diagnostic = crate::init::default_preview_issue(&root, false).map(str::to_owned);
     }
     let core_context = (|| -> Option<CoreWorldContext> {
         let cfg = policy.as_ref().and_then(|result| result.as_ref().ok())?;
@@ -432,9 +434,7 @@ pub(crate) fn cmd_doctor_with_summary_disposition(
             if let Some(diagnostic) = config_diagnostic {
                 return Err(invalid.with_next_step(diagnostic));
             }
-            return Err(
-                invalid.with_next_step(crate::policy_config::starter_policy_guidance(&root))
-            );
+            return Err(invalid.with_next_step(crate::policy_config::starter_preview_hint(&root)));
         }
         if broken_evidence_links.is_some_and(|count| count > 0) {
             let queue = scope.display_command(vec![

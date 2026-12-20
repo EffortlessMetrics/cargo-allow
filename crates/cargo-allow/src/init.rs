@@ -83,21 +83,7 @@ pub(crate) fn cmd_init(args: &InitArgs) -> CargoAllowResult<()> {
         .transpose()?;
     if args.dry_run {
         let display = created_path_display(&root, &path);
-        // A keep-only preview can leave a link in place. Never offer a
-        // replacement through it, even with an explicit --force.
-        let path_existed = (!args.force && path.is_file())
-            || crate::policy_config::ledger_file_exists(&path, "--config")?;
-        if !path_existed || args.force {
-            // Check known writer refusals without taking locks or touching the
-            // policy. The write path must still recheck under its own locks.
-            let target = crate::policy_config::policy_mutation_target(&path, &root)?;
-            crate::report_outputs::tracked_ledger_digest(&root, target.normalized_absolute())?;
-            if path_existed {
-                let (backup, _) = crate::policy_config::policy_backup_target(&root, &target)?;
-                crate::policy_config::ledger_file_exists(&backup, "policy backup")?;
-            }
-            checked_starter_policy(&root, &path, args.strict)?;
-        }
+        let path_existed = check_policy_preview(&root, &path, args.strict, args.force)?;
         let action = if path_existed && !args.force {
             "keep"
         } else if path_existed {
@@ -274,6 +260,47 @@ fn starter_policy_preview(strict: bool) -> String {
          stale_entries_fail = {stale_fail}\n  \
          evidence_required  = false (unsafe: true)"
     )
+}
+
+/// Check known writer refusals without taking locks or touching the policy.
+/// The write path still rechecks under its own locks.
+fn check_policy_preview(
+    root: &Path,
+    path: &Path,
+    strict: bool,
+    force: bool,
+) -> CargoAllowResult<bool> {
+    // A keep-only preview can leave a link in place. Never offer a
+    // replacement through it, even with an explicit --force.
+    let exists =
+        (!force && path.is_file()) || crate::policy_config::ledger_file_exists(path, "--config")?;
+    if !exists || force {
+        let target = crate::policy_config::policy_mutation_target(path, root)?;
+        crate::report_outputs::tracked_ledger_digest(root, target.normalized_absolute())?;
+        if exists {
+            let (backup, _) = crate::policy_config::policy_backup_target(root, &target)?;
+            crate::policy_config::ledger_file_exists(&backup, "policy backup")?;
+        }
+        checked_starter_policy(root, path, strict)?;
+    }
+    Ok(exists)
+}
+
+/// Discovery found no usable policy. Recommend the default preview only
+/// when it can create one. Keep local paths and Git diagnostics out of plans.
+pub(crate) fn default_preview_issue(root: &Path, strict: bool) -> Option<&'static str> {
+    let path = root.join(DEFAULT_SOURCE_EXCEPTION_CONFIG);
+    match crate::policy_config::assert_path_within_root(root, &path)
+        .and_then(|()| check_policy_preview(root, &path, strict, false))
+    {
+        Ok(false) => None,
+        Ok(true) => Some(
+            "policy/allow.toml is already occupied. Select an existing cargo-allow policy with --config.",
+        ),
+        Err(_) => Some(
+            "check policy/allow.toml and its parent directory. Restore any missing tracked file or select an existing policy with --config.",
+        ),
+    }
 }
 
 /// The starter receipts its own repo-relative path (#3032). A legal filename

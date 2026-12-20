@@ -240,7 +240,7 @@ fn inspect(args: &AdoptionArgs) -> CargoAllowResult<Inspection> {
         });
     let mut limitations = Vec::new();
     if !discovery.skipped.is_empty() {
-        limitations.push("foreign policy candidates were skipped during discovery".to_string());
+        limitations.push(allow_policy::skipped_policy_summary(&discovery.skipped));
     }
 
     let (cfg, policy_digest, mut policy_state, mut policy_diagnostic) = match policy_path.as_deref()
@@ -404,7 +404,7 @@ fn inspect(args: &AdoptionArgs) -> CargoAllowResult<Inspection> {
             "{invalid_match_count} policy match outcome(s) require policy repair"
         ));
     }
-    let facts = adoption_facts(AdoptionFactInputs {
+    let mut facts = adoption_facts(AdoptionFactInputs {
         root: &root,
         inventory: Some(&inventory),
         inventory_facts: Some(&context.inventory_facts),
@@ -423,12 +423,21 @@ fn inspect(args: &AdoptionArgs) -> CargoAllowResult<Inspection> {
         }),
         instrument_failure,
     })?;
+    let mut plan = allow_report::recommend_core_adoption_plan(&facts);
+    // Keep inventory failures and advisory runs on their original routes.
+    // A strict starter needs a create preview, not a refusal or a no-op.
+    if plan.primary_action.kind == allow_report::AdoptionActionKind::PreviewInit
+        && let Some(issue) = crate::init::default_preview_issue(&root, args.strict)
+    {
+        facts.policy_config_diagnostic = Some(issue.to_owned());
+        plan = allow_report::recommend_core_adoption_plan(&facts);
+    }
     Ok(Inspection {
         root,
         inventory: Some(inventory),
         inventory_facts: Some(context.inventory_facts),
         policy_path,
-        plan: allow_report::recommend_core_adoption_plan(&facts),
+        plan,
     })
 }
 
@@ -819,7 +828,7 @@ fn bootstrap_failure_error(disposition: allow_report::BootstrapDisposition) -> C
     let (kind, next_step) = match disposition {
         allow_report::BootstrapDisposition::InvalidPolicy => (
             CargoAllowErrorKind::InvalidPolicy,
-            "repair or remove the invalid policy ledger, then rerun `adopt`.",
+            "check the policy path and repair the ledger or select an existing policy with --config, then rerun `adopt`.",
         ),
         allow_report::BootstrapDisposition::PartialInventory => (
             CargoAllowErrorKind::Inventory,
@@ -973,7 +982,7 @@ mod tests {
             (
                 allow_report::BootstrapDisposition::InvalidPolicy,
                 CargoAllowErrorKind::InvalidPolicy,
-                "repair or remove the invalid policy ledger",
+                "check the policy path and repair the ledger",
             ),
             (
                 allow_report::BootstrapDisposition::PartialInventory,

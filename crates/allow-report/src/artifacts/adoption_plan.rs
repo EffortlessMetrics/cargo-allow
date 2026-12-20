@@ -451,7 +451,11 @@ fn action(kind: AdoptionActionKind, facts: &AdoptionFacts) -> AdoptionAction {
                 "doctor".into(),
                 "--require-clean".into(),
             ],
-            "policy validation failed; repair the policy before evaluating adoption".into(),
+            if facts.policy.state == PolicyState::Absent {
+                "the default location cannot accept a new policy. Check policy/allow.toml or select an existing policy with --config".into()
+            } else {
+                "policy validation failed; repair the policy before evaluating adoption".into()
+            },
             WritePosture::ReadOnly,
             "the policy failure is diagnosed without changing policy bytes".into(),
         ),

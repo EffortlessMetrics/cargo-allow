@@ -1,15 +1,13 @@
 use std::path::{Path, PathBuf};
 
-use allow_core::{
-    CargoAllowError, CargoAllowErrorKind, CargoAllowResult, LedgerProvenance, normalize_path,
-};
+use allow_core::{CargoAllowResult, LedgerProvenance, normalize_path};
 
 use super::FederationConfig;
 use super::config::{LedgerEntry, LedgerRole, ValidatedFederationConfig};
 use super::divergence::{FederationDivergenceRecord, detect_mirror_divergences};
 use super::load::{FederationLoadOutcome, load_federation_config};
 use super::precedence::ordered_ledgers_by_precedence;
-use crate::{SkippedPolicyCandidate, discover_config};
+use crate::{discover_config, missing_policy_config_error};
 
 pub const FEDERATION_VERSION: &str = "1";
 pub const SOURCE_EXCEPTION_LANE: &str = "source-exception";
@@ -296,32 +294,11 @@ fn normalize_repo_relative_path(path: &Path, root: &Path) -> String {
         .unwrap_or_else(|_| normalize_path(path))
 }
 
-fn missing_policy_config_error(skipped: &[SkippedPolicyCandidate]) -> CargoAllowError {
-    if skipped.is_empty() {
-        return CargoAllowError::with_kind(
-            CargoAllowErrorKind::InvalidConfig,
-            "no policy config found",
-        );
-    }
-    let details = skipped
-        .iter()
-        .map(|candidate| format!("{} ({})", candidate.path.display(), candidate.reason))
-        .collect::<Vec<_>>()
-        .join("; ");
-    CargoAllowError::with_kind(
-        CargoAllowErrorKind::InvalidConfig,
-        format!(
-            "no cargo-allow policy config found; skipped {} foreign-dialect candidate(s): {}",
-            skipped.len(),
-            details
-        ),
-    )
-    .with_next_step("inspect the skipped files and select a cargo-allow policy with --config.")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::SkippedPolicyCandidate;
+    use allow_core::CargoAllowErrorKind;
     use std::fs;
 
     #[test]
