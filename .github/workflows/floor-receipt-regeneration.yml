@@ -36,7 +36,8 @@ jobs:
         with:
           ref: ${{ inputs.ref }}
           fetch-depth: 0
-      - uses: dtolnay/rust-toolchain@1.95.0
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@79536f047a033aa558f358128a1e991ee36b3583 # 1.95.0
       - name: Regenerate direct-floor receipts per product
         id: regenerate
         env:

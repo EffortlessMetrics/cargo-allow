@@ -171,8 +171,12 @@ controls do not compile packages or establish real floor compatibility.
 The same command runs real-Git derived-source controls for projected-manifest-
 plus-lock changes, projection-only derivations, attached checkouts, and rejected
 source/index changes. The producer simulation separately rejects derivation
-failure before any class runs. The default suite also runs the actual rehearsal's
-strict checkout admission against the derived-source fixture and all 36
+failure before any class runs. It records the commit passed to each Cargo
+invocation, then simulates a changed checkout or identity between classes.
+To run only the collector tests on a Linux checkout, use
+`python3 scripts/test_floor_protocol.py --bash "$(command -v bash)"`.
+The default suite also runs the rehearsal's strict checkout admission
+against the derived-source fixture and all 36
 `TestRehearsalSubjectBinding` controls. The focused derived-source/admission check
 can be run separately:
 
@@ -297,10 +301,30 @@ named `incomplete` failure, never a silent pass. Receipts predating the
 section stay decodable historical evidence valid for their recorded subject:
 they are graded on the fields they carry, no source movement is invented for
 them, and the missing section cannot manufacture missing current-source
-proof. The collector also exports `CARGO_ALLOW_BUILD_COMMIT` (the executed
-derived HEAD), `CARGO_ALLOW_BUILD_PROFILE`, and `CARGO_ALLOW_RUSTC_IDENTITY`
-while the proof classes compile, so binaries the proof builds record their
-compile-time provenance instead of leaving it unset. The four retained
-receipts include this section; their currentness still depends on the
-recorded input identities. Changes to the selected Rust sources, manifests,
-or lock inputs require new native producer execution.
+proof.
+
+### Which commit does the build use?
+
+The selected source and the temporary build have different commit IDs.
+The original-workspace preflight receives the selected source commit in
+`CARGO_ALLOW_BUILD_COMMIT`. After projection, the collector exports the
+derived commit to `cargo check`, `cargo test` and `cargo package`. That ID must
+match **Executed floor commit** in the companion and
+`execution_provenance.source_commit` in the JSON receipt. The compiler and
+profile are also available to the build through `CARGO_ALLOW_RUSTC_IDENTITY`
+and `CARGO_ALLOW_BUILD_PROFILE`.
+
+A package-only run keeps the `release` profile label for compatibility.
+Its `--no-verify` archive sample cannot establish that a binary was built.
+
+The collector compares the commit and tree with the identity file before
+the first floor command and after each command. A mismatch stops the run
+before writing a new receipt. Rerun on a fresh checkout and use a fresh output
+path. A previous file at the requested path can outlive a failed local run.
+
+Older collector revisions could pass the original commit to the floor build
+even when the receipt named the derived commit
+([#4214](https://github.com/EffortlessMetrics/cargo-allow/issues/4214)).
+The four retained receipts include provenance, but their presence alone
+cannot establish the build environment of a past run. Regenerate after
+changes to Rust sources, manifests or lock inputs.
