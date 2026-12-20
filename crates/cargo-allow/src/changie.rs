@@ -16,7 +16,10 @@ use crate::cli_types::RootArgs;
 use crate::{CargoAllowResult, current_dir, emit_text, resolve_source_tree_root};
 use allow_files::changie_lint::ChangieDiagnostic;
 use allow_files::changie_lint::ChangieResultClass;
-use allow_files::changie_lint::sensor::ChangieSensor;
+use allow_files::changie_lint::fragment_schema::{
+    ChangieFragmentSchemaV1, fragment_schema_association,
+};
+use allow_files::changie_lint::sensor::{ChangieSensor, Contract as ChangieContract};
 use allow_report::sanitize_terminal_text;
 use clap::{Args, Subcommand, ValueEnum};
 
@@ -59,7 +62,8 @@ pub(crate) struct ChangieSchemaArgs {
     /// (YAML Language Server, VS Code YAML, coc-yaml) instead of the
     /// schema itself. Config documents stay associated with Changie's
     /// official config schema. Use fragment_uri_patterns for editors
-    /// that match the encoded document URI.
+    /// that match the encoded document URI. Copy the entire array
+    /// to include notes whose names start with a dot.
     #[arg(long, requires = "fragments")]
     pub(crate) association: bool,
     /// Schemas and editor associations are JSON. Use 'changie lint' for reports.
@@ -119,13 +123,7 @@ fn cmd_changie_schema(args: &ChangieArgs, schema: &ChangieSchemaArgs) -> CargoAl
         .map_err(|err| usage_error(format!("changie schema: {err}")))?;
     let projection = sensor.fragment_schema(&compiled);
     let text = if schema.association {
-        let association = allow_files::changie_lint::fragment_schema::fragment_schema_association(
-            &compiled,
-            &projection,
-            config.source.repo_path(),
-            &root_dir,
-        );
-        render_association(&association)
+        render_association(&compiled, &projection, config.source.repo_path(), &root_dir)
     } else {
         projection.schema_text
     };
@@ -133,9 +131,13 @@ fn cmd_changie_schema(args: &ChangieArgs, schema: &ChangieSchemaArgs) -> CargoAl
 }
 
 fn render_association(
-    association: &allow_files::changie_lint::fragment_schema::ChangieFragmentSchemaAssociationV1,
+    compiled: &ChangieContract,
+    schema: &ChangieFragmentSchemaV1,
+    config_path: &str,
+    root: &str,
 ) -> String {
     use allow_core::json_escape;
+    let association = fragment_schema_association(compiled, schema, config_path, root);
     let strings = |values: &[String]| {
         values
             .iter()
@@ -170,16 +172,11 @@ fn render_association(
         "  \"fragment_path_patterns\": [{}],\n",
         strings(&association.fragment_path_patterns)
     ));
-    // YAML Language Server matches the editor's document URI. Encode only
-    // the literal directory so a '*' there cannot widen the file pattern.
-    let uri_patterns = association
-        .fragment_path_patterns
-        .iter()
-        .map(|pattern| match pattern.rsplit_once('/') {
-            Some((root, files)) => format!("{}/{files}", artifact_uri(root)),
-            None => pattern.clone(),
-        })
-        .collect::<Vec<_>>();
+    // YAML Language Server matches document URIs. Encode the literal
+    // directory, then cover every direct child ending in .yaml. A leading
+    // wildcard skips dotfiles and ".*.yaml" misses the bare ".yaml".
+    let directory = artifact_uri(root);
+    let uri_patterns = ["*.yaml", ".*.yaml", ".yaml"].map(|name| format!("{directory}/{name}"));
     out.push_str(&format!(
         "  \"fragment_uri_patterns\": [{}],\n",
         strings(&uri_patterns)

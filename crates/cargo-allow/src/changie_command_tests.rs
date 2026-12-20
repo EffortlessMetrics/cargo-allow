@@ -81,7 +81,6 @@ const INVALID: &str = "kind: Added\nbody: x\n";
 // Keep the optional allow-files feature free of JSON dependencies.
 fn editor_documents(config: &str) -> Result<(jsonschema::Validator, serde_json::Value), String> {
     use allow_files::changie::{ChangieRepoPath, ChangieSourceDocument, parse_config};
-    use allow_files::changie_lint::fragment_schema::fragment_schema_association;
     use allow_files::changie_lint::sensor::ChangieSensor;
 
     let source = ChangieSourceDocument::from_bytes(
@@ -96,14 +95,14 @@ fn editor_documents(config: &str) -> Result<(jsonschema::Validator, serde_json::
     let doc = ChangieSensor.fragment_schema(&compiled);
     let schema = serde_json::from_str(&doc.schema_text).map_err(|err| format!("schema: {err}"))?;
     let validator = jsonschema::validator_for(&schema).map_err(|err| err.to_string())?;
-    let association = fragment_schema_association(
+    let association = super::render_association(
         &compiled,
         &doc,
         config.source.repo_path(),
         &crate::changie_source_view::population_root(&config).map_err(|err| err.to_string())?,
     );
-    let metadata = serde_json::from_str(&super::render_association(&association))
-        .map_err(|err| format!("association: {err}"))?;
+    let metadata =
+        serde_json::from_str(&association).map_err(|err| format!("association: {err}"))?;
     Ok((validator, metadata))
 }
 
@@ -250,17 +249,22 @@ fn editor_schema_requires_global_choices_without_kinds() -> Result<(), String> {
 #[test]
 fn editor_association_preserves_paths_and_encodes_the_literal_uri_prefix() -> Result<(), String> {
     use serde_json::json;
-    for (config, path, uri) in [
-        (CONFIG, ".changes/*.yaml", ".changes/*.yaml"),
+    for (config, path, directory_uri) in [
+        (CONFIG, ".changes/*.yaml", ".changes"),
         (
             "changesDir: 'notes [β]'\nunreleasedDir: 'next#1%20*?'\nkinds:\n  - label: Fixed\n",
             "notes [β]/next#1%20*?/*.yaml",
-            "notes%20%5B%CE%B2%5D/next%231%2520%2A%3F/*.yaml",
+            "notes%20%5B%CE%B2%5D/next%231%2520%2A%3F",
         ),
     ] {
         let (_, metadata) = editor_documents(config)?;
+        let expected = json!([
+            format!("{directory_uri}/*.yaml"),
+            format!("{directory_uri}/.*.yaml"),
+            format!("{directory_uri}/.yaml"),
+        ]);
         if metadata.get("fragment_path_patterns") != Some(&json!([path]))
-            || metadata.get("fragment_uri_patterns") != Some(&json!([uri]))
+            || metadata.get("fragment_uri_patterns") != Some(&expected)
         {
             return Err(format!(
                 "editor path and URI disagree for {path}: {metadata}"
@@ -274,10 +278,15 @@ fn editor_association_preserves_paths_and_encodes_the_literal_uri_prefix() -> Re
 fn editor_roots_match_discovery_and_reject_invalid_directories() -> Result<(), String> {
     let (_, association) =
         editor_documents("changesDir: drafts/../notes\nunreleasedDir: old/../next\n")?;
-    for field in ["fragment_path_patterns", "fragment_uri_patterns"] {
-        if association.get(field) != Some(&serde_json::json!(["notes/next/*.yaml"])) {
-            return Err(format!("incorrect editor directory: {association}"));
-        }
+    if association.get("fragment_path_patterns") != Some(&serde_json::json!(["notes/next/*.yaml"]))
+        || association.get("fragment_uri_patterns")
+            != Some(&serde_json::json!([
+                "notes/next/*.yaml",
+                "notes/next/.*.yaml",
+                "notes/next/.yaml"
+            ]))
+    {
+        return Err(format!("incorrect editor directory: {association}"));
     }
     for config in [
         "unreleasedDir: .\n",

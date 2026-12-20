@@ -80,8 +80,9 @@ for field in (
     assert field in association, f"association missing {field}"
 assert association["fragment_path_patterns"], "no fragment patterns"
 assert association["fragment_uri_patterns"] == [
-    quote(pattern.removesuffix("*.yaml")) + "*.yaml"
+    quote(pattern.removesuffix("*.yaml")) + suffix
     for pattern in association["fragment_path_patterns"]
+    for suffix in ("*.yaml", ".*.yaml", ".yaml")
 ]
 assert association["config_path"].startswith(".changie"), association["config_path"]
 assert association["schema_id"] == schema["$id"]

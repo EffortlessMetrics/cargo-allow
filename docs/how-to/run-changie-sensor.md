@@ -95,17 +95,32 @@ the patterns returned by this repository's configuration.
 ```json
 {
   "yaml.schemas": {
-    "./target/changie/fragment.schema.json": [".changes/*.yaml"]
+    "./target/changie/fragment.schema.json": [
+      ".changes/*.yaml",
+      ".changes/.*.yaml",
+      ".changes/.yaml"
+    ]
   }
 }
 ```
 
-Copy the `fragment_uri_patterns` array from `--association` into this
-mapping. VS Code sends a document URI to YAML Language Server. For
+Copy the entire `fragment_uri_patterns` array from `--association`. The
+first pattern covers ordinary names. The others include dotfiles such as
+`.draft.yaml` and the file named `.yaml`.
+
+VS Code sends a document URI to YAML Language Server. For
 example, a directory named `release notes` needs `release%20notes/*.yaml`.
 Keep the percent escapes, including those for literal `*` and `[` in
 directory names. Editors that match filesystem paths can use
 `fragment_path_patterns` and their own rules for escaping glob characters.
+
+YAML Language Server matches suffixes. If a nested project also uses
+`.changes/`, exclude it from this mapping. For example, append
+`"!vendor/**/.changes/{*,.*}.yaml"` to the array to skip projects in
+`vendor/`. A leading slash alone does not anchor the match. To limit the
+mapping to one checkout, or if a parent directory starts with a dot, prefix
+each pattern with the checkout’s full document URI, such as
+`file:///home/sam/project/`. Keep machine-specific paths in local settings.
 
 Keep the official Changie schema for `.changie.yaml` itself. Open a
 matching fragment and request completion after `kind: ` to see the
