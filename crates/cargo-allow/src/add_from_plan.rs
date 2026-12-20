@@ -401,9 +401,23 @@ pub(super) fn cmd_add_from_plan(args: &AddArgs, plan_path: &Path) -> CargoAllowR
         .line
         .ok_or_else(|| stale("plan finding has no source line to locate"))?;
     let finding_path = PathBuf::from(&plan.finding.path);
-    let (finding_index, finding) =
-        select_add_finding(&findings, kind_filter, &finding_path, finding_line as u32)
-            .map_err(|error| stale(error.to_string()))?;
+    let scope = crate::core_command_summary::CommandScope {
+        root: &root,
+        config: args.config.as_deref(),
+        include_untracked: args.include_untracked,
+    };
+    let (finding_index, finding) = select_add_finding(
+        &findings,
+        kind_filter,
+        &finding_path,
+        finding_line as u32,
+        scope,
+    )
+    .map_err(|error| {
+        error
+            .with_message_prefix("add --from-plan rejected: ")
+            .with_message_suffix(" (policy unchanged)")
+    })?;
 
     // The finding must still be uniquely `New`; a receipted, blocked, or
     // otherwise non-New posture (including replay after a prior successful
@@ -414,16 +428,15 @@ pub(super) fn cmd_add_from_plan(args: &AddArgs, plan_path: &Path) -> CargoAllowR
         .iter()
         .find(|outcome| outcome.finding_index == Some(finding_index))
         .ok_or_else(|| stale("selected finding produced no evaluation outcome"))?;
-    // No regeneration hint here: for a non-New posture the suggested `why
-    // --plan` regen can never succeed (#4364). The message below already
-    // directs the operator to `list` / `explain`, which do run.
+    // An existing match cannot be planned again (#4364, #4501).
     ensure_addable_outcome(selected.status).map_err(|error| {
-        // #4364: regeneration can never succeed for a non-New posture, so the
-        // typed next step points at the posture readers instead of a `why
-        // --plan` command that would fail verbatim (#4501).
-        stale(error.to_string()).with_next_step(
-            "run `cargo-allow list` or `cargo-allow explain <id>` to see the finding's current posture, then address that posture before replaying this plan.",
-        )
+        let next = match scope.display_command(vec!["list".to_string()]) {
+            Some(command) => {
+                format!("run `{command}` to inspect the selected ledger before retrying.")
+            }
+            None => "inspect the selected root, policy and inventory manually.".to_string(),
+        };
+        stale(error.to_string()).with_next_step(next)
     })?;
 
     // Recompute every binding from the live scan and require an exact match.
