@@ -167,23 +167,25 @@ broad mutation until its selection is understood.
 
 ## 4. Repair lifecycle and evidence
 
-Use the read model to distinguish the repair route:
+Start with `cargo-allow explain <allow-id>`. In the [worklist](feed-agent-worklists.md#follow-one-item),
+check the item's `status`. The `review_due` queue includes both moved findings
+and scheduled reviews. A scheduled review takes precedence when both apply.
 
-- location drift: inspect `explain`, then run `refresh --allow-id <id> --dry-run`;
-  after review, use `--write` for that selected ID. For a glob or counted
-  entry, treat `last_seen` as an entry-level review anchor: one occurrence at
-  the anchor may suppress sibling drift advisories, so this signal does not
-  prove exact per-occurrence movement. See [#2508](https://github.com/EffortlessMetrics/cargo-allow/issues/2508).
-- missing, broken, or weak evidence: repair the source reference or evidence
-  first, then rerun `check` and the relevant read model;
-- review due: review the exception before refreshing dates;
-- occurrence headroom: narrow, split, or reduce the exception rather than
-  automatically increasing its limit;
-- baseline debt: keep it explicitly advisory or normalize it deliberately;
-- mirror divergence: identify the authoritative ledger before repairing a
-  mirror.
+| What you see | What to do |
+| --- | --- |
+| `location_drift` | Verify the move and preview the new location before writing it. |
+| `review_due` | Reassess the exception and its evidence. Check the status again after your review. |
+| Missing, broken or weak evidence | [Repair the reference](fix-broken-evidence.md), then rerun `explain` and `check`. |
+| Occurrence headroom | Compare the actual count with the limit. Narrow or split the entry if possible. |
+| Baseline debt | Review each exception. Remove the cause or record a deliberate decision with evidence. |
+| Mirror divergence | Identify the authoritative ledger before repairing the mirror. |
 
-For a refresh, the supported shape is:
+Only `location_drift` permits a refresh. It updates `last_seen` and leaves
+review dates unchanged. For a glob or counted entry, one occurrence at the
+recorded location can hide movement of other occurrences. Inspect all matches
+before applying the change. See [#2508](https://github.com/EffortlessMetrics/cargo-allow/issues/2508).
+
+Preview the change, inspect the JSON, then use `--write` for the same ID.
 
 ```bash
 cargo-allow refresh --allow-id <allow-id> --dry-run \

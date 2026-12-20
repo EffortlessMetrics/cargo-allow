@@ -75,9 +75,11 @@ use `list --location-drift` even if a `0.1.11` report suggests
 - For a new finding, inspect it with `why`. Replace the example owner,
   reason and `test:<test-name>` evidence in the `add` preview with real
   values. Review the result before choosing `--update`.
-- For location drift, review `refresh --allow-id <id> --dry-run`.
-  Refresh changes the recorded location only. If a review date is due,
-  reassess the exception and its evidence.
+- When `status` is `location_drift`, preview the change with
+  `refresh --allow-id <id> --dry-run`. Refresh only updates `last_seen`.
+- When `status` is `review_due`, inspect `explain <id>` and reassess the
+  exception and its evidence. A due review takes precedence even if the
+  finding also moved. Run the worklist again after the review.
 - For a stale entry, preview `prune --stale --allow-id <id> --dry-run`.
   Keep the ID when applying an individual removal with `--write`.
 

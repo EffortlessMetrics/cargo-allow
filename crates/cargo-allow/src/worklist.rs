@@ -33,7 +33,7 @@ mod worklist_scoring;
 mod worklist_types;
 pub(crate) use worklist_actions::{
     ProofCommands, add_preview_args, suggested_actions, suggested_actions_for_context,
-    suggested_link_actions_for_context,
+    suggested_actions_for_outcome, suggested_link_actions_for_context,
 };
 use worklist_advisories::work_items_from_policy_advisories;
 pub(crate) use worklist_args::WorklistArgs;

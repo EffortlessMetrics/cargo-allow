@@ -58,12 +58,9 @@ pub(crate) fn suggested_actions(kind: &str) -> Vec<String> {
             "replace generated baseline debt with a reviewed allow entry".to_string(),
             "or remove the underlying exception".to_string(),
         ],
-        REVIEW_DUE => {
-            vec![
-                "review the retained exception and update evidence or remove it".to_string(),
-                "if the entry drifted to a new line, preview `cargo-allow refresh --allow-id <id> --dry-run` before updating last_seen".to_string(),
-            ]
-        }
+        REVIEW_DUE => vec![
+            "review the retained exception and update evidence or remove it".to_string(),
+        ],
         BROAD_SCOPE => vec![
             "replace the broad glob with exact paths or a narrower glob where practical"
                 .to_string(),
@@ -86,6 +83,24 @@ pub(crate) fn suggested_actions(kind: &str) -> Vec<String> {
         ],
         _ => vec!["inspect the outcome and update policy or source accordingly".to_string()],
     }
+}
+
+/// Location drift and a due review share a queue kind. Only the status
+/// tells us whether a location update is available.
+pub(crate) fn suggested_actions_for_outcome(
+    kind: &str,
+    status: allow_core::MatchStatus,
+    finding: Option<&Finding>,
+    entry: Option<&AllowEntry>,
+) -> Vec<String> {
+    let mut actions = suggested_actions_for_context(kind, finding, entry);
+    if status == allow_core::MatchStatus::LocationDrift {
+        actions.insert(
+            0,
+            "verify the move and preview the location change before updating last_seen".to_string(),
+        );
+    }
+    actions
 }
 
 pub(crate) fn suggested_actions_for_context(

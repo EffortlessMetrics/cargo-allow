@@ -29,7 +29,7 @@ pub(super) fn explain_next_steps(
         let finding = outcome.finding_index.and_then(|index| findings.get(index));
         let kind = worklist::work_item_kind(outcome, finding, Some(entry));
         let mut suggested_actions =
-            worklist::suggested_actions_for_context(&kind, finding, Some(entry));
+            worklist::suggested_actions_for_outcome(&kind, outcome.status, finding, Some(entry));
         let competing_ids = attention
             .iter()
             .filter(|outcome| outcome.status == MatchStatus::Ambiguous)

@@ -101,8 +101,14 @@ pub(crate) fn cmd_refresh(args: &RefreshArgs) -> CargoAllowResult<()> {
     // steps. CLI callers cannot reach the missing-selector error (clap
     // enforces `required_unless_present = "all"`); it guards direct library
     // calls only.
+    let relative = portable_relative_under_root(&root, &policy_path)?;
+    let command_scope = crate::core_command_summary::CommandScope {
+        root: &root,
+        config: Some(&relative),
+        include_untracked: args.include_untracked,
+    };
     let selections = if args.all {
-        select_all_location_drift_refresh(&cfg, &outcomes, &findings)?
+        select_all_location_drift_refresh(&cfg, &outcomes, &findings)
     } else {
         let Some(allow_id) = args.allow_id.as_deref() else {
             return Err(CargoAllowError::with_kind(
@@ -110,10 +116,23 @@ pub(crate) fn cmd_refresh(args: &RefreshArgs) -> CargoAllowResult<()> {
                 "allow entry id is required; pass --allow-id <id> or use --all for bulk refresh",
             ));
         };
-        vec![select_location_drift_refresh(
-            &cfg, &outcomes, &findings, allow_id,
-        )?]
-    };
+        select_location_drift_refresh(&cfg, &outcomes, &findings, allow_id)
+            .map(|selection| vec![selection])
+    }
+    .map_err(|error| {
+        if error.kind() != CargoAllowErrorKind::Usage {
+            return error;
+        }
+        let inspect = match args.allow_id.as_deref() {
+            Some(id) if cfg.allow.iter().any(|entry| entry.id == id) => {
+                vec!["explain".into(), id.to_string()]
+            }
+            _ => vec!["list".into(), "--format".into(), "json".into()],
+        };
+        error.with_next_step(command_scope.display_command(inspect).unwrap_or_else(|| {
+            "Inspect entry IDs and statuses with list using the same root, policy and inventory.".into()
+        }))
+    })?;
     let mut originals = Vec::with_capacity(selections.len());
     let mut previews = Vec::with_capacity(selections.len());
     for (entry_index, finding_index, _drift_message) in &selections {
@@ -183,12 +202,6 @@ pub(crate) fn cmd_refresh(args: &RefreshArgs) -> CargoAllowResult<()> {
     };
     let repo_root = allow_core::strip_win32_verbatim_prefix(&root.display().to_string());
     let config_source = allow_core::strip_win32_verbatim_prefix(&policy_path.display().to_string());
-    let relative = portable_relative_under_root(&root, &policy_path)?;
-    let command_scope = crate::core_command_summary::CommandScope {
-        root: &root,
-        config: Some(&relative),
-        include_untracked: args.include_untracked,
-    };
     let emit_inputs = selections
         .iter()
         .zip(&originals)

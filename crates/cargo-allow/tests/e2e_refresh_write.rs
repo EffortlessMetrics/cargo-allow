@@ -460,6 +460,119 @@ fn refresh_write_refusal_keeps_ledger_and_output_and_writes_error_sidecar()
     Ok(())
 }
 
+#[test]
+fn moved_entry_only_offers_refresh_while_location_drift_is_actionable()
+-> Result<(), Box<dyn std::error::Error>> {
+    let root = temp_root("e2e-refresh-review-due");
+    write_drift_fixture(&root);
+    let policy = root.join("policy/allow.toml");
+    let original = fs::read_to_string(&policy)?;
+    let today = allow_core::SimpleDate::today_utc_approx();
+    for (days, status) in [(7, "location_drift"), (-7, "review_due")] {
+        let contents = original.replace("2099-01-01", &today.add_days(days).to_string());
+        fs::write(&policy, &contents)?;
+        for (args, pointer) in [
+            (
+                ["worklist", "--allow-id", "allow-drift"].as_slice(),
+                "/work_items/0",
+            ),
+            (["explain", "allow-drift"].as_slice(), "/next"),
+        ] {
+            let result = cargo_allow_command()
+                .args(args)
+                .arg("--root")
+                .arg(&root)
+                .args(["--format", "json"])
+                .output()?;
+            assert_status("review steps", &result, true);
+            let report: Value = serde_json::from_slice(&result.stdout)?;
+            let steps = report.pointer(pointer).ok_or("missing review steps")?;
+            if pointer == "/work_items/0" {
+                assert_eq!(steps.get("status").and_then(Value::as_str), Some(status));
+            }
+            let actions: Vec<String> = serde_json::from_value(
+                steps
+                    .get("suggested_actions")
+                    .ok_or("missing actions")?
+                    .clone(),
+            )?;
+            let proofs: Vec<String> = serde_json::from_value(
+                steps.get("proof_commands").ok_or("missing proofs")?.clone(),
+            )?;
+            let advice = actions.join("\n");
+            assert!(
+                !advice.contains("<id>") && !advice.contains("cargo-allow refresh"),
+                "{advice}"
+            );
+            assert!(advice.contains("review the retained exception"), "{advice}");
+            assert_eq!(advice.contains("last_seen"), days > 0, "{advice}");
+            assert_eq!(
+                proofs
+                    .iter()
+                    .any(|cmd| cmd.starts_with("cargo-allow refresh ")),
+                days > 0,
+                "{proofs:?}"
+            );
+        }
+        assert_eq!(fs::read_to_string(&policy)?, contents);
+    }
+    remove_temp_root(root);
+    Ok(())
+}
+
+#[test]
+fn refresh_refusal_keeps_the_selected_checkout_policy_and_inventory()
+-> Result<(), Box<dyn std::error::Error>> {
+    let root = temp_root("e2e-refresh-scope");
+    write_drift_fixture(&root);
+    let file = "policy/team.toml";
+    let original = fs::read_to_string(root.join("policy/allow.toml"))?;
+    let due = original.replace("2099-01-01", "2020-01-01");
+    fs::write(root.join(file), &due)?;
+    git(&root, &["add", file]);
+    for (args, expected) in [
+        (
+            ["--allow-id", "allow-drift"].as_slice(),
+            "explain allow-drift",
+        ),
+        (["--allow-id", "absent"].as_slice(), "list --format json"),
+        (["--all"].as_slice(), "list --format json"),
+    ] {
+        let result = cargo_allow_command()
+            .arg("refresh")
+            .args(args)
+            .arg("--root")
+            .arg(&root)
+            .args(["--config", file, "--include-untracked", "--write"])
+            .output()?;
+        let stderr = String::from_utf8(result.stderr)?;
+        assert_eq!(result.status.code(), Some(2), "{stderr}");
+        let next = stderr
+            .lines()
+            .find_map(|line| line.strip_prefix("Next: "))
+            .ok_or("missing recovery")?
+            .replace(std::path::MAIN_SEPARATOR, "/");
+        for part in [
+            expected,
+            "--root",
+            "e2e-refresh-scope",
+            "--config",
+            file,
+            "--include-untracked",
+        ] {
+            assert!(next.contains(part), "missing {part} in {stderr}");
+        }
+        assert!(!next.contains("--write"), "{stderr}");
+        assert_eq!(fs::read_to_string(root.join(file))?, due);
+        assert_eq!(
+            fs::read_to_string(root.join("policy/allow.toml"))?,
+            original
+        );
+    }
+    remove_temp_root(root);
+    Ok(())
+}
+
 /// Receipt identities must describe the entry that the normal loader sees.
 #[test]
 fn refresh_write_and_preview_fingerprints_match_reloaded_policy_entry()
