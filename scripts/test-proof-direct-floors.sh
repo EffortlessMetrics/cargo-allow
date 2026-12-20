@@ -161,4 +161,94 @@ grep -q 'shared:7 cargo-intent:7 cargo-proof:7' "${work}/collector-typed.log" ||
   fail "typed non-clean statuses remain visible"
 ok "typed non-clean advisory receipts remain report-only"
 
+# Run the dispatch step itself, with the checkout's old receipts in place.
+# The workflow uses Bash on Ubuntu. No GitHub access or proof build is needed.
+workflow=".github/workflows/floor-receipt-regeneration.yml"
+dispatch="$work/runner checkout"
+mkdir -p "$dispatch/scripts" "$dispatch/docs/ci/receipts" "$dispatch/runner temp"
+awk '
+  /^        id: regenerate$/ { step = 1 }
+  /^      - / { step = body = 0 }
+  step && /^        run: \|$/ { body = 1; next }
+  body { sub(/^          /, ""); print }
+' "$workflow" >"$dispatch/run.sh"
+[[ -s "$dispatch/run.sh" ]] || fail "regeneration step is missing"
+bash -n "$dispatch/run.sh" || fail "regeneration step parses"
+upload="$(sed -n '/^      - name: Upload fresh receipts/,$p' "$workflow")"
+contains "$upload" "if: \${{ !cancelled() && steps.regenerate.outputs.files != '' }}" "upload requires fresh output"
+contains "$upload" 'name: ${{ steps.regenerate.outputs.name }}' "upload uses the proof outcome"
+contains "$upload" 'path: ${{ steps.regenerate.outputs.files }}' "upload uses the selected files"
+contains "$upload" "if-no-files-found: error" "missing files fail the upload"
+
+for product in cargo-allow shared cargo-intent cargo-proof; do
+  base="$dispatch/docs/ci/receipts/direct-floor-proof-$product-v1"
+  printf 'old\n' >"$base.json"
+  printf 'old\n' >"$base.selection.md"
+done
+cat >"$dispatch/scripts/proof-direct-floors.sh" <<'STUB'
+set -eu
+printf '%s:%s\n' "$CI_PROOF_PRODUCT" "$CI_PROOF_CLASSES" >>calls
+[[ "$MODE" != early ]] || exit 9
+printf 'new\n' >"$CI_PROOF_OUT"
+companion="${CI_PROOF_OUT%.json}.selection.md"
+if [[ "$MODE" == empty ]]; then
+  : >"$companion"
+elif [[ "$MODE" != missing ]]; then
+  printf 'new\n' >"$companion"
+fi
+if [[ "$MODE" == failed && "$CI_PROOF_PRODUCT" == cargo-allow ]]; then exit 7; fi
+STUB
+
+dispatch_fixture() (
+  cd "$dispatch"
+  export MODE="$1" PRODUCTS="$2" SOURCE_REF=fix/selected
+  export GITHUB_OUTPUT="$PWD/outputs" RUNNER_TEMP="$PWD/runner temp"
+  local expected="$3" count="$4" status=0 file prefix
+  : >calls
+  : >outputs
+  bash run.sh >step.log 2>&1 || status=$?
+  if (( status != expected )); then
+    cat step.log >&2
+    fail "regeneration status $status for $MODE '$PRODUCTS', expected $expected"
+  fi
+  for file in docs/ci/receipts/*; do
+    [[ "$(cat "$file")" == old ]] || fail "dispatch changed a retained receipt"
+  done
+  if (( count == 0 )); then
+    [[ ! -s outputs ]] || fail "unexpected upload without current files"
+    return
+  fi
+  prefix=regenerated-floor-receipts
+  if (( status )); then prefix=floor-receipt-diagnostics; fi
+  grep -Fxq "name=$prefix-fix-selected" outputs || fail "wrong artifact label for $MODE"
+  awk '/^END_OF_FILES$/ { files=0 } files { print } /^files<<END_OF_FILES$/ { files=1 }' outputs >paths
+  [[ "$(tail -n 1 outputs)" == END_OF_FILES ]] || fail "unterminated upload list"
+  [[ "$(sort -u paths | wc -l)" -eq "$count" && "$(wc -l <paths)" -eq "$count" ]] ||
+    fail "expected $count distinct current output files for $MODE"
+  while IFS= read -r file; do
+    [[ "$file" == "$RUNNER_TEMP/"* && "$(cat "$file")" == new ]] || fail "stale output for $MODE"
+  done <paths
+)
+
+dispatch_fixture clean "" 0 8
+[[ "$(cat "$dispatch/calls")" == $'cargo-allow:check,test,package\nshared:check\ncargo-intent:check\ncargo-proof:check' ]] ||
+  fail "default regeneration classes"
+dispatch_fixture clean "shared, cargo-proof" 0 4
+[[ "$(cat "$dispatch/calls")" == $'shared:check\ncargo-proof:check' ]] || fail "subset selection"
+for product in shared cargo-proof; do
+  for suffix in json selection.md; do
+    grep -Fq "/direct-floor-proof-$product-v1.$suffix" "$dispatch/paths" ||
+      fail "subset omitted $product $suffix"
+  done
+done
+dispatch_fixture early cargo-allow 1 0
+dispatch_fixture missing cargo-allow 1 1
+dispatch_fixture empty cargo-allow 1 1
+dispatch_fixture failed cargo-allow,shared 1 4
+for invalid in "shared," ",shared" "shared,,cargo-proof" "shared, shared" "shared,unknown" $'shared\ncargo-proof'; do
+  dispatch_fixture invalid "$invalid" 2 0
+  [[ ! -s "$dispatch/calls" ]] || fail "invalid request started a proof"
+done
+ok "dispatch isolates fresh selections, preserves diagnostics and rejects invalid requests"
+
 bash scripts/test-proof-direct-floors-protocol.sh

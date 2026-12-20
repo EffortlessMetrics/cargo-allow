@@ -1,5 +1,8 @@
 # Direct-floor evidence regeneration
 
+If a pull request reports stale dependency evidence, start with the
+[runner instructions](#local-environment-limitation-and-runner-based-regeneration).
+
 The contract is tracked in [#3903](https://github.com/EffortlessMetrics/cargo-allow/issues/3903),
 with the regeneration repair in [#4166](https://github.com/EffortlessMetrics/cargo-allow/issues/4166).
 The producer is `scripts/proof-direct-floors.sh`; the static observer is
@@ -82,7 +85,9 @@ against the floor candidate: original-lock topology success is **not** floor
 compatibility proof. A `check`-only selection adds no topology-test preflight.
 See [#4283](https://github.com/EffortlessMetrics/cargo-allow/issues/4283).
 
-Separately, during regeneration the test class excludes five retained-output graders that
+## Check the replacement receipts
+
+During regeneration the test class excludes five retained-output graders that
 would otherwise grade the old receipts while their replacements are being
 produced. Their exact names are recorded in `commands`. Synthetic drift and
 proof-law tests and ordinary product tests remain enabled. After collecting
@@ -103,17 +108,46 @@ floors, targets, roots, or dispositions to satisfy freshness checks.
 
 ## Local environment limitation and runner-based regeneration
 
-Regeneration is a runner-backed operation. The proof's fixture suites require a
-bash + `python3` dispatch environment that local Windows Git Bash hosts do not
-provide (#4493): locally the suites fail (python3 gate, empty-PATH child
-dispatch, and Windows symlink-privilege errors), which stalls receipt
-regeneration on Windows development machines without indicating a product
-defect. Regenerate receipts with the dispatchable
-`floor-receipt-regeneration` workflow on a runner (inputs: the ref to
-regenerate on and the product list; cargo-allow proves check/test/package,
-advisory products check-only), then retain the uploaded
-`docs/ci/receipts/` artifacts into the branch through the normal review flow.
-Do not hand-repair receipt digests to substitute for a runner proof.
+Use the [floor receipt workflow](../../.github/workflows/floor-receipt-regeneration.yml)
+when a Rust source file under `crates/`, a manifest or `Cargo.lock` has
+changed. Even a test-only Rust edit can invalidate all four receipts.
+On Windows, the Linux runner also avoids local Git Bash limitations with
+Python child processes and symlinks ([#4493](https://github.com/EffortlessMetrics/cargo-allow/issues/4493)).
+
+1. Commit the source and push it to a branch in this repository. Copy its
+   full commit SHA with `git rev-parse HEAD`.
+2. In GitHub Actions, open **floor-receipt-regeneration** and choose **Run
+   workflow**. Use `main` for the workflow definition. Paste the commit SHA
+   into the **ref** input to select the source. Leave **products** at its
+   default to regenerate all four. For a focused run, enter each desired
+   product once, for example `shared,cargo-proof`.
+3. Open **Floor proofs for** the selected SHA. On success, download
+   `regenerated-floor-receipts-<SHA>` into a new directory. Expect exactly
+   one JSON receipt and one `.selection.md` companion per requested product.
+   A subset run covers only the selected products.
+4. Check that each companion names the commit and product you selected.
+   Match its receipt SHA-256 to the downloaded JSON bytes. Copy only the verified pairs
+   into `docs/ci/receipts/` on the selected branch. Run the
+   [checks for replacement receipts](#check-the-replacement-receipts), inspect
+   the diff and commit the receipts for review. If a proof input has
+   changed, collect again on the new source.
+
+The equivalent GitHub CLI dispatch works in PowerShell and Bash from the
+repository root. Find the run ID in the row for the commit you selected.
+
+```sh
+gh workflow run floor-receipt-regeneration.yml --ref main -f ref="$(git rev-parse HEAD)"
+gh run list --workflow floor-receipt-regeneration.yml --limit 5
+```
+
+Replace `RUN_ID` with that ID. Wait for `gh run watch RUN_ID --exit-status`
+to succeed before using `gh run download RUN_ID --dir target/floors-RUN_ID`.
+Use an empty destination each time, including after a rerun.
+
+A failed attempt can upload `floor-receipt-diagnostics-<SHA>` for debugging.
+Never copy those files into the retained set. If no current file was produced,
+there is no archive. Check the first failing product's log and correct the
+cause before retrying. The workflow never pushes changes.
 
 ## Retained execution
 
