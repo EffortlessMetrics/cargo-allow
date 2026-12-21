@@ -133,8 +133,13 @@ each pattern with the checkout’s full document URI, such as
 
 Keep the official Changie schema for `.changie.yaml` itself. Open a
 matching fragment and request completion after `kind: ` to see the
-configured choices. A misspelled field such as `tmie` should trigger a
-warning.
+configured choices.
+
+The editor warns about unknown top-level fields such as `tmie`. The
+linter checks the fields it recognizes. If `time` is optional, an
+otherwise valid note with `tmie` can pass lint. If `timeFormat` is set,
+the linter reports a missing `time` field. Correct the spelling and
+run `cargo allow changie lint` again.
 
 If you have per-kind custom fields, select a kind before asking for
 completion under `custom`. The editor can then offer the choices for
