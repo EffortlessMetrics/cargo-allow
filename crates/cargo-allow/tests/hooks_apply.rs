@@ -1089,6 +1089,85 @@ fn hooks_compose_recognized_block_and_remove_only_that_block() -> TestResult {
     Ok(())
 }
 
+// /dev/full makes stdout fail with ENOSPC. A closed pipe would be a
+// successful early exit under the CLI's broken-pipe policy.
+#[cfg(target_os = "linux")]
+#[test]
+fn composed_hook_removal_keeps_the_receipt_on_stdout_failure() -> TestResult {
+    for (operation, user) in [("remove_block", "#!/bin/sh\necho keep\n"), ("remove", "")] {
+        let fixture = Fixture::new(operation)?;
+        let root = &fixture.path;
+        init_git(root)?;
+        run_success(
+            root,
+            &["hooks", "plan", "--format", "json", "--output", "plan.json"],
+        )?;
+        run_success(
+            root,
+            &[
+                "hooks",
+                "apply",
+                "--plan",
+                "plan.json",
+                "--accept",
+                "--receipt",
+                "apply.json",
+            ],
+        )?;
+
+        let hook = root.join(".git/hooks/pre-commit");
+        let managed = fs::read_to_string(&hook)?;
+        // Extra whitespace alone also takes the Composed path. In that
+        // case removal should delete the file instead of keeping a stub.
+        let composed = if user.is_empty() {
+            format!("{managed}\n")
+        } else {
+            format!("{user}{managed}")
+        };
+        fs::write(&hook, composed)?;
+        let mut remove = command(
+            root,
+            &["hooks", "remove", "--receipt", "apply.json", "--accept"],
+        );
+        let receipt_path = if user.is_empty() {
+            "target/cargo-allow/hooks/pre-commit.remove.receipt.json"
+        } else {
+            remove.args(["--result-receipt", "remove.json"]);
+            "remove.json"
+        };
+        let output = remove
+            .stdout(fs::File::options().write(true).open("/dev/full")?)
+            .output()?;
+        let stderr = String::from_utf8(output.stderr)?;
+        let hint = format!("inspect the saved removal receipt at {receipt_path:?}");
+        require(
+            output.status.code() == Some(1) && stderr.contains(&hint),
+            &format!("expected a report failure with the receipt location, got {stderr}"),
+        )?;
+
+        let saved = fs::read(root.join(receipt_path))?;
+        let receipt: Value = serde_json::from_slice(&saved)?;
+        let apply: Value = serde_json::from_slice(&fs::read(root.join("apply.json"))?)?;
+        let plan_id = apply
+            .get("plan_identity")
+            .and_then(Value::as_str)
+            .ok_or("apply receipt missing plan identity")?;
+        require(
+            receipt.get("disposition").and_then(Value::as_str) == Some("Composed")
+                && receipt.get("operation").and_then(Value::as_str) == Some(operation)
+                && receipt.get("removed").and_then(Value::as_bool) == Some(true)
+                && receipt.get("plan_identity").and_then(Value::as_str) == Some(plan_id),
+            &format!("wrong receipt after {operation} with failing stdout: {receipt}"),
+        )?;
+        if user.is_empty() {
+            require(!hook.try_exists()?, "empty hook survived removal")?;
+        } else {
+            require(fs::read_to_string(hook)? == user, "user bytes changed")?;
+        }
+    }
+    Ok(())
+}
+
 #[test]
 fn hooks_remove_is_a_receipted_noop_when_the_exact_hook_is_missing() -> TestResult {
     let fixture = Fixture::new("remove-missing")?;

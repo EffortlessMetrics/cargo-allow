@@ -270,6 +270,14 @@ recreate route through `hooks plan` and `hooks apply`. Existing hook
 composition remains supported; exact staged-index support for this direct
 managed-hook planner remains a separate follow-up capability.
 
+Use `--result-receipt <path>` to choose where `hooks remove` saves the
+result. The default is `target/cargo-allow/hooks/<stage>.remove.receipt.json`.
+If printing the result fails, read the saved receipt before retrying.
+Check `plan_identity` against the apply receipt, then inspect `operation`
+and `removed`. If saving the receipt itself failed, the hook may already
+have changed. Keep the apply receipt and inspect the hook with
+`cargo-allow hooks status` for the same stage and plan.
+
 ### Root resolution and fixture testing
 
 The hooks commands take no `--root` flag, and only `hooks run` honors the
