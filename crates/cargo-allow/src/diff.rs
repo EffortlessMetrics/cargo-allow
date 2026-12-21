@@ -4,7 +4,7 @@ use allow_core::{
 };
 use allow_inventory::{InventorySource, resolve_source_tree_root};
 use allow_match::{CheckMode, evaluate};
-use allow_report::MissingChangeNote;
+use allow_report::{DiffInspectionScope, MissingChangeNote};
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -99,12 +99,13 @@ pub(crate) fn cmd_diff(args: &DiffArgs) -> CargoAllowResult<()> {
 
     let base_cfg = allow_diff::policy_config_at_revision(&root, &base, &policy_path)?
         .unwrap_or_else(AllowConfig::empty);
-    let head_cfg_for_diff = if let Some(head) = &args.head {
+    let head_policy = if let Some(head) = &args.head {
         allow_diff::policy_config_at_revision(&root, head, &policy_path)?
-            .unwrap_or_else(AllowConfig::empty)
     } else {
-        current_world_loaded(&current_world)?.cfg.clone()
+        Some(current_world_loaded(&current_world)?.cfg.clone())
     };
+    let head_policy_path = head_policy.as_ref().map(|_| policy_path.as_path());
+    let head_cfg_for_diff = head_policy.unwrap_or_else(AllowConfig::empty);
     let base_revision_scan = allow_diff::scan_at_revision(&root, &base, &base_cfg)?;
     let mut base_findings = base_revision_scan.findings.clone();
     if let Some(kind) = &args.kind {
@@ -120,11 +121,29 @@ pub(crate) fn cmd_diff(args: &DiffArgs) -> CargoAllowResult<()> {
     } else {
         None
     };
-    let mut head_findings_for_diff = if let Some(scan) = &head_revision_scan {
-        scan.findings.clone()
+    // An inspection needs the observed path and every call on the target line,
+    // including unchanged calls. A normalized diff row cannot supply either.
+    let head_findings = if let Some(scan) = &head_revision_scan {
+        &scan.findings
     } else {
-        current_world_loaded(&current_world)?.findings.clone()
+        &current_world_loaded(&current_world)?.findings
     };
+    let inspection = if args.head.is_some() {
+        // A revision comparison can run in a different checkout, including CI.
+        // Never direct a reviewer to that checkout or the base-only policy.
+        DiffInspectionScope::Revision {
+            config: head_policy_path,
+            findings: head_findings,
+        }
+    } else {
+        DiffInspectionScope::WorkingTree {
+            root: &root,
+            config: &policy_path,
+            include_untracked: args.include_untracked,
+            findings: head_findings,
+        }
+    };
+    let mut head_findings_for_diff = head_findings.clone();
     if let Some(kind) = &args.kind {
         let parsed = parse_kind_filter(kind)?;
         head_findings_for_diff.retain(|finding| parsed.matches_finding(finding));
@@ -383,6 +402,7 @@ pub(crate) fn cmd_diff(args: &DiffArgs) -> CargoAllowResult<()> {
         &finding_changes,
         &head_cfg_for_diff,
         style,
+        inspection,
     );
     append_policy_changes_styled(
         &mut text,
@@ -461,7 +481,11 @@ pub(crate) fn cmd_diff(args: &DiffArgs) -> CargoAllowResult<()> {
         if !finding_changes.is_empty() {
             crate::emit_stderr_text(
                 None,
-                &render_finding_posture_changes_human(&finding_changes, &head_cfg_for_diff),
+                &render_finding_posture_changes_human(
+                    &finding_changes,
+                    &head_cfg_for_diff,
+                    inspection,
+                ),
             )?;
         }
     }
@@ -757,12 +781,13 @@ fn git_relative_config_path_for_diff(
         if revision_has_config(root, head, &path)? || revision_has_config(root, base, &path)? {
             return Ok(path);
         }
+        let label = match path.to_str() {
+            Some(name) if !name.contains(char::is_control) => name.to_owned(),
+            _ => format!("{path:?}"),
+        };
         return Err(CargoAllowError::with_kind(
             CargoAllowErrorKind::InvalidConfig,
-            format!(
-                "policy config {} not found in compared revisions",
-                normalize_path(&path)
-            ),
+            format!("policy config {label} not found in compared revisions"),
         ));
     }
     for candidate in default_diff_policy_paths() {
@@ -793,6 +818,7 @@ fn default_diff_policy_paths() -> [&'static str; 4] {
 }
 
 fn explicit_diff_config_path(root: &Path, config: &Path) -> CargoAllowResult<PathBuf> {
+    crate::policy_config::require_ledger_filename(config, "--config")?;
     if config.is_absolute() {
         return git_relative_config_path(root, Some(config));
     }
@@ -809,14 +835,13 @@ fn explicit_diff_config_path(root: &Path, config: &Path) -> CargoAllowResult<Pat
             "explicit --config path must stay inside the source tree",
         ));
     }
-    let normalized = normalize_path(config);
-    if normalized.is_empty() {
-        return Err(CargoAllowError::with_kind(
-            CargoAllowErrorKind::Usage,
-            "explicit --config path must name a policy file",
-        ));
-    }
-    Ok(PathBuf::from(normalized))
+    // Git looks up the actual tree entry. Collapse redundant separators
+    // and "." components without rewriting Unicode, native bytes or a
+    // literal Unix backslash into the name of a different policy.
+    Ok(config
+        .components()
+        .filter(|part| *part != std::path::Component::CurDir)
+        .collect())
 }
 
 fn revision_has_config(root: &Path, revision: &str, path: &Path) -> CargoAllowResult<bool> {
@@ -1373,6 +1398,27 @@ mod summary_tests {
             || clean.posture != crate::core_command_summary::CoreCommandPostureV1::Satisfied
         {
             return Err("complete clean diff must be satisfied".to_string());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn explicit_revision_config_keeps_native_filename_bytes() -> Result<(), String> {
+        let verify = |name: &std::ffi::OsStr| -> Result<(), String> {
+            let config = Path::new("./policy//").join(name);
+            let path = super::explicit_diff_config_path(Path::new("."), &config)
+                .map_err(|error| error.to_string())?;
+            if path.as_os_str() != Path::new("policy").join(name).as_os_str() {
+                return Err(format!("changed Git policy name {config:?} to {path:?}"));
+            }
+            Ok(())
+        };
+        verify("cafe\u{301}.toml".as_ref())?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::ffi::OsStrExt;
+            verify(r"team\ledger.toml".as_ref())?;
+            verify(std::ffi::OsStr::from_bytes(b"team-\xff.toml"))?;
         }
         Ok(())
     }

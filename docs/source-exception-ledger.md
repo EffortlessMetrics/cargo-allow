@@ -835,13 +835,41 @@ The same command also compares source finding posture between the base git tree
 and the current checkout, or the optional `--head` git tree when provided. It
 uses source-syntax finding keys built from kind, family, path, AST kind,
 language, module/container/callee/macro/lint fields, symbols, fingerprints, and
-normalized snippet hash. Line and column remain hints, not identity: moving a
-finding without changing its structural source surface should not appear as a
-new exception. The diff reports new and removed syntax-visible exception
-findings, including count changes for repeated matching finding keys; it still
-does not claim macro expansion, macro token-tree expression parsing, type
-information, build awareness, proof adequacy, control-flow analysis, or
-data-flow analysis.
+normalized snippet hash. Line and column are navigation hints. Moving a
+finding without changing its structural key leaves the count unchanged.
+
+When the same key occurs several times, `diff` reports the change in count.
+Each added row points into the head and each removed row points into the base.
+For example, if one call on line 5 becomes three identical calls on lines
+2, 5 and 10, the two added rows point to lines 2 and 10. The comparison
+sets aside positions that appear on both sides before choosing hints in
+scan order. If several calls also moved, these hints show where to look.
+They cannot establish which copy moved or when a particular call was added.
+
+On current source builds, the **Inspect introduced findings** section of a
+human or Markdown report suggests `cargo-allow why` for each location it can
+identify. An entry or a counted selector may already cover a new occurrence.
+
+- For a working tree comparison, the command keeps the selected repository,
+  policy and `--include-untracked` setting.
+- With `--head`, run the command from the root of a clean checkout of the
+  compared commit. It uses that commit's policy path. If only the base has
+  the policy, inspect the policy change first.
+- The command uses the original source filename. Two spellings can share
+  a comparison key without pointing to the same file.
+- `why` selects by kind, path and line. If two calls of the same kind
+  share a line, even a precise column in the report cannot select one.
+  The report skips the command in that case, when the original location
+  is uncertain or when the shell cannot represent a path. Check the
+  audit JSON in the same checkout before acting.
+
+Check the exact location and status. If `why` reports `matched`, inspect the
+existing entry. For `new`, decide whether to repair the source or review the
+`add` preview before changing the ledger.
+
+The comparison covers syntax-visible findings. It does not claim macro
+expansion, macro token-tree expression parsing, type information, build
+awareness, proof adequacy, control-flow analysis, or data-flow analysis.
 JSON finding rows omit unavailable scanner metadata such as `family` and
 `source_package`; navigation and identity-shape fields such as `line` and
 `container` retain nullable values when those observations are unavailable.
@@ -852,13 +880,16 @@ comparison, and source finding comparison come from the explicit head revision,
 not from the working tree. If no `--config` is supplied, cargo-allow searches
 the standard policy paths in the head revision first, then falls back to the
 base revision. This keeps current posture tied to the head revision when a PR
-moves the policy file, while still making base-only policy removals visible. If
-a relative `--config` is supplied, that source-tree path must exist in the base
-or head revision; missing explicit config paths fail closed instead of silently
-comparing empty policies. Absolute config paths still use the existing
-working-tree path validation. This remains source-tree git-object reading only;
-cargo-allow does not execute repository code or ask Cargo to resolve project
-metadata.
+moves the policy file, while still making base-only policy removals visible.
+
+With `--head`, a relative `--config` must name a file in the base or head
+revision. Use the exact spelling recorded in Git. For example,
+`./policy//team.toml` selects `policy/team.toml`, but a backslash on Unix
+is a literal character. Distinct Unicode spellings stay distinct. A missing
+file, a `..` component or a trailing `/` or `/.` stops the comparison before
+it writes a report. Absolute paths still use working-tree validation.
+The comparison reads Git objects without executing repository code or
+asking Cargo to resolve project metadata.
 
 ### Review a policy change with revision notes
 
