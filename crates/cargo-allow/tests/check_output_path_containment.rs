@@ -726,6 +726,33 @@ fn changie_outputs_preserve_untracked_and_ignored_drafts() -> Result<(), Box<dyn
         )?;
         writer_checks::equal(&fs::read(caller.join(path))?, &stdout.stdout, format)?;
     }
+    // With no derivable root, lint can explain the config error but
+    // cannot rule out any in-repository YAML destination as a draft.
+    fs::write(root.join(".changie.yaml"), "changesDir: notes here\n")?;
+    let partial = run(&["lint", "--format", "json"])?;
+    let diagnostics = String::from_utf8_lossy(&partial.stdout);
+    writer_checks::require(
+        partial.status.code() == Some(1)
+            && diagnostics.contains("changie.config.path_invalid")
+            && diagnostics.contains("unreleasedDir")
+            && diagnostics.contains("partial"),
+        &diagnostics,
+    )?;
+    let protected = "repo/notes here/next/nested/ignored.yml";
+    for args in [
+        ["lint", "--output", protected].as_slice(),
+        &["schema", "--fragments", "--output", protected],
+    ] {
+        writer_checks::require(
+            run(args)?.status.code() == Some(2),
+            format_args!("unsafe YAML export: {args:?}"),
+        )?;
+        writer_checks::equal(
+            &fs::read_to_string(caller.join(protected))?,
+            &draft,
+            protected,
+        )?;
+    }
     remove_temp_root(caller);
     Ok(())
 }
