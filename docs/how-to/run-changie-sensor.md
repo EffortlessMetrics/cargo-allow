@@ -120,19 +120,30 @@ Copy the entire `fragment_uri_patterns` array from `--association`. The
 first pattern covers ordinary names. The others include dotfiles such as
 `.draft.yaml` and the file named `.yaml`.
 
-VS Code sends a document URI to YAML Language Server. For
-example, a directory named `release notes` needs `release%20notes/*.yaml`.
-Keep the percent escapes, including those for literal `*` and `[` in
-directory names. Editors that match filesystem paths can use
-`fragment_path_patterns` and their own rules for escaping glob characters.
+Choose one set of patterns for the way your editor matches files. The two
+YAML Language Server interfaces below were checked in 1.25.0 and 2.0.0.
+
+| Consumer | Copy from `--association` | Example for `release notes` |
+| --- | --- | --- |
+| VS Code YAML live validation, matching the encoded document URI | `fragment_uri_patterns` | `release%20notes/*.yaml` |
+| Integrations calling YAML Language Server's `getAssociatedSchemas` on a normalized resource | `fragment_resource_patterns` | `release notes/*.yaml` |
+| Tools that need the repository path and supply their own glob rules | `fragment_path_patterns` | `release notes/*.yaml` |
+
+Keep the escapes in the JSON. For instance, a literal `*` in a directory
+name becomes `%2A` in a URI and `\\*` in a JSON resource pattern. Combining
+both sets can select a sibling whose name contains a literal `%20`.
+Normalized resources keep `#` and `?` encoded. If two directory names
+normalize to the same resource, use an encoded URI matcher to distinguish
+them.
 
 YAML Language Server matches suffixes. If a nested project also uses
 `.changes/`, exclude it from this mapping. For example, append
-`"!vendor/**/.changes/{*,.*}.yaml"` to the array to skip projects in
+`"!vendor/**/.changes/{*.yaml,.*.yaml,.yaml}"` to the array to skip projects in
 `vendor/`. A leading slash alone does not anchor the match. To limit the
 mapping to one checkout, or if a parent directory starts with a dot, prefix
 each pattern with the checkout’s full document URI, such as
-`file:///home/sam/project/`. Keep machine-specific paths in local settings.
+`file:///home/sam/project/`. Use the same encoding as the patterns and
+keep machine-specific paths in local settings.
 
 Keep the official Changie schema for `.changie.yaml` itself. Open a
 matching fragment and request completion after `kind: ` to see the
@@ -171,7 +182,10 @@ you can also omit the field or use `null`. The sensor recognizes plain
 YAML dates and local date and time values separated by one or more
 spaces in this mode, such as `time: 2026-12-15  10:02:12`.
 An explicit `timeFormat` makes the field required and selects the static
-RFC 3339 shape check.
+RFC 3339 shape check, with offset hours up to 23 and minutes up to 59.
+Without it, the linter follows the Changie 1.25.2 loader, which also
+accepts an offset hour of 24 or minute of 60. Prefer `Z` or a standard
+offset such as `-05:00` for portability.
 
 The editor checks the spelling of a supplied timestamp. Run
 `cargo-allow changie lint` to check calendar dates and offset ranges.
@@ -182,6 +196,10 @@ quotes and requires a full timestamp inside them for ordinary strings.
 With the default settings, an explicit YAML tag overrides this distinction.
 For example, `time: !!timestamp '2026-12-15'` is a date, while
 `time: !!str 2026-12-15` is a string that needs a full timestamp.
+For `!!binary`, the linter checks the Base64-decoded text as a timestamp
+string. A date alone does not qualify. The editor schema checks the
+scalar spelling and cannot decode tagged data. Use a plain timestamp
+for editor validation.
 Use Changie itself to verify Go time layouts and rendering.
 
 ## What it does not check

@@ -80,6 +80,7 @@ for field in (
     "schema_digest",
     "fragment_path_patterns",
     "fragment_uri_patterns",
+    "fragment_resource_patterns",
     "source_subject",
     "completeness",
 ):
@@ -90,6 +91,13 @@ assert association["fragment_uri_patterns"] == [
     for pattern in association["fragment_path_patterns"]
     for suffix in ("*.yaml", ".*.yaml", ".yaml")
 ]
+# The checked-in directory contains no URI escapes or glob operators.
+# Both interfaces should accept the mapping users copy from the guide.
+if association["fragment_path_patterns"] == [".changes/*.yaml"]:
+    guide = Path("docs/how-to/run-changie-sensor.md").read_text(encoding="utf-8")
+    example = json.loads(guide.split("```json\n", 1)[1].split("```", 1)[0])
+    patterns = example["yaml.schemas"]["./target/changie/fragment.schema.json"]
+    assert patterns == association["fragment_uri_patterns"] == association["fragment_resource_patterns"]
 assert association["config_path"].startswith(".changie"), association["config_path"]
 assert association["schema_id"] == schema["$id"]
 # Recompute ChangieContentIdentity independently on the raw editor file.
