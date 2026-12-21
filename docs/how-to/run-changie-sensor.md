@@ -25,8 +25,11 @@ Both commands use the folder named by `changesDir` and `unreleasedDir`.
 For example, `changesDir: notes` with `unreleasedDir: .` selects
 `notes/*.yaml`. A path such as `drafts/../notes` selects the same folder.
 Keep each setting inside its own parent and choose a folder below the
-repository root. If a directory setting is missing or invalid, fix it
-before using the output. A previous schema can still be on disk.
+repository root. A missing, null or empty directory setting produces
+a partial lint report with `changie.config.path_invalid` and no fragments
+scanned. Use stdout or a JSON report to see which setting to fix. Until
+both paths are known, lint refuses YAML output inside the repository.
+Schema generation stops and any previous schema can still be on disk.
 
 Save reports and schemas under `target/changie/`. Both commands refuse
 `.yaml` and `.yml` outputs inside the selected fragment directory, even
@@ -175,8 +178,11 @@ The editor checks the spelling of a supplied timestamp. Run
 Use a scalar for `time`. The sensor rejects mappings, even if Changie
 loads them without an error. The editor sees the same string for both
 `time: 2026-12-15` and `time: "2026-12-15"`. The linter can see the
-quotes and requires a full timestamp inside them. Use Changie itself
-to verify Go time layouts and rendering.
+quotes and requires a full timestamp inside them for ordinary strings.
+With the default settings, an explicit YAML tag overrides this distinction.
+For example, `time: !!timestamp '2026-12-15'` is a date, while
+`time: !!str 2026-12-15` is a string that needs a full timestamp.
+Use Changie itself to verify Go time layouts and rendering.
 
 ## What it does not check
 

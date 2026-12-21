@@ -290,14 +290,27 @@ pub struct ChangieParseDiagnostic {
 
 /// Caller-supplied source document. The sensor never reads the
 /// filesystem; the caller owns discovery.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub struct ChangieSourceDocument {
     repo_path: ChangieRepoPath,
     bytes: Vec<u8>,
     /// Subject token the caller uses to correlate this document with its
     /// own scan subjects (opaque to the sensor).
     subject: Option<String>,
+    // Sparse parse metadata, keyed by the same byte offsets as node ranges.
+    // Keep tags off the public node shape and out of source identity.
+    scalar_tags: Vec<(usize, String)>,
 }
+
+impl PartialEq for ChangieSourceDocument {
+    fn eq(&self, other: &Self) -> bool {
+        self.repo_path == other.repo_path
+            && self.bytes == other.bytes
+            && self.subject == other.subject
+    }
+}
+
+impl Eq for ChangieSourceDocument {}
 
 impl ChangieSourceDocument {
     pub fn from_bytes(
@@ -310,7 +323,15 @@ impl ChangieSourceDocument {
             repo_path,
             bytes,
             subject,
+            scalar_tags: Vec::new(),
         })
+    }
+
+    pub(crate) fn scalar_tag(&self, node: &ChangieNode) -> Option<&str> {
+        self.scalar_tags
+            .iter()
+            .find(|(index, _)| *index == node.range.start.index)
+            .map(|(_, tag)| tag.as_str())
     }
 
     pub fn repo_path(&self) -> &str {
@@ -416,8 +437,8 @@ pub const CHANGIE_FRAGMENT_FIELD_SURFACE: &[&str] = &[
     "signoff",
 ];
 
-pub fn parse_config(source: ChangieSourceDocument) -> ChangieConfigDocument {
-    let parsed = parse_source(&source);
+pub fn parse_config(mut source: ChangieSourceDocument) -> ChangieConfigDocument {
+    let parsed = parse_source(&mut source);
     ChangieConfigDocument {
         generation: ChangieCompatibilityGeneration::current(),
         unknown_fields: collect_unknown(&parsed, CHANGIE_CONFIG_FIELD_SURFACE),
@@ -428,8 +449,8 @@ pub fn parse_config(source: ChangieSourceDocument) -> ChangieConfigDocument {
     }
 }
 
-pub fn parse_fragment(source: ChangieSourceDocument) -> ChangieFragmentDocument {
-    let parsed = parse_source(&source);
+pub fn parse_fragment(mut source: ChangieSourceDocument) -> ChangieFragmentDocument {
+    let parsed = parse_source(&mut source);
     ChangieFragmentDocument {
         generation: ChangieCompatibilityGeneration::current(),
         unknown_fields: collect_unknown(&parsed, CHANGIE_FRAGMENT_FIELD_SURFACE),
@@ -475,7 +496,8 @@ struct ParsedSource {
     diagnostics: Vec<ChangieParseDiagnostic>,
 }
 
-fn parse_source(source: &ChangieSourceDocument) -> ParsedSource {
+fn parse_source(source: &mut ChangieSourceDocument) -> ParsedSource {
+    source.scalar_tags.clear();
     let mut diagnostics = Vec::new();
     let text = match source.text() {
         Some(text) => text,
@@ -521,6 +543,7 @@ fn parse_source(source: &ChangieSourceDocument) -> ParsedSource {
     }
     let mut walker = Walker {
         events: events.as_slice(),
+        scalar_tags: &mut source.scalar_tags,
         cursor: 0,
         path: Vec::new(),
         unsupported_fields: Vec::new(),
@@ -558,6 +581,7 @@ impl yaml_rust2::parser::MarkedEventReceiver for CaptureReceiver<'_> {
 
 struct Walker<'a> {
     events: &'a [(yaml_rust2::parser::Event, ChangieSourcePos)],
+    scalar_tags: &'a mut Vec<(usize, String)>,
     cursor: usize,
     path: Vec<String>,
     unsupported_fields: Vec<ChangieUnsupportedField>,
@@ -571,7 +595,15 @@ impl<'a> Walker<'a> {
             (event.clone(), *marker)
         };
         match event {
-            yaml_rust2::parser::Event::Scalar(value, style, _, _) => {
+            yaml_rust2::parser::Event::Scalar(value, style, _, tag) => {
+                if let Some(tag) = tag {
+                    // yaml-rust2 expands shorthand and declared handles.
+                    // A bare ! leaves scalar resolution to the loader.
+                    let name = tag.handle + &tag.suffix;
+                    if name != "!" {
+                        self.scalar_tags.push((start.index, name));
+                    }
+                }
                 self.cursor += 1;
                 let end = self
                     .events
