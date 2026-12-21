@@ -876,13 +876,16 @@ comparison, and source finding comparison come from the explicit head revision,
 not from the working tree. If no `--config` is supplied, cargo-allow searches
 the standard policy paths in the head revision first, then falls back to the
 base revision. This keeps current posture tied to the head revision when a PR
-moves the policy file, while still making base-only policy removals visible. If
-a relative `--config` is supplied, that source-tree path must exist in the base
-or head revision; missing explicit config paths fail closed instead of silently
-comparing empty policies. Absolute config paths still use the existing
-working-tree path validation. This remains source-tree git-object reading only;
-cargo-allow does not execute repository code or ask Cargo to resolve project
-metadata.
+moves the policy file, while still making base-only policy removals visible.
+
+With `--head`, a relative `--config` must name a file in the base or head
+revision. Use the exact spelling recorded in Git. For example,
+`./policy//team.toml` selects `policy/team.toml`, but a backslash on Unix
+is a literal character. Distinct Unicode spellings stay distinct. A missing
+file, a `..` component or a trailing `/` or `/.` stops the comparison before
+it writes a report. Absolute paths still use working-tree validation.
+The comparison reads Git objects without executing repository code or
+asking Cargo to resolve project metadata.
 
 ### Review a policy change with revision notes
 
