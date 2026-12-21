@@ -300,8 +300,8 @@ pub fn evaluate_minimum_version_drift(
 }
 
 /// The #4214/#4225 provenance shape law: a present provenance row must
-/// be internally valid — identity fields non-empty, the selected-source
-/// digest bare sha256 hex, and an executable path never recorded
+/// name a commit and tree, describe the source projection, use bare
+/// SHA-256 hex for its digest and never record an executable path
 /// without its canonical `sha256:v1:` digest. A malformed row is a
 /// named failure. A missing row is handled separately as unproven.
 fn execution_provenance_shape_failures(
@@ -319,6 +319,40 @@ fn execution_provenance_shape_failures(
                 "execution provenance is malformed: the {field} is empty"
             ));
         }
+    }
+    // A revision such as HEAD could resolve to a different build later.
+    // Validate the recorded IDs offline. The derived objects need not exist
+    // in the reader's checkout.
+    let commit = &provenance.source_commit;
+    let tree = &provenance.source_tree;
+    let full_id = |id: &str| crate::is_git_object_name(id) && id.bytes().any(|b| b != b'0');
+    for (field, id) in [("source commit", commit), ("source tree", tree)] {
+        if !id.trim().is_empty() && !full_id(id) {
+            failures.push(format!(
+                "execution provenance is malformed: the {field} is not a full Git object ID"
+            ));
+        }
+    }
+    if full_id(commit) && full_id(tree) && commit.len() != tree.len() {
+        failures.push(
+            "execution provenance is malformed: the source commit and tree use different Git object formats"
+                .to_string(),
+        );
+    }
+    let missing = |entries: &[String]| {
+        entries.is_empty() || entries.iter().any(|entry| entry.trim().is_empty())
+    };
+    if missing(&provenance.selected_source_scope) {
+        failures.push(
+            "execution provenance is malformed: the selected-source scope is empty or contains a blank entry"
+                .to_string(),
+        );
+    }
+    if missing(&provenance.selected_source_exclusions) {
+        failures.push(
+            "execution provenance is malformed: the selected-source exclusions are empty or contain a blank entry"
+                .to_string(),
+        );
     }
     if !canonical_selected_source_digest(&provenance.selected_source_digest) {
         failures.push(
