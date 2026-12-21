@@ -87,6 +87,26 @@ fn reports(rows: &[DiffFindingChange<'_>], scope: DiffInspectionScope<'_>) -> [S
     ]
 }
 
+fn observed(path: &str) -> allow_core::Finding {
+    allow_core::Finding {
+        kind: allow_core::FindingKind::Panic,
+        family: Some("unwrap".to_string()),
+        path: path.into(),
+        span: Some(allow_core::Span { line: 2, column: 5 }),
+        identity: StructuralIdentity::new("rust", "method_call"),
+        message: "unwrap".to_string(),
+        ledger: None,
+    }
+}
+
+fn introduced<'a>(path: &'a str, key: &'a str) -> DiffFindingChange<'a> {
+    DiffFindingChange {
+        key,
+        column: Some(5),
+        ..finding(path, Some(2))
+    }
+}
+
 #[test]
 fn diff_only_suggests_inspection_of_introduced_findings() -> Result<(), String> {
     let removed = DiffFindingChange {
@@ -124,6 +144,12 @@ fn diff_never_invents_a_location_or_policy() -> Result<(), String> {
         finding("zero.rs", Some(0)),
         finding("src/line\nbreak.rs", Some(4)),
         finding("src/lossy\u{fffd}.rs", Some(2)),
+        finding("../outside.rs", Some(1)),
+        finding("/absolute.rs", Some(1)),
+        #[cfg(windows)]
+        finding(r"src\..\outside.rs", Some(1)),
+        #[cfg(windows)]
+        finding(r"C:relative.rs", Some(1)),
     ];
     for text in reports(&rows, DiffInspectionScope::Unspecified) {
         if text.contains("cargo-allow why")
@@ -133,8 +159,13 @@ fn diff_never_invents_a_location_or_policy() -> Result<(), String> {
             return Err(text);
         }
     }
-    let valid = finding("src/lib.rs", Some(6));
-    let missing = DiffInspectionScope::Revision { config: None };
+    let head = [observed("src/lib.rs")];
+    let key = allow_core::finding_identity_key(&head[0]);
+    let valid = introduced("src/lib.rs", &key);
+    let missing = DiffInspectionScope::Revision {
+        config: None,
+        findings: &head,
+    };
     for text in reports(&[valid], missing) {
         if text.contains("cargo-allow why") || !text.contains("policy change first") {
             return Err(text);
@@ -146,9 +177,11 @@ fn diff_never_invents_a_location_or_policy() -> Result<(), String> {
             root: empty,
             config: std::path::Path::new("team.toml"),
             include_untracked: false,
+            findings: &head,
         },
         DiffInspectionScope::Revision {
             config: Some(empty),
+            findings: &head,
         },
     ] {
         for text in reports(&[valid], scope) {
@@ -164,6 +197,8 @@ fn diff_never_invents_a_location_or_policy() -> Result<(), String> {
 fn diff_inspection_preserves_the_native_root_argument() -> Result<(), String> {
     use std::path::Path;
 
+    let head = [observed("src/lib.rs")];
+    let key = allow_core::finding_identity_key(&head[0]);
     for root in [
         ".",
         r"C:\",
@@ -176,9 +211,10 @@ fn diff_inspection_preserves_the_native_root_argument() -> Result<(), String> {
             root: Path::new(root),
             config: Path::new("team.toml"),
             include_untracked: false,
+            findings: &head,
         };
         let expected = crate::try_render_argv_for_display(root, &[])?;
-        for text in reports(&[finding("src/lib.rs", Some(1))], scope) {
+        for text in reports(&[introduced("src/lib.rs", &key)], scope) {
             if !text.contains(&format!(" --root {expected} --config team.toml")) {
                 return Err(format!("changed working tree {root:?}: {text}"));
             }
@@ -188,12 +224,57 @@ fn diff_inspection_preserves_the_native_root_argument() -> Result<(), String> {
 }
 
 #[test]
+fn diff_inspection_requires_a_unique_original_path() -> Result<(), String> {
+    let native = "src/cafe\u{301}.rs";
+    let normalized = "src/café.rs";
+    let mut other_line = observed(native);
+    other_line.span = Some(allow_core::Span { line: 3, column: 5 });
+    let mut other_kind = observed(native);
+    other_kind.kind = allow_core::FindingKind::Unsafe;
+    let head = [
+        observed(native),
+        observed("src/other.rs"),
+        other_line,
+        other_kind,
+        observed(normalized),
+    ];
+    let key = allow_core::finding_identity_key(&head[0]);
+    let rows = [introduced(normalized, &key)];
+    for (findings, unique) in [
+        (&head[..1], true),
+        (&head[..4], true),
+        (&head[..], false),
+        (&head[1..4], false),
+        (&head[..0], false),
+    ] {
+        let scope = DiffInspectionScope::Revision {
+            config: Some(std::path::Path::new("team.toml")),
+            findings,
+        };
+        for text in reports(&rows, scope) {
+            let command = text.lines().find(|s| s.starts_with("    cargo-allow why "));
+            if unique {
+                if !command.is_some_and(|s| s.contains(native) && !s.contains(normalized)) {
+                    return Err(text);
+                }
+            } else if command.is_some() || !text.contains("audit JSON") {
+                return Err(text);
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn diff_preserves_command_text_outside_markdown_tables() -> Result<(), String> {
+    let path = "src/a | `tick`.rs";
+    let head = [observed(path)];
+    let key = allow_core::finding_identity_key(&head[0]);
     let scope = DiffInspectionScope::Revision {
         config: Some(std::path::Path::new("policy/allow.toml")),
+        findings: &head,
     };
-    let path = "src/a | `tick`.rs";
-    let rows = [finding(path, Some(2))];
+    let rows = [introduced(path, &key)];
     let [human, markdown] = reports(&rows, scope);
     let command = human
         .lines()
