@@ -175,15 +175,27 @@ fn capabilities_distinguishes_policy_paths_with_identical_display_text() -> Test
     let fixture = Fixture::new("distinct-policy-paths")?;
     let root = fixture.0.join("repo-\u{fffd}");
     let other = fixture.0.join(std::ffi::OsStr::from_bytes(b"repo-\xff"));
+    if root == other || root.to_string_lossy() != other.to_string_lossy() {
+        return Err("fixture needs distinct paths with the same display text".into());
+    }
     fs::create_dir(&root)?;
-    fs::create_dir(&other)?;
+    // APFS rejects malformed UTF-8 at mkdir. Pass the original bytes to
+    // the CLI without creating that directory. Only a confirmed absence
+    // warrants a creation hint, even for a custom path.
+    let policy = other.join("policy/allow.toml");
+    let missing = match policy.symlink_metadata() {
+        Err(error) => error.kind() == std::io::ErrorKind::NotFound,
+        Ok(_) => return Err("fixture unexpectedly contains a policy".into()),
+    };
     let output = command(&root)
         .args(["--root", ".", "--config"])
-        .arg(other.join("policy/allow.toml"))
+        .arg(policy)
         .output()?;
     let error = String::from_utf8(output.stderr)?;
     if output.status.code() != Some(1)
-        || !error.contains("create a cargo-allow policy at the reported path")
+        || !output.stdout.is_empty()
+        || !error.contains("error[E0003_INVALID_POLICY]")
+        || error.contains("create a cargo-allow policy at the reported path") != missing
         || error.contains("cargo-allow init")
     {
         return Err(format!("different native paths need custom policy guidance: {error}").into());
