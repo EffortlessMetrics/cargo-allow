@@ -489,7 +489,7 @@ fn assert_silent_child_settled(child: &mut ChildGuard, message: &str) -> Result<
         return Err("timeout returned with an unjoined stdout reader".to_string());
     }
     let status = child.child.try_wait().map_err(|error| error.to_string())?;
-    if !status.is_some_and(|status| !status.success()) {
+    if status.is_none_or(|status| status.success()) {
         return Err(format!("expected reaped, killed child, got {status:?}"));
     }
     for expected in [
@@ -571,16 +571,41 @@ fn child_exit_before_ready_surfaces_immediately_with_exit_status() -> Result<(),
 fn unknown_child_mode_fails_closed() -> Result<(), String> {
     let root = RootGuard::new("unknown-mode");
     std::fs::create_dir_all(&root.0).map_err(|e| e.to_string())?;
-    let (mut child, _stdout) = spawn_helper(&root.0, "unknown")?;
-    if child.wait()?.success() {
-        return Err("unknown CACHE_PROCESS_MODE unexpectedly succeeded".to_string());
+    require_unknown_mode_failure(&root.0)
+}
+
+#[cfg(any(unix, windows))]
+#[test]
+fn non_unicode_root_does_not_skip_the_child_protocol() -> Result<(), String> {
+    // Unknown mode fails before any file access. Exercise the native
+    // environment value even on filesystems that reject this filename.
+    #[cfg(unix)]
+    let name = {
+        use std::os::unix::ffi::OsStringExt;
+        std::ffi::OsString::from_vec(b"cache-\xff".to_vec())
+    };
+    #[cfg(windows)]
+    let name = {
+        use std::os::windows::ffi::OsStringExt;
+        std::ffi::OsString::from_wide(&[0xd800])
+    };
+    require_unknown_mode_failure(Path::new(&name))
+}
+
+fn require_unknown_mode_failure(root: &Path) -> Result<(), String> {
+    let (mut child, _stdout) = spawn_helper(root, "unknown")?;
+    let status = child.wait()?;
+    if status.code() != Some(101) {
+        return Err(format!(
+            "unknown CACHE_PROCESS_MODE expected exit 101, got {status}"
+        ));
     }
     Ok(())
 }
 
 #[test]
 fn child_helper() -> Result<(), String> {
-    let Ok(root) = std::env::var("CACHE_PROCESS_ROOT") else {
+    let Some(root) = std::env::var_os("CACHE_PROCESS_ROOT") else {
         return Ok(());
     };
     let root = PathBuf::from(root);
