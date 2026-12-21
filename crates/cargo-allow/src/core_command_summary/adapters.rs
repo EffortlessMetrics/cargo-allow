@@ -18,6 +18,17 @@ pub struct CommandScope<'a> {
     pub include_untracked: bool,
 }
 
+/// A replay argument must preserve the native directory. Normalizing it
+/// as a matching key can erase "." or turn a drive root into "C:".
+fn command_root_text(root: &Path) -> Option<String> {
+    if cfg!(windows) {
+        let native = crate::policy_config::strip_verbatim_prefix(root);
+        Some(native.to_str()?.replace('\\', "/"))
+    } else {
+        root.to_str().map(str::to_owned)
+    }
+}
+
 impl<'a> CommandScope<'a> {
     #[cfg(test)]
     pub(crate) fn for_test(root: &'a Path) -> Self {
@@ -81,22 +92,12 @@ impl<'a> CommandScope<'a> {
         .collect()
     }
 
-    fn root_text(self) -> Option<String> {
-        // A lossy path or a literal Unix backslash must never redirect a command.
-        let root = self.root.to_str()?;
-        Some(if cfg!(windows) {
-            allow_report::source_tree_path_text(self.root)
-        } else {
-            root.to_string()
-        })
-    }
-
     /// Git pathspecs still interpret wildcards after shell quoting and "--".
     /// The recovery diff must name only the actual repository-relative file.
     pub(crate) fn git_diff_args(self) -> Option<Vec<String>> {
         Some(vec![
             "-C".to_string(),
-            self.root_text()?,
+            command_root_text(self.root)?,
             "--literal-pathspecs".to_string(),
             "diff".to_string(),
             "--".to_string(),
@@ -114,7 +115,7 @@ impl<'a> CommandScope<'a> {
     }
 
     pub(crate) fn command_args(self, mut args: Vec<String>) -> Option<Vec<String>> {
-        let root = self.root_text()?;
+        let root = command_root_text(self.root)?;
         // An allow ID can look like a flag (even "--help"). Put such an
         // ID after the option terminator, with all scope options before it.
         let positional = match args.as_slice() {
@@ -1523,10 +1524,7 @@ impl DiffSelection<'_> {
         if self.include_untracked {
             args.push("--include-untracked".to_string());
         }
-        let root = root.to_str()?;
-        #[cfg(windows)]
-        let root = &allow_report::source_tree_path_text(Path::new(root));
-        Some(super::rooted_command_args(root, &args))
+        Some(super::rooted_command_args(&command_root_text(root)?, &args))
     }
 }
 
