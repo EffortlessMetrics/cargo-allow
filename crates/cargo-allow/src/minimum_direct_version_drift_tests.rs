@@ -268,6 +268,28 @@ fn minimum_direct_version_drift_aligned_receipt_is_current() {
 }
 
 #[test]
+fn minimum_direct_version_drift_accepts_full_git_ids_in_either_format() {
+    let live = observation("cargo-allow");
+    let mut proof = receipt(
+        "cargo-allow",
+        vec![row("serde", MinimumFloorResultV1::Proven)],
+    );
+    for width in [40, 64] {
+        let mut identity = provenance(&"0".repeat(64));
+        identity.source_commit = "a".repeat(width);
+        identity.source_tree = "b".repeat(width);
+        proof.execution_provenance = Some(identity);
+        let result = evaluate_minimum_version_drift(&live, Some(&proof));
+        assert_eq!(
+            result.verdict,
+            MinimumVersionDriftVerdictV1::Current,
+            "{:?}",
+            result.reasons
+        );
+    }
+}
+
+#[test]
 fn minimum_direct_version_drift_legacy_roots_binding_stays_optional() {
     // A receipt that predates root recording (empty roots) carries no
     // roots binding; the observation's roots govern coverage alone.
@@ -408,6 +430,41 @@ fn minimum_direct_version_drift_present_but_invalid_provenance_is_named_incomple
         }),
         ("the source commit is empty", |p| p.source_commit.clear()),
         ("the source tree is empty", |p| p.source_tree.clear()),
+        ("the source commit is not a full Git object ID", |p| {
+            p.source_commit = "HEAD".into()
+        }),
+        ("the source commit is not a full Git object ID", |p| {
+            p.source_commit = "abcdef0".into()
+        }),
+        ("the source tree is not a full Git object ID", |p| {
+            p.source_tree = "workspace".into()
+        }),
+        ("the source tree is not a full Git object ID", |p| {
+            p.source_tree = "0".repeat(40)
+        }),
+        ("the source tree is not a full Git object ID", |p| {
+            p.source_tree = "x".repeat(64)
+        }),
+        (
+            "the source commit and tree use different Git object formats",
+            |p| p.source_commit = "b".repeat(64),
+        ),
+        (
+            "the selected-source scope is empty or contains a blank entry",
+            |p| p.selected_source_scope.clear(),
+        ),
+        (
+            "the selected-source scope is empty or contains a blank entry",
+            |p| p.selected_source_scope.push(" ".into()),
+        ),
+        (
+            "the selected-source exclusions are empty or contain a blank entry",
+            |p| p.selected_source_exclusions.clear(),
+        ),
+        (
+            "the selected-source exclusions are empty or contain a blank entry",
+            |p| p.selected_source_exclusions.push("\t".into()),
+        ),
         ("the selected-source digest is not bare sha256 hex", |p| {
             p.selected_source_digest = "short".into()
         }),
