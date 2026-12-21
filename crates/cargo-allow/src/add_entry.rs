@@ -30,9 +30,7 @@ pub(super) fn case_alias_hint_for_inference(findings: &[Finding], path: &Path) -
         .collect::<Vec<_>>();
     case_insensitive_path_alias(&path.to_string_lossy(), &scanned_paths).map(|hit| {
         let retry = path_retry(&hit);
-        format!(
-            ". The tracked finding `{hit}` differs only by letter case. To match it, {retry}."
-        )
+        format!(". The tracked finding `{hit}` differs only by letter case. To match it, {retry}.")
     })
 }
 
