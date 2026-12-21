@@ -36,7 +36,7 @@ class Page(HTMLParser):
         if tag == "a" and fields.get("name"):
             self.anchors.add(fields["name"])
         if (
-            tag == "a" and "doc-anchor" in classes and self.heading_id
+            tag == "a" and "doc-anchor" in classes and self.heading_id is not None
             and (fields.get("href") or "").startswith("#")
             and unquote(fields["href"][1:]) == self.heading_id
         ):
@@ -171,6 +171,11 @@ class DocLinks(unittest.TestCase):
         self.assertEqual(check(docs, docs.__getitem__), (1, 4, 4, [
             "README.md: #cafe -> missing anchor in README.md",
         ]))
+
+    def test_empty_heading_does_not_add_a_link(self):
+        # Keep the author's link, even when the empty heading has the same href.
+        page = render("#\n\n[back to top](#)\n")
+        self.assertEqual(page.links, ["#"])
 
     def test_permalinks_and_duplicate_suffixes(self):
         page = Page()
