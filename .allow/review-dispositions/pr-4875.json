@@ -1,0 +1,37 @@
+{
+  "schema_id": "cargo-allow.review-disposition.v1",
+  "schema_version": 1,
+  "repository": "EffortlessMetrics/cargo-allow",
+  "pr_number": 4875,
+  "base_ref": "main",
+  "base_sha": "b23d91c64356a5b5427347421ea055ff3ab686d7",
+  "head_ref": "feat/3882-cli-onboarding",
+  "head_sha": "88ce13a15c455773527516252bcae8fd49e1a2b3",
+  "merge_base": "b23d91c64356a5b5427347421ea055ff3ab686d7",
+  "reviewed_diff_digest": "sha256:v2:d60f538b85945137cb73e41a1929d37a8aebcc776184e7ca578b3ff0377d37ff",
+  "review_protocol": "review-current-head-gen1",
+  "actor_class": "same_maintainer",
+  "reviewer_identity": "Codex, author-side directed review in this thread. Source edits paused during review.",
+  "independent_review": "not_retained",
+  "claimed_verdict": "review_clean",
+  "findings": [],
+  "threads_inspected": [
+    "An operator starting outside the checkout should see one safe next step and know which command can change the ledger. I traced all 152 paths through policy discovery, the shared command scope, reports, parser, completions, reference, upgrade controls, documentation, ledger, tests and minimum-version receipts. The candidate uses adopt. Published 0.1.11 keeps its own command set and starts with doctor and audit.",
+    "I checked the skipped-candidate distinction and the shared policy reader behind why and check. With a different ledger in the caller, I tried ten explicit configurations through both entry points, including a dangling link, a tracked deletion, a directory, a malformed policy and an external parent. Only three spellings of a genuinely missing default offered init. All 12 printed previews ran from a second repository and retained the root with spaces, an apostrophe and non-ASCII characters. The other 28 attempts withheld init. No policy or index changed and no fixture build ran.",
+    "I followed the action through the human command, JSON argv and the code that writes the selected file. Strict bootstrap kept its mode. A tracked ledger alone did not exhaust the proposal limit. I checked a positive cap, the index-only failure, manual path selection, escaped output and preview byte comparisons. Stale-plan recovery rejected a wrong repository, a deleted target and an already applied plan. Moving the source produced a new review step. Both file selections preserved the previous retry file.",
+    "I reproduced #3887 with the same allow ID and different reasons in the caller, target and custom policies. I replayed 64 worklist commands across two target copies in Cargo and standalone mode. The eight explain commands showed only the chosen reason, and the eight enforcing follow-ups reported the four unreceipted configuration files. All eight unsafe path cases required a manual decision. The repository identity stayed stable across both copies. The policies and indexes stayed unchanged.",
+    "I ran the shell and terminal probes with the Rust 1.95 build. The guide fit 80 columns and 24 rows. I checked 81 help paths, 82 links and 414 options and aliases in 33 contexts in each of Bash, Zsh, Fish, Elvish and PowerShell. Standalone and Cargo dispatch agreed on reference bytes. I also ran 164 closed-pipe help checks. In 16 reference and completion cases forcing color preserved the plain bytes, closing the pipe was harmless, and a full output device gave typed errors. The parser owns visibility. The new schema accepts the older shape. Keep the optional command groups and long aliases when reconciling other drafts.",
+    "The ledger removes five obsolete test exceptions and adds one exact entry for the CLI reference schema with a revision and test evidence. No cap or policy setting increased. The enforcing check scanned 17,737 findings with zero new or expired. The comparison found 37 additions and 43 removals, one policy review and five improvements, zero policy failures and no missing change notes. I verified the three Changie files came through unchanged.",
+    "I checked all 35 rows of the Rust 1.95 dependency proof from run 50849897317 on e7e320d157. The eight retained files match artifact 17459239219. The selected Rust sources, manifests and lockfile agree. All four drift checks passed. I reran the CI route controls and the offline upgrade, candidate journey and catalog suites on the integrated source. These fixture checks do not establish installed compatibility or authorize publication.",
+    "I reran the failing cases from 50844771324 on the repaired source. On Windows, matching-key normalization had erased the dot in --root . and could turn a drive root into a drive-relative path. Git, scan and diff now share argument rendering. I checked drive, share, verbatim and Unicode paths. Both add regressions and the native-root test passed on Windows. The policy test now passes the original bytes without asking APFS to create that name. Both Macs and Linux passed the distinct-path test.",
+    "I checked 12 submitted reviews, 22 inline comments in 11 resolved threads and three Conversation entries. I verified the integration-test registration, error handling, terminal escaping, scope, bootstrap, truncation, shell and documentation fixes. CodeRabbit reported a skipped incremental review and Gemini a quota limit. I counted neither as approval. Codecov reported 98.055 percent patch coverage with 29 lines uncovered. I checked the affected command paths directly, including unavailable paths and failed writes.",
+    "I found no remaining blocker on 88ce13a15c against b23d91c643. Source run 50855145036 passed its 32 applicable jobs. All 11 cross-platform cases ran on each host, and the native-byte policy case ran on all three Unix hosts. Readiness check 156962559889 correctly reported that this pair lacked a retained disposition. The record update, queue candidate and landed commit require their own checks. The separate release rehearsal still reports mismatched shared prerequisites and incomplete authorization."
+  ],
+  "required_ci": {
+    "owner": "The delivery lead checks the admission head and the native queue candidate separately.",
+    "observation_ref": "https://github.com/EffortlessMetrics/cargo-allow/actions/runs/50855145036"
+  },
+  "evidence_class": "current_observation",
+  "scope_claim_boundary": "pull-request:4875",
+  "reviewed_at_utc": "2026-12-21T17:53:55Z"
+}
