@@ -13,11 +13,13 @@ This guide supplies the source-exception posture dimension only.
 
 ## Generate the Summary
 
-Run the reviewer-facing Markdown summary against the intended base:
+Fetch the intended base and check out the PR commit. The examples use
+`--head HEAD` to compare the committed snapshots. Omitting `--head`
+evaluates the current tracked worktree, including unstaged edits.
 
 ```bash
 cargo-allow diff \
-  --base origin/main \
+  --base origin/main --head HEAD \
   --format markdown \
   --output target/cargo-allow/pr-summary.md
 ```
@@ -26,14 +28,18 @@ For automation, save the JSON report:
 
 ```bash
 cargo-allow diff \
-  --base origin/main \
+  --base origin/main --head HEAD \
   --format json \
   --output target/cargo-allow/diff.json
 ```
 
 ## Read Net Posture First
 
-Start with `diff.net_posture` or the Markdown `Net posture` row:
+Check the command exit and the revisions first. On current source builds,
+require a `complete` result class in Markdown or in the JSON field
+`diff.diff_analysis.result_class`. A partial scan can hide movement. Read
+[net posture](../pr-posture.md#net-posture) in `diff.net_posture` or the
+Markdown summary.
 
 - `worse`: block until current failures or failing policy changes are fixed,
   narrowed, or receipted.
@@ -48,12 +54,11 @@ compiler, build, unsafe-proof, test-adequacy, or coverage claim.
 
 ## Check Source Findings
 
-Use `new_findings` and `removed_findings` to separate attention from cleanup.
-
-New source findings mean the PR introduced an unreceipted source exception in
-the scanned inventory. Review whether the finding should be removed, narrowed,
-or intentionally receipted with owner, reason, classification, lifecycle, and
-evidence.
+Read `diff.summary.new_findings` and `diff.summary.removed_findings` as
+changes to the scanned inventory. A newly introduced finding can already
+have a receipt in the PR. Check `diff.summary.current_failures` and the
+head `outcomes` to identify unreceipted findings. Review any added receipt
+for scope, owner, reason, classification, lifecycle and evidence.
 
 Removed source findings are usually improvements. Confirm they were removed by
 the PR and not hidden by a broader ignored path or weaker policy.
@@ -76,18 +81,17 @@ Read policy sections in this order:
 2. `Policy Review Required`
 3. `Policy Improvements`
 
-Failing policy changes include scope broadening, selector precision loss,
-occurrence-limit loosening, typed evidence removal, owner or reason removal,
-baseline-debt normalization, requirement loosening, and new ignored inventory
-scope.
+Read the severity on each row in `diff.policy_changes`. For example,
+broadening the scope, loosening an occurrence limit, removing typed
+evidence or introducing `baseline_debt` fails. Retargeting a selector
+at equal precision or extending a review date calls for review.
 
-Review-required changes include equal-precision retargeting, metadata changes,
-lifecycle extensions, generated scope changes, and weak evidence or
-traceability changes that cannot be validated locally.
-
-Improvements include narrowed scope, increased selector precision, tightened
-limits, added typed evidence, restored owner or reason fields, and reduced
-generated `baseline_debt`.
+When an existing entry moves from `baseline_debt` to a reviewed
+classification, `baseline_debt_normalized` counts as an improvement.
+Check the actual selector, owner, rationale, lifecycle and evidence before
+accepting it. A classification edit alone cannot show who reviewed the
+exception. [Policy weakening](../policy-weakening.md) explains how to read
+a change that produces several rows.
 
 ## Check Structural Deltas
 
@@ -158,7 +162,14 @@ cargo-allow worklist --allow-id allow-0042 --format json
 
 ## Close the Review
 
-Accept the PR posture only when the remaining claim is precise:
+Use a clean checkout of the selected PR commit. Check that
+`git rev-parse HEAD` matches its SHA and `git status --porcelain` is
+empty. The default check reads working files, including unstaged edits.
+
+Run `cargo-allow check --mode no-new --format json` with the same policy
+and inventory. A shadow or advisory lane can report a new finding and
+still pass. Require a passing check, complete coverage of the selected
+inventory and `summary.new = 0` before making this claim.
 
 ```text
 No new unreceipted findings were found in scanned source-tree inventory.

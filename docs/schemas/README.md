@@ -944,20 +944,25 @@ use the same distinction under `counts.policy_baseline_debt`. Consumers should
 use the policy-level field for debt-burn-down metrics and the outcome-level
 field for current check-status accounting.
 
-Diff report `policy_changes` use `baseline_debt_added` when a PR adds generated
-baseline debt, `baseline_debt_introduced` when an existing reviewed entry is
-reclassified as generated baseline debt, and `baseline_debt_normalized` when an
-existing `classification = "baseline_debt"` entry is reclassified as reviewed
-policy. These are failing policy-posture signals so generated adoption debt
-cannot be silently laundered into approval or introduced into reviewed entries.
+For debt changes in `diff.policy_changes`, read each row's `kind` and
+`severity` together.
 
-Diff report `policy_changes` also distinguish traceability and provenance
-changes. Removed policy `links` emit `link_removed` review items, added links
-emit `link_added` improvements, removed `created` dates emit `created_removed`
-failures, changed `created` dates emit `created_changed` review items, and
-added `created` dates emit `created_added` improvements. These are posture
-signals for the exception ledger only; they do not imply build-aware or
-proof-level validation.
+| Kind | Transition | Severity |
+| --- | --- | --- |
+| `baseline_debt_added` | New entry classified as `baseline_debt` | `fail` |
+| `baseline_debt_introduced` | Existing entry reclassified as `baseline_debt` | `fail` |
+| `baseline_debt_normalized` | Existing `baseline_debt` entry given another nonempty classification | `improvement` |
+
+Review the underlying exception before accepting a classification change.
+Other rows can still make the [net posture](../pr-posture.md#net-posture)
+worse.
+
+The severity of `link_removed` and `link_added` depends on the references.
+For example, removing a local file link fails. See
+[evidence and link changes](../policy-weakening.md#evidence-and-link-changes).
+For creation dates, `created_removed` fails, `created_changed` requires
+review and `created_added` counts as an improvement.
+
 Added local evidence references that are missing or invalid in the scanned
 source tree remain `evidence_added` rows, but their severity is `fail` and their
 message identifies broken local evidence. cargo-allow validates only the local
@@ -1268,14 +1273,17 @@ source-tree outcomes rather than synthetic policy-health rows.
 
 ## Boundary
 
-Every schema carries explicit source-tree claim-boundary and scanner-limitation
-fields. Current cargo-allow artifacts mean:
+A passing check can include new findings in shadow or advisory lanes.
+For a [no-new claim](../claim-boundaries.md#current-valid-claims), use a
+passing `check --mode no-new` report with complete coverage of the
+selected inventory and `summary.new = 0`. In the corresponding check
+receipt, look for `counts.new`.
 
 ```text
 No new unreceipted findings were found in scanned source-tree inventory.
 ```
 
-They do not mean:
+The scan cannot establish the following stronger claim.
 
 ```text
 No unsafe, panic, lint suppression, or policy exception exists outside the
