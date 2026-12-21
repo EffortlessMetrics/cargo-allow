@@ -28,6 +28,18 @@ fn is_staged_check(command: &str, context: ReportContext<'_>) -> bool {
     command == "check" && context.inventory.source == "git_index_staged_candidate"
 }
 
+// Audit has its own queues. A diff pinned to a commit can compare a
+// different tree or even a deleted policy. Only show its scoped guidance.
+fn uses_worktree_roadmap(command: &str, context: ReportContext<'_>) -> bool {
+    match command {
+        "audit" => false,
+        "diff" => context
+            .diff_analysis
+            .is_none_or(|diff| diff.head_revision.is_none()),
+        _ => true,
+    }
+}
+
 pub fn render_human(
     command: &str,
     findings: &[Finding],
@@ -132,7 +144,7 @@ pub fn render_human_with_context(
     }
     if is_staged_check(command, context) {
         out.push_str(INDEX_SCOPE);
-    } else if command != "audit" {
+    } else if uses_worktree_roadmap(command, context) {
         let signals = ReviewSignals::from_summary(&summary, context);
         append_remediation_roadmap_human(&summary, signals, &mut out);
         append_evidence_repair_queues_human(&summary, signals, &mut out);
@@ -364,7 +376,7 @@ fn render_audit_summary_human(
             out.push_str(&format!(
                 "  {}: {}{}\n",
                 status.as_str(),
-                message,
+                crate::sanitize_terminal_text(message),
                 occurrence_suffix(*count)
             ));
         }
@@ -463,7 +475,7 @@ pub fn render_markdown_with_context(
     }
     if is_staged_check(command, context) {
         out.push_str(INDEX_SCOPE);
-    } else if command != "audit" {
+    } else if uses_worktree_roadmap(command, context) {
         let signals = ReviewSignals::from_summary(&summary, context);
         append_remediation_roadmap_markdown(&summary, signals, &mut out);
         append_evidence_repair_queues_markdown(&summary, signals, &mut out);
@@ -482,7 +494,7 @@ pub fn render_markdown_with_context(
             out.push_str(&format!(
                 "- `{}`: {}{}\n",
                 status.as_str(),
-                message,
+                crate::sanitize_terminal_text(message),
                 occurrence_suffix(*count)
             ));
         }
@@ -650,7 +662,7 @@ fn render_audit_summary_markdown(
             out.push_str(&format!(
                 "- `{}`: {}{}\n",
                 status.as_str(),
-                message,
+                crate::sanitize_terminal_text(message),
                 occurrence_suffix(*count)
             ));
         }
@@ -1065,6 +1077,29 @@ mod tests {
             audit_recommended_next_step(&summary, review_signals(0, 0, 0, 0, 0, 0, 1), false),
             "\nRecommended next step: review the queue below before tightening policy.\n"
         );
+    }
+
+    #[test]
+    fn outcome_messages_cannot_start_another_report_row() -> Result<(), String> {
+        let message = "src/team\nnew: part\r\t.rs";
+        let outcomes = [
+            outcome(MatchStatus::New, message),
+            outcome(MatchStatus::New, message),
+        ];
+        let context = ReportContext::source_syntax("git_tracked", None, None, Some(0));
+        for command in ["audit", "check", "diff"] {
+            for report in [
+                render_human_with_context(command, &[], &outcomes, true, context),
+                render_markdown_with_context(command, &[], &outcomes, true, context),
+            ] {
+                if report.contains(message)
+                    || !report.contains(r"src/team\nnew: part\r\t.rs (2 occurrences)")
+                {
+                    return Err(format!("expected a single escaped outcome row: {report}"));
+                }
+            }
+        }
+        Ok(())
     }
 
     #[test]
