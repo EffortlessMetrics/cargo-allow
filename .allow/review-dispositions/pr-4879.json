@@ -1,0 +1,35 @@
+{
+  "schema_id": "cargo-allow.review-disposition.v1",
+  "schema_version": 1,
+  "repository": "EffortlessMetrics/cargo-allow",
+  "pr_number": 4879,
+  "base_ref": "main",
+  "base_sha": "a7e90a2da1b50c09e385f1a822e92f193bdf8c2a",
+  "head_ref": "fix/3613-fragment-timestamp",
+  "head_sha": "2c83a1d6e37fe3beed438034286aee00a03f97bc",
+  "merge_base": "b0944f2aaecbf5a1bd80df01e5d52e06c5ef5eab",
+  "reviewed_diff_digest": "sha256:v2:a8711d1d40fa297dff5e7a679feca5d46e7ce72add19e2a20f2c58dce870245f",
+  "review_protocol": "review-current-head-gen1",
+  "actor_class": "same_maintainer",
+  "reviewer_identity": "Codex, author-side directed review in this thread. Source edits paused during review.",
+  "independent_review": "not_retained",
+  "claimed_verdict": "review_clean",
+  "findings": [],
+  "threads_inspected": [
+    "A contributor can lint a new note from the index, map the generated schema to files in an editor and follow a diagnostic to the responsible setting. I reviewed the 24 changed files, including the change fragment, guide, smoke test and eight proof files. No manifest, lockfile, exception or publication control changed.",
+    "I traced the source view through allow-files contract compilation, discovery, schema projection, file protection and the three CLI renderers. The sensor reads a single selected view. It does not run Changie or a project build. Lint supports human, JSON and SARIF. Schema export rejects incompatible formats before writing. Calendar and UTF-8 byte checks still belong to lint.",
+    "I tested a repository with three different configured directories in HEAD, the index and saved files. JSON and SARIF identified the right note in each. An untracked note produced the tracked-only advisory. All 30 refused YAML destinations preserved the drafts and index. In a separate matrix of 15 moves, copies and deletions the old name stays visible on removal and a rename destination is checked once using the staged bytes.",
+    "I checked all eight guide commands, 133 YAML Language Server path cases and five live repairs in hidden files. An unknown optional field can warn in the editor without failing lint. The guide explains this. I checked schema bytes and digest, SARIF 2.1.0, Unicode positions and machine text. Rust, Python and JavaScript agreed on the 25 blank characters. Changie 1.25.2 batch --dry-run agreed with lint on 66 timestamp cases plus tab controls.",
+    "I inspected 10 submitted reviews, 13 inline comments and both Conversation posts. Gemini’s earlier leap-year and escape suggestions were checked against the compiler and regex engines. I tested, replied to and confirmed resolution of CodeRabbit’s invalid path, repeated space and whitespace findings. Its later quota notice supplies no review. Codecov reported 15 uncovered lines and a successful 94.84% patch check. I make no full coverage claim.",
+    "Rust 1.95 passed 67 focused library tests, 47 CLI tests and 31 output containment tests. I compared the floor receipts with the archive from run 50736909463. Their selected sources match and all four drift checks are current. On live integration tree 3f626820aad856e9f1e395759a1639f93d3c014d the enforcing guard scanned 17,732 findings with zero new or expired. The comparison had no current failures, policy failures or missing notes.",
+    "Run 50777500068 passed 32 applicable jobs on the submitted preview. I verified the staged rename, unsupported path, editor settings, diagnostic and protected-output cases on all four platforms. Queue qualification was inapplicable. The separate readiness publisher had no disposition for this source. The evidence commit and queue candidate need fresh checks.",
+    "I found no blocking issue in same-maintainer review of 2c83a1d6e37fe3beed438034286aee00a03f97bc against a7e90a2da1b50c09e385f1a822e92f193bdf8c2a, merge base b0944f2aaecbf5a1bd80df01e5d52e06c5ef5eab. GitHub Compare and the local integration agree on scope. This is source review only. Shared dependency compatibility and release authorization remain open."
+  ],
+  "required_ci": {
+    "owner": "The delivery lead checks the admission head and the native queue candidate separately.",
+    "observation_ref": "https://github.com/EffortlessMetrics/cargo-allow/actions/runs/50777500068"
+  },
+  "evidence_class": "current_observation",
+  "scope_claim_boundary": "pull-request:4879",
+  "reviewed_at_utc": "2026-12-21T11:20:56Z"
+}
