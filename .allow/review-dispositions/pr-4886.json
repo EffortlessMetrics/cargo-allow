@@ -6,9 +6,9 @@
   "base_ref": "main",
   "base_sha": "61a1509abb018626f9a3efd93432d53b0974ecfd",
   "head_ref": "fix/1785-diff-review-guidance",
-  "head_sha": "3cf669fbd6eb96af75d3c29192b150876b530d1d",
+  "head_sha": "2d75c8479ee0d0ea00a552080739e0d8c35cecff",
   "merge_base": "8163070e2c8aaff9fc3a65e2dcbf989a0763db62",
-  "reviewed_diff_digest": "sha256:v2:c13cf47eff21fe855248d5c5a099388833d69d9dde15ced51739ea7e6520774b",
+  "reviewed_diff_digest": "sha256:v2:c6d6eeb849d6aeaabb6d98365fc1134e2f5d3908d1a5c69718c4f1418598f295",
   "review_protocol": "review-current-head-gen1",
   "actor_class": "same_maintainer",
   "reviewer_identity": "Codex, author-side directed review in this thread. Source edits paused during review.",
@@ -16,20 +16,19 @@
   "claimed_verdict": "review_clean",
   "findings": [],
   "threads_inspected": [
-    "An operator needs to tell what changed, what remains unreceipted and whether the selected gate passed. I followed the comparison and exit paths through policy_entry_metadata, diff_posture and the CLI into the report fields, check receipt and ten edited reader pages. I also checked the earlier disposition and the sections touched by both the getting-started work and this patch.",
-    "My review covers 3cf669fbd6 against current main 61a1509abb with merge base 8163070e2c. The old hosted preview still used d71de53396. I matched all eleven paths against GitHub Compare, reproduced the combined tree 7731a30a55 from the live pair and verified both subtractions. The README, quick start, adoption guide, schema index and source ledger retain both changes.",
-    "I exercised 29 complete JSON comparisons and six Markdown controls with the integrated CLI. A second file under an existing glob produced one introduction, no unreceipted finding and review-required with exit zero. A shadow lane can pass with a new finding. The claim requires a passing check, coverage of the intended inventory and zero new outcomes. The JSON report and the check receipt use different field names.",
-    "The classification direction agrees with the policy comparator. Retained entries changed to baseline debt failed. Moving away to another nonempty classification improved posture without proving reviewer approval. The two-weak removal and mixed addition each required review. Removing weak material with typed evidence retained improved posture. A broken local reference still failed with a note.",
-    "I ran the nine guide commands in a clean Git fixture, including five worklist selections. Both committed comparisons still used the selected head after I broke the working policy. The worktree control failed and kept the earlier report. Source, selected ledger and index stayed unchanged. A note can affect the exit code even when posture remains worse. Readers need to distinguish the published version’s local lookup from the candidate’s revision lookup.",
-    "I checked the submitted reviews, all five resolved threads including earlier suggestions and the conversation. The clean-checkout requirement, mixed additions, weak-removal counterexample and passing shadow lane are covered. I checked the explanation for not_retained. This is an author review. A provider quota response and the readiness signal provide no independent technical verdict.",
-    "I ran the enforcing check on the combined tree. It scanned 17,739 findings with zero new or expired. The three evidence worklists were empty. The complete comparison required review for the new file .allow/review-dispositions/pr-4886.json. The existing selector covered it. No policy changed and no change note was missing.",
-    "I found no remaining material issue on the reviewed pair. This change corrects reviewer guidance without changing enforcement or granting release authority. Verify the record-only update, the new hosted preview, queue result and landed tree. Revisit any updated feedback or integration mismatch."
+    "I reviewed all eleven paths on 2d75c8479e against 61a1509abb, with merge base 8163070e2c. I fetched GitHub’s actual merge preview 31364aceb7. Its parents, tree 48087de550 and file list match my local integration. Compared with 3cf669fbd6, only .allow/review-dispositions/pr-4886.json changed. I checked that record’s source, base, merge base, digest and evidence. I also checked the five guide files with main-side edits for conflicting instructions.",
+    "The review question is whether a contributor can tell movement, current status and the exit code apart. I traced the debt and evidence transitions through the classifier, posture calculation, note handling, CLI exit, receipt and operator guidance. The same Rust and guide content produced 29 complete JSON observations and six Markdown controls, covering all four postures. A glob-covered addition passed with review required. A shadow lane can pass with new findings. A zero-new claim needs the intended scan scope and a zero count.",
+    "I rechecked the direction of baseline debt, weak and typed evidence, link removals and the precedence of failures. Removing a weak reference with another weak reference left requires review. A move away from baseline debt can improve the classification while an owner removal fails. A committed note can affect the exit without clearing a worse posture. No note fixes broken local evidence.",
+    "I replayed all nine guide commands on the fetched preview, including five filtered worklists. A malformed working policy left both committed comparisons intact. The worktree control failed and preserved the earlier report, index and source. The combined tree passed enforcement on 17,739 findings with zero new or expired and empty missing, weak and broken evidence queues. The one introduction was the covered review record.",
+    "I read the submitted reviews, all five resolved threads, the prior replies and ordinary PR discussion. The changes cover the clean checkout, mixed evidence, two weak records and shadow examples. The later provider updates only discuss the review record and PR description. A quota skip gives no independent verdict. The earlier explanation for not_retained applies to this author review as well.",
+    "Run 50884510949 passed all 32 applicable jobs, including the 16 selected checks on all four platforms. At 20:23 UTC the protected queue still reported review-readiness expected for 2d75c8479e. REST and GraphQL both showed all four required checks successful, including 157065921423. The queue remained empty. I verified that the PR was already Ready when the check finished. I found no unresolved content blocker or need to change any guide, policy, workflow or rule.",
+    "I support qualification of a fresh review record on this pair. Check the new record-only delta, review any further feedback, then require a successful protected admission and verify the actual queue and main commits. No release authority follows from this review."
   ],
   "required_ci": {
     "owner": "The delivery lead checks the admission head and the native queue candidate separately.",
-    "observation_ref": "https://github.com/EffortlessMetrics/cargo-allow/actions/runs/50699383047"
+    "observation_ref": "https://github.com/EffortlessMetrics/cargo-allow/actions/runs/50884510949"
   },
   "evidence_class": "current_observation",
   "scope_claim_boundary": "pull-request:4886",
-  "reviewed_at_utc": "2026-12-21T19:48:19Z"
+  "reviewed_at_utc": "2026-12-21T20:25:39Z"
 }
