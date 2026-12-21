@@ -217,6 +217,51 @@ class GitSubjectTests(unittest.TestCase):
         self.assertEqual(receipt["head_sha"], group2)
         self.assertEqual(receipt["base_sha"], base2)
 
+    def test_dependency_delta_for_an_older_pr_head(self):
+        workflow = yaml.load((ROOT / ".github/workflows/ci.yml").read_text(), Loader=yaml.BaseLoader)
+        steps = workflow["jobs"]["dependency-graph-delta"]["steps"]
+        delta = next(s for s in steps if s.get("id") == "delta")
+
+        # The old producer exits successfully on a docs-only change without
+        # setting an output. Only the base has the workflow's current script.
+        path = "scripts/check-dependency-graph-delta.sh"
+        producer = self.root / path
+        producer.parent.mkdir()
+        producer.write_text("exit 0\n")
+        self.git("add", path)
+        self.git("commit", "-m", "old producer")
+        fork = self.git("rev-parse", "HEAD")
+        (self.root / "README.md").write_text("docs only\n")
+        self.git("add", "README.md")
+        self.git("commit", "-m", "older PR")
+        head = self.git("rev-parse", "HEAD")
+        self.git("checkout", "--detach", fork)
+        shutil.copyfile(ROOT / path, producer)
+        self.git("commit", "-am", "current producer")
+        base = self.git("rev-parse", "HEAD")
+        self.git("merge", "--no-ff", "--no-edit", head)
+        merge = self.git("rev-parse", "HEAD")
+
+        output = self.root / "step output"
+        env = dict(self.env, GITHUB_EVENT_NAME="pull_request", GITHUB_SHA=merge,
+                   GITHUB_BASE_SHA=base, RUNNER_TEMP=str(self.root), GITHUB_OUTPUT=str(output))
+        for selected in (fork, head):
+            with self.subTest(selected=selected):
+                result = subprocess.run(
+                    ["bash", "-c", delta["run"]], cwd=self.root, env=dict(env, PR_HEAD=selected),
+                    text=True, capture_output=True, timeout=30,
+                )
+                if selected != head:
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn("exact PR merge parents", result.stderr)
+                    self.assertFalse(output.exists())
+                    self.assertEqual(self.git("rev-parse", "HEAD"), merge)
+                else:
+                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                    self.assertEqual(self.git("rev-parse", "HEAD"), head)
+                    self.assertEqual(producer.read_text(), "exit 0\n")
+                    self.assertEqual(output.read_text(), "applicable=false\n")
+
 
 class RequiredResultTests(unittest.TestCase):
     def setUp(self):
@@ -346,6 +391,19 @@ class WorkflowWiringTests(unittest.TestCase):
         self.assertIn("github.event.merge_group.head_sha", policy["env"]["QUEUE_HEAD_SHA"])
         self.assertIn('--base "$QUEUE_BASE_SHA" --head "$QUEUE_HEAD_SHA"', policy["run"])
         self.assertNotIn("origin/", policy["run"])
+
+    def test_dependency_delta_preserves_event_base_and_skips_only_inapplicable_uploads(self):
+        steps = self.workflows["ci.yml"]["jobs"]["dependency-graph-delta"]["steps"]
+        delta = next(s for s in steps if "GITHUB_BASE_SHA" in s.get("env", {}))
+        self.assertEqual(
+            delta["env"]["GITHUB_BASE_SHA"],
+            "${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}",
+        )
+        self.assertEqual(steps[0]["with"]["ref"], "${{ github.event.merge_group.head_sha || github.sha }}")
+        self.assertEqual(delta["env"]["PR_HEAD"], "${{ github.event.pull_request.head.sha }}")
+        upload = next(s for s in steps if s.get("with", {}).get("name") == "dependency-graph-delta")
+        self.assertEqual(upload["if"], f"success() && steps.{delta['id']}.outputs.applicable != 'false'")
+        self.assertEqual(upload["with"]["if-no-files-found"], "error")
 
     def test_feature_configuration_routing_base_falls_back_on_push(self):
         routing = next(

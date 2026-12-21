@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Real-Git input-boundary tests; stop at Cargo without minting a receipt.
+"""Real-Git input and artifact routing tests with no real Cargo receipts.
 
 The captured argv/files prove only the shell producer's selected input bytes.
 Rust delta semantics, hosted CI, Windows and release qualification are separate.
@@ -30,7 +30,7 @@ class InputBoundary(unittest.TestCase):
         self.home.mkdir()
         # Do not inherit a caller's worktree, index, object store or config.
         self.env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
-        for key in ("GITHUB_BASE_SHA", "DEPENDENCY_GRAPH_BUNDLE", "TARGET_DIR"):
+        for key in ("GITHUB_BASE_SHA", "GITHUB_EVENT_NAME", "GITHUB_OUTPUT", "DEPENDENCY_GRAPH_BUNDLE", "TARGET_DIR"):
             self.env.pop(key, None)
         self.env.update(HOME=str(self.home), GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull,
                         GIT_AUTHOR_NAME="Fixture", GIT_AUTHOR_EMAIL="fixture@example.invalid",
@@ -45,8 +45,8 @@ class InputBoundary(unittest.TestCase):
         self.capture = self.root / "capture.json"
         bin_dir = self.root / "bin"
         bin_dir.mkdir()
-        cargo = bin_dir / "cargo"
-        cargo.write_text('''#!/usr/bin/env python3
+        self.cargo = bin_dir / "cargo"
+        self.cargo.write_text('''#!/usr/bin/env python3
 import json, os, sys
 from pathlib import Path
 args = sys.argv[1:]
@@ -56,7 +56,7 @@ Path(os.environ["DELTA_CAPTURE"]).write_text(json.dumps({"argv":args,"files":val
 # Intentional stop: no success receipt or semantic verdict is fabricated.
 raise SystemExit(97)
 ''', encoding="utf-8")
-        cargo.chmod(0o755)
+        self.cargo.chmod(0o755)
         self.env.update(PATH=str(bin_dir)+os.pathsep+self.env["PATH"], DELTA_CAPTURE=str(self.capture))
 
     def git(self, *args):
@@ -167,7 +167,27 @@ raise SystemExit(97)
         result = self.run_script()
         self.assertEqual(result.returncode, STOP, result.stdout+result.stderr)
 
+    def test_push_uses_before_even_when_origin_main_already_points_at_head(self):
+        self.git("update-ref", "refs/remotes/origin/main", self.head)
+        self.env["GITHUB_EVENT_NAME"] = "push"
+        captured = self.captured()
+        self.assertEqual(captured["files"]["--base-lock"], self.git("show", self.base + ":Cargo.lock") + "\n")
+        self.assertEqual(captured["files"]["--head-lock"], self.git("show", self.head + ":Cargo.lock") + "\n")
+
+    def test_hosted_comparison_never_substitutes_origin_main_for_missing_base(self):
+        self.git("update-ref", "refs/remotes/origin/main", self.head)
+        for event in ("push", "pull_request", "merge_group"):
+            with self.subTest(event=event):
+                self.env["GITHUB_EVENT_NAME"] = event
+                result = self.run_script("")
+                self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertIn("GITHUB_BASE_SHA", result.stderr)
+                self.assertNotIn("not applicable", result.stdout)
+                self.assertFalse(self.capture.exists())
+
     def test_docs_only_committed_change_is_not_applicable(self):
+        output = self.root / "step outputs"
+        self.env["GITHUB_OUTPUT"] = str(output)
         self.base = self.head
         self.put("README.md", "docs only\n")
         self.head = self.commit()
@@ -175,6 +195,34 @@ raise SystemExit(97)
         self.assertEqual(result.returncode, 0, result.stdout+result.stderr)
         self.assertIn("not applicable", result.stdout)
         self.assertFalse(self.capture.exists())
+        self.assertTrue(output.is_file(), "missing inapplicable step output")
+        self.assertEqual(output.read_text(encoding="utf-8"), "applicable=false\n")
+
+    def test_stale_artifacts_cannot_replace_missing_outputs(self):
+        # The command exits zero but one or both new outputs are missing.
+        self.put("target/dependency-graph-delta/delta.json", "old delta\n")
+        self.put("target/dependency-graph-delta/evidence.md", "old evidence\n")
+        bundle = self.root / "bundle.json"
+        bundle.write_text("{}\n", encoding="utf-8")
+        self.env["DEPENDENCY_GRAPH_BUNDLE"] = str(bundle)
+        output = self.root / "outputs"
+        self.env["GITHUB_OUTPUT"] = str(output)
+        self.cargo.write_text('''#!/usr/bin/env python3
+from pathlib import Path
+import os, sys
+path = Path(sys.argv[sys.argv.index("--output") + 1])
+if os.environ["OMIT"] != "both":
+    path.write_text("" if path.name == os.environ["OMIT"] else "fixture")
+''', encoding="utf-8")
+        for omitted in ("both", "delta.json", "evidence.md"):
+            with self.subTest(omitted=omitted):
+                self.env["OMIT"] = omitted
+                result = self.run_script(self.base)
+                self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertIn("missing or empty evidence", result.stderr)
+                self.assertFalse(output.exists())
+                self.assertFalse((self.repo / "dependency-graph-delta.json").exists())
+                self.assertFalse((self.repo / "dependency-graph-evidence-summary.md").exists())
 
     def test_git_diff_instrument_failure_is_not_mistaken_for_no_change(self):
         # Keep valid refs and only fail the router's Git diff invocation.
