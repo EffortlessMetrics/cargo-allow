@@ -73,6 +73,7 @@ DOCS_ONLY_HEAVY_GUARD = (
 )
 TEST_GATE_MARKERS = (
     "Evidence-surface inventory guard",
+    "run: python3 -B scripts/test-doc-links.py",
     "cargo fmt --all --check",
     "cargo run -p cargo-allow -- audit",
     "check --mode no-new",

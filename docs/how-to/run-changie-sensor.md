@@ -88,7 +88,7 @@ type, or security proof.
 ## Supported versions and upgrades
 
 The checked support record is
-[`policy/changie-compatibility-matrix.toml`](../policy/changie-compatibility-matrix.toml).
+[`policy/changie-compatibility-matrix.toml`](../../policy/changie-compatibility-matrix.toml).
 It states exactly which upstream Changie releases are supported, the
 artifact identities behind each claim, the per-dimension results
 (official schema / config load / `new` authoring / batch / Rust static
