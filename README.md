@@ -28,56 +28,52 @@ Current reports may claim only that no new unreceipted findings were found in
 scanned source-tree inventory. The GitHub release badge tracks the latest tag;
 it does not prove release readiness for unreleased commits. -->
 
-No invisible source exceptions.
-
 `cargo-allow` is a source-tree exception ledger and policy scanner for Rust repositories. It scans
 repository files without executing project code, then checks syntax-visible
 exceptions against `policy/allow.toml`.
 
-It helps teams answer:
-
-- What source exceptions exist?
-- Why are they allowed?
-- Who owns them?
-- What evidence supports them?
-- When do they expire or need review?
-- Did this PR add, remove, broaden, weaken, or improve anything?
-- What should a human or agent fix next?
+Use it to find exceptions such as a new `.unwrap()`, see who accepted an
+existing exception and why, and keep new unreviewed ones out of CI.
 
 ## The First Useful Run
 
-The first useful run should feel small:
+**Published `0.1.11`** (`cargo install cargo-allow --version 0.1.11 --locked`).
+Start in the repository you want to inspect. Neither command changes policy.
 
-```text
-one repo
--> one visible exception surface
--> one no-new policy
--> one CI receipt
--> one worklist item to close
+```bash
+cargo-allow doctor
+cargo-allow audit
 ```
 
-That is the adoption spine: make retained exceptions visible, keep new debt out,
-record CI evidence, and give humans or agents a bounded repair queue.
+With the **source candidate**, run `cargo-allow adopt` to get one next step. This
+experimental command has read-only access to policy and explains what the
+suggested step would write. The scan can cache results in `target/cargo-allow/`.
+From the cargo-allow checkout, use
 
-Before the first command, pick a product channel: **Published** `0.1.11`
-(`cargo install cargo-allow --version 0.1.11 --locked`) versus **source
-candidate** (`cargo run -p cargo-allow -- …` on this checkout). The branched
-first-hour journey, install prerequisites, clean-vs-brownfield forks, and
-fixture-backed expected outputs live in
-[Getting started](docs/getting-started.md). The offline published command
-registry is
-[`published-command-registry.toml`](docs/dogfood/fixtures/getting-started/published-command-registry.toml).
+```bash
+cargo run -p cargo-allow -- adopt --root /path/to/your/repo
+```
+
+The source candidate includes the inspected root and any explicit
+`--config` in the suggested command. If it shows `Input needed:`,
+[choose a finding or entry](docs/getting-started.md#2a-get-one-current-adoption-recommendation-source-candidate)
+before making a change.
+
+**Before writing policy**, review the findings. Preview a starter ledger with
+`cargo-allow init --dry-run` or preview existing debt with `cargo-allow propose`.
+Choose [one bootstrap path](docs/getting-started.md#4-choose-one-bootstrap-path).
+Once a policy is in place, run `cargo-allow check --mode no-new` and use
+`cargo-allow worklist` to investigate failures.
+
+The [getting started guide](docs/getting-started.md) explains the channels,
+prerequisites and expected output. See the
+[published command registry](docs/dogfood/fixtures/getting-started/published-command-registry.toml)
+for the exact `0.1.11` command set. The candidate's `cargo-allow --help` groups
+commands by task and `cargo-allow reference` lists their options and maturity.
 
 If a local or CI run fails closed, use the
 [troubleshooting guide](docs/how-to/troubleshoot-cargo-allow.md) for the
 symptom, meaning, and safest next command before changing policy.
-
-For the current source candidate, start an unfamiliar repository with the
-read-only guided plan before choosing `init` or `propose`:
-
-```bash
-cargo run -p cargo-allow -- adopt
-```
 
 ## The Problem
 
@@ -106,31 +102,43 @@ Core workflows (Published `0.1.11` and source candidate):
 > Command maturity is channel-specific. See the [command maturity table](docs/status/SUPPORT_TIERS.md#command-maturity)
 > before wiring a command into long-lived automation.
 
+Choose a command for your task. Replace `allow-0042` with an ID from
+`cargo-allow list`. For a new panic finding, use its actual file and line
+in place of `src/lib.rs` and `42`.
+
 ```bash
 cargo-allow doctor                    # validate local setup
 cargo-allow audit                     # inventory exceptions and policy health
 cargo-allow check --mode no-new       # CI gate for the exception ledger
 cargo-allow diff --base origin/main   # PR-oriented report with git changed files
 cargo-allow list                      # list allow entries
-cargo-allow explain <allow-id>        # explain one allow entry
+cargo-allow explain -- allow-0042     # explain one allow entry
 cargo-allow why --kind panic --path src/lib.rs --line 42  # diagnose an unreceipted finding
-cargo-allow add --kind panic --path src/lib.rs --line 42 --owner core --reason "reviewed invariant" --update
+cargo-allow add --kind panic --path src/lib.rs --line 42 --owner core --reason "reviewed invariant"  # preview
 cargo-allow worklist --format json    # actionable work items
-cargo-allow worklist --limit 10 --offset 20 --format json  # page a long queue
 ```
 
-The source-candidate-only `adopt` command projects one current next step; it
-is not part of the published `0.1.11` command surface yet.
+The source candidate and the `0.2.0-rc.1` prerelease include `adopt`.
+Published `0.1.11` starts with `doctor` and `audit`.
 
-Lifecycle commands for policy maintenance. The `cadence` lifecycle review
-queue is also source-candidate-only; it is not part of the published `0.1.11`
-command surface yet:
+Preview policy maintenance on either channel. Review the changes before
+using `add --update`, `propose --write <path>`, `refresh --write` or
+`prune --write`. Migration writes by default. Choose a new file with
+`migrate --from <file> --out <new-file>` and review it separately.
 
 ```bash
-cargo-allow propose                   # generate temporary baseline_debt entries
-cargo-allow refresh --allow-id <id> --write  # update drifted last_seen location
-cargo-allow prune --stale             # preview stale entries; add --write to remove
-cargo-allow migrate --from <file>     # convert legacy policy files
+cargo-allow propose                  # preview temporary baseline_debt entries
+cargo-allow prune --stale            # preview stale entries
+# Replace allow-0042 with the ID of an entry whose location changed.
+cargo-allow refresh --allow-id=allow-0042 --dry-run
+```
+
+With the **source candidate**, you can also page long worklists and inspect
+the experimental lifecycle review queue. These examples require features
+absent from published `0.1.11`.
+
+```bash
+cargo-allow worklist --limit 10 --offset 20 --format json
 cargo-allow cadence --as-of 2026-10-19 --format markdown  # lifecycle review queue at one as-of date
 ```
 
@@ -217,16 +225,18 @@ Most users start from the surface they already own.
 | CI owner | Add `cargo-allow check --mode no-new` and upload the receipt. | [CI guide](docs/how-to/run-in-ci.md) |
 | Reviewer | Run `cargo-allow diff --base origin/main`. | [PR posture](docs/pr-posture.md) |
 | Auditor | Run `cargo-allow list`, `cargo-allow explain <id>`, and `cargo-allow why --kind <kind> --path <path> --line <line>` on Published `0.1.11`. | [Explain an allow](docs/how-to/explain-an-allow.md), [Explain why a finding](docs/how-to/explain-why-a-finding.md) |
-| Migrator | Run `cargo-allow migrate --repo-policy <dir>`. | [Migration](docs/how-to/migrate-from-xtask.md) |
+| Migrator | Save a draft with `migrate --from <old-file> --out <new-file>`. | [Migration](docs/how-to/migrate-from-xtask.md) |
 | Agent operator | Run `cargo-allow worklist --format json`. | [Agent worklists](docs/how-to/feed-agent-worklists.md) |
-| Shell user | Generate completions from the installed binary. | [Install shell completions](docs/how-to/install-shell-completions.md) |
+| Shell user | Generate experimental completions with the source candidate. | [Install shell completions](docs/how-to/install-shell-completions.md) |
 
 ## First Run
 
-Building or installing cargo-allow itself requires Rust 1.95 or newer and a
-C toolchain (GCC/Clang on Unix-like systems or MSVC on Windows). The
-tree-sitter parser dependency compiles native code. This is a prerequisite for
-the cargo-allow binary, not for the repository that cargo-allow scans.
+For a fresh locked build of published `0.1.11`, use Rust 1.88.0 or newer.
+The [prerequisites](docs/getting-started.md#1-install-prerequisites) explain
+why the manifest's 1.85 is too old. The source candidate requires Rust 1.95+.
+Both require a C toolchain (GCC/Clang on Unix-like
+systems or MSVC on Windows) for the tree-sitter parser. You can scan a
+repository without building it.
 
 Install:
 
@@ -257,53 +267,44 @@ cargo-allow audit
 
 Choose **one** bootstrap path:
 
-Start strict, for a small repo:
+For a clean tree, preview the starter policy with `cargo-allow init --dry-run`.
+To create it, run
 
 ```bash
 cargo-allow init --root .
 ```
 
-For an existing repo with retained findings, adopt no-new-debt instead:
+For an existing repo with retained findings, inspect `cargo-allow propose`.
+By default it proposes up to 50 findings. For a larger baseline,
+[preview all eligible entries](docs/getting-started.md#propose--existing-debt-preview-then-write)
+with `--max 0` and repeat that flag when writing. If the default preview
+covers what you want to keep and you have no ledger yet, run
 
 ```bash
 cargo-allow propose --write policy/allow.toml
+```
+
+Both examples write to the same policy path. `init` creates a starter ledger
+without accepting existing debt. Use `init --strict` to set strict defaults.
+`propose --write` saves the generated baseline for review.
+
+Review the ledger and stage it if you use Git (`git add -- policy/allow.toml`).
+Then run the gate. A tracked `Cargo.toml` can be a finding even if your
+Rust files are clean.
+
+```bash
 cargo-allow check --mode no-new
 ```
 
-These are alternative starting points. `init` creates a strict starter
-ledger; `propose --write` generates a reviewed baseline candidate for an
-existing tree and writes to the same default policy path.
+Review each remaining finding before accepting it. Narrow generated entries,
+add evidence or remove the underlying debt.
 
-Generated baseline entries are intentionally uncomfortable. Review them, narrow
-them, add evidence, or remove them.
-
-To receipt one new finding after that, the supported route is plan-then-apply.
-Source candidate only (current `main`), not the Published `0.1.11` surface:
-
-```bash
-cargo run -p cargo-allow -- why \
-  --kind panic --path src/lib.rs --line 42 \
-  --plan target/cargo-allow/add-plan.json
-
-cargo run -p cargo-allow -- add \
-  --from-plan target/cargo-allow/add-plan.json \
-  --update \
-  --owner core --reason "<why this is acceptable>" \
-  --evidence doc:docs/design.md
-```
-
-`why --plan` is read-only; `add --from-plan --update` re-verifies the plan
-against the live tree before one atomic write and refuses a stale plan. Then
-recheck that finding with `why`, and prove the repository with
-`check --mode no-new`. See
-[Manage an exception](docs/how-to/manage-an-exception.md).
-
-Two prerequisites the `--evidence doc:docs/design.md` reference carries: the
-evidence file must exist **and** be git-tracked before `add --from-plan`
-runs (otherwise it refuses with `error[E0007_ARTIFACT]`; regenerate the plan
-with the printed `why --plan` command if tracking it stales the plan), and
-the evidence doc is itself a new finding that the follow-up
-`check --mode no-new` flags until it is receipted in the same change.
+For one new finding, follow [Manage an exception](docs/how-to/manage-an-exception.md).
+With the **source candidate**, [plan the change and review it before applying](docs/getting-started.md#receipt-one-finding-source-candidate-plan-then-apply).
+`why --plan` writes a plan file without changing policy. Track any local
+evidence in Git before planning. After review, `add --from-plan --update`
+rechecks the plan before writing the ledger. Repeat `why` for that finding
+and `check --mode no-new` for the repository.
 
 ## CI
 

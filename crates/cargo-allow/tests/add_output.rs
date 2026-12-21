@@ -316,18 +316,12 @@ fn assert_status(command: &str, result: &Output, should_succeed: bool) {
     );
 }
 
+#[path = "support/command_root.rs"]
+mod command_root;
+
 fn temp_root(label: &str) -> PathBuf {
-    let unique = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_else(|err| std::panic::panic_any(format!("system clock: {err}")))
-        .as_nanos();
-    let root = std::env::temp_dir().join(format!(
-        "cargo-allow-{label}-{}-{unique}",
-        std::process::id()
-    ));
-    fs::create_dir_all(&root)
-        .unwrap_or_else(|err| std::panic::panic_any(format!("create temp root: {err}")));
-    root
+    command_root::create(label)
+        .unwrap_or_else(|err| std::panic::panic_any(format!("create temp root: {err}")))
 }
 
 fn remove_temp_root(root: PathBuf) {
@@ -761,7 +755,8 @@ expires_or_review_after_required = true
 }
 
 #[test]
-fn add_dry_run_without_write_target_selects_no_proof_command() {
+fn add_dry_run_without_write_target_selects_no_proof_command()
+-> Result<(), Box<dyn std::error::Error>> {
     // #4550/#4554 review: a bare preview persists nothing and rerunning
     // without --dry-run would still print to stdout, so no verbatim proof
     // command applies; the old adapter suggested a check against the live
@@ -792,24 +787,27 @@ expires_or_review_after_required = true
     )
     .unwrap_or_else(|err| std::panic::panic_any(format!("write policy: {err}")));
 
-    let output = cargo_allow_command()
-        .current_dir(&root)
-        .args([
-            "add",
-            "--kind",
-            "panic",
-            "--path",
-            "src/lib.rs",
-            "--line",
-            "1",
-            "--owner",
-            "core/fixture",
-            "--reason",
-            "bare preview fixture",
-            "--dry-run",
-        ])
-        .output()
-        .unwrap_or_else(|err| std::panic::panic_any(format!("run add: {err}")));
+    let ledger = root.join("policy/allow.toml");
+    let before = fs::read(&ledger)?;
+    let mut preview = cargo_allow_command();
+    preview.current_dir(&root).args([
+        "add",
+        "--kind",
+        "panic",
+        "--path",
+        "src/lib.rs",
+        "--line",
+        "1",
+        "--owner",
+        "core/fixture",
+        "--reason",
+        "bare preview fixture",
+        "--dry-run",
+    ]);
+    let output = preview.output()?;
+    if fs::read(&ledger)? != before {
+        return Err("bare dry-run changed the policy".into());
+    }
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
         output.status.success(),
@@ -824,7 +822,45 @@ expires_or_review_after_required = true
         "the summary must not point any check at a policy that lacks the preview: {stderr}"
     );
 
+    let detail = preview
+        .args([
+            "--summary-format",
+            "json",
+            "--summary-output",
+            "target/add.json",
+            "--command-summary-output",
+            "target/action.json",
+        ])
+        .output()?;
+    if fs::read(&ledger)? != before {
+        return Err("saving preview summaries changed the policy".into());
+    }
+    if !detail.status.success() {
+        return Err(String::from_utf8_lossy(&detail.stderr).into_owned().into());
+    }
+    let summary: serde_json::Value =
+        serde_json::from_slice(&fs::read(root.join("target/action.json"))?)?;
+    let receipt: serde_json::Value =
+        serde_json::from_slice(&fs::read(root.join("target/add.json"))?)?;
+    if summary
+        .pointer("/primary_action/write_posture")
+        .and_then(serde_json::Value::as_str)
+        != Some("read_only")
+        || summary.pointer("/primary_action/may_write_paths").is_some()
+        || summary.get("next_proof").is_some()
+    {
+        return Err(format!("stdout preview named a write or check target: {summary}").into());
+    }
+    let next = receipt
+        .pointer("/mutation_receipt/next_commands/0")
+        .and_then(serde_json::Value::as_str)
+        .ok_or("missing guidance for saving a preview")?;
+    if !next.contains("--write") || next.contains("cargo-allow explain") {
+        return Err(format!("a bare rerun still writes to stdout: {next}").into());
+    }
+
     remove_temp_root(root);
+    Ok(())
 }
 
 #[test]
@@ -1218,11 +1254,11 @@ expires_or_review_after_required = true
         "an ambiguous add request must be a usage error: {stderr}"
     );
     assert!(
-        stderr.contains("ambiguous add request"),
+        stderr.contains("ambiguous finding location"),
         "the ambiguous message must render: {stderr}"
     );
     assert!(
-        stderr.contains("Next: run `cargo-allow check --kind panic --format json`"),
+        stderr.contains("Next: run `cargo-allow check --kind panic --format json --root "),
         "the typed next step must render: {stderr}"
     );
     assert!(

@@ -40,7 +40,9 @@ passed to a function whose body reads ``root.join`` of that parameter
 with ``fs::read_to_string`` or ``fs::read`` is ``HELPER_CONSUMED_MARKDOWN``
 when the 73-path pin and the root companion do not already name it.
 ``docs/how-to/run-changie-sensor.md`` is in that set, so a docs-only edit
-does not skip the test that reads it. ``.changes/`` stays source because
+does not skip the test that reads it. The CLI maturity test follows the
+primary guide links in SUPPORT_TIERS.md. ``CLI_GUIDE_MARKDOWN`` covers its
+remaining inputs. ``.changes/`` stays source because
 ``.changie.yaml`` sets ``changesDir``
 and the guarded Changie sensor self-dogfood step lints that tree.
 JSON, TOML, and any other
@@ -411,6 +413,20 @@ HELPER_CONSUMED_MARKDOWN = frozenset({
     "docs/release/README.md",
 })
 
+# discovery_tests.rs reads the primary guides through the command maturity
+# table. A literal path scan cannot see these links. test-ci-proof-route.py
+# derives the additional paths from the table and checks each guide's route.
+CLI_GUIDE_MARKDOWN = frozenset({
+    "docs/how-to/adopt-no-new-debt.md",
+    "docs/how-to/explain-an-allow.md",
+    "docs/how-to/explain-why-a-finding.md",
+    "docs/how-to/feed-agent-worklists.md",
+    "docs/how-to/install-shell-completions.md",
+    "docs/how-to/migrate-from-bare-allow.md",
+    "docs/how-to/migrate-from-xtask.md",
+    "docs/how-to/prune-stale-allows.md",
+})
+
 
 def contract() -> dict[str, object]:
     return {
@@ -709,6 +725,7 @@ def path_kind(path: str) -> str:
         normalized in MACHINE_CONSUMED_MARKDOWN
         or normalized in INDIRECT_CONSUMED_PATHS
         or normalized in HELPER_CONSUMED_MARKDOWN
+        or normalized in CLI_GUIDE_MARKDOWN
     ):
         return "other"
     if is_architecture_markdown(normalized):
