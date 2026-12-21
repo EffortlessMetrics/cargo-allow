@@ -1,5 +1,6 @@
 """Check relative links in tracked root and docs Markdown using standalone rustdoc."""
 
+import os
 import posixpath
 import re
 import subprocess
@@ -9,6 +10,7 @@ import unittest
 from functools import cache
 from html.parser import HTMLParser
 from pathlib import Path, PurePosixPath
+from unittest.mock import patch
 from urllib.parse import unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -136,6 +138,22 @@ def git_paths(data):
     return {PurePosixPath(p) for p in data.decode("utf-8", "surrogateescape").split("\0") if p}
 
 
+def checkout_env():
+    # A hook can export an unrelated repository or temporary index. cwd alone
+    # does not stop ls-files from silently omitting pages in this checkout.
+    env = {k: v for k, v in os.environ.items() if not k.upper().startswith("GIT_")}
+    env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
+    return env
+
+
+def tracked_files(root):
+    command = ["git", "ls-files", "-z"]
+    env = checkout_env()
+    tracked = git_paths(subprocess.check_output(command, cwd=root, env=env))
+    deleted = git_paths(subprocess.check_output([*command, "--deleted"], cwd=root, env=env))
+    return tracked - deleted
+
+
 class DocLinks(unittest.TestCase):
     def test_rendered_links(self):
         docs = {
@@ -215,11 +233,30 @@ class DocLinks(unittest.TestCase):
         self.assertEqual(page.links, ["guide.md"])
         self.assertEqual(page.anchors, {"release", "custom", "visible", "second", "second-1"})
 
+    def test_foreign_git_index_cannot_hide_a_page(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "docs checkout"
+            caller = Path(tmp) / "caller"
+            for repo in (target, caller):
+                repo.mkdir()
+                subprocess.run(["git", "init", "-q"], cwd=repo, env=checkout_env(), check=True)
+                (repo / "README.md").write_text("Read me", encoding="utf-8")
+                if repo == target:
+                    (repo / "guide.md").write_text("[link](missing)", encoding="utf-8")
+                subprocess.run(["git", "add", "."], cwd=repo, env=checkout_env(), check=True)
+
+            index = caller / ".git" / "index"
+            before = index.read_bytes()
+            for variables in [
+                {"GIT_INDEX_FILE": str(index)},
+                {"GIT_DIR": str(caller / ".git"), "GIT_WORK_TREE": str(caller)},
+            ]:
+                with self.subTest(variables=variables), patch.dict(os.environ, variables):
+                    self.assertIn(PurePosixPath("guide.md"), tracked_files(target))
+                    self.assertEqual(index.read_bytes(), before)
+
     def test_repository(self):
-        command = ["git", "ls-files", "-z"]
-        tracked = git_paths(subprocess.check_output(command, cwd=ROOT))
-        deleted = git_paths(subprocess.check_output([*command, "--deleted"], cwd=ROOT))
-        files = tracked - deleted
+        files = tracked_files(ROOT)
         self.assertIn(PurePosixPath("README.md"), files)
 
         def read(path):

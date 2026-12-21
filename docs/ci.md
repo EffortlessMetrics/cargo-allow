@@ -232,7 +232,9 @@ It does not run for `docs_only` or `test_only`.
 The `test` job also checks relative links and images in tracked Markdown
 at the repository root and under `docs/`, including on narrow plans.
 Run `python3 -B scripts/test-doc-links.py` from the repository root with
-Python 3.9+ and `rustdoc` on PATH. Stage new files so Git can see them.
+Python 3.9+ and `rustdoc` on PATH. Stage new files in this checkout's
+normal index so Git can see them. The check ignores repository and index
+overrides from a calling hook and reads the working copies of tracked files.
 The check renders Markdown in a temporary directory, skips external URLs
 and checks each relative path against tracked files and directories.
 For Markdown targets it checks fragments against heading text using
