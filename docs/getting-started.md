@@ -451,9 +451,12 @@ Result: failed
 
 JSON marker: `"status": "failed"`.
 
-A passing no-new check means no new unreceipted findings were found in scanned
-source-tree inventory. It does not mean the project is safe, buildable,
-type-checked, or free of all possible exceptions.
+A passing check means the configured gate passed. Advisory and shadow
+lanes can still report new findings. Before reporting no new unreceipted
+findings, verify the [scan scope](claim-boundaries.md#current-valid-claims)
+and confirm `summary.new = 0` in the JSON report from
+`cargo-allow check --mode no-new --format json`. Keep the same policy and
+inventory. The scan covers source syntax only.
 
 ### Check exactly what you staged
 
