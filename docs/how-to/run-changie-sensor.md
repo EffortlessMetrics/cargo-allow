@@ -25,8 +25,11 @@ Both commands use the folder named by `changesDir` and `unreleasedDir`.
 For example, `changesDir: notes` with `unreleasedDir: .` selects
 `notes/*.yaml`. A path such as `drafts/../notes` selects the same folder.
 Keep each setting inside its own parent and choose a folder below the
-repository root. If a directory setting is missing or invalid, fix it
-before using the output. A previous schema can still be on disk.
+repository root. A missing, null or empty directory setting produces
+a partial lint report with `changie.config.path_invalid` and no fragments
+scanned. Use stdout or a JSON report to see which setting to fix. Until
+both paths are known, lint refuses YAML output inside the repository.
+Schema generation stops and any previous schema can still be on disk.
 
 Save reports and schemas under `target/changie/`. Both commands refuse
 `.yaml` and `.yml` outputs inside the selected fragment directory, even
@@ -89,8 +92,12 @@ cargo-allow changie schema --fragments --output target/changie/fragment.schema.j
 cargo-allow changie schema --fragments --association
 ```
 
-Both commands emit JSON. Use `changie lint --format sarif` to get a report
-for a code review tool. The schema command rejects report-only formats.
+Both commands emit JSON. If a script passes `--format human` or
+`--format sarif` to `changie schema`, remove the option or use
+`--format json`. Earlier source builds accepted those values but still
+wrote JSON. The schema command now rejects them before writing a file.
+For a diagnostic report, use `cargo allow changie lint --format human`
+or `cargo allow changie lint --format sarif`.
 
 For example, in VS Code with the YAML extension, open the repository as
 a single workspace folder and add this mapping to `yaml.schemas` in your
@@ -113,24 +120,40 @@ Copy the entire `fragment_uri_patterns` array from `--association`. The
 first pattern covers ordinary names. The others include dotfiles such as
 `.draft.yaml` and the file named `.yaml`.
 
-VS Code sends a document URI to YAML Language Server. For
-example, a directory named `release notes` needs `release%20notes/*.yaml`.
-Keep the percent escapes, including those for literal `*` and `[` in
-directory names. Editors that match filesystem paths can use
-`fragment_path_patterns` and their own rules for escaping glob characters.
+Choose one set of patterns for the way your editor matches files. The two
+YAML Language Server interfaces below were checked in 1.25.0 and 2.0.0.
+
+| Consumer | Copy from `--association` | Example for `release notes` |
+| --- | --- | --- |
+| VS Code YAML live validation, matching the encoded document URI | `fragment_uri_patterns` | `release%20notes/*.yaml` |
+| Integrations calling YAML Language Server's `getAssociatedSchemas` on a normalized resource | `fragment_resource_patterns` | `release notes/*.yaml` |
+| Tools that need the repository path and supply their own glob rules | `fragment_path_patterns` | `release notes/*.yaml` |
+
+Keep the escapes in the JSON. For instance, a literal `*` in a directory
+name becomes `%2A` in a URI and `\\*` in a JSON resource pattern. Combining
+both sets can select a sibling whose name contains a literal `%20`.
+Normalized resources keep `#` and `?` encoded. If two directory names
+normalize to the same resource, use an encoded URI matcher to distinguish
+them.
 
 YAML Language Server matches suffixes. If a nested project also uses
 `.changes/`, exclude it from this mapping. For example, append
-`"!vendor/**/.changes/{*,.*}.yaml"` to the array to skip projects in
+`"!vendor/**/.changes/{*.yaml,.*.yaml,.yaml}"` to the array to skip projects in
 `vendor/`. A leading slash alone does not anchor the match. To limit the
 mapping to one checkout, or if a parent directory starts with a dot, prefix
 each pattern with the checkout’s full document URI, such as
-`file:///home/sam/project/`. Keep machine-specific paths in local settings.
+`file:///home/sam/project/`. Use the same encoding as the patterns and
+keep machine-specific paths in local settings.
 
 Keep the official Changie schema for `.changie.yaml` itself. Open a
 matching fragment and request completion after `kind: ` to see the
-configured choices. A misspelled field such as `tmie` should trigger a
-warning.
+configured choices.
+
+The editor warns about unknown top-level fields such as `tmie`. The
+linter checks the fields it recognizes. If `time` is optional, an
+otherwise valid note with `tmie` can pass lint. If `timeFormat` is set,
+the linter reports a missing `time` field. Correct the spelling and
+run `cargo allow changie lint` again.
 
 If you have per-kind custom fields, select a kind before asking for
 completion under `custom`. The editor can then offer the choices for
@@ -159,15 +182,25 @@ you can also omit the field or use `null`. The sensor recognizes plain
 YAML dates and local date and time values separated by one or more
 spaces in this mode, such as `time: 2026-12-15  10:02:12`.
 An explicit `timeFormat` makes the field required and selects the static
-RFC 3339 shape check.
+RFC 3339 shape check, with offset hours up to 23 and minutes up to 59.
+Without it, the linter follows the Changie 1.25.2 loader, which also
+accepts an offset hour of 24 or minute of 60. Prefer `Z` or a standard
+offset such as `-05:00` for portability.
 
 The editor checks the spelling of a supplied timestamp. Run
 `cargo-allow changie lint` to check calendar dates and offset ranges.
 Use a scalar for `time`. The sensor rejects mappings, even if Changie
 loads them without an error. The editor sees the same string for both
 `time: 2026-12-15` and `time: "2026-12-15"`. The linter can see the
-quotes and requires a full timestamp inside them. Use Changie itself
-to verify Go time layouts and rendering.
+quotes and requires a full timestamp inside them for ordinary strings.
+With the default settings, an explicit YAML tag overrides this distinction.
+For example, `time: !!timestamp '2026-12-15'` is a date, while
+`time: !!str 2026-12-15` is a string that needs a full timestamp.
+For `!!binary`, the linter checks the Base64-decoded text as a timestamp
+string. A date alone does not qualify. The editor schema checks the
+scalar spelling and cannot decode tagged data. Use a plain timestamp
+for editor validation.
+Use Changie itself to verify Go time layouts and rendering.
 
 ## What it does not check
 

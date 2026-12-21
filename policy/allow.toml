@@ -13691,6 +13691,27 @@ line = 1
 column = 1
 
 [[allow]]
+id = "allow-4341-schema-catalog-guard"
+kind = "non_rust_file"
+family = "python_tool"
+path = "scripts/test-schema-catalog.py"
+owner = "core/governance"
+classification = "policy_guard_test"
+reason = "Checks local JSON schema links and document identifiers without running a build or fetching schema URLs."
+evidence = ["issue:4341", "doc:docs/schemas/README.md"]
+created = "2026-12-20"
+review_after = "2027-03-20"
+
+[allow.selector]
+ast_kind = "tracked_file"
+symbol = "scripts/test-schema-catalog.py"
+target_fingerprint = "py"
+
+[allow.last_seen]
+line = 1
+column = 1
+
+[[allow]]
 id = "allow-11177"
 kind = "non_rust_file"
 family = "documentation"
@@ -20523,7 +20544,8 @@ owner = "core/release"
 classification = "reviewed_exception"
 reason = "Intentional documentation of the bounded authenticated release-operation store provider, existing domain-record custody, and remaining driver and deployment obligations under #3925/#3927. This exact source path records the contract; it is not live-provider proof or release authorization."
 evidence = ["issue:3925", "issue:3927", "pr:4447", "test:release_operation_store", "doc:docs/release/release-operation-store-v1.md"]
-links = ["https://github.com/EffortlessMetrics/cargo-allow/issues/3925#issuecomment-6097229316"]
+# https://github.com/EffortlessMetrics/cargo-allow/issues/3925#issuecomment-6097229316
+links = ["issue:3925#comment:6097229316"]
 created = "2026-10-10"
 review_after = "2027-01-08"
 
@@ -20546,7 +20568,8 @@ owner = "core/release"
 classification = "reviewed_exception"
 reason = "Intentional bounded GitHub transport for existing release-operation, lease and custody record bytes under #3925/#3927. Source inventory admission only; live-provider qualification, typed driver composition and release authorization remain separate."
 evidence = ["issue:3925", "issue:3927", "pr:4447", "test:release_operation_store", "doc:docs/release/release-operation-store-v1.md"]
-links = ["https://github.com/EffortlessMetrics/cargo-allow/issues/3925#issuecomment-6097229316"]
+# https://github.com/EffortlessMetrics/cargo-allow/issues/3925#issuecomment-6097229316
+links = ["issue:3925#comment:6097229316"]
 created = "2026-10-10"
 review_after = "2027-01-08"
 
@@ -20569,7 +20592,8 @@ owner = "core/release"
 classification = "reviewed_exception"
 reason = "Intercepted-transport regression tests for the release-operation store context, credential, ref-update, witness, artifact and archive boundaries. Their synthetic provider inputs are production behavior validation and cannot satisfy a release gate or authorize an external operation."
 evidence = ["issue:3925", "issue:3927", "pr:4447", "test:release_operation_store", "doc:docs/release/release-operation-store-v1.md"]
-links = ["https://github.com/EffortlessMetrics/cargo-allow/issues/3925#issuecomment-6097229316"]
+# https://github.com/EffortlessMetrics/cargo-allow/issues/3925#issuecomment-6097229316
+links = ["issue:3925#comment:6097229316"]
 created = "2026-10-10"
 review_after = "2027-01-08"
 
@@ -20724,7 +20748,8 @@ owner = "core/release"
 classification = "reviewed_exception"
 reason = "Intentional read-only provider driver for the existing #2501 qualification and custody models. It checks selected source and producer identities, fresh authenticated reads and ordered bounded observation time before the typed consumer. Source inventory admission does not assert live provider authority, artifact retention, prevention proof or permission to publish."
 evidence = ["issue:2501", "test:core_release_freeze_qualification_cli", "doc:docs/release/final-freeze-qualification-v1.md"]
-links = ["https://github.com/EffortlessMetrics/cargo-allow/issues/2501#issuecomment-6099369311"]
+# https://github.com/EffortlessMetrics/cargo-allow/issues/2501#issuecomment-6099369311
+links = ["issue:2501#comment:6099369311"]
 created = "2026-10-10"
 review_after = "2027-01-08"
 
@@ -20747,7 +20772,8 @@ owner = "core/release"
 classification = "reviewed_exception"
 reason = "Intentional intercepted-provider tests for #2501 source identity, per-route freshness, elapsed time, original artifact/member mapping and actual compiled qualification and persisted replay. Synthetic protocol probes return Incomplete; native fixtures retain separate registry and rehearsal holds. This exact test source does not qualify a production release."
 evidence = ["issue:2501", "test:core_release_freeze_qualification_cli", "doc:docs/release/final-freeze-qualification-v1.md"]
-links = ["https://github.com/EffortlessMetrics/cargo-allow/issues/2501#issuecomment-6099369311"]
+# https://github.com/EffortlessMetrics/cargo-allow/issues/2501#issuecomment-6099369311
+links = ["issue:2501#comment:6099369311"]
 created = "2026-10-10"
 review_after = "2027-01-08"
 
@@ -20792,7 +20818,8 @@ owner = "core/release"
 classification = "reviewed_exception"
 reason = "Intercepted production consumer tests for the final-tag driver. Full lifecycle controls require the actual compiled Rust bridge and existing typed fixture; I/O-only validation is a separate narrower scope and no test authorizes a live tag, mint or publication."
 evidence = ["issue:3930", "issue:3925", "issue:3927", "test:release_final_tag_driver", "doc:docs/release/final-tag-transaction-v1.md"]
-links = ["https://github.com/EffortlessMetrics/cargo-allow/issues/3930#issuecomment-6097229437"]
+# https://github.com/EffortlessMetrics/cargo-allow/issues/3930#issuecomment-6097229437
+links = ["issue:3930#comment:6097229437"]
 created = "2026-10-10"
 review_after = "2027-01-08"
 
@@ -20815,7 +20842,8 @@ owner = "core/release"
 classification = "reviewed_exception"
 reason = "Intentional executable final-tag I/O consumer under #3930/#3925. It composes the existing typed bridge and authenticated store, retains intent and Started before one nonforced request, and cannot derive release authority from local JSON or synthetic validation."
 evidence = ["issue:3930", "issue:3925", "issue:3927", "test:release_final_tag_driver", "doc:docs/release/final-tag-transaction-v1.md"]
-links = ["https://github.com/EffortlessMetrics/cargo-allow/issues/3930#issuecomment-6097229437"]
+# https://github.com/EffortlessMetrics/cargo-allow/issues/3930#issuecomment-6097229437
+links = ["issue:3930#comment:6097229437"]
 created = "2026-10-10"
 review_after = "2027-01-08"
 
@@ -21119,7 +21147,8 @@ path = "scripts/exact-candidate-index-checksum.py"
 owner = "EffortlessMetrics"
 classification = "reviewed_exception"
 reason = "Exact-file admission for the consumed-dependency checksum control: verifies candidate/archive/index agreement, isolated positive and negative metadata commands, selected checksum refusal and retained failure evidence; no publication authority."
-evidence = ["https://github.com/EffortlessMetrics/cargo-allow/issues/2886#issuecomment-6311577396"]
+# https://github.com/EffortlessMetrics/cargo-allow/issues/2886#issuecomment-6311577396
+evidence = ["issue:2886#comment:6311577396", "pr:4649", "test:scripts/test-exact-candidate-index-checksum.py"]
 created = "2026-10-21"
 review_after = "2027-01-21"
 
@@ -21141,7 +21170,8 @@ path = "scripts/test-exact-candidate-index-checksum.py"
 owner = "EffortlessMetrics"
 classification = "reviewed_exception"
 reason = "Exact-file admission for in-memory controls of resolved dependency selection, checksum binding, root/version/duplicate/drift refusal and exact Cargo error identity; no fixture filesystem or compiler required."
-evidence = ["https://github.com/EffortlessMetrics/cargo-allow/issues/2886#issuecomment-6311577396"]
+# https://github.com/EffortlessMetrics/cargo-allow/issues/2886#issuecomment-6311577396
+evidence = ["issue:2886#comment:6311577396", "pr:4649", "test:scripts/test-exact-candidate-index-checksum.py"]
 created = "2026-10-21"
 review_after = "2027-01-21"
 
@@ -21163,7 +21193,8 @@ path = "docs/schemas/index-checksum-control-v1.schema.json"
 owner = "EffortlessMetrics"
 classification = "reviewed_exception"
 reason = "Exact-file admission for retained checksum-control diagnostics: commit/input/mutation/command/exit/digest identities and explicit failed or passed state; schema conformity alone does not prove execution."
-evidence = ["https://github.com/EffortlessMetrics/cargo-allow/issues/2886#issuecomment-6311577396"]
+# https://github.com/EffortlessMetrics/cargo-allow/issues/2886#issuecomment-6311577396
+evidence = ["issue:2886#comment:6311577396", "pr:4649"]
 created = "2026-10-21"
 review_after = "2027-01-21"
 
@@ -21185,7 +21216,8 @@ path = "scripts/qualify-worklist-pages.py"
 owner = "EffortlessMetrics"
 classification = "reviewed_exception"
 reason = "Exact-file operator qualification helper: retain every unfiltered full-population row and verify bounded actual CLI pages, source/date identity and routing costs."
-evidence = ["https://github.com/EffortlessMetrics/cargo-allow/issues/4643#issuecomment-6311578894"]
+# https://github.com/EffortlessMetrics/cargo-allow/issues/4643#issuecomment-6311578894
+evidence = ["issue:4643#comment:6311578894", "pr:4649", "test:scripts/test-qualify-worklist-pages.py"]
 created = "2026-10-21"
 review_after = "2027-01-21"
 
@@ -21207,7 +21239,8 @@ path = "docs/schemas/cargo-allow.worklist-page-coverage.v1.schema.json"
 owner = "EffortlessMetrics"
 classification = "reviewed_exception"
 reason = "Exact-file supporting coverage schema; requires full population and every bounded page with immutable cap and explicit command, source and latency identities."
-evidence = ["https://github.com/EffortlessMetrics/cargo-allow/issues/4643#issuecomment-6311578894"]
+# https://github.com/EffortlessMetrics/cargo-allow/issues/4643#issuecomment-6311578894
+evidence = ["issue:4643#comment:6311578894", "pr:4649"]
 created = "2026-10-21"
 review_after = "2027-01-21"
 
@@ -21229,7 +21262,8 @@ path = "scripts/test-qualify-worklist-pages.py"
 owner = "EffortlessMetrics"
 classification = "reviewed_exception"
 reason = "Exact-file in-memory falsifiers for complete worklist page coverage, payload bounds, recursive hash validation, source/date stability and late-probe routing costs."
-evidence = ["https://github.com/EffortlessMetrics/cargo-allow/issues/4643#issuecomment-6311578894"]
+# https://github.com/EffortlessMetrics/cargo-allow/issues/4643#issuecomment-6311578894
+evidence = ["issue:4643#comment:6311578894", "pr:4649", "test:scripts/test-qualify-worklist-pages.py"]
 created = "2026-10-21"
 review_after = "2027-01-21"
 
@@ -21535,6 +21569,7 @@ path = "scripts/test-review-readiness-digest-stability.sh"
 owner = "core/release"
 classification = "review_readiness_adapter"
 reason = "Issue #3844 digest-recipe stability proof: real-Git fixture demonstrates ambient diff.algorithm/context/renames config changes the unpinned digest while the pinned sha256:v2 recipe is environment-invariant; no network, no GitHub writes, no receipt publication."
+evidence = ["issue:3844", "test:scripts/test-review-readiness-digest-stability.sh"]
 created = "2026-11-02"
 review_after = "2027-01-31"
 

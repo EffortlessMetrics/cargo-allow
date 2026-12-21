@@ -211,8 +211,9 @@ narrow plan. A skipped `package-smoke` does not skip `test`. A successful `docs_
 plan skips the heavy steps inside `test`. Those steps keep `success()`,
 so an earlier failure in `test` still stops the later ones. A diff that
 includes pinned machine-consumed markdown, a companion indirect reader, a helper-mediated markdown path, any `docs/architecture/*.md` path, or a `.changes/` path is not
-`docs_only`, and the heavy steps run. The inventory guard, fmt,
-audit, no-new, and the change-note guard still run. `docs_only`
+`docs_only`, and the heavy steps run. Even on `docs_only`, `test` keeps
+[the schema catalog check](schemas/README.md#how-to-resolve-a-schema), the
+inventory guard, fmt, audit, no-new and the change-note guard. `docs_only`
 and `test_only` leave the cutover receipt restore and status unrun,
 because those receipts are produced only by `package-smoke`. The
 change-note guard stays in `test` and runs whenever `test` runs. A
@@ -378,6 +379,32 @@ not claim macro expansion, type information, build awareness, proof adequacy, or
 coverage.
 
 ## Mainline
+
+The `dependency-graph-delta` job compares the commit before a push to the
+commit that landed. Pull requests and merge groups use their own event bases.
+If no manifest, lockfile, topology, feature or dependency policy changed,
+the job reports `not applicable` and skips the upload. For a changed input,
+download the `dependency-graph-delta` artifact to review the JSON delta
+and Markdown evidence summary.
+
+The PR job takes its comparison script from the same merge commit as the
+workflow. For an older branch, GitHub can test a merge with a newer `main`
+while the event still names an earlier comparison base. The job verifies
+the exact merge checkout, the submitted head as its second parent, and
+the event base as the first parent or one of its ancestors. It then runs
+the script at the submitted head against the original event base. This
+keeps changes made only on `main` out of the PR report. A merge group
+compares its base with the entire queued change.
+
+For a single-commit push, check out the landed commit and replay the job locally.
+
+```bash
+GITHUB_BASE_SHA="$(git rev-parse HEAD^)" bash scripts/check-dependency-graph-delta.sh
+```
+
+For multiple commits, set `GITHUB_BASE_SHA` to the push event's `before` SHA.
+A local run without a base uses the merge base with `origin/main`, which may
+already point to the same commit.
 
 Use the check workflow on `main`:
 
