@@ -395,6 +395,47 @@ fn explicit_config_selection_is_exact() {
 }
 
 #[test]
+fn missing_directory_values_reach_lint_without_guessing_a_population() -> Result<(), String> {
+    let repo = FixtureRepo::new("missing-directory");
+    repo.write(".changes/draft.yaml", "time: yesterday\n");
+    repo.write("draft.yaml", "time: yesterday\n");
+    for (field, other) in [
+        ("changesDir", "unreleasedDir: ."),
+        ("unreleasedDir", "changesDir: .changes"),
+    ] {
+        for value in [None, Some(""), Some("null"), Some("''"), Some("[]")] {
+            let mut config = format!("{other}\n");
+            if let Some(raw) = value {
+                config.push_str(&format!("{field}: {raw}\n"));
+            }
+            repo.write(".changie.yaml", &config);
+            repo.git(&["add", "--all"]);
+            let view = RepositorySourceView::staged(&repo.root).map_err(|e| e.to_string())?;
+            let result = analyze_source_view(&view, &ChangieConfigSelectionV1::DefaultNames)
+                .map_err(|e| format!("{config:?}: {e}"))?;
+            let issues = &result.report.diagnostics;
+            if result.completeness != ChangieAcquisitionCompleteness::Partial
+                || !result.population.inspected.is_empty()
+                || !result.population.root.is_empty()
+                || !issues.iter().any(|issue| {
+                    issue.rule.as_str() == "changie.config.path_invalid"
+                        && issue.repo_path == ".changie.yaml"
+                        && issue
+                            .field_path
+                            .as_ref()
+                            .is_some_and(|p| p.to_string() == field)
+                })
+            {
+                return Err(format!(
+                    "expected a partial report for {config:?}: {issues:?}"
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn traversal_escape_in_config_paths_fails_closed() {
     // Falsifier 8: config path fields cannot escape the repository root.
     let repo = FixtureRepo::new("escape");
