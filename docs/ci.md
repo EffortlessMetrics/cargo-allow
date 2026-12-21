@@ -387,10 +387,13 @@ download the `dependency-graph-delta` artifact to review the JSON delta
 and Markdown evidence summary.
 
 The PR job takes its comparison script from the same merge commit as the
-workflow. It checks both parents, then runs that script at the submitted
-head. This keeps older branches compatible with the upload step and gives
-the report the exact PR base and head. A merge group compares its base
-with the entire queued change.
+workflow. For an older branch, GitHub can test a merge with a newer `main`
+while the event still names an earlier comparison base. The job verifies
+the exact merge checkout, the submitted head as its second parent, and
+the event base as the first parent or one of its ancestors. It then runs
+the script at the submitted head against the original event base. This
+keeps changes made only on `main` out of the PR report. A merge group
+compares its base with the entire queued change.
 
 For a single-commit push, check out the landed commit and replay the job locally.
 

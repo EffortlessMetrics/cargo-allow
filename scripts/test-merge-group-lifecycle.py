@@ -243,23 +243,39 @@ class GitSubjectTests(unittest.TestCase):
         merge = self.git("rev-parse", "HEAD")
 
         output = self.root / "step output"
-        env = dict(self.env, GITHUB_EVENT_NAME="pull_request", GITHUB_SHA=merge,
-                   GITHUB_BASE_SHA=base, RUNNER_TEMP=str(self.root), GITHUB_OUTPUT=str(output))
-        for selected in (fork, head):
-            with self.subTest(selected=selected):
+        env = dict(self.env, GITHUB_EVENT_NAME="pull_request",
+                   RUNNER_TEMP=str(self.root), GITHUB_OUTPUT=str(output))
+        # A later push to an open PR can keep its original comparison base
+        # even though the checkout integrates a newer tip of main.
+        for event_sha, comparison, submitted, valid in (
+            (merge, base, fork, False),
+            (base, base, head, False),
+            (merge, head, head, False),
+            (merge, "HEAD^1", head, False),
+            (merge, base[:12], head, False),
+            (merge, "0" * len(base), head, False),
+            (merge, "", head, False),
+            (merge, base, head, True),
+            (merge, fork, head, True),
+        ):
+            with self.subTest(event_sha=event_sha, comparison=comparison, submitted=submitted):
+                self.git("checkout", "--detach", merge)
+                output.unlink(missing_ok=True)
                 result = subprocess.run(
-                    ["bash", "-c", delta["run"]], cwd=self.root, env=dict(env, PR_HEAD=selected),
+                    ["bash", "-c", delta["run"]], cwd=self.root,
+                    env=dict(env, GITHUB_SHA=event_sha, GITHUB_BASE_SHA=comparison, PR_HEAD=submitted),
                     text=True, capture_output=True, timeout=30,
                 )
-                if selected != head:
+                if not valid:
                     self.assertNotEqual(result.returncode, 0)
-                    self.assertIn("exact PR merge parents", result.stderr)
+                    self.assertIn("Dependency comparison", result.stderr)
                     self.assertFalse(output.exists())
                     self.assertEqual(self.git("rev-parse", "HEAD"), merge)
                 else:
                     self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                     self.assertEqual(self.git("rev-parse", "HEAD"), head)
                     self.assertEqual(producer.read_text(), "exit 0\n")
+                    self.assertIn(f"vs {comparison}; not applicable", result.stdout)
                     self.assertEqual(output.read_text(), "applicable=false\n")
 
 
