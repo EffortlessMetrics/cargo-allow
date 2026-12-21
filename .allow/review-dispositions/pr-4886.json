@@ -1,0 +1,35 @@
+{
+  "schema_id": "cargo-allow.review-disposition.v1",
+  "schema_version": 1,
+  "repository": "EffortlessMetrics/cargo-allow",
+  "pr_number": 4886,
+  "base_ref": "main",
+  "base_sha": "8163070e2c8aaff9fc3a65e2dcbf989a0763db62",
+  "head_ref": "fix/1785-diff-review-guidance",
+  "head_sha": "30a4bb6a1968d08971a88686d5152ffa997c2310",
+  "merge_base": "8163070e2c8aaff9fc3a65e2dcbf989a0763db62",
+  "reviewed_diff_digest": "sha256:v2:86b28620a8024af4a2b6dde79686772e6c1773372924b68915eb00c2555af8e5",
+  "review_protocol": "review-current-head-gen1",
+  "actor_class": "same_maintainer",
+  "reviewer_identity": "Codex, author-side directed review in this thread. Paused source edits for the review.",
+  "independent_review": "not_retained",
+  "claimed_verdict": "review_clean",
+  "findings": [],
+  "threads_inspected": [
+    "What can a reviewer conclude? I compared the committed examples and JSON fields with the CLI, report and receipt writers and SPEC-0013. Run 50678065326 job 156383721060 showed one introduced file already covered by a glob, zero new outcomes and review-required. A matching revision note can allow a failing policy row while current failures still block.",
+    "When can a passing check mislead? The shadow-lane test succeeds with one new unsafe outcome on this source and has the same assertion at v0.1.11. Require a clean checkout of the selected head, matching scope, complete coverage, a successful check and zero new outcomes. The report uses summary.new and the check receipt uses counts.new. Missing, partial and stale evidence cannot establish that claim.",
+    "Which edits require review? I traced grouped changes through policy_entry_evidence.rs, the local-reference validation pass in diff.rs and diff_posture.rs. Broken additions fail before weak values trigger review. Removing only weak values improves a list only when a typed value remains. Normalizing existing debt to another nonempty classification improves one row. Review owner, scope and evidence separately.",
+    "Which consumers were checked? I traced 42 candidate and 23 stable source files plus the current lifecycle corpus and diff specification. I checked all 169 local links and 19 fragments on these ten pages and preserved existing headings. The four older command templates remain unchanged. I checked the two channels' CLI declarations statically. I did not run a separate installed binary.",
+    "Can the examples change policy? The changed commands select the head and read outcomes. The existing template-writing step still names a new file and explains the failing exit. The diff is ten Markdown files. I verified identical output for the hosted review diff and GitHub patches, which count five blank lines differently. No CLI, policy, workflow, schema or release file changed.",
+    "What was executed? CI 50695592389 attempt 1 tested merge d741a5c9d1a8bdcec38eb003b86eabd9b066097a. All 32 applicable jobs passed. The no-new gate scanned 17,731 findings with zero new. I verified all 77 focused cases on both macOS targets, Linux and Windows. I checked the one interleaved macOS test against a complete reference report and the full test-name set. The 256 posture combinations, 512 list transitions and 33 negative documentation checks were separate models.",
+    "What did feedback change? I inspected review 6433022245, all four inline discussions including outdated comments, the reply and the conversation. The fixes address clean checkout, mixed additions, weak removals and passing shadow checks. All threads are resolved. Graphite left zero comments. I assign no credit to rate-limited CodeRabbit or Gemini passes. This is same-maintainer review.",
+    "What remains? No blocking finding for this source and base. Recheck any new feedback, changed base, changed command semantics or changed proof. Verify the disposition-only delta, admission checks, actual queue group and main replay separately. The schema guide triggers rehearsal. The aggregate verified routing despite a pre-existing reversed observation line. The harness recorded shared prerequisites Mismatch and authorization Incomplete. No release authority or release readiness is claimed."
+  ],
+  "required_ci": {
+    "owner": "The delivery lead verifies required results on the admission head and the native merge group separately.",
+    "observation_ref": "https://github.com/EffortlessMetrics/cargo-allow/actions/runs/50695592389"
+  },
+  "evidence_class": "current_observation",
+  "scope_claim_boundary": "pull-request:4886",
+  "reviewed_at_utc": "2026-12-21T00:12:36Z"
+}
