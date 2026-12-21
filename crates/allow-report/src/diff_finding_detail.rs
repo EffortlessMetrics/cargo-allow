@@ -51,6 +51,7 @@ pub enum DiffInspectionScope<'a> {
     /// The caller did not supply the comparison context.
     Unspecified,
     /// Inspect the same working tree, selected policy and inventory.
+    /// Supply an absolute root to allow replay from another directory.
     WorkingTree {
         root: &'a Path,
         config: &'a Path,
@@ -63,6 +64,12 @@ pub enum DiffInspectionScope<'a> {
 
 impl DiffInspectionScope<'_> {
     fn why_command(self, change: &DiffFindingChange<'_>) -> Option<String> {
+        // Preserve native path arguments. Normalizing for matching can
+        // erase a root of "." or select a different file.
+        fn argument(path: &Path) -> Option<&str> {
+            path.to_str().filter(|s| !s.is_empty())
+        }
+
         let line = change.line.filter(|line| *line > 0)?;
         let kind = change.kind.parse::<FindingKind>().ok()?;
         let invalid = |part: &str| matches!(part, "" | "." | "..");
@@ -80,16 +87,14 @@ impl DiffInspectionScope<'_> {
                 config,
                 include_untracked,
             } => {
-                root.to_str()?;
-                let root = crate::source_tree_path_text(root);
-                crate::push_option_value(&mut args, "--root", &root);
-                crate::push_option_value(&mut args, "--config", config.to_str()?);
+                crate::push_option_value(&mut args, "--root", argument(root)?);
+                crate::push_option_value(&mut args, "--config", argument(config)?);
                 if include_untracked {
                     args.push("--include-untracked".to_string());
                 }
             }
             Self::Revision { config } => {
-                crate::push_option_value(&mut args, "--config", config?.to_str()?);
+                crate::push_option_value(&mut args, "--config", argument(config?)?);
             }
         }
         crate::try_render_argv_for_display("cargo-allow", &args).ok()

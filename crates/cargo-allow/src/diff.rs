@@ -775,12 +775,13 @@ fn git_relative_config_path_for_diff(
         if revision_has_config(root, head, &path)? || revision_has_config(root, base, &path)? {
             return Ok(path);
         }
+        let label = match path.to_str() {
+            Some(name) if !name.contains(char::is_control) => name.to_owned(),
+            _ => format!("{path:?}"),
+        };
         return Err(CargoAllowError::with_kind(
             CargoAllowErrorKind::InvalidConfig,
-            format!(
-                "policy config {} not found in compared revisions",
-                normalize_path(&path)
-            ),
+            format!("policy config {label} not found in compared revisions"),
         ));
     }
     for candidate in default_diff_policy_paths() {
@@ -811,6 +812,7 @@ fn default_diff_policy_paths() -> [&'static str; 4] {
 }
 
 fn explicit_diff_config_path(root: &Path, config: &Path) -> CargoAllowResult<PathBuf> {
+    crate::policy_config::require_ledger_filename(config, "--config")?;
     if config.is_absolute() {
         return git_relative_config_path(root, Some(config));
     }
@@ -827,14 +829,13 @@ fn explicit_diff_config_path(root: &Path, config: &Path) -> CargoAllowResult<Pat
             "explicit --config path must stay inside the source tree",
         ));
     }
-    let normalized = normalize_path(config);
-    if normalized.is_empty() {
-        return Err(CargoAllowError::with_kind(
-            CargoAllowErrorKind::Usage,
-            "explicit --config path must name a policy file",
-        ));
-    }
-    Ok(PathBuf::from(normalized))
+    // Git looks up the actual tree entry. Collapse redundant separators
+    // and "." components without rewriting Unicode, native bytes or a
+    // literal Unix backslash into the name of a different policy.
+    Ok(config
+        .components()
+        .filter(|part| *part != std::path::Component::CurDir)
+        .collect())
 }
 
 fn revision_has_config(root: &Path, revision: &str, path: &Path) -> CargoAllowResult<bool> {
@@ -1391,6 +1392,27 @@ mod summary_tests {
             || clean.posture != crate::core_command_summary::CoreCommandPostureV1::Satisfied
         {
             return Err("complete clean diff must be satisfied".to_string());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn explicit_revision_config_keeps_native_filename_bytes() -> Result<(), String> {
+        let verify = |name: &std::ffi::OsStr| -> Result<(), String> {
+            let config = Path::new("./policy//").join(name);
+            let path = super::explicit_diff_config_path(Path::new("."), &config)
+                .map_err(|error| error.to_string())?;
+            if path.as_os_str() != Path::new("policy").join(name).as_os_str() {
+                return Err(format!("changed Git policy name {config:?} to {path:?}"));
+            }
+            Ok(())
+        };
+        verify("cafe\u{301}.toml".as_ref())?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::ffi::OsStrExt;
+            verify(r"team\ledger.toml".as_ref())?;
+            verify(std::ffi::OsStr::from_bytes(b"team-\xff.toml"))?;
         }
         Ok(())
     }

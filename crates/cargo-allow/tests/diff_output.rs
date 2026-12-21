@@ -21,25 +21,25 @@ use support::{
     cargo_allow_command, remove_temp_root, temp_root,
 };
 
+fn inspection_git(root: &std::path::Path, args: &[&str]) -> std::io::Result<()> {
+    let output = printed_command::isolated(std::process::Command::new("git"))
+        .arg("-C")
+        .arg(root)
+        .args(["-c", "user.name=diff fixture"])
+        .args(["-c", "user.email=test@example.invalid"])
+        .args(["-c", "commit.gpgsign=false", "-c", "maintenance.auto=false"])
+        .args(args)
+        .output()?;
+    assert_status("diff fixture", &output, true);
+    Ok(())
+}
+
 #[test]
 fn diff_replays_inspections_with_the_selected_policy() -> Result<(), Box<dyn std::error::Error>> {
     use printed_command::{isolated, run_printed_command};
-    use std::process::Command;
-
     let root = temp_root("diff inspection");
     let caller = temp_root("diff caller");
-    let run_git = |args: &[&str]| -> Result<(), std::io::Error> {
-        let output = isolated(Command::new("git"))
-            .arg("-C")
-            .arg(&root)
-            .args(["-c", "user.name=diff fixture"])
-            .args(["-c", "user.email=test@example.invalid"])
-            .args(["-c", "commit.gpgsign=false", "-c", "maintenance.auto=false"])
-            .args(args)
-            .output()?;
-        assert_status("diff fixture", &output, true);
-        Ok(())
-    };
+    let run_git = |args: &[&str]| inspection_git(&root, args);
     let config = "policy/review ledger.toml";
     let selected = policy_with_evidence(Some("test:parser_invariant"));
     let other = "invalid default policy";
@@ -141,29 +141,79 @@ fn diff_replays_inspections_with_the_selected_policy() -> Result<(), Box<dyn std
 }
 
 #[test]
+fn diff_requires_the_exact_config_at_a_revision() -> Result<(), Box<dyn std::error::Error>> {
+    let root = temp_root("diff-exact-config");
+    fs::create_dir_all(root.join("policy"))?;
+    fs::write(root.join("policy/team.toml"), "policy = \"cargo-allow\"\n")?;
+    inspection_git(&root, &["init", "-q"])?;
+    inspection_git(&root, &["add", "policy"])?;
+    inspection_git(&root, &["commit", "-qm", "policy"])?;
+    let report = root.join("report.json");
+    let diff = |name: &str| {
+        printed_command::isolated(cargo_allow_command())
+            .args(["diff", "--root"])
+            .arg(&root)
+            .args(["--base", "HEAD", "--head", "HEAD", "--kind", "panic"])
+            .args(["--config", name, "--format", "json", "--output"])
+            .arg(&report)
+            .output()
+    };
+    for (name, code) in [
+        ("policy/team.toml/", "E0001_USAGE"),
+        ("policy/team.toml/.", "E0001_USAGE"),
+        ("policy/../policy/team.toml", "E0001_USAGE"),
+        #[cfg(unix)]
+        (r"policy\team.toml", "E0002_INVALID_CONFIG"),
+    ] {
+        let result = diff(name)?;
+        if result.status.success()
+            || !String::from_utf8_lossy(&result.stderr).contains(code)
+            || !result.stdout.is_empty()
+            || report.exists()
+        {
+            return Err(format!("used another policy for {name:?}: {result:?}").into());
+        }
+    }
+    let result = diff("./policy//team.toml")?;
+    assert_status("exact configuration", &result, true);
+    let _: Value = serde_json::from_slice(&fs::read(&report)?)?;
+    remove_temp_root(root);
+    Ok(())
+}
+
+#[test]
 fn diff_inspection_fixture_ignores_repository_environment() -> Result<(), String> {
-    repository_environment::require_isolated_fixture_test(
+    for test in [
         "diff_replays_inspections_with_the_selected_policy",
-    )
+        "diff_requires_the_exact_config_at_a_revision",
+        "repeated_removals_link_to_each_base_location",
+    ] {
+        repository_environment::require_isolated_fixture_test(test)?;
+    }
+    Ok(())
 }
 
 #[test]
 fn repeated_removals_link_to_each_base_location() -> Result<(), Box<dyn std::error::Error>> {
     let root = temp_root("diff-repeated-removals");
     let policy = "policy = \"cargo-allow\"\n[workspace]\nignored = [\"policy/**\"]\n";
-    write_diff_fixture(&root, policy.into(), policy.into());
+    fs::create_dir_all(root.join("policy"))?;
+    fs::create_dir_all(root.join("src"))?;
+    fs::write(root.join("policy/allow.toml"), policy)?;
     let source = root.join("src/lib.rs");
     fs::write(&source, "fn check() {}\n")?;
-    git(&root, &["commit", "-am", "clean"]);
+    inspection_git(&root, &["init", "-q"])?;
+    inspection_git(&root, &["add", "policy", "src"])?;
+    inspection_git(&root, &["commit", "-qm", "clean"])?;
     fs::write(
         &source,
         "fn check() {\n    assert_eq!(1, 1);\n    assert_eq!(1, 1);\n    assert_eq!(1, 1);\n}\n",
     )?;
-    git(&root, &["commit", "-am", "three identical calls"]);
+    inspection_git(&root, &["commit", "-am", "three identical calls"])?;
     fs::write(&source, "fn unrelated() {}\n")?;
 
     for format in ["json", "human", "markdown"] {
-        let output = cargo_allow_command()
+        let output = printed_command::isolated(cargo_allow_command())
             .args(["diff", "--root"])
             .arg(&root)
             .args(["--base", "HEAD", "--head", "HEAD~1", "--format", format])
