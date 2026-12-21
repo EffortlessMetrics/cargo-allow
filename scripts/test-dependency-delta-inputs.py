@@ -60,7 +60,11 @@ raise SystemExit(97)
         self.env.update(PATH=str(bin_dir)+os.pathsep+self.env["PATH"], DELTA_CAPTURE=str(self.capture))
 
     def git(self, *args):
-        return subprocess.check_output(["git", *args], cwd=self.repo, env=self.env, stderr=subprocess.PIPE, timeout=30).decode().strip()
+        # Ephemeral fixture commits must not leave detached maintenance behind.
+        return subprocess.check_output(
+            ["git", "-c", "maintenance.auto=false", *args], cwd=self.repo,
+            env=self.env, stderr=subprocess.PIPE, timeout=30,
+        ).decode().strip()
 
     def put(self, path, text):
         out = self.repo / path
@@ -82,6 +86,9 @@ raise SystemExit(97)
         result = self.run_script(self.base)
         self.assertEqual(result.returncode, STOP, result.stdout+result.stderr)
         return json.loads(self.capture.read_text(encoding="utf-8"))
+
+    def test_fixture_git_disables_auto_maintenance(self):
+        self.assertEqual(self.git("config", "--bool", "--get", "maintenance.auto"), "false")
 
     def test_explicit_sha_works_without_origin_main(self):
         captured = self.captured()

@@ -12,6 +12,7 @@ import sys
 import tempfile
 import tomllib
 import unittest
+from unittest.mock import patch
 
 import yaml
 
@@ -61,6 +62,21 @@ def check_queue_root(workflow):
                 assert step.get("with", {}).get("persist-credentials") == "false"
 
 
+def fixture_env() -> dict[str, str]:
+    # A hook can select another checkout even when the child has its own cwd.
+    env = {k: v for k, v in os.environ.items() if not k.upper().startswith("GIT_")}
+    env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
+    return env
+
+
+def fixture_git(root, *args):
+    # Disposable commits and merges need no detached maintenance.
+    return subprocess.check_output(
+        ["git", "-c", "maintenance.auto=false", *args], cwd=root,
+        env=fixture_env(), text=True, stderr=subprocess.PIPE, timeout=30,
+    ).strip()
+
+
 class GitSubjectTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix="queue-subject-")
@@ -87,7 +103,7 @@ class GitSubjectTests(unittest.TestCase):
         self.git("merge", "--no-ff", "--no-edit", "predecessor")
         self.git("merge", "--no-ff", "--no-edit", "candidate")
         self.group = self.git("rev-parse", "HEAD")
-        self.env = dict(os.environ, GITHUB_EVENT_NAME="merge_group",
+        self.env = dict(fixture_env(), GITHUB_EVENT_NAME="merge_group",
                         GITHUB_REPOSITORY="owner/repo", GITHUB_SHA=self.group,
                         GITHUB_REF="refs/heads/gh-readonly-queue/main/pr-2-fixture",
                         GITHUB_RUN_ID="123", GITHUB_RUN_ATTEMPT="1")
@@ -98,8 +114,17 @@ class GitSubjectTests(unittest.TestCase):
         }
 
     def git(self, *args):
-        return subprocess.check_output(["git", *args], cwd=self.root,
-                                       text=True, stderr=subprocess.DEVNULL).strip()
+        return fixture_git(self.root, *args)
+
+    def test_git_fixture_owns_its_index_and_disables_auto_maintenance(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            outside = Path(tmp) / "caller.index"
+            with patch.dict(os.environ, GIT_INDEX_FILE=str(outside)):
+                (self.root / "new.txt").write_text("new\n")
+                self.git("add", "new.txt")
+                self.assertEqual(self.git("config", "--bool", "--get", "maintenance.auto"), "false")
+            self.assertFalse(outside.exists())
+            self.assertEqual(self.git("diff", "--cached", "--name-only"), "new.txt")
 
     def run_subject(self, event=None, env=None, mode="subject"):
         event_file = self.root / "event.json"
@@ -443,16 +468,16 @@ class WorkflowWiringTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory(prefix="feature-routing-base-") as tmp:
             root = Path(tmp)
-            subprocess.run(["git", "init", "-b", "main"], cwd=root, check=True, capture_output=True)
-            subprocess.run(["git", "config", "user.name", "Fixture"], cwd=root, check=True)
-            subprocess.run(["git", "config", "user.email", "fixture@example.invalid"], cwd=root, check=True)
+            fixture_git(root, "init", "-b", "main")
+            fixture_git(root, "config", "user.name", "Fixture")
+            fixture_git(root, "config", "user.email", "fixture@example.invalid")
             (root / "base.txt").write_text("base\n")
-            subprocess.run(["git", "add", "."], cwd=root, check=True)
-            subprocess.run(["git", "commit", "-m", "base"], cwd=root, check=True, capture_output=True)
-            base = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
+            fixture_git(root, "add", ".")
+            fixture_git(root, "commit", "-m", "base")
+            base = fixture_git(root, "rev-parse", "HEAD")
             (root / "head.txt").write_text("head\n")
-            subprocess.run(["git", "add", "."], cwd=root, check=True)
-            subprocess.run(["git", "commit", "-m", "head"], cwd=root, check=True, capture_output=True)
+            fixture_git(root, "add", ".")
+            fixture_git(root, "commit", "-m", "head")
 
             script = guard + '\ngit rev-parse --verify "${BASE_SHA}^{commit}"\n'
             for label, value in [
@@ -461,7 +486,7 @@ class WorkflowWiringTests(unittest.TestCase):
                 ("empty", ""),
             ]:
                 with self.subTest(case=label):
-                    env = dict(os.environ, BASE_SHA=value)
+                    env = dict(fixture_env(), BASE_SHA=value)
                     completed = subprocess.run(
                         [bash, "-c", script], cwd=root, env=env,
                         capture_output=True, text=True,
