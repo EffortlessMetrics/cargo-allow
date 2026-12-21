@@ -218,7 +218,14 @@ the entry first.
 cargo-allow worklist --status location_drift --format json
 ```
 
-Replace `allow-0042` with the ID of the entry that moved.
+**Why is a moved finding missing?** Current source builds tolerate a shift
+of up to three lines in either direction from `last_seen`. A move from line
+42 to 45 needs no refresh. A move to line 46 or a column change on line 42
+can trigger drift. A scheduled review takes precedence over drift when
+`review_after` is due.
+
+Replace `allow-0042` with the entry's ID. Check its status with
+`cargo-allow explain -- allow-0042` before previewing the refresh.
 
 ```bash
 cargo-allow refresh --allow-id=allow-0042 --dry-run \
