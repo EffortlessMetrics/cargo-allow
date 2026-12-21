@@ -17,6 +17,7 @@ use allow_files::changie_lint::sensor::ChangieSensor;
 use allow_files::changie_lint::{ChangieCandidateEntry, ChangieEntryState};
 use effortless_repo_snapshot::RepositorySourceView;
 use effortless_repo_snapshot::StagedPathStatus;
+use std::collections::BTreeMap;
 
 /// How the Changie configuration was selected (#3622). No ambient
 /// `CHANGIE_CONFIG_PATH` is inherited: selection is explicit input or
@@ -449,69 +450,56 @@ fn population_from_view(
     // fragment candidates and produce no findings — the discovery
     // contract's `.yml`/nested retention covers the plausible user
     // errors, and everything else is ordinary repository content.
+    let is_fragment = |path: &str| {
+        path.starts_with(&root_prefix) && (path.ends_with(".yaml") || path.ends_with(".yml"))
+    };
     let mut candidates: Vec<String> = view
         .inventory()
         .files
         .iter()
         .map(|path| normalize_repo_relative(&path.to_string_lossy()))
-        .filter(|path| path.starts_with(&root_prefix))
-        .filter(|path| path.ends_with(".yaml") || path.ends_with(".yml"))
+        .filter(|path| is_fragment(path))
         .collect();
     candidates.sort();
     candidates.dedup();
 
-    // Deleted/renamed-away tracked entries stay visible where the view
-    // exposes them, so a disappearing fragment cannot vanish silently
-    // (falsifier 5).
-    let mut deleted: Vec<String> = view
+    // The inventory describes present files. A staged rename also records
+    // the old path in previous_path. The destination still needs linting.
+    let mut removed: BTreeMap<_, _> = view
         .inventory()
         .deleted_tracked
         .iter()
         .map(|path| normalize_repo_relative(&path.to_string_lossy()))
-        .filter(|path| path.starts_with(&root_prefix))
+        .filter(|path| is_fragment(path))
+        .map(|path| (path, ChangieEntryState::DeletedTracked))
         .collect();
     if let RepositorySourceView::StagedIndex { snapshot, .. } = view {
-        // Staged deletions and renames-away are change records, not
-        // entries: enumerate them so a disappearing fragment stays
-        // typed instead of vanishing.
         for change in &snapshot.changes {
-            if !matches!(
-                change.status,
-                effortless_repo_snapshot::StagedPathStatus::Deleted
-                    | effortless_repo_snapshot::StagedPathStatus::Renamed
-            ) {
-                continue;
-            }
-            if let Some(path) = &change.path {
+            let (path, state) = match change.status {
+                StagedPathStatus::Deleted => (&change.path, ChangieEntryState::DeletedTracked),
+                StagedPathStatus::Renamed => {
+                    (&change.previous_path, ChangieEntryState::RenamedAway)
+                }
+                // A copy keeps its source in the index.
+                _ => continue,
+            };
+            if let Some(path) = path {
                 let normalized = normalize_repo_relative(&path.to_string_lossy());
-                if normalized.starts_with(&root_prefix) {
-                    deleted.push(normalized);
+                if is_fragment(&normalized) {
+                    removed.insert(normalized, state);
                 }
             }
         }
     }
-    deleted.sort();
-    deleted.dedup();
 
-    let staged_status_of = |path: &str| -> Option<(ChangieEntryState, bool)> {
+    let staged_kind = |path: &str| -> Option<ChangieEntryState> {
         if let RepositorySourceView::StagedIndex { snapshot, .. } = view {
-            let change = snapshot.changes.iter().find(|change| {
-                change.path.as_ref().is_some_and(|candidate| {
-                    normalize_repo_relative(&candidate.to_string_lossy()) == path
-                })
-            });
-            let deleted = change.is_some_and(|change| {
-                matches!(
-                    change.status,
-                    StagedPathStatus::Deleted | StagedPathStatus::Renamed
-                )
-            });
             let entry = snapshot.entries.iter().find(|entry| {
                 entry.path.as_ref().is_some_and(|candidate| {
                     normalize_repo_relative(&candidate.to_string_lossy()) == path
                 })
             });
-            let kind_state = entry.map(|entry| match entry.kind {
+            return entry.map(|entry| match entry.kind {
                 effortless_repo_snapshot::StagedEntryKind::RegularFile
                 | effortless_repo_snapshot::StagedEntryKind::ExecutableFile => {
                     ChangieEntryState::File
@@ -525,7 +513,6 @@ fn population_from_view(
                     ChangieEntryState::UnsupportedMode
                 }
             });
-            return kind_state.map(|state| (state, deleted));
         }
         None
     };
@@ -534,39 +521,21 @@ fn population_from_view(
     let mut entries: Vec<ChangieCandidateEntry> = Vec::new();
     let mut omitted: Vec<(String, String)> = Vec::new();
 
-    for path in deleted {
-        // Deleted/renamed entries keep their typed state even though no
-        // document can be parsed from them.
+    for (path, state) in removed {
         population.push(ChangiePopulationEntry {
             repo_path: path.clone(),
-            state: ChangieEntryState::DeletedTracked,
+            state: state.clone(),
             content_identity: None,
         });
         entries.push(ChangieCandidateEntry {
             repo_path: path,
-            state: ChangieEntryState::DeletedTracked,
+            state,
             fragment: None,
         });
     }
 
     for path in candidates {
-        let (state, staged_deleted) =
-            staged_status_of(&path).unwrap_or((ChangieEntryState::File, false));
-        if staged_deleted {
-            // A staged deletion: the view's inventory still lists the
-            // tracked path, but the staged state says it is gone.
-            population.push(ChangiePopulationEntry {
-                repo_path: path.clone(),
-                state: ChangieEntryState::DeletedTracked,
-                content_identity: None,
-            });
-            entries.push(ChangieCandidateEntry {
-                repo_path: path,
-                state: ChangieEntryState::DeletedTracked,
-                fragment: None,
-            });
-            continue;
-        }
+        let state = staged_kind(&path).unwrap_or(ChangieEntryState::File);
         let bytes = match view.read_bytes(std::path::Path::new(&path)) {
             Ok(bytes) => bytes,
             Err(err) => {

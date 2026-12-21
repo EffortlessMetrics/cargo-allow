@@ -70,8 +70,13 @@ The sensor validates, against the configuration you selected:
 
 Each diagnostic carries a stable `changie.*` rule ID and identifies the
 source of the rule. Follow the source location, related settings and
-suggested actions when present. For a deleted or renamed note, the sensor
-can report an unsupported path even if there is no file left to open.
+suggested actions when present.
+
+When you stage a deletion or rename, `changie lint --staged` reports the
+old note path as `changie.fragment.entry_unsupported` with a partial result.
+Check that the removal was intentional. If the destination is a fragment,
+the sensor also checks its staged contents. Copying a note keeps the original
+in the scan. Files such as `README.md` are outside the fragment population.
 
 ## Check fragments in an editor
 
