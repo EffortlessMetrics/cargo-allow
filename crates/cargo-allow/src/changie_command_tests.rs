@@ -324,8 +324,9 @@ fn editor_patterns_keep_encoded_and_normalized_resources_separate() -> Result<()
             "release%20notes",
         ),
     ] {
-        let patterns = metadata[key]
-            .as_array()
+        let patterns = metadata
+            .get(key)
+            .and_then(serde_json::Value::as_array)
             .ok_or_else(|| format!("missing {key}"))?;
         let matches = |path: &str| {
             patterns.iter().any(|p| {
