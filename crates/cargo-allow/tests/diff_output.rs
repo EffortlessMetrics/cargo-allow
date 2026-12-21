@@ -195,7 +195,7 @@ fn diff_inspections_require_a_unique_native_target() -> Result<(), Box<dyn std::
     fs::create_dir_all(root.join("src"))?;
     fs::create_dir_all(root.join("policy"))?;
     fs::write(root.join("policy/allow.toml"), "policy = \"cargo-allow\"\n")?;
-    // On Unix these two distinct Git filenames have the same matching key.
+    // The other call shares a comparison key on Unix but is on a different line.
     let selected = if cfg!(unix) {
         r"src\call.rs"
     } else {
@@ -204,7 +204,7 @@ fn diff_inspections_require_a_unique_native_target() -> Result<(), Box<dyn std::
     fs::write(root.join(selected), "fn clean() {}\n")?;
     fs::write(
         root.join("src/call.rs"),
-        "fn other_subject(x: Option<u8>) -> u8 { x.unwrap() }\n",
+        "\nfn other_subject(x: Option<u8>) -> u8 { x.unwrap() }\n",
     )?;
     let pair = root.join("src/pair.rs");
     fs::write(&pair, "fn pair(x: Option<u8>) { x.unwrap(); }\n")?;
@@ -252,6 +252,70 @@ fn diff_inspections_require_a_unique_native_target() -> Result<(), Box<dyn std::
         let text = String::from_utf8(replay.stdout)?;
         if !text.contains("real_subject") || text.contains("other_subject") {
             return Err(format!("wrong finding: {text}").into());
+        }
+    }
+    remove_temp_root(root);
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn diff_skips_normalized_path_ties_with_a_broad_policy() -> Result<(), Box<dyn std::error::Error>> {
+    let root = temp_root("diff-broad-policy-alias");
+    fs::create_dir_all(root.join("src"))?;
+    fs::create_dir_all(root.join("policy"))?;
+    let policy = policy_with_evidence(Some("test:parser_invariant"))
+        .replace(r#"path = "src/lib.rs""#, r#"glob = "src/**""#);
+    fs::write(root.join("policy/allow.toml"), policy)?;
+    let selected = r"src\call.rs";
+    fs::write(root.join(selected), "fn clean() {}\n")?;
+    fs::write(
+        root.join("src/call.rs"),
+        "fn other_subject(v: Option<u8>) -> u8 { v.unwrap() }\n",
+    )?;
+    inspection_git(&root, &["init", "-q"])?;
+    inspection_git(&root, &["add", "--all"])?;
+    inspection_git(&root, &["commit", "-qm", "before"])?;
+    fs::write(
+        root.join(selected),
+        "fn load(v: Option<u8>) -> u8 { v.unwrap() }\n",
+    )?;
+    // The broad entry forces why to repeat selection with the full inventory.
+    let why = printed_command::isolated(cargo_allow_command())
+        .current_dir(&root)
+        .args(["why", "--kind", "panic", "--path", selected, "--line", "1"])
+        .output()?;
+    if why.status.success()
+        || !String::from_utf8_lossy(&why.stderr).contains("ambiguous finding location")
+    {
+        return Err(format!("fixture did not trigger an ambiguous lookup: {why:?}").into());
+    }
+    for revision in [false, true] {
+        if revision {
+            inspection_git(&root, &["commit", "-am", "after"])?;
+        }
+        for format in ["human", "markdown"] {
+            let mut diff = printed_command::isolated(cargo_allow_command());
+            diff.current_dir(&root)
+                .args(["diff", "--kind", "panic", "--format", format]);
+            if revision {
+                diff.args(["--base", "HEAD~1", "--head", "HEAD"]);
+            } else {
+                diff.args(["--base", "HEAD"]);
+            }
+            let output = diff.output()?;
+            let report = String::from_utf8(output.stdout)?;
+            if output.status.code() != Some(1)
+                || !report.contains("Inspect introduced findings")
+                || !report.contains("audit JSON")
+                || report.contains("cargo-allow why --kind")
+                || String::from_utf8_lossy(&output.stderr).contains("cargo-allow why --kind")
+            {
+                return Err(format!(
+                    "expected manual inspection for a normalized path tie: {report}"
+                )
+                .into());
+            }
         }
     }
     remove_temp_root(root);
@@ -316,6 +380,8 @@ fn diff_inspection_fixture_ignores_repository_environment() -> Result<(), String
         "diff_replays_inspections_with_the_selected_policy",
         "diff_requires_the_exact_config_at_a_revision",
         "diff_inspections_require_a_unique_native_target",
+        #[cfg(unix)]
+        "diff_skips_normalized_path_ties_with_a_broad_policy",
         "diff_removed_policy_never_suggests_worktree_repairs",
         "repeated_removals_link_to_each_base_location",
     ] {

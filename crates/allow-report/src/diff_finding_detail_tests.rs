@@ -240,11 +240,20 @@ fn diff_inspection_requires_a_unique_original_path() -> Result<(), String> {
     with_target.push(target.clone());
     let mut aliases = with_target.clone();
     aliases.push(observed(normalized));
+    let mut other_call = observed(normalized);
+    other_call.identity.container = Some("different_function".to_string());
+    other_call.span = Some(allow_core::Span {
+        line: 2,
+        column: 19,
+    });
+    let mut collision = with_target.clone();
+    collision.push(other_call);
     let rows = [introduced(normalized, &key)];
     for (findings, unique) in [
         (vec![target], true),
         (with_target, true),
         (aliases, false),
+        (collision, false),
         (unrelated, false),
         (Vec::new(), false),
     ] {
