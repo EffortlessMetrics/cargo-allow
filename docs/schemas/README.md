@@ -283,7 +283,11 @@ runtime, reachability, or semantic analysis.
 |---|---|---|
 | Current topology-derived release payload and execution envelope | `cargo-allow.release-manifest.v2` | release workflow / topology receipt / typed `allow-report` contract |
 | [Topology candidate receipt](topology-publish-receipt.schema.json) | `cargo-allow.topology-publish-receipt.v1` | `scripts/release-topology-publisher.py` |
-| Shared package candidate receipt | `cargo-allow.shared-package-candidate.v1` | `scripts/release-topology-publisher.py --mode shared --package-only` |
+| [Shared package candidate receipt](shared-package-candidate.v1.schema.json) | `cargo-allow.shared-package-candidate.v1` | package-only evidence from `scripts/release-topology-publisher.py --mode shared --package-only` |
+| [Allow-files Changie package admission](allow-files-changie-package-admission.schema.json) | `cargo-allow.allow-files-changie-package-admission.v1` | internal test record for the `allow-files` `changie` feature closure and API surface, built by `allow_files_changie_admission_tests::admission_record` |
+| [Mixed-version package candidate](package-candidate-v2.schema.json) | `cargo-allow.package-candidate.v2` | internal package identity and manifest expectations from `scripts/exact-candidate-package-candidate.py` |
+| [Isolated local-registry install receipt](isolated-install-receipt-v2.schema.json) | `cargo-allow.isolated-install.v2` | internal evidence of the exact candidate install and graph comparison from `scripts/exact-candidate-isolated-install.py` |
+| [Exact candidate qualification receipt](exact-candidate-receipt-v2.schema.json) | `cargo-allow.exact-candidate.v2` | internal evidence binding the package candidate and isolated install to the installed-binary journey, assembled by `scripts/exact-candidate-qualification.sh` |
 | [RC publication incident reconciliation](rc-publication-incident-v1.schema.json) | `cargo-allow.rc-publication-incident.v1` | retained evidence record (`docs/release/evidence/`), typed `allow-report` contract (#3759) |
 | [Candidate preparation result](candidate-preparation-plan-v1.schema.json) | `cargo-allow.candidate-preparation-result.v1` (embedding `cargo-allow.candidate-preparation-plan.v1`) | hidden `cargo-allow prep-candidate plan` projection, typed `allow-report` contract (#3831) |
 | [Candidate preparation receipt](candidate-preparation-receipt-v1.schema.json) | `cargo-allow.candidate-preparation-receipt.v1` | hidden `cargo-allow prep-candidate apply --final-receipt`, typed `allow-report` contract (#3834) |
@@ -304,6 +308,13 @@ manifest, the release workflow emits only `ReleaseManifestV2`, and the retired
 scaffold's authentication law contradicted the shipped token-backed mechanism.
 The current V2 shape is defined by
 [release-manifest-v2.schema.json](release-manifest-v2.schema.json).
+
+## Pull request evidence
+
+The [GitHub PR check projection](github-pr-check-v1.schema.json)
+(`cargo-allow.github-pr-check.v1`) comes from
+`allow_report::project_github_pr_check`. It describes one diff evaluation at
+a specific commit. This advisory record grants no merge or release authority.
 
 ## Self-description contract (not a governed artifact)
 
@@ -818,6 +829,44 @@ include:
 Enum additions are reviewed contract changes even when they are additive. Update
 the schema file, renderer or parser, focused schema tests, and this index
 together so agent and CI consumers can adapt deliberately.
+
+### How to resolve a schema
+
+Start with the catalog link in the same checkout as the producer. Open that
+file locally. A validator that uses a schema registry can register the file
+under its exact `$id`. All current `$ref` values resolve inside their own
+documents, so validation needs no network access.
+
+Keep the payload ID, filename and schema URI separate. For example, the
+provider descriptor carries `schema_id = proof.cargo-allow-provider-contract.v1`.
+Its file `cargo-allow-provider-contract-v1.schema.json` has the
+`$id` `https://effortlessmetrics.dev/schemas/cargo-allow/provider-contract.v1.schema.json`.
+A path built from the payload ID would miss this file.
+
+Use the first namespace for new governed CLI schemas. Preserve existing
+identifiers when reorganizing files. Changing an identifier can break a
+consumer's registry even if the JSON fields stay the same.
+
+| Schema family | URI base |
+|---|---|
+| Governed CLI artifacts, shared fragments, provider descriptor and other default schemas | `https://effortlessmetrics.dev/schemas/cargo-allow/` |
+| Release, registry, package, extraction and PR check evidence, except the families below | `https://github.com/EffortlessMetrics/cargo-allow/blob/main/docs/schemas/` |
+| Candidate preparation plan and receipt | `https://raw.githubusercontent.com/EffortlessMetrics/cargo-allow/main/docs/schemas/` |
+| Command-case evidence and CLI reference schemas, where present | `https://cargo-allow.dev/schemas/` |
+| Worklist page coverage | `https://effortlessmetrics.com/schemas/` |
+| Shared package candidate | `https://effortlessmetrics.dev/schemas/` |
+
+The merge-group receipt omits `$id`. Load it by its local filename,
+`merge-group-receipt-v1.schema.json`.
+
+Link each schema by filename in this catalog and describe its producer and
+scope. Run `python3 -B scripts/test-schema-catalog.py`
+from the repository root with Python 3 and `rustdoc` on your path. The test
+renders this page in a temporary directory, compares local JSON links with
+files in both directions and checks the documented URI bases and identifiers.
+It uses the Python standard library and the installed Rust toolchain. It
+does not build a crate, run the examples or fetch schema URLs. Run the
+producer's conformance tests for payload changes.
 
 ## Baseline Debt Counts
 

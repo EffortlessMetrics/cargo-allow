@@ -211,8 +211,9 @@ narrow plan. A skipped `package-smoke` does not skip `test`. A successful `docs_
 plan skips the heavy steps inside `test`. Those steps keep `success()`,
 so an earlier failure in `test` still stops the later ones. A diff that
 includes pinned machine-consumed markdown, a companion indirect reader, a helper-mediated markdown path, any `docs/architecture/*.md` path, or a `.changes/` path is not
-`docs_only`, and the heavy steps run. The inventory guard, fmt,
-audit, no-new, and the change-note guard still run. `docs_only`
+`docs_only`, and the heavy steps run. Even on `docs_only`, `test` keeps
+[the schema catalog check](schemas/README.md#how-to-resolve-a-schema), the
+inventory guard, fmt, audit, no-new and the change-note guard. `docs_only`
 and `test_only` leave the cutover receipt restore and status unrun,
 because those receipts are produced only by `package-smoke`. The
 change-note guard stays in `test` and runs whenever `test` runs. A
