@@ -6,9 +6,9 @@
   "base_ref": "main",
   "base_sha": "d271a755af7635f0942106c47b27239339b0bd01",
   "head_ref": "fix/1356-diff-locations",
-  "head_sha": "4f60ebfa1871504f0d8e91bd68ededd5d48452e6",
+  "head_sha": "ba1c8c4f6f8f4199454adb2b614bd4a830ee134d",
   "merge_base": "d271a755af7635f0942106c47b27239339b0bd01",
-  "reviewed_diff_digest": "sha256:v2:60aeb92a70afe5540ad96cbe9c15567f2c44b25f46bc5b319285d9b1df1bf717",
+  "reviewed_diff_digest": "sha256:v2:21dacdffe597a0ea69458919f3d010a7c50e62bcc5cb090edceb227c4d8aec8b",
   "review_protocol": "review-current-head-gen1",
   "actor_class": "same_maintainer",
   "reviewer_identity": "Codex, author-side directed review in this thread. Source edits paused during review.",
@@ -16,20 +16,19 @@
   "claimed_verdict": "review_clean",
   "findings": [],
   "threads_inspected": [
-    "I reviewed the 23 files on 4f60ebfa18 against main d271a755af, also the merge base, after the normalized-path repair. I verified that GitHub preview 7960caef23 has those parents and tree 0d2fd25caf. I checked both change notes, the operator guide, all changes to code and tests, and the eight regenerated proof files.",
-    "Reviewers need separate locations for repeated calls while a move alone must leave structural counts unchanged. The comparator groups by the existing identity key. It matches shared coordinates by multiplicity and takes the unmatched count in scan order. Locations guide the reviewer and cannot establish which call moved. The CLI gives the renderer all head findings, including unchanged occurrences on the same line. Human and Markdown inspection commands are read-only.",
-    "I ran the old and new CLI on all 1,024 pairs of subsets of five call sites. Each forward, working-tree and reverse comparison reported 630 additions and 630 removals. The new hints corrected 374 wrong positions in each run. The counts, keys and other structural fields were unchanged. Line and column hints matched the rows. Both text formats selected the first 120 visible locations in each forward view. I replayed twelve sampled commands and checked the index, sources and policy.",
-    "I read all submissions, the inline thread and ordinary comments. On 5f2f40cb8c I reproduced the issue in comment 5008051618. With a broad glob the second lookup in why can tie on a normalized path. After 4a224fd982, all eight ambiguous cases with slash and Unicode variants point to the audit JSON. The other sixteen commands selected their intended targets. I checked the response 5008515903, the resolution and the follow-up confirmation 5008528646. Gemini and CodeRabbit reported quota limits. I have no independent verdict for this head.",
-    "I traced policy lookup for both Git and the working tree. The exact Git spelling prevents a missing explicit path from selecting a lookalike. The comparison omits working-tree repair advice for a committed head and handles a removed policy explicitly. I checked four missing-policy diagnostics, fifteen reports and the path and policy replays. The earlier posture guide remained consistent across 29 JSON and six Markdown checks. No change to scanner rules, policy, manifests, dependency lock or publication controls.",
-    "The enforcing guard reported 17,741 findings, zero new or expired violations, no missing, weak or broken evidence and no missing notes. The inventory changed by eight additions and six removals. Run 50903721826 passed 5,704 tests with seven ignored on Rust 1.95. I checked all 35 receipt rows, byte equality with artifact 17483322291, the 1,396 selected inputs and four current drift results. The local CLI suite passed 1,953 tests.",
-    "Source CI 50908595514 passed all 32 applicable jobs. Eighteen selected tests passed on all four platforms. The additional Unix alias regression passed on Linux and both macOS runners. Codecov check 157165292197 passed at 97.46% patch coverage with five lines unhit. The missing disposition explains the source review-readiness failure. Release routing passed, while the rehearsal still reports a shared prerequisite mismatch and incomplete authorization.",
-    "I found no remaining blocking defect in this scope. A changed pair, an ambiguous printed command or a policy selection mismatch would require new review. Inspect the record-only change, verify protected checks on the new head and qualify the actual merge group separately."
+    "I reviewed all 24 paths at ba1c8c4f6f against d271a755af, also the merge base. The live GitHub preview d7f0615010 has those two parents and tree 9b60382ed8. I checked both change notes, the operator guide, Rust changes and tests, the four pairs of retained proof files and the review record. The sole addition since 4f60ebfa18 is that record. It binds the correct source, base, merge base, earlier checks and diff digest.",
+    "A change in count needs its own navigation hints. I traced the comparator from grouping by structural key through the subtraction of shared coordinates with multiplicity. It reports only surplus rows in scan order. Coordinates are examples when calls move. I checked the 1,024 pairs of call-site sets in the working tree and in both revision directions. Each comparison corrected 374 hints while preserving all structural fields and the 630 additions and 630 removals.",
+    "I followed both human and Markdown paths. The CLI indexes all observed head findings at visible locations, including unchanged calls. It only suggests a read-only why command if kind, native path, line, column and identity select one target. It preserves the selected policy, root and untracked setting. I checked the explicit Git filename lookup, the missing-policy fallback, omitted working-tree advice for a committed head and escaped single-line reports. Callers without context remain responsible for the paths they supply.",
+    "I re-read submitted reviews, the entire inline thread and the conversation. I reproduced 5008051618 on the earlier source and checked the repair in 4a224fd982, reply 5008515903, resolution and follow-up 5008528646. The broad-policy replay now uses the audit JSON in all eight ambiguous cases and sixteen controls still reach the intended target. The updated CodeRabbit summary raises no further issue. Both Gemini notices report a quota limit and provide no review.",
+    "The fresh enforcing scan reported 17,742 findings with zero new or expired violations and no missing, weak or broken evidence. The comparison has nine additions and six removals with no policy failures or missing change notes. All four dependency products are current. Rust, manifests, lock and proof bytes match the earlier reviewed source, including all 35 rows of artifact 17483322291.",
+    "Run 50915569195 passed all 32 applicable jobs on the exact reviewed commit. Only the queue job was out of scope. I checked eighteen regressions on all four platforms and the Unix alias regression on Linux and both Macs. Codecov check 157189375956 passed at 97.46% patch coverage. This does not prove release readiness. The rehearsal still reports a shared prerequisite mismatch and incomplete authorization.",
+    "The native queue reported review-readiness expected despite successful check 157172553266 and three other successful requirements. I verified there was no queue entry. I found no remaining product, evidence or integration blocker in this change. Qualify the next record-only head and actual merge group separately. A changed pair, new finding, or ambiguous command requires reinspection."
   ],
   "required_ci": {
     "owner": "The delivery lead checks the admission head and the native queue candidate separately.",
-    "observation_ref": "https://github.com/EffortlessMetrics/cargo-allow/actions/runs/50908595514"
+    "observation_ref": "https://github.com/EffortlessMetrics/cargo-allow/actions/runs/50915569195"
   },
   "evidence_class": "current_observation",
   "scope_claim_boundary": "pull-request:4890",
-  "reviewed_at_utc": "2026-12-21T22:32:44Z"
+  "reviewed_at_utc": "2026-12-21T23:06:47Z"
 }
