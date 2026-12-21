@@ -446,13 +446,19 @@ pub(crate) fn cmd_diff(args: &DiffArgs) -> CargoAllowResult<()> {
             if args.format == OutputFormat::Human {
                 text.push_str("\nChanged files from git diff:\n");
                 for path in changed.iter().take(80) {
-                    text.push_str(&format!("  {}\n", normalize_path(path)));
+                    // Display the Git filename, not its comparison key. A newline
+                    // belongs to this path and must not start another report row.
+                    let name = allow_report::sanitize_terminal_text(&path.to_string_lossy());
+                    text.push_str(&format!("  {name}\n"));
                 }
             }
         }
         Err(err) => {
             if args.format == OutputFormat::Human {
-                text.push_str(&format!("\nwarning: could not compute git diff: {err}\n"));
+                let message = allow_report::sanitize_terminal_text(&err.to_string());
+                text.push_str(&format!(
+                    "\nwarning: could not compute git diff: {message}\n"
+                ));
             }
         }
     }

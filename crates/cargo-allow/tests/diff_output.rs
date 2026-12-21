@@ -91,7 +91,10 @@ fn diff_replays_inspections_with_the_selected_policy() -> Result<(), Box<dyn std
                 || report.contains("cargo-allow add --kind")
                 || report.contains("--owner <owner>")
                 || report.contains("why --kind <kind>")
-                || !report.contains("pass its --kind, --path and --line to cargo-allow why")
+                || report.contains("pass its --kind, --path and --line to cargo-allow why")
+                    == revision
+                || report.contains("cargo-allow worklist --status new") == revision
+                || report.contains("cargo-allow propose")
             {
                 return Err(format!("unexpected diff: {report}\n{diagnostic}").into());
             }
@@ -164,10 +167,13 @@ fn diff_requires_the_exact_config_at_a_revision() -> Result<(), Box<dyn std::err
         ("policy/../policy/team.toml", "E0001_USAGE"),
         #[cfg(unix)]
         (r"policy\team.toml", "E0002_INVALID_CONFIG"),
+        #[cfg(unix)]
+        ("policy/team\nbreak.toml", "E0002_INVALID_CONFIG"),
     ] {
         let result = diff(name)?;
         if result.status.success()
             || !String::from_utf8_lossy(&result.stderr).contains(code)
+            || String::from_utf8_lossy(&result.stderr).contains("team\nbreak")
             || !result.stdout.is_empty()
             || report.exists()
         {
@@ -253,11 +259,64 @@ fn diff_inspections_require_a_unique_native_target() -> Result<(), Box<dyn std::
 }
 
 #[test]
+fn diff_removed_policy_never_suggests_worktree_repairs() -> Result<(), Box<dyn std::error::Error>> {
+    let root = temp_root("diff-removed-policy-guidance");
+    fs::create_dir_all(root.join("src"))?;
+    fs::create_dir_all(root.join("policy"))?;
+    let policy = root.join("policy/allow.toml");
+    fs::write(&policy, "policy = \"cargo-allow\"\n")?;
+    let name = if cfg!(unix) {
+        "team\npart.rs"
+    } else {
+        "team part.rs"
+    };
+    let src = root.join("src").join(name);
+    fs::write(&src, "fn clean() {}\n")?;
+    inspection_git(&root, &["init", "-q"])?;
+    inspection_git(&root, &["add", "--all"])?;
+    inspection_git(&root, &["commit", "-qm", "base"])?;
+    fs::remove_file(&policy)?;
+    fs::write(&src, "fn read(v: Option<u8>) { v.unwrap(); }\n")?;
+    inspection_git(&root, &["commit", "-am", "remove policy"])?;
+    let unrelated = "unrelated and invalid working tree policy";
+    fs::write(&policy, unrelated)?;
+    for format in ["human", "markdown"] {
+        let output = printed_command::isolated(cargo_allow_command())
+            .current_dir(&root)
+            .args([
+                "diff", "--base", "HEAD~1", "--head", "HEAD", "--kind", "panic",
+            ])
+            .args(["--format", format])
+            .output()?;
+        let report = String::from_utf8(output.stdout)?;
+        let forbidden = [
+            "cargo-allow why",
+            "cargo-allow worklist",
+            "cargo-allow propose",
+            "--write",
+            "team\npart",
+        ];
+        if output.status.code() != Some(1)
+            || !report.contains("Review the policy change first.")
+            || !report.contains("unreceipted panic.unwrap")
+            || !report.contains(&name.replace('\n', "\\n"))
+            || forbidden.iter().any(|hint| report.contains(hint))
+            || fs::read_to_string(&policy)? != unrelated
+        {
+            return Err(format!("misleading guidance or path in {format}: {report}").into());
+        }
+    }
+    remove_temp_root(root);
+    Ok(())
+}
+
+#[test]
 fn diff_inspection_fixture_ignores_repository_environment() -> Result<(), String> {
     for test in [
         "diff_replays_inspections_with_the_selected_policy",
         "diff_requires_the_exact_config_at_a_revision",
         "diff_inspections_require_a_unique_native_target",
+        "diff_removed_policy_never_suggests_worktree_repairs",
         "repeated_removals_link_to_each_base_location",
     ] {
         repository_environment::require_isolated_fixture_test(test)?;

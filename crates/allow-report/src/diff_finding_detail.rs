@@ -162,6 +162,9 @@ impl<'a> DiffInspectionScope<'a> {
     }
 }
 
+pub(crate) const EVIDENCE_QUEUE_SCOPE: &str =
+    "Run these examples from the compared checkout root with the same policy and inventory.";
+
 pub(crate) fn append_finding_inspection(
     out: &mut String,
     changes: &[DiffFindingChange<'_>],
@@ -183,6 +186,7 @@ pub(crate) fn append_finding_inspection(
     } else {
         out.push_str("  Inspect introduced findings:\n");
     }
+    let indent = if markdown { "" } else { "    " };
     let guidance = match scope {
         DiffInspectionScope::Unspecified => {
             "Run from the compared checkout root with the same policy and inventory."
@@ -192,6 +196,7 @@ pub(crate) fn append_finding_inspection(
             config: Some(_), ..
         } => "Run from the root of a clean checkout of the compared head.",
         DiffInspectionScope::Revision { config: None, .. } => {
+            out.push_str(indent);
             out.push_str(
                 "The compared head has no selected policy. Review the policy change first.\n\n",
             );
@@ -199,7 +204,6 @@ pub(crate) fn append_finding_inspection(
         }
     };
     let shell = if cfg!(windows) { "cmd.exe" } else { "sh" };
-    let indent = if markdown { "" } else { "    " };
     out.push_str(&format!("{indent}{guidance} ({shell})\n"));
     out.push_str(indent);
     out.push_str(
@@ -227,6 +231,7 @@ pub(crate) fn append_finding_inspection(
             }
         }
     }
+    let mut printed = false;
     let mut omitted = false;
     for change in introduced {
         let candidates = change
@@ -236,14 +241,18 @@ pub(crate) fn append_finding_inspection(
             .map(Vec::as_slice)
             .unwrap_or_default();
         if let Some(command) = scope.why_command(change, candidates) {
+            printed = true;
             out.push_str(&format!("    {command}\n"));
         } else {
             omitted = true;
         }
     }
     if omitted {
+        if printed {
+            out.push('\n');
+        }
         out.push_str(&format!(
-            "\n{indent}For rows without a command, check the paths and lines in the audit JSON.\n"
+            "{indent}For rows without a command, check the paths and lines in the audit JSON.\n"
         ));
     }
     if markdown {
