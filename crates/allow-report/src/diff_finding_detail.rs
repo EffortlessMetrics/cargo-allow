@@ -93,20 +93,17 @@ impl<'a> DiffInspectionScope<'a> {
         if matches!(self, Self::Unspecified) {
             return Some(change.path);
         }
-        let on_line = candidates
+        // Candidates already share a normalized path and line. A broad policy
+        // can make why reselect across the whole tree, where two distinct
+        // native filenames can tie even if the column or identity differs.
+        let mut on_line = candidates
             .iter()
             .copied()
             .filter(|finding| finding.kind == kind);
-        let mut matching = on_line.clone().filter(|finding| {
-            finding.span.as_ref().map(|s| s.column) == change.column
-                && finding_identity_key(finding) == change.key
-        });
-        let target = matching.next()?;
-        if matching.next().is_some()
-            || on_line
-                .filter(|other| other.path == target.path)
-                .nth(1)
-                .is_some()
+        let target = on_line.next()?;
+        if on_line.next().is_some()
+            || target.span.as_ref().map(|s| s.column) != change.column
+            || finding_identity_key(target) != change.key
         {
             return None;
         }
