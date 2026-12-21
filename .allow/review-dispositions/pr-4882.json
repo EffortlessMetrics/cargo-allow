@@ -4,33 +4,32 @@
   "repository": "EffortlessMetrics/cargo-allow",
   "pr_number": 4882,
   "base_ref": "main",
-  "base_sha": "8163070e2c8aaff9fc3a65e2dcbf989a0763db62",
+  "base_sha": "89f8d6b4c0498cb85ead4d8eb709c54c0d28ef18",
   "head_ref": "fix/4493-fresh-floor-artifacts",
-  "head_sha": "1a84221d715dcd7e7717f381876d5676ff6a537f",
+  "head_sha": "d9cb5cb030f32880cf3260a738eb25f2466529c3",
   "merge_base": "8163070e2c8aaff9fc3a65e2dcbf989a0763db62",
-  "reviewed_diff_digest": "sha256:v2:bcb6bff7c8cfe5a352897c64bb95284dd598687dd5ff8eb86832ab0c0bae0c17",
+  "reviewed_diff_digest": "sha256:v2:eada29072180d884685511a59a8d87926445da73488d4ca8a297d1bf50fc977e",
   "review_protocol": "review-current-head-gen1",
   "actor_class": "same_maintainer",
-  "reviewer_identity": "Codex, author-side directed review in this thread. Paused source edits for the review.",
+  "reviewer_identity": "Codex, author-side directed review in this thread. Source edits paused during review.",
   "independent_review": "not_retained",
   "claimed_verdict": "review_clean",
   "findings": [],
   "threads_inspected": [
-    "What will a maintainer get? The guide distinguishes the workflow branch from the source commit. Omitting products requests all four. The title shows the input and the archive name identifies the commit reported by checkout. I inspected checkout at 3d3c42e5 and the action at 79536f04, which selects Rust 1.95.0. A full SHA gives an empty ref plus a commit. Blank, padded or mismatched inputs stop before proof execution.",
-    "Could yesterday's output pass? Job 152881049792 requested one product, failed and still uploaded eight files. Checkout 54cac8f6 contained all six unrequested files. In job 153105374570 even the first preflight failed before the upload. The tests execute the current workflow step in a temporary checkout containing old files. They cover subsets, invalid and repeated products, stale, absent, partial, empty and linked output, and a failed class with apparently complete files.",
-    "Which commit is built? The previous export preceded derivation. Run 50571140414 recorded 9c1d8923 as the original source and four different derived commits. I traced floor_workspace_contract.py, floor_source_identity.py, Cargo commands, the precommit_tool.rs option_env! read, receipt and companion. The original workspace receives the parent. Cargo in the projected workspace receives the derived HEAD. The guard compares that ID and the committed tree with the identity file before the first command and after every class, including failures.",
-    "Could the change misstate evidence? A new runner directory supplies only requested, nonempty regular files. Incomplete or failed attempts retain diagnostic names or have no upload. I checked the upload action at cf430e03 and the retained filename consumers. The collector checks committed identities. This does not detect arbitrary transient edits, establish executable hashes, or repair missing provenance in older receipts. A package-only invocation records no binary. Retain only verified pairs after a successful run.",
-    "Is the change limited to the affected owners? The existing workflow owns source and product selection. The collector owns the build environment and output path. The manual trigger, read-only permissions, proof classes, compiler version, schemas, retained files and Rust scanner are unchanged. The workflow no longer persists checkout credentials. A reviewed revert would leave historical evidence intact.",
-    "Which findings remain? I inspected the empty review and thread lists and all three Conversation comments. CodeRabbit recommended a real dispatch before relying on the artifacts from the earlier workflow revision. I agree. The current check was rate limited. Gemini also reached quota. The earlier coverage comment cannot establish behavior of the shell or Python code. This review is by the author, with no independent verdict.",
-    "What ran on this revision? CI 50596563001 attempt 1 passed all 32 applicable jobs. Job 156122498589 exercised the actual dispatch step with a substitute collector and 15 protocol tests with controlled Git and Cargo, including changed commit and tree refusals. The wider Python suites reported 122 passes and one platform skip. Workflow syntax and construction passed. The security report covered 13 workflows with zero findings on the changed workflow. Pregate scanned 17,731 findings and reported zero new ones.",
-    "I verified the four platform results, package and install checks, upgrade and rollback, and matched all 32 upload digests to GitHub metadata. I did not rehash the downloaded archives. A real dispatch on this workflow and a checkout containing this collector is still needed before using any resulting receipt as dependency evidence. Check its attempt, source and derived identities, product set, outputs and status. No new receipts are proposed here.",
-    "No blocking finding for this five-file revision. Review readiness correctly reports the missing disposition. Recheck the evidence-only change and feedback, then require fresh admission and native merge-group proof. Stop on stale output, a build identity discrepancy or changed integration context. Release rehearsal still reports mismatched shared prerequisites and incomplete authorization. No release authority."
+    "A maintainer can request one product or all four from an explicit source. The run title preserves the input and the archive name records the checkout SHA. The guide tells the operator to match the starting commit, product and companion hash before retaining any bytes. I traced the changed workflow, collector, two test scripts, guide and prior review record.",
+    "Job 152881049792 requested one product, failed and still uploaded eight files from a checkout containing old proofs. I ran the current Bash step offline in 1,069 cases. All 64 ordered nonempty selections, the default and an uppercase SHA succeeded. Each of five faults at each product position forced failure and excluded stale or invalid files. All 23 invalid requests stopped before the stub was called.",
+    "The prior collector exported the parent before deriving the floor commit. The original-workspace tests still receive the starting SHA. For the floor classes I traced the derived commit and tree from source-identity.json through CARGO_ALLOW_BUILD_COMMIT and the before/after checks, including nonzero Cargo exits. The local producer protocol controls passed all 15 tests. A Windows junction case in the related rehearsal suite was skipped on Linux.",
+    "The workflow remains manual with read-only permissions. Checkout does not persist credentials. The collector checks the committed identity at command boundaries. Those checks cannot rule out transient mutations or make an unreviewed script trustworthy. I did not authorize a release.",
+    "I checked two successful manual dispatches of d9cb5cb0. Run 50742565265 selected bd3e38d1 by full SHA and returned eight files for all four products, with 35 proven rows. Run 50747182151 selected proof/3692-hook-receipts when it resolved to ba66c9bb and returned just the shared pair with six proven rows. I checked both archive digests, paths, companion hashes and commit identities. Those sources are historical examples. Neither replaces qualification on this PR.",
+    "I checked Devin’s submitted review, no inline threads and all three Conversation posts. CodeRabbit’s earlier assessment requested a real dispatch before relying on the files. I verified both a full run and a subset. I used neither its later rate limit nor Gemini’s quota skip as evidence. The previous disposition names an earlier base.",
+    "I repeated the offline workflow cases and ran scripts/test-proof-direct-floors.sh on the integrated tree cf88197f24210ee9fbd2a44ee0a637c9a18047be. All 34 shell checks and 122 of 123 Python cases passed with the Windows-only skip above. The enforcing check scanned 17,736 findings with zero new or expired violations. The change-note comparison found only the review record as new inventory and no policy failure or missing note. The unchanged prose count in the protocol section predates the current test list. I used the actual suite and checked its commands for the guide update under #4214.",
+    "Same-maintainer review of d9cb5cb030f32880cf3260a738eb25f2466529c3 against 89f8d6b4c0498cb85ead4d8eb709c54c0d28ef18 with merge base 8163070e2c8aaff9fc3a65e2dcbf989a0763db62 found no blocking issue. I compared all six paths with the live merge result. The updated dependency-delta checks and Git test fixtures in main do not change these workflow inputs. The final head and queue tree still require their own checks."
   ],
   "required_ci": {
-    "owner": "The delivery lead verifies required results on the admission head and the native merge group separately.",
-    "observation_ref": "https://github.com/EffortlessMetrics/cargo-allow/actions/runs/50596563001"
+    "owner": "The delivery lead checks the admission head and the native queue candidate separately.",
+    "observation_ref": "https://github.com/EffortlessMetrics/cargo-allow/actions/runs/50600089627"
   },
   "evidence_class": "current_observation",
   "scope_claim_boundary": "pull-request:4882",
-  "reviewed_at_utc": "2026-12-20T08:08:08Z"
+  "reviewed_at_utc": "2026-12-21T08:55:34Z"
 }
