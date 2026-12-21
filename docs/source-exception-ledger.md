@@ -862,8 +862,10 @@ identify. An entry or a counted selector may already cover a new occurrence.
   embedded newline as `\n` so each filename stays on one line.
 - `why` selects by kind, path and line. If two calls of the same kind
   share a line, even a precise column in the report cannot select one.
-  The report skips the command in that case, when the original location
-  is uncertain or when the shell cannot represent a path. Check the
+  This also applies when distinct filenames normalize to the same path.
+  For example, a broad policy can make `why` search both files when it
+  checks a repository-wide limit. The report skips the command for ties,
+  uncertain locations and paths the shell cannot represent. Check the
   audit JSON in the same checkout before acting.
 
 Check the exact location and status. If `why` reports `matched`, inspect the
