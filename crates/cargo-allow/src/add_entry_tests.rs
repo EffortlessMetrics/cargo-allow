@@ -336,7 +336,9 @@ fn case_retry_quotes_the_option_and_refuses_control_text() -> Result<(), String>
         "'--path=-two words.rs'"
     };
     if retry != format!("retry with `{option}`") {
-        return Err(format!("path option was not quoted as one argument: {retry}"));
+        return Err(format!(
+            "path option was not quoted as one argument: {retry}"
+        ));
     }
     let manual = super::path_retry("src/one\ntwo.rs");
     if !manual.contains("manually") || manual.contains('\n') {
