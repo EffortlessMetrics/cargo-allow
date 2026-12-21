@@ -140,6 +140,50 @@ fn diff_never_invents_a_location_or_policy() -> Result<(), String> {
             return Err(text);
         }
     }
+    let empty = std::path::Path::new("");
+    for scope in [
+        DiffInspectionScope::WorkingTree {
+            root: empty,
+            config: std::path::Path::new("team.toml"),
+            include_untracked: false,
+        },
+        DiffInspectionScope::Revision {
+            config: Some(empty),
+        },
+    ] {
+        for text in reports(&[valid], scope) {
+            if text.contains("cargo-allow why") || !text.contains("audit JSON") {
+                return Err(text);
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn diff_inspection_preserves_the_native_root_argument() -> Result<(), String> {
+    use std::path::Path;
+
+    for root in [
+        ".",
+        r"C:\",
+        r"\\server\share",
+        r"my\checkout",
+        "cafe\u{301}",
+        "link/../repo",
+    ] {
+        let scope = DiffInspectionScope::WorkingTree {
+            root: Path::new(root),
+            config: Path::new("team.toml"),
+            include_untracked: false,
+        };
+        let expected = crate::try_render_argv_for_display(root, &[])?;
+        for text in reports(&[finding("src/lib.rs", Some(1))], scope) {
+            if !text.contains(&format!(" --root {expected} --config team.toml")) {
+                return Err(format!("changed working tree {root:?}: {text}"));
+            }
+        }
+    }
     Ok(())
 }
 
