@@ -4,6 +4,7 @@ import posixpath
 import re
 import subprocess
 import tempfile
+import unicodedata
 import unittest
 from functools import cache
 from html.parser import HTMLParser
@@ -18,6 +19,8 @@ class Page(HTMLParser):
         super().__init__()
         self.links = []
         self.anchors = set()
+        self.slugs = set()
+        self.heading_id = None
         self.heading = None
         self.permalink = False
 
@@ -25,13 +28,20 @@ class Page(HTMLParser):
         fields = dict(attrs)
         classes = (fields.get("class") or "").split()
         if re.fullmatch(r"h[1-6]", tag):
-            if "title" not in classes:
+            if "title" not in classes or fields.get("id"):
                 self.heading = []
+                self.heading_id = fields.get("id")
         elif fields.get("id"):
             self.anchors.add(fields["id"])
         if tag == "a" and fields.get("name"):
             self.anchors.add(fields["name"])
-        if tag == "a" and self.heading is not None and "doc-anchor" in classes:
+        if (
+            tag == "a" and "doc-anchor" in classes and self.heading_id
+            and (fields.get("href") or "").startswith("#")
+            and unquote(fields["href"][1:]) == self.heading_id
+        ):
+            # rustdoc adds both the heading ID and this permalink.
+            self.heading_id = None
             self.permalink = True
             return
         if tag in ("a", "img"):
@@ -48,15 +58,21 @@ class Page(HTMLParser):
             self.permalink = False
         if self.heading is None or not re.fullmatch(r"h[1-6]", tag):
             return
-        # Use visible text and GitHub-style suffixes. rustdoc's own heading
-        # IDs can differ, particularly around punctuation and duplicates.
+        # Keep authored IDs separate so they don't consume duplicate suffixes.
+        if self.heading_id:
+            self.anchors.add(self.heading_id)
+        self.heading_id = None
         title = "".join(self.heading).strip().lower()
-        stem = re.sub(r"[^\w -]", "", title).replace(" ", "-")
+        stem = "".join(
+            c for c in title
+            if c.isalnum() or c in "_- " or unicodedata.category(c).startswith("M")
+        ).replace(" ", "-")
         slug = stem
         number = 0
-        while slug in self.anchors:
+        while slug in self.slugs:
             number += 1
             slug = f"{stem}-{number}"
+        self.slugs.add(slug)
         self.anchors.add(slug)
         self.heading = None
 
@@ -139,6 +155,35 @@ class DocLinks(unittest.TestCase):
             "docs/the guide.md: #two-words-2 -> missing anchor in docs/the guide.md",
             "docs/the guide.md: ../../README.md -> missing path ../README.md",
         ])
+
+    def test_authored_heading_and_combining_marks(self):
+        docs = {
+            PurePosixPath("README.md"): """
+<h2 id="compat">Compatibility</h2>
+
+# Cafe\u0301
+## \u0915\u093e
+
+[compat](#compat) [accent](#cafe%CC%81) [vowel](#%E0%A4%95%E0%A4%BE)
+[missing accent](#cafe)
+"""
+        }
+        self.assertEqual(check(docs, docs.__getitem__), (1, 4, 4, [
+            "README.md: #cafe -> missing anchor in README.md",
+        ]))
+
+    def test_permalinks_and_duplicate_suffixes(self):
+        page = Page()
+        page.feed("""
+<h2 id="rustdoc-only"><a class="doc-anchor" href="#rustdoc-only">§</a>Release?</h2>
+<h3 class="title" id="custom"><a class="doc-anchor" href="guide.md">Visible</a></h3>
+<a name="second"></a>
+<h2>Second</h2>
+<h2>Second</h2>
+""")
+        page.close()
+        self.assertEqual(page.links, ["guide.md"])
+        self.assertEqual(page.anchors, {"release", "custom", "visible", "second", "second-1"})
 
     def test_repository(self):
         tracked = subprocess.check_output(["git", "ls-files", "-z"], cwd=ROOT, text=True)
