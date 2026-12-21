@@ -458,13 +458,22 @@ pub(crate) fn cmd_spec_system_init(args: SpecSystemInitCommandArgs<'_>) -> Cargo
     }
     apply_bootstrap(&root, &files, backup.as_ref(), args.force, args.dry_run)?;
 
-    // After the file loop, emit next-steps guidance in both dry-run and write
-    // paths so the spec-system init experience matches the default-profile
-    // init (which prints next steps via init.rs::next_steps_block). The
-    // starter-policy preview is intentionally omitted here because spec-system
-    // init writes .allow/profiles/spec-system.toml, not policy/allow.toml.
-    let next_steps = crate::init::next_steps_block(None);
-    crate::emit_text(None, &format!("\n{}", next_steps.trim_end_matches('\n')))?;
+    // The profile has its own setup check. A source-exception check would
+    // ignore the profile we just selected and look for a different ledger.
+    let scope = crate::core_command_summary::CommandScope {
+        root: &root,
+        config: args.config,
+        include_untracked: false,
+    };
+    let next = match scope.display_command(vec![
+        "doctor".into(),
+        "--profile".into(),
+        "spec-system".into(),
+    ]) {
+        Some(command) => format!("After writing the profile, check setup with\n  {command}"),
+        None => "Select the same root and profile manually. The path is unsafe to paste.".into(),
+    };
+    crate::emit_text(None, &format!("\nnext steps:\n  {next}"))?;
 
     Ok(())
 }

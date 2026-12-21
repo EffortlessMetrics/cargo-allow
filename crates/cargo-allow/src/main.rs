@@ -97,6 +97,8 @@ fn main() {
 }
 
 #[cfg(test)]
+mod adoption_tests;
+#[cfg(test)]
 mod artifact_command_contract_tests;
 #[cfg(test)]
 mod artifact_contract_samples;
@@ -276,6 +278,9 @@ mod workspace_lint_policy_tests;
 #[cfg(test)]
 mod workspace_lint_ratchets_tests;
 
+#[cfg(test)]
+#[path = "cli/discovery_tests.rs"]
+mod cli_discovery_tests;
 #[cfg(test)]
 mod config_authority_denominator_tests;
 #[cfg(test)]

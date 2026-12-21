@@ -551,12 +551,13 @@ instead of silently broadening the exception. Policy load rejects
 (`OCCURRENCE_LIMIT_MAX = 10000`) so typos like `999999999` cannot disable the
 cap.
 
-Diff mode reports occurrence-limit increases or removals as policy weakening
-and occurrence-limit additions or reductions as policy improvements. It also
-reports an existing `baseline_debt` entry being reclassified as reviewed policy,
-or a reviewed entry being reclassified as `baseline_debt`, as policy weakening,
-because generated adoption debt must not be normalized or introduced without an
-explicit retained-exception review.
+Increasing or removing an occurrence limit weakens the policy. Adding a
+limit or reducing it improves posture. Adding a `baseline_debt` entry or
+reclassifying a retained entry as debt produces a failure. Changing an
+existing debt entry to another nonempty classification produces an
+improvement (`baseline_debt_normalized`). Review its owner, rationale,
+scope, lifecycle and evidence before accepting the change. The label
+alone cannot establish that review took place.
 
 `cargo-allow explain <id>` reports this live posture for a single entry. It
 shows the policy metadata, selector, current match status, matched finding
@@ -697,8 +698,10 @@ local evidence-link and weak evidence-reference counts under `config`,
 including typed local-file traceability links, so setup diagnostics can route
 evidence repair before wider scans.
 When no policy config is found, doctor JSON may include
-`config.suggested_init_command` with the root-aware standalone initialization
-command for the diagnosed source tree.
+`config.suggested_init_command`. The source candidate offers a dry-run
+preview rooted at the diagnosed source tree when the path can be quoted
+safely. Earlier versions may suggest a write. Treat this field as display
+text and use `init --dry-run` to preview a starter.
 Absent optional `config` metadata is omitted rather than emitted as JSON null;
 `config.found` remains the required discriminator, and `config.valid` and
 `config.diagnostic` appear only when a policy was evaluated. Federation fields
@@ -806,8 +809,8 @@ broad unsafe selector is routed ahead of a broad low-risk documentation scope.
 
 `cargo-allow diff --base <rev>` compares the selected policy ledger between
 the base revision and the current checkout or explicit `--head` revision, then
-reports policy weakening and review-required policy changes in human and
-Markdown output. The default policy path is discovered from standard
+reports failures, review items and improvements in human and Markdown
+output. The default policy path is discovered from standard
 source-tree locations, and `--config` can select a specific ledger path.
 Current detection covers scope broadening, selector precision loss,
 expiry/review extension, evidence removal with local-file removals named

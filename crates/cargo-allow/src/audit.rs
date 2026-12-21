@@ -116,7 +116,11 @@ pub(crate) fn cmd_audit(args: &ReportArgs) -> CargoAllowResult<()> {
         outcomes: &projected_outcomes,
         failed: false,
         output: args.output.as_deref(),
-        root: &root,
+        scope: crate::core_command_summary::CommandScope {
+            root: &root,
+            config: args.config.as_deref(),
+            include_untracked: args.include_untracked,
+        },
         inventory_facts,
         legacy_compatibility: legacy_compatibility.as_ref(),
         inventory_source_identity: None,

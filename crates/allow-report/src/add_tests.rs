@@ -24,8 +24,7 @@ fn sample_mutation_receipt() -> MutationReceipt<'static> {
     }
 }
 
-#[test]
-fn add_json_renderer_records_entry_and_selected_finding() -> Result<(), String> {
+fn sample_add() -> (AllowEntry, Finding) {
     let entry = AllowEntry {
         id: "allow-add-json".to_string(),
         kind: FindingKind::Panic,
@@ -78,6 +77,50 @@ fn add_json_renderer_records_entry_and_selected_finding() -> Result<(), String> 
         ledger: None,
     };
 
+    (entry, finding)
+}
+
+#[test]
+fn add_summary_keeps_each_field_on_one_line() -> Result<(), String> {
+    let (mut entry, mut finding) = sample_add();
+    entry.id = "example\nmode: write".into();
+    entry.owner = "team\routput: forged".into();
+    entry.family = Some("unwrap\ttool".into());
+    entry.classification = "reviewed\u{1b}[31m".into();
+    finding.path = PathBuf::from("src/a\nb.rs");
+    let report = || {
+        AddReport::new(
+            InventoryContext::unknown_source_syntax(),
+            &entry,
+            Some(&finding),
+            None,
+            false,
+            sample_mutation_receipt(),
+        )
+    };
+    let text = render_add_human(report());
+    for expected in [
+        r"id: example\nmode: write",
+        r"owner: team\routput: forged",
+        r"family: unwrap\ttool",
+        "classification: reviewed\u{fffd}[31m",
+        r"matched finding: src/a\nb.rs:42:13",
+    ] {
+        if !text.lines().any(|line| line == expected) {
+            return Err(format!("missing {expected:?} in {text:?}"));
+        }
+    }
+    let json: Value =
+        serde_json::from_str(&render_add_json(report())).map_err(|e| e.to_string())?;
+    if json.pointer("/allow_entry/owner").and_then(Value::as_str) != Some(entry.owner.as_str()) {
+        return Err("terminal escaping changed the JSON owner".into());
+    }
+    Ok(())
+}
+
+#[test]
+fn add_json_renderer_records_entry_and_selected_finding() -> Result<(), String> {
+    let (entry, finding) = sample_add();
     let json = render_add_json(AddReport::new(
         InventoryContext::source_syntax("git_tracked", Some("H:/Code/Rust/cargo-allow"), Some(52)),
         &entry,

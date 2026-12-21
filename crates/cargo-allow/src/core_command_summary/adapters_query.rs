@@ -22,19 +22,17 @@ use allow_core::MatchStatus;
 use effortless_repo_protocol::{ClaimBoundaryV1, CompletenessV1, CurrentnessV1, ResultClassV1};
 
 use super::{
-    CoreCommandActionV1, CoreCommandEffectsV1, CoreCommandPostureV1, CoreCommandReasonV1,
-    CoreCommandSummaryInputV1, CoreCommandSummaryV1, CoreCommandWritePostureV1,
-    CoreSourceSubjectV1, build_core_command_summary,
+    CommandScope, CoreCommandActionV1, CoreCommandEffectsV1, CoreCommandPostureV1,
+    CoreCommandReasonV1, CoreCommandSummaryInputV1, CoreCommandSummaryV1,
+    CoreCommandWritePostureV1, CoreSourceSubjectV1, build_core_command_summary,
 };
 
 /// Facts `explain` already holds about the single entry it explained.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ExplainSummaryFactsV1 {
+pub struct ExplainSummaryFactsV1<'a> {
     pub tool_version: String,
     pub subject: CoreSourceSubjectV1,
-    /// Source-tree root in portable display form, so suggested argv can name
-    /// `--root` and stay executable from any working directory (#4393).
-    pub root_path: String,
+    pub scope: CommandScope<'a>,
     pub completeness: CompletenessV1,
     pub coverage_limitation: Option<String>,
     pub allow_id: String,
@@ -54,12 +52,10 @@ pub struct ExplainSummaryFactsV1 {
 
 /// Facts `why` already holds about the single finding it explained.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct WhySummaryFactsV1 {
+pub struct WhySummaryFactsV1<'a> {
     pub tool_version: String,
     pub subject: CoreSourceSubjectV1,
-    /// Source-tree root in portable display form, so suggested argv can name
-    /// `--root` and stay executable from any working directory (#4393).
-    pub root_path: String,
+    pub scope: CommandScope<'a>,
     pub completeness: CompletenessV1,
     pub coverage_limitation: Option<String>,
     /// The exact queried location, `path:line`.
@@ -98,12 +94,10 @@ pub struct WorklistSummaryItemV1 {
 
 /// Facts `worklist` already holds about the queue it rendered.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct WorklistSummaryFactsV1 {
+pub struct WorklistSummaryFactsV1<'a> {
     pub tool_version: String,
     pub subject: CoreSourceSubjectV1,
-    /// Source-tree root in portable display form, so suggested argv can name
-    /// `--root` and stay executable from any working directory (#4393).
-    pub root_path: String,
+    pub scope: CommandScope<'a>,
     pub completeness: CompletenessV1,
     pub coverage_limitation: Option<String>,
     /// The rendered queue, in the order `worklist` already ranked it.
@@ -123,12 +117,12 @@ pub struct WorklistSummaryFactsV1 {
 /// retains every projected outcome through the gate's severity law, so an
 /// advisory lifecycle annotation cannot conceal a blocking finding or tie.
 pub fn core_command_summary_from_explain(
-    facts: ExplainSummaryFactsV1,
+    facts: ExplainSummaryFactsV1<'_>,
 ) -> Result<CoreCommandSummaryV1, String> {
     let ExplainSummaryFactsV1 {
         tool_version,
         mut subject,
-        root_path,
+        scope,
         completeness,
         coverage_limitation,
         allow_id,
@@ -254,7 +248,7 @@ pub fn core_command_summary_from_explain(
             completeness,
             result_class,
             "explain",
-            &root_path,
+            scope,
             "explain describes one ledger entry and never evaluates the repository gate",
         ),
         artifacts: Vec::new(),
@@ -272,12 +266,12 @@ pub fn core_command_summary_from_explain(
 /// and not source, but it *is* a write, so the summary reports the operation as
 /// writing exactly that path rather than claiming read-only.
 pub fn core_command_summary_from_why(
-    facts: WhySummaryFactsV1,
+    facts: WhySummaryFactsV1<'_>,
 ) -> Result<CoreCommandSummaryV1, String> {
     let WhySummaryFactsV1 {
         tool_version,
         mut subject,
-        root_path,
+        scope,
         completeness,
         coverage_limitation,
         location,
@@ -390,7 +384,7 @@ pub fn core_command_summary_from_why(
             completeness,
             result_class,
             "why",
-            &root_path,
+            scope,
             "why explains one finding and never evaluates the repository gate",
         ),
         artifacts: Vec::new(),
@@ -484,12 +478,12 @@ fn why_disposition(
 /// so an empty filtered queue routes to the unfiltered listing instead of
 /// claiming the repository is clean.
 pub fn core_command_summary_from_worklist(
-    facts: WorklistSummaryFactsV1,
+    facts: WorklistSummaryFactsV1<'_>,
 ) -> Result<CoreCommandSummaryV1, String> {
     let WorklistSummaryFactsV1 {
         tool_version,
         mut subject,
-        root_path,
+        scope,
         completeness,
         coverage_limitation,
         items,
@@ -512,7 +506,7 @@ pub fn core_command_summary_from_worklist(
         filtered,
         &items,
         calendar_expiry_blocks_no_new,
-        &root_path,
+        scope,
     );
     // Every queue item beyond the promoted one stays retrievable in the
     // command's own artifact rather than being re-ranked here.
@@ -547,7 +541,7 @@ pub fn core_command_summary_from_worklist(
             completeness,
             result_class,
             "worklist",
-            &root_path,
+            scope,
             "the worklist is guidance and never evaluates the repository gate",
         ),
         artifacts: Vec::new(),
@@ -560,7 +554,7 @@ fn worklist_disposition(
     filtered: bool,
     items: &[WorklistSummaryItemV1],
     calendar_expiry_blocks_no_new: bool,
-    root_path: &str,
+    scope: CommandScope<'_>,
 ) -> (
     ResultClassV1,
     CoreCommandPostureV1,
@@ -592,18 +586,11 @@ fn worklist_disposition(
                             .to_string(),
                 },
                 Some(
-                    CoreCommandActionV1::command(
+                    scope.action(
                         "worklist.list_unfiltered_queue",
                         "List the unfiltered work queue",
                         "cargo-allow",
-                        super::rooted_command_args(
-                            root_path,
-                            &[
-                                "worklist".to_string(),
-                                "--format".to_string(),
-                                "json".to_string(),
-                            ],
-                        ),
+                        vec!["worklist".to_string(), "--format".to_string(), "json".to_string()],
                     )
                     .with_contract(
                         "an empty filtered queue says nothing about work outside the selected filters",
@@ -637,7 +624,7 @@ fn worklist_disposition(
     };
     // Keep both coordinates when the item has them: the allow ID says which
     // ledger entry to open, the path says where to look.
-    let scope = match (first.allow_id.as_deref(), first.path.as_deref()) {
+    let item_scope = match (first.allow_id.as_deref(), first.path.as_deref()) {
         (Some(allow_id), Some(path)) => format!(" for allow entry `{allow_id}` at {path}"),
         (Some(allow_id), None) => format!(" for allow entry `{allow_id}`"),
         (None, Some(path)) => format!(" at {path}"),
@@ -646,7 +633,7 @@ fn worklist_disposition(
     let reason = CoreCommandReasonV1 {
         code: format!("worklist.{}", first.kind),
         message: format!(
-            "{} work item(s) are queued; the highest-ranked item is `{}`{scope}",
+            "{} work item(s) are queued; the highest-ranked item is `{}`{item_scope}",
             items.len(),
             first.kind
         ),
@@ -730,7 +717,7 @@ fn enforcing_gate_proof(
     completeness: CompletenessV1,
     result_class: ResultClassV1,
     operation: &str,
-    root_path: &str,
+    scope: CommandScope<'_>,
     reason: &str,
 ) -> Option<CoreCommandActionV1> {
     (completeness == CompletenessV1::Complete
@@ -738,26 +725,7 @@ fn enforcing_gate_proof(
             result_class,
             ResultClassV1::Completed | ResultClassV1::Findings
         ))
-    .then(|| {
-        CoreCommandActionV1::command(
-            format!("{operation}.full_no_new_check"),
-            "Run the enforcing no-new check",
-            "cargo-allow",
-            super::rooted_command_args(
-                root_path,
-                &[
-                    "check".to_string(),
-                    "--mode".to_string(),
-                    "no-new".to_string(),
-                ],
-            ),
-        )
-        .with_contract(
-            reason,
-            "the current repository is evaluated under the no-new gate",
-            "the source-syntax gate does not prove compiled or runtime correctness",
-        )
-    })
+    .then(|| scope.no_new_check(operation, reason))
 }
 
 fn read_only_non_effects() -> Vec<String> {

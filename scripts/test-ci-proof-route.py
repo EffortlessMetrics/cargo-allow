@@ -16,6 +16,7 @@ import sys
 import tempfile
 import tomllib
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parent.parent
 ROUTER = ROOT / "scripts" / "ci-proof-route.py"
@@ -72,6 +73,7 @@ DOCS_ONLY_HEAVY_GUARD = (
     "needs.proof-route.outputs.class != 'docs_only')"
 )
 TEST_GATE_MARKERS = (
+    "run: python3 -B scripts/test-schema-catalog.py",
     "Evidence-surface inventory guard",
     "run: python3 -B scripts/test-doc-links.py",
     "cargo fmt --all --check",
@@ -160,33 +162,40 @@ def needs_jobs(body: str) -> set[str]:
     return set()
 
 
+def fixture_env() -> dict[str, str]:
+    # A hook can select another checkout even when the child has its own cwd.
+    env = {k: v for k, v in os.environ.items() if not k.upper().startswith("GIT_")}
+    env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
+    return env
+
+
 def run_router(args: list[str], env: dict[str, str] | None = None, cwd: Path | None = None) -> dict:
-    plan_dir = Path(tempfile.mkdtemp())
-    plan_path = plan_dir / "plan.json"
-    merged = os.environ.copy()
-    merged.pop("GITHUB_OUTPUT", None)
-    merged.pop("PROOF_LOOKUP_PREDECESSOR", None)
-    merged.pop("PROOF_PREDECESSOR_EVIDENCE", None)
-    if env:
-        merged.update(env)
-    merged["PROOF_PLAN_OUT"] = str(plan_path)
-    completed = subprocess.run(
-        [sys.executable, str(ROUTER), *args],
-        cwd=str(cwd or ROOT),
-        env=merged,
-        capture_output=True,
-        text=True,
-        timeout=60,
-        check=False,
-    )
-    if completed.returncode != 0:
-        fail(
-            f"router exited {completed.returncode} for {args}:\n"
-            f"{completed.stderr}\n{completed.stdout}"
+    with tempfile.TemporaryDirectory() as tmp:
+        plan_path = Path(tmp) / "plan.json"
+        merged = fixture_env()
+        merged.pop("GITHUB_OUTPUT", None)
+        merged.pop("PROOF_LOOKUP_PREDECESSOR", None)
+        merged.pop("PROOF_PREDECESSOR_EVIDENCE", None)
+        if env:
+            merged.update(env)
+        merged["PROOF_PLAN_OUT"] = str(plan_path)
+        completed = subprocess.run(
+            [sys.executable, str(ROUTER), *args],
+            cwd=str(cwd or ROOT),
+            env=merged,
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
         )
-    if not plan_path.is_file():
-        fail(f"router wrote no plan for {args}")
-    return json.loads(plan_path.read_text(encoding="utf-8"))
+        if completed.returncode != 0:
+            fail(
+                f"router exited {completed.returncode} for {args}:\n"
+                f"{completed.stderr}\n{completed.stdout}"
+            )
+        if not plan_path.is_file():
+            fail(f"router wrote no plan for {args}")
+        return json.loads(plan_path.read_text(encoding="utf-8"))
 
 
 BEFORE = "b" * 40
@@ -1098,8 +1107,10 @@ def check_workflow() -> None:
 
 def git(repo: Path, *args: str) -> str:
     completed = subprocess.run(
-        ["git", *args],
+        # A disposable history needs no detached maintenance after a commit.
+        ["git", "-c", "maintenance.auto=false", *args],
         cwd=str(repo),
+        env=fixture_env(),
         capture_output=True,
         text=True,
         timeout=30,
@@ -1116,12 +1127,19 @@ def write_repo(repo: Path, relative: str, content: str) -> None:
     path.write_text(content, encoding="utf-8", newline="\n")
 
 
-def check_git_history() -> None:
-    repo = Path(tempfile.mkdtemp())
+def init_repo(repo: Path) -> Path:
+    repo.mkdir()
     git(repo, "init", "-b", "main")
     git(repo, "config", "user.email", "ci-proof-route@example.invalid")
     git(repo, "config", "user.name", "ci-proof-route")
     git(repo, "config", "core.autocrlf", "false")
+    return repo
+
+
+def check_git_history(root: Path) -> None:
+    repo = init_repo(root / "source")
+    if git(repo, "config", "--bool", "--get", "maintenance.auto") != "false":
+        fail("fixture commits may start detached maintenance")
     write_repo(repo, "README.md", "base\n")
     git(repo, "add", "README.md")
     git(repo, "commit", "-m", "base")
@@ -1159,11 +1177,7 @@ def check_git_history() -> None:
     if plan["successor_paths"] != [".allow/review-dispositions/pr-4332-narrow-route.json"]:
         fail(f"git successor paths are {plan['successor_paths']}")
 
-    docs_repo = Path(tempfile.mkdtemp())
-    git(docs_repo, "init", "-b", "main")
-    git(docs_repo, "config", "user.email", "ci-proof-route@example.invalid")
-    git(docs_repo, "config", "user.name", "ci-proof-route")
-    git(docs_repo, "config", "core.autocrlf", "false")
+    docs_repo = init_repo(root / "docs")
     write_repo(docs_repo, "README.md", "base\n")
     git(docs_repo, "add", "README.md")
     git(docs_repo, "commit", "-m", "base")
@@ -1192,8 +1206,7 @@ def check_git_history() -> None:
     source_paths = [
         path for path in plan["effective_paths"] if not path.startswith(".allow/review-dispositions/")
     ]
-    evidence_dir = Path(tempfile.mkdtemp())
-    evidence_path = evidence_dir / "evidence.json"
+    evidence_path = root / "evidence.json"
     evidence_path.write_text(
         json.dumps(
             {
@@ -1228,7 +1241,7 @@ def check_git_history() -> None:
 
     stale = dict(json.loads(evidence_path.read_text(encoding="utf-8")))
     stale["predecessor"] = base
-    stale_path = evidence_dir / "stale.json"
+    stale_path = root / "stale.json"
     stale_path.write_text(json.dumps(stale), encoding="utf-8", newline="\n")
     stale_plan = run_router(
         [],
@@ -1259,11 +1272,7 @@ def check_git_history() -> None:
     if "not-a-real-token" in json.dumps(refused):
         fail("predecessor lookup copied the token into the plan")
 
-    merge_repo = Path(tempfile.mkdtemp())
-    git(merge_repo, "init", "-b", "main")
-    git(merge_repo, "config", "user.email", "ci-proof-route@example.invalid")
-    git(merge_repo, "config", "user.name", "ci-proof-route")
-    git(merge_repo, "config", "core.autocrlf", "false")
+    merge_repo = init_repo(root / "merge")
     write_repo(merge_repo, "README.md", "base\n")
     git(merge_repo, "add", "README.md")
     git(merge_repo, "commit", "-m", "base")
@@ -2527,6 +2536,32 @@ def check_consumed_markdown() -> None:
     )
 
 
+def check_cli_guides() -> None:
+    """A guide edit must run the CLI test that follows the maturity table."""
+    route = load_router()
+    tiers = (ROOT / "docs/status/SUPPORT_TIERS.md").read_text(encoding="utf-8")
+    table = tiers.partition("## Command maturity")[2].split("\n## ", 1)[0]
+    guides = {
+        "docs/" + path
+        for path in re.findall(r"^\| `[^`]+` [^\n]*\]\(\.\./([^)]+\.md)\)", table, re.M)
+    }
+    already_covered = route.MACHINE_CONSUMED_MARKDOWN | route.HELPER_CONSUMED_MARKDOWN
+    extra = {
+        path for path in guides - already_covered
+        if not route.is_architecture_markdown(path)
+    }
+    for path in sorted(guides):
+        assert_plan(
+            f"CLI primary guide {path} runs the maturity check",
+            fixture("pull_request", None, f"M\t{path}\n"),
+            "source_bearing",
+            False,
+        )
+    problems = helper_reader_problems(set(route.CLI_GUIDE_MARKDOWN), extra)
+    if problems:
+        fail("CLI primary guides " + "; ".join(problems))
+
+
 def check_machine_docs() -> None:
     """Machine-read docs stay source. Markdown prose can still narrow."""
     route = load_router()
@@ -2602,7 +2637,7 @@ def check_machine_docs() -> None:
     )
 
 
-def check_machine_docs_git() -> None:
+def check_machine_docs_git(root: Path) -> None:
     samples = (
         "docs/assets/feature-configuration-matrix-v1.json",
         "docs/ci-lanes.toml",
@@ -2610,12 +2645,8 @@ def check_machine_docs_git() -> None:
         "docs/ci/receipts/direct-floor-proof-cargo-allow-v1.json",
         "docs/ci/payload.bin",
     )
-    for relative in samples:
-        repo = Path(tempfile.mkdtemp())
-        git(repo, "init", "-b", "main")
-        git(repo, "config", "user.email", "ci-proof-route@example.invalid")
-        git(repo, "config", "user.name", "ci-proof-route")
-        git(repo, "config", "core.autocrlf", "false")
+    for i, relative in enumerate(samples):
+        repo = init_repo(root / f"machine-{i}")
         write_repo(repo, "README.md", "base\n")
         git(repo, "add", "README.md")
         git(repo, "commit", "-m", "base")
@@ -2734,9 +2765,10 @@ def check_script_decisions() -> None:
 
 
 def _release_output(plan_args: list[str], expected: str) -> None:
-    output = Path(tempfile.mkdtemp()) / "github-output.txt"
-    plan = run_router(plan_args, env={"GITHUB_OUTPUT": str(output)})
-    text = output.read_text(encoding="utf-8")
+    with tempfile.TemporaryDirectory() as tmp:
+        output = Path(tmp) / "github-output.txt"
+        plan = run_router(plan_args, env={"GITHUB_OUTPUT": str(output)})
+        text = output.read_text(encoding="utf-8")
     if f"release_lanes={expected}" not in text:
         fail(f"GITHUB_OUTPUT release_lanes drifted for {plan_args}: {text}")
     if plan["class"] == "docs_only" and expected == "execute":
@@ -2980,7 +3012,7 @@ def check_release_lanes() -> None:
             decision = next(item["decision"] for item in plan["lanes"] if item["id"] == job)
             if decision != "execute":
                 fail(f"{event}: {job} is {decision}")
-    with tempfile.TemporaryDirectory() as tmp:
+    with tempfile.TemporaryDirectory() as tmp, patch.object(tempfile, "tempdir", tmp):
         design_path = Path(tmp) / "design.txt"
         release_path = Path(tmp) / "release.txt"
         design_path.write_text("M\tdocs/design.md\n", encoding="utf-8", newline="\n")
@@ -3000,6 +3032,8 @@ def check_release_lanes() -> None:
             ],
             "execute",
         )
+        if set(Path(tmp).iterdir()) != {design_path, release_path}:
+            fail("routing left temporary plan or workflow output files behind")
     if "docs/schemas/" not in denominator.asset_roots or "examples/" not in denominator.asset_roots:
         fail(f"asset roots drifted: {denominator.asset_roots}")
     if any(path.startswith("docs/") and path.endswith(".md") for path in owner_paths):
@@ -3013,13 +3047,20 @@ def main() -> None:
     check_skipped_lane_fixtures()
     check_machine_docs()
     check_consumed_markdown()
+    check_cli_guides()
     check_indirect_readers()
     check_helper_readers()
     check_comment_guard_fixture()
     check_contract()
     check_workflow()
-    check_git_history()
-    check_machine_docs_git()
+    with tempfile.TemporaryDirectory(prefix="proof-route-") as tmp:
+        root = Path(tmp)
+        outside_index = root / "caller.index"
+        with patch.dict(os.environ, GIT_INDEX_FILE=str(outside_index)):
+            check_git_history(root)
+            check_machine_docs_git(root)
+        if outside_index.exists():
+            fail("a Git fixture wrote to the caller's index")
     check_predecessor_policy()
     check_matrix_job_names()
     print("ci-proof-route controls passed")

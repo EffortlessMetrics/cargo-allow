@@ -162,9 +162,18 @@ fn enforcing_stdout_leads_with_the_gate_decision() -> Result<(), Box<dyn std::er
     for &(args, exit, opening, result) in cases {
         let output = run(&root, args);
         let text = stdout_of(&output);
+        // A passing check can leave stale entries to review. Worklist
+        // reads the working tree, which may differ from the Git index.
+        let guidance = if args.contains(&"--staged") {
+            text.contains("\nNext: Review the source and policy in the Git index\n")
+                && text.contains("git_index_staged_candidate")
+                && !text.contains("cargo-allow worklist")
+        } else {
+            text.contains("\nNext: cargo-allow worklist ")
+        };
         if output.status.code() != Some(exit)
             || text.lines().next() != Some(opening)
-            || !text.contains("\nNext: cargo-allow worklist ")
+            || !guidance
             || !text.contains("\nNot proven: ")
             || !text.contains(&format!("\nResult: {result}"))
         {
