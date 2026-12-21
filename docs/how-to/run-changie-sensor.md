@@ -89,8 +89,12 @@ cargo-allow changie schema --fragments --output target/changie/fragment.schema.j
 cargo-allow changie schema --fragments --association
 ```
 
-Both commands emit JSON. Use `changie lint --format sarif` to get a report
-for a code review tool. The schema command rejects report-only formats.
+Both commands emit JSON. If a script passes `--format human` or
+`--format sarif` to `changie schema`, remove the option or use
+`--format json`. Earlier source builds accepted those values but still
+wrote JSON. The schema command now rejects them before writing a file.
+For a diagnostic report, use `cargo allow changie lint --format human`
+or `cargo allow changie lint --format sarif`.
 
 For example, in VS Code with the YAML extension, open the repository as
 a single workspace folder and add this mapping to `yaml.schemas` in your
