@@ -1,3 +1,3 @@
 kind: Fixed
-body: Use `cargo-allow why` to inspect introduced findings from `diff`. Human and Markdown reports keep the original filenames, root and policy and skip commands for ambiguous locations. With `--head`, a relative `--config` must match the exact Git filename.
+body: Use `cargo-allow why` to inspect introduced findings from `diff`. Human and Markdown reports keep the original filenames, root and policy and skip commands for ambiguous locations. Comparisons against a commit omit working tree remediation advice and keep multiline paths on one line. With `--head`, a relative `--config` must match the exact Git filename.
 time: 2026-12-20T22:04:53Z

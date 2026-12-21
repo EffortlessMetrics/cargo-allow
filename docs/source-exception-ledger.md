@@ -854,9 +854,12 @@ identify. An entry or a counted selector may already cover a new occurrence.
   policy and `--include-untracked` setting.
 - With `--head`, run the command from the root of a clean checkout of the
   compared commit. It uses that commit's policy path. If only the base has
-  the policy, inspect the policy change first.
+  the policy, inspect the policy change first. The report omits the
+  working tree remediation roadmap. Any evidence queue examples assume
+  the same checkout and policy as the comparison.
 - The command uses the original source filename. Two spellings can share
-  a comparison key without pointing to the same file.
+  a comparison key without pointing to the same file. Reports show an
+  embedded newline as `\n` so each filename stays on one line.
 - `why` selects by kind, path and line. If two calls of the same kind
   share a line, even a precise column in the report cannot select one.
   The report skips the command in that case, when the original location

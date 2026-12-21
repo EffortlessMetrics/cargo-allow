@@ -1,5 +1,6 @@
 use crate::diff_finding_detail::{
-    DiffInspectionScope, append_finding_inspection, structural_identity_summary,
+    DiffInspectionScope, EVIDENCE_QUEUE_SCOPE, append_finding_inspection,
+    structural_identity_summary,
 };
 use crate::diff_movement::append_movement_summary_markdown;
 use crate::diff_policy_detail::policy_change_detail;
@@ -284,7 +285,9 @@ fn render_diff_pr_summary_markdown_with_evidence_health_counts_inner(
         0,
     );
     if !evidence_repair_queues.is_empty() {
-        out.push_str("**Evidence repair queues:**\n");
+        out.push_str(&format!(
+            "**Evidence repair queues:**\n\n{EVIDENCE_QUEUE_SCOPE}\n\n"
+        ));
         for queue in evidence_repair_queues {
             out.push_str(&format!("- `{}`\n", queue.command));
         }
