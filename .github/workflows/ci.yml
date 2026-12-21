@@ -327,8 +327,15 @@ jobs:
           set -euo pipefail
           producer=scripts/check-dependency-graph-delta.sh
           if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
-            if [[ "$(git rev-list -1 --parents HEAD)" != "$GITHUB_SHA $GITHUB_BASE_SHA $PR_HEAD" ]]; then
-              echo "Dependency comparison requires the event's exact PR merge parents." >&2
+            # The merge can include a newer main than the PR event's comparison base.
+            tip="$(git rev-parse --verify HEAD^1)"
+            if [[ "$(git rev-list -1 --parents HEAD)" != "$GITHUB_SHA $tip $PR_HEAD" ]]; then
+              echo "Dependency comparison requires the event merge and submitted PR head." >&2
+              exit 1
+            fi
+            if [[ ! "$GITHUB_BASE_SHA" =~ ^[0-9a-f]+$ || ${#GITHUB_BASE_SHA} -ne ${#tip} ]] ||
+               ! git merge-base --is-ancestor "$GITHUB_BASE_SHA" "$tip"; then
+              echo "Dependency comparison requires a full base SHA reachable from the merge's first parent." >&2
               exit 1
             fi
             # Keep the tested producer, then compile and read inputs at the submitted head.

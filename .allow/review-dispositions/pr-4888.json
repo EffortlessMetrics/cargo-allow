@@ -1,0 +1,36 @@
+{
+  "schema_id": "cargo-allow.review-disposition.v1",
+  "schema_version": 1,
+  "repository": "EffortlessMetrics/cargo-allow",
+  "pr_number": 4888,
+  "base_ref": "main",
+  "base_sha": "d16264300b48c5bf3d84735eb8071d408e4ef10b",
+  "head_ref": "fix/3920-older-pr-base",
+  "head_sha": "549d9a3aaf4497970c47d5ba4b2669aa04ef8c6b",
+  "merge_base": "d16264300b48c5bf3d84735eb8071d408e4ef10b",
+  "reviewed_diff_digest": "sha256:v2:d77b201a043d12364013c6a7fe03f767df77e4661286c4f2f72a3885ad6bf507",
+  "review_protocol": "review-current-head-gen1",
+  "actor_class": "same_maintainer",
+  "reviewer_identity": "Codex, author-side directed review in this thread. Source edits paused during review.",
+  "independent_review": "not_retained",
+  "claimed_verdict": "review_clean",
+  "findings": [],
+  "threads_inspected": [
+    "Intent. Rechecked #3920 and all three paths against d1626430. A PR needs its exact comparison base and submitted head even when GitHub tests a newer main. On #4883 job 156519641239 the original equality test rejected the actual merge c91b48f0, whose parents were d1626430 and 036e2565 while the event supplied 8163070e.",
+    "Counterexample. The expanded older-PR fixture failed on the old step for the earlier event base. Replaying the repaired step on c91b48f0 switched to 036e2565 and reported no applicable inputs versus 8163070e. The fixture accepts a first-parent base and a reachable older base. Wrong checkout or head, unrelated commit, symbolic revision, abbreviation, zero object and empty base all fail with no output and the checkout still at the merge.",
+    "Consumers. Traced the checkout, full history, event fields, merge-side producer, detached switch, Git object reads and step output through both artifact paths. A scratch Git fixture using the workflow shell and prebuilt CLI excluded a main-only lock change. With a new itoa requirement on the submitted branch, it emitted applicable=true and a JSON direct_requirement_added row with the exact event base and head, equal lock digests and a Markdown decision_required result.",
+    "Risk. The first parent comes from HEAD, but the exact event SHA, parent count and submitted second parent remain mandatory. A full-length hexadecimal event base must be reachable from that first parent before switching. Failed validation cannot fall back to origin/main. Push, merge group, permissions, upload conditions, dependency policy and release controls are unchanged.",
+    "Scope. The comparison script already consumes the event base. Only the workflow's PR parent check, its existing lifecycle fixture and the reviewer guide needed to change. Local runs passed 23 lifecycle tests, 22 dependency input tests and the proof-route controls. Pinned actionlint 1.7.7 covered 13 surfaces with the existing shellcheck and composite-action limits. The enforcing guard reported 17,732 findings, zero new and zero expired. The committed diff needed no policy note.",
+    "Hosted behavior. Job 156522854826 and dependency job 156523072086 both checked out 75851577 with parents d1626430 and 549d9a3a. The dependency job passed 22 input tests and both wiring checks, switched to 549d9a3a, compared against d1626430 and skipped only the inapplicable upload. That event exercised the current-base path. The original older branch still needs a hosted run after this lands.",
+    "CI boundary. Source run 50724108753 attempt 1 passed all 32 applicable jobs. The plan lists exactly the three reviewed paths. Linux passed 5,613 tests, Intel and ARM macOS 5,610 each and Windows 5,536, with seven ignored per platform. The group-only job was skipped on this PR. The rehearsal routing aggregate passed but the harness reported a shared prerequisite mismatch and incomplete authorization. This is no release verdict.",
+    "Feedback. Read submitted reviews, inline threads including outdated ones, and all three Conversation comments. No reviews or threads had been submitted. Gemini and CodeRabbit reported quota limits. Codecov reported no coverage issue. None constitutes an independent review. Check 156523083944 and publisher 156522854511 failed closed for the absent first disposition on this Draft.",
+    "Decision. The live base, merge base, GitHub checkout tree and complete diff agree. No blocking finding on this source. Recheck the evidence-only delta, readiness publication and every admission result on the next head. A changed composition or new finding requires fresh assessment. Require a separate native merge-group proof and main replay."
+  ],
+  "required_ci": {
+    "owner": "The delivery lead checks the admission head and the native queue candidate separately.",
+    "observation_ref": "https://github.com/EffortlessMetrics/cargo-allow/actions/runs/50724108753"
+  },
+  "evidence_class": "current_observation",
+  "scope_claim_boundary": "pull-request:4888",
+  "reviewed_at_utc": "2026-12-21T04:26:54Z"
+}
