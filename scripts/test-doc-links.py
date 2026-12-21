@@ -108,7 +108,12 @@ def check(files, read):
     links = fragments = 0
     for source in sources:
         for href in page(source).links:
-            url = urlsplit(href)
+            try:
+                url = urlsplit(href)
+            except ValueError:
+                # A malformed host (for example an unmatched IPv6 bracket)
+                # is still outside this relative-link check.
+                continue
             if url.scheme or url.netloc or href.startswith("/"):
                 continue
             links += 1
@@ -123,6 +128,12 @@ def check(files, read):
                 if unquote(url.fragment) not in page(target).anchors:
                     failures.append(f"{source}: {href} -> missing anchor in {target}")
     return len(sources), links, fragments, failures
+
+
+def git_paths(data):
+    # Git delimits raw file names with NUL. An unrelated binary path must
+    # neither abort the scan nor turn a carriage return into a newline.
+    return {PurePosixPath(p) for p in data.decode("utf-8", "surrogateescape").split("\0") if p}
 
 
 class DocLinks(unittest.TestCase):
@@ -177,6 +188,20 @@ class DocLinks(unittest.TestCase):
         page = render("#\n\n[back to top](#)\n")
         self.assertEqual(page.links, ["#"])
 
+    def test_git_paths_preserve_filename_bytes(self):
+        files = git_paths(b"README.md\0asset-\xff\0a\rb\0")
+        self.assertEqual(
+            {str(path).encode("utf-8", "surrogateescape") for path in files},
+            {b"README.md", b"asset-\xff", b"a\rb"},
+        )
+
+    def test_external_host_does_not_hide_a_missing_local_link(self):
+        markdown = '<a href="//[invalid">external</a>\n\n[guide](missing.md)'
+        files = {PurePosixPath("README.md"): markdown}
+        self.assertEqual(check(files, files.__getitem__), (1, 1, 0, [
+            "README.md: missing.md -> missing path missing.md",
+        ]))
+
     def test_permalinks_and_duplicate_suffixes(self):
         page = Page()
         page.feed("""
@@ -191,12 +216,10 @@ class DocLinks(unittest.TestCase):
         self.assertEqual(page.anchors, {"release", "custom", "visible", "second", "second-1"})
 
     def test_repository(self):
-        tracked = subprocess.check_output(["git", "ls-files", "-z"], cwd=ROOT, text=True)
-        deleted = subprocess.check_output(
-            ["git", "ls-files", "-z", "--deleted"], cwd=ROOT, text=True
-        )
-        paths = set(tracked.split("\0")) - set(deleted.split("\0"))
-        files = {PurePosixPath(p) for p in paths}
+        command = ["git", "ls-files", "-z"]
+        tracked = git_paths(subprocess.check_output(command, cwd=ROOT))
+        deleted = git_paths(subprocess.check_output([*command, "--deleted"], cwd=ROOT))
+        files = tracked - deleted
         self.assertIn(PurePosixPath("README.md"), files)
 
         def read(path):
