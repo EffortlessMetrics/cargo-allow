@@ -4,31 +4,31 @@
   "repository": "EffortlessMetrics/cargo-allow",
   "pr_number": 4884,
   "base_ref": "main",
-  "base_sha": "8163070e2c8aaff9fc3a65e2dcbf989a0763db62",
+  "base_sha": "89d2755b043ca6137067ebdae061f963df8bc40b",
   "head_ref": "fix/3768-isolate-git-fixtures",
-  "head_sha": "0f6a192f1040227bd246dbefd31a04e24de4f570",
+  "head_sha": "2bce687ba1ef70be0673f9338ed9b9daa0728218",
   "merge_base": "8163070e2c8aaff9fc3a65e2dcbf989a0763db62",
-  "reviewed_diff_digest": "sha256:v2:3a1b689b6cf7b9a053d64e426b000ddb713a637bc8d90e4b024b5cf1e4566984",
+  "reviewed_diff_digest": "sha256:v2:bdf8868743760c0ae9cd79bbe4a5431b1cac5af4b3c8ae5489f4c6c7b20f436e",
   "review_protocol": "review-current-head-gen1",
   "actor_class": "same_maintainer",
-  "reviewer_identity": "Codex, author-side directed review in this thread. Paused source edits for the review.",
+  "reviewer_identity": "Codex, author-side directed review in this thread. Source edits paused during review.",
   "independent_review": "not_retained",
   "claimed_verdict": "review_clean",
   "findings": [],
   "threads_inspected": [
-    "The queue guide gives three commands to exercise the fixtures from the repository root. From inside a hook the tests must stage their own files, leave the caller's index alone and release their scratch space. I inspected all four files on 0f6a192f and replayed the full diff to the submitted tree.",
-    "A different working directory alone was insufficient. In disposable local probes the old router and lifecycle Git helpers both created the external index and left the fixture index empty. The revised helpers staged the marker in their own repository only. A single router invocation left one temporary directory before the fix and none afterwards. The local checks cover these helper paths, including the maintenance setting.",
-    "I traced the subprocess environment through the Git helpers, the router and the queue subject checker. Job 156141244098 ran the routing controls on 4eb11b96 and retained plan 17356263410. The lifecycle step in job 156141243837 is reserved for merge groups. Job 156141408738 exercised the dependency producer, without the Python suite. The latter has a separate workflow call in #4881. Neither full suite is claimed from these two jobs.",
-    "The disposable commands drop inherited Git selectors and disable automatic maintenance for fixture operations. The tests still set their own event and repository inputs. Cleanup is scoped to temporary directories. No hook, production scan, global Git configuration, permissions, source ledger or proof eligibility rule changed.",
-    "The existing test owners can exercise these boundaries directly. The router checks for an unexpected external index and retained temporary files. The lifecycle test checks the local staged path as well. I applied the overlapping changes from #4881 and #4875 in both orders and obtained identical bytes. The separate #4878 has no paths in this diff.",
-    "I inspected the submitted review, both conversation posts and the empty inline thread list. Gemini found no issue. CodeRabbit skipped the review due to quota. Codecov reported covered changes. I relied on the fixture checks and current CI. This is a same-maintainer review.",
-    "I found no blocking issue for this base and source. Run 50602774219 passed all 32 applicable jobs including the four platform suites. The queue-only job was skipped. The separate readiness failure names the missing disposition. Recheck the evidence-only change and require the lifecycle tests on the actual group. A changed base, fixture path, feedback or failed isolation check requires review. There is no release authorization."
+    "The guide lists three local commands and prerequisites. I traced the five changed paths from the router, lifecycle and dependency fixture helpers to their test callers and workflow consumers. A contributor running them inside a Git hook should keep control of each version of a partially staged file.",
+    "Changing cwd alone let both prior Git helpers stage sample.txt only in the caller’s disposable index. The revised helpers staged it only in their fixture. An isolated router call went from leaving one plan to leaving none. On normal return, nonzero exit, absent output, malformed JSON, timeout and interruption I verified the plan directory was cleaned.",
+    "On integration tree 1b0211d4c2e8225c4501a4276aa91d17daf25981 I ran all three guide commands in a real pre-commit hook during a partial commit. Git held an index lock and supplied a temporary index. Each suite preserved all 35 existing file contents, including both indexes and the workflow output. The commit included only book.md and kept the separate staged and unstaged versions of reserved.rs. No leftover lock or temporary file remained.",
+    "The routing controls, 24 lifecycle cases and 23 dependency cases also passed under explicit Git directory, alternate index, object store, worktree and configuration overrides. The fixture commands drop inherited selectors and disable auto maintenance locally. The workflow and production checkers keep their own environments. The scope excludes system-wide configuration changes, ledger changes and native Windows execution of the Unix dependency fixture.",
+    "Run 50606246746 exercised the source on an earlier base. Job 156152098911 ran the routing controls. I checked how the newer dependency workflow and the older-base comparison interact with these fixtures. The no-new guard on the projected tree passed with 17,735 findings and no new or expired violations. The only added inventory finding was the review record. The required change-note comparison passed with no missing notes.",
+    "I inspected five review events, all three inline messages including the author reply 4992267528, and both Conversation posts. The one resolved thread asked about the review classification. The contract uses not_retained when a separate review was never sought. No separate review was requested or claimed. I gave no weight to a quota skip. The earlier disposition was tied to an older pair.",
+    "I found no blocking defect for this pair. GitHub’s old preview still names d1626430. I verified the live comparison, paths and blobs separately against 89d2755b and checked that removing either side from the tested integration restores the other side exactly. The next head must publish a current review, pass its own checks and qualify on the actual queue tree. This review grants no release authority."
   ],
   "required_ci": {
-    "owner": "The delivery lead verifies required results on the admission head and the native merge group separately.",
-    "observation_ref": "https://github.com/EffortlessMetrics/cargo-allow/actions/runs/50602774219"
+    "owner": "The delivery lead checks the admission head and the native queue candidate separately.",
+    "observation_ref": "https://github.com/EffortlessMetrics/cargo-allow/actions/runs/50606246746"
   },
   "evidence_class": "current_observation",
   "scope_claim_boundary": "pull-request:4884",
-  "reviewed_at_utc": "2026-12-20T09:13:31Z"
+  "reviewed_at_utc": "2026-12-21T07:45:28Z"
 }
