@@ -4,32 +4,32 @@
   "repository": "EffortlessMetrics/cargo-allow",
   "pr_number": 4885,
   "base_ref": "main",
-  "base_sha": "8163070e2c8aaff9fc3a65e2dcbf989a0763db62",
+  "base_sha": "d71de5339674af266b37f9bb28551bb2aff38f46",
   "head_ref": "fix/1785-review-before-write",
-  "head_sha": "595b713a090af4917e82dc452e61a47ab7584c01",
+  "head_sha": "2910eb82bf832158def1829e9ab7007e907a76e6",
   "merge_base": "8163070e2c8aaff9fc3a65e2dcbf989a0763db62",
-  "reviewed_diff_digest": "sha256:v2:4ae4850432d42d52bd9943eabf7baa9ffc66d3d418280fd7ebbd172df42d2155",
+  "reviewed_diff_digest": "sha256:v2:a1f17c9a9f3162a7baf7778fc6db818a984968c1dc95dbccb2c543404e30e438",
   "review_protocol": "review-current-head-gen1",
   "actor_class": "same_maintainer",
-  "reviewer_identity": "Codex, author-side directed review in this thread. Paused source edits for the review.",
+  "reviewer_identity": "Codex, author-side directed review in this thread. Source edits paused during review.",
   "independent_review": "not_retained",
   "claimed_verdict": "review_clean",
   "findings": [],
   "threads_inspected": [
-    "Can a reader investigate a finding and preview exactly one removal? I checked all 29 commands in the 25 Bash blocks against the argument definitions for 12 commands. The worklist item kind differs from exception_kind. The Markdown gate can omit outcomes. The guide uses a panic finding with coordinates, a retained ID for explain and explicit single-ID previews for refresh and prune.",
-    "Could a one-entry preview become a bulk write? The former prune example dropped --allow-id. In prune.rs, absence selects every stale candidate. An unknown ID fails before inventory. The selection tests cover two stale IDs, write and replay, preservation of unselected bytes and prior output, unknown IDs, and no removal for live entries. Both guides keep the selected ID. Bulk removal requires a separate review.",
-    "Which plan can be applied after a retry? An existing plan can survive a failed command. In 8c58aa0 the prose still opened a fixed filename. Both guides now require a successful plan, inspection of the actual file and that exact input to --from-plan. I checked repository, policy, path and line in the plan producer and the application checks before mutation. The two earlier drafts fail the new path and version controls. All 32 deliberate regressions were caught in the candidate and combined guides.",
-    "Do the reports match each channel? I inspected the worklist, audit, refresh and prune renderers here and at the v0.1.11 tag d6b146b2. In that release, use the audit findings for line numbers and the human prune preview for TOML. Source JSON can include the worklist line and removed_toml_blocks. The refresh report names the entry and shows previous and refreshed locations.",
-    "Could copying a diagnostic change policy? The patch removes seven redirection templates from the Bash blocks, separates both plan commands from their writes and removes four refresh or prune writes from preview blocks. The examples use separate result paths. A changed inventory calls for a new preview. I verified argument and block structure without executing the snippets in a user's shell.",
-    "Is the scope bounded? I reconstructed the reviewed diff, reapplied all three files and checked the tree. Only existing operator guides change. I checked 13 local links and the overlap with the pending CLI guide in both orders. Source CI 50673642461 passed all 32 jobs. The feature selector returned an empty list for documentation only. The zero-new gate scanned 17,731 findings. I compared named test results on Windows, Linux and both macOS runners, including 40 focused tests on each.",
-    "What did review add? I checked the inline concern 4994709469, the 0.1.11 note in review 6432153662, and the full conversation. The new text addresses both. CodeRabbit marked its earlier thread resolved. Its new pass and Gemini were quota-limited and get no review credit. Graphite reported no comments. This is a same-maintainer directed review.",
-    "What would reverse the decision? No blocking finding remains for this source and base. Recheck on feedback, changed behavior or a changed base. The review check reports the missing disposition. Verify the record-only head, required checks, native queue composition and main replay separately. The release-impact job classified all three paths as unrelated, so the harness did not run. The human observation line reverses base and head in existing code. I checked the field assignments, matched the uploaded and consumed artifact digests and verified the passing aggregate against the expected base and head. This change grants no release authority."
+    "Reviewed the three operator guides and the inherited record on 2910eb82 against d71de533. The effective diff starts at 8163070e. An operator should be able to select a single ledger entry, inspect a fresh preview, and preserve the same ID through the write. The guides separate the broad stale scan from a one-entry removal.",
+    "I exercised two panic findings in a disposable Git checkout. A plan for line 45 already occupied the output path when the command for line 42 failed. The prior file and ledger stayed intact. Retrying with a fresh filename produced the correct path and line. Only that new plan went to add --from-plan. The write now has its own copyable block in both planning guides.",
+    "The 58-command exercise covered 18 line and column combinations against last_seen. Moving three lines needed no refresh. A fourth line or a same-line column change could show drift. A due review took priority and refused refresh. Refresh moved the chosen anchor and left the second record intact.",
+    "Two stale entries appeared in the broad preview. A dry run with a single ID selected only one. A live ID produced no removal and an unknown ID returned a usage error. The scoped write preserved the other entry byte for byte. The guide warns that writes rescan and keeps the inventory flags and preview file separate.",
+    "I verified four source files in the checksummed cargo-allow 0.1.11 archive against d6b146b2. That release lacks prune --allow-id and the worklist line field. Its human preview shows the removed TOML. The audit renderer exposes nullable finding lines and why accepts kind, path and line. The guides describe those limits and stop on ambiguous coordinates. I did not run an installed 0.1.11 binary.",
+    "Read the submitted review, the resolved inline discussion and Conversation updates. The earlier stale-plan and worklist concerns are accounted for. The inherited disposition covers an older source and needs replacement. Provider limits convey no review verdict.",
+    "Source run 50807336562 exercised ten selected refresh and prune tests on Linux, Windows and both Mac architectures. The integrated scan covered 17,741 findings with zero new or expired violations. One inventory row entered the comparison, with no current or policy failures, missing change notes or evidence queue entries. All four dependency receipts stayed current.",
+    "No remaining blocking finding on this pair. The patch changes operator guidance and its review record. The reviewed head and merge group still require their own checks."
   ],
   "required_ci": {
-    "owner": "The delivery lead verifies required results on the admission head and the native merge group separately.",
-    "observation_ref": "https://github.com/EffortlessMetrics/cargo-allow/actions/runs/50673642461"
+    "owner": "The delivery lead checks the admission head and the native queue candidate separately.",
+    "observation_ref": "https://github.com/EffortlessMetrics/cargo-allow/actions/runs/50807336562"
   },
   "evidence_class": "current_observation",
   "scope_claim_boundary": "pull-request:4885",
-  "reviewed_at_utc": "2026-12-20T20:47:39Z"
+  "reviewed_at_utc": "2026-12-21T13:44:14Z"
 }
