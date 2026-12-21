@@ -1,5 +1,8 @@
 # Direct-floor evidence regeneration
 
+If a pull request reports stale dependency evidence, start with the
+[runner instructions](#local-environment-limitation-and-runner-based-regeneration).
+
 The contract is tracked in [#3903](https://github.com/EffortlessMetrics/cargo-allow/issues/3903),
 with the regeneration repair in [#4166](https://github.com/EffortlessMetrics/cargo-allow/issues/4166).
 The producer is `scripts/proof-direct-floors.sh`; the static observer is
@@ -82,7 +85,9 @@ against the floor candidate: original-lock topology success is **not** floor
 compatibility proof. A `check`-only selection adds no topology-test preflight.
 See [#4283](https://github.com/EffortlessMetrics/cargo-allow/issues/4283).
 
-Separately, during regeneration the test class excludes five retained-output graders that
+## Check the replacement receipts
+
+During regeneration the test class excludes five retained-output graders that
 would otherwise grade the old receipts while their replacements are being
 produced. Their exact names are recorded in `commands`. Synthetic drift and
 proof-law tests and ordinary product tests remain enabled. After collecting
@@ -103,17 +108,49 @@ floors, targets, roots, or dispositions to satisfy freshness checks.
 
 ## Local environment limitation and runner-based regeneration
 
-Regeneration is a runner-backed operation. The proof's fixture suites require a
-bash + `python3` dispatch environment that local Windows Git Bash hosts do not
-provide (#4493): locally the suites fail (python3 gate, empty-PATH child
-dispatch, and Windows symlink-privilege errors), which stalls receipt
-regeneration on Windows development machines without indicating a product
-defect. Regenerate receipts with the dispatchable
-`floor-receipt-regeneration` workflow on a runner (inputs: the ref to
-regenerate on and the product list; cargo-allow proves check/test/package,
-advisory products check-only), then retain the uploaded
-`docs/ci/receipts/` artifacts into the branch through the normal review flow.
-Do not hand-repair receipt digests to substitute for a runner proof.
+Use the [floor receipt workflow](../../.github/workflows/floor-receipt-regeneration.yml)
+when a Rust source file under `crates/`, a manifest or `Cargo.lock` has
+changed. Even a test-only Rust edit can invalidate all four receipts.
+On Windows, the Linux runner also avoids local Git Bash limitations with
+Python child processes and symlinks ([#4493](https://github.com/EffortlessMetrics/cargo-allow/issues/4493)).
+
+1. Commit the source and push it to a branch in this repository. Copy its
+   full commit SHA with `git rev-parse HEAD`.
+2. In GitHub Actions, open **floor-receipt-regeneration** and choose **Run
+   workflow**. Use `main` for the workflow definition. Paste the commit SHA
+   into the **ref** input to select the source. Leave **products** at its
+   default to regenerate all four. For a focused run, enter each desired
+   product once, for example `shared,cargo-proof`.
+3. Open **Floor proofs for** the selected SHA. On success, download
+   `regenerated-floor-receipts-<SHA>` into a new directory. Expect exactly
+   one JSON receipt and one `.selection.md` companion per requested product.
+   A subset run covers only the selected products. For a branch or tag,
+   the run title shows the requested ref and the archive name uses the
+   commit SHA from checkout. If the ref is blank or differs after trimming,
+   the proof will refuse to start. Paste a full SHA without extra spaces.
+4. Check that each companion names the commit and product you selected.
+   Match its receipt SHA-256 to the downloaded JSON bytes. Copy only the
+   verified pairs into `docs/ci/receipts/` on the selected branch. Run the
+   [checks for replacement receipts](#check-the-replacement-receipts), inspect
+   the diff and commit the receipts for review. If a proof input has
+   changed, collect again on the new source.
+
+The equivalent GitHub CLI dispatch works in PowerShell and Bash from the
+repository root. Find the run ID in the row for the commit you selected.
+
+```sh
+gh workflow run floor-receipt-regeneration.yml --ref main -f ref="$(git rev-parse HEAD)"
+gh run list --workflow floor-receipt-regeneration.yml --limit 5
+```
+
+Replace `RUN_ID` with that ID. Wait for `gh run watch RUN_ID --exit-status`
+to succeed before using `gh run download RUN_ID --dir target/floors-RUN_ID`.
+Use an empty destination each time, including after a rerun.
+
+A failed attempt can upload `floor-receipt-diagnostics-<SHA>` for debugging.
+Never copy those files into the retained set. If no current file was produced,
+there is no archive. Check the first failing product's log and correct the
+cause before retrying. The workflow never pushes changes.
 
 ## Retained execution
 
@@ -134,8 +171,12 @@ controls do not compile packages or establish real floor compatibility.
 The same command runs real-Git derived-source controls for projected-manifest-
 plus-lock changes, projection-only derivations, attached checkouts, and rejected
 source/index changes. The producer simulation separately rejects derivation
-failure before any class runs. The default suite also runs the actual rehearsal's
-strict checkout admission against the derived-source fixture and all 36
+failure before any class runs. It records the commit passed to each Cargo
+invocation, then simulates a changed checkout or identity between classes.
+To run only the collector tests on a Linux checkout, use
+`python3 scripts/test_floor_protocol.py --bash "$(command -v bash)"`.
+The default suite also runs the rehearsal's strict checkout admission
+against the derived-source fixture and all 36
 `TestRehearsalSubjectBinding` controls. The focused derived-source/admission check
 can be run separately:
 
@@ -260,10 +301,30 @@ named `incomplete` failure, never a silent pass. Receipts predating the
 section stay decodable historical evidence valid for their recorded subject:
 they are graded on the fields they carry, no source movement is invented for
 them, and the missing section cannot manufacture missing current-source
-proof. The collector also exports `CARGO_ALLOW_BUILD_COMMIT` (the executed
-derived HEAD), `CARGO_ALLOW_BUILD_PROFILE`, and `CARGO_ALLOW_RUSTC_IDENTITY`
-while the proof classes compile, so binaries the proof builds record their
-compile-time provenance instead of leaving it unset. The four retained
-receipts include this section; their currentness still depends on the
-recorded input identities. Changes to the selected Rust sources, manifests,
-or lock inputs require new native producer execution.
+proof.
+
+### Which commit does the build use?
+
+The selected source and the temporary build have different commit IDs.
+The original-workspace preflight receives the selected source commit in
+`CARGO_ALLOW_BUILD_COMMIT`. After projection, the collector exports the
+derived commit to `cargo check`, `cargo test` and `cargo package`. That ID must
+match **Executed floor commit** in the companion and
+`execution_provenance.source_commit` in the JSON receipt. The compiler and
+profile are also available to the build through `CARGO_ALLOW_RUSTC_IDENTITY`
+and `CARGO_ALLOW_BUILD_PROFILE`.
+
+A package-only run keeps the `release` profile label for compatibility.
+Its `--no-verify` archive sample cannot establish that a binary was built.
+
+The collector compares the commit and tree with the identity file before
+the first floor command and after each command. A mismatch stops the run
+before writing a new receipt. Rerun on a fresh checkout and use a fresh output
+path. A previous file at the requested path can outlive a failed local run.
+
+Older collector revisions could pass the original commit to the floor build
+even when the receipt named the derived commit
+([#4214](https://github.com/EffortlessMetrics/cargo-allow/issues/4214)).
+The four retained receipts include provenance, but their presence alone
+cannot establish the build environment of a past run. Regenerate after
+changes to Rust sources, manifests or lock inputs.
