@@ -50,7 +50,7 @@ pub(super) fn validate_fragment(
         contract,
         entry,
         root.first("time"),
-        fragment.source.bytes(),
+        &fragment.source,
         diagnostics,
     );
     validate_custom_values(contract, kind.as_ref(), entry, root, diagnostics);
@@ -441,63 +441,77 @@ fn validate_time(
     contract: &ChangieCompiledFragmentContractV1,
     entry: &ChangieCandidateEntry,
     time: Option<&ChangieNode>,
-    source: &[u8],
+    source: &crate::changie::ChangieSourceDocument,
     diagnostics: &mut Vec<ChangieDiagnostic>,
 ) {
-    let authored = match time.map(|n| &n.value) {
-        None | Some(ChangieValue::Null) => {
-            let Some(time_format) = &contract.time_format else {
-                return;
-            };
-            diagnostics.push(ChangieDiagnostic {
-                rule: ChangieRule::FragmentTimeMissing,
-                result_class: ChangieResultClass::Finding,
-                repo_path: entry.repo_path.clone(),
-                field_path: Some(ChangieFieldPath(vec!["time".into()])),
-                range: time.map(|n| n.range),
-                related_config_ranges: Vec::new(),
-                expected_actual: None,
-                message: format!(
-                    "fragment `time` is required while timeFormat `{time_format}` is configured"
-                ),
-                actions: insert_if_absent(time),
-            });
-            return;
+    let tag = time.and_then(|node| source.scalar_tag(node));
+    let value = time.map(|n| &n.value);
+    let null = match (tag, value) {
+        (None | Some("tag:yaml.org,2002:null"), Some(ChangieValue::Null)) => true,
+        (Some("tag:yaml.org,2002:null"), Some(ChangieValue::EmptyString)) => true,
+        (Some("tag:yaml.org,2002:null"), Some(ChangieValue::String(s))) => {
+            matches!(s.as_str(), "~" | "null" | "Null" | "NULL")
         }
-        Some(ChangieValue::String(text)) => text,
-        Some(other) => {
-            diagnostics.push(ChangieDiagnostic {
-                rule: ChangieRule::FragmentTimeInvalid,
-                result_class: ChangieResultClass::Finding,
-                repo_path: entry.repo_path.clone(),
-                field_path: Some(ChangieFieldPath(vec!["time".into()])),
-                range: time.map(|n| n.range),
-                related_config_ranges: Vec::new(),
-                expected_actual: Some(ChangieExpectedActual {
-                    expected: "timestamp string".into(),
-                    actual: shape(other).into(),
-                }),
-                message: "use a timestamp string for `time`, for example 2026-12-15T12:00:00Z"
-                    .into(),
-                actions: Vec::new(),
-            });
-            return;
-        }
+        _ => false,
     };
-    // Only a plain date can take the YAML loader's implicit timestamp
-    // path. A quoted scalar goes through timestamp string parsing.
-    let plain = time
-        .and_then(|node| source.get(node.range.start.index))
-        .is_some_and(u8::is_ascii_digit);
+    let Some(value) = value.filter(|_| !null) else {
+        let Some(time_format) = &contract.time_format else {
+            return;
+        };
+        diagnostics.push(ChangieDiagnostic {
+            rule: ChangieRule::FragmentTimeMissing,
+            result_class: ChangieResultClass::Finding,
+            repo_path: entry.repo_path.clone(),
+            field_path: Some(ChangieFieldPath(vec!["time".into()])),
+            range: time.map(|n| n.range),
+            related_config_ranges: Vec::new(),
+            expected_actual: None,
+            message: format!(
+                "fragment `time` is required while timeFormat `{time_format}` is configured"
+            ),
+            actions: insert_if_absent(time),
+        });
+        return;
+    };
+    let ChangieValue::String(authored) = value else {
+        diagnostics.push(ChangieDiagnostic {
+            rule: ChangieRule::FragmentTimeInvalid,
+            result_class: ChangieResultClass::Finding,
+            repo_path: entry.repo_path.clone(),
+            field_path: Some(ChangieFieldPath(vec!["time".into()])),
+            range: time.map(|n| n.range),
+            related_config_ranges: Vec::new(),
+            expected_actual: Some(ChangieExpectedActual {
+                expected: "timestamp string".into(),
+                actual: shape(value).into(),
+            }),
+            message: "use a timestamp string for `time`, for example 2026-12-15T12:00:00Z".into(),
+            actions: Vec::new(),
+        });
+        return;
+    };
+    // An explicit timestamp can be quoted. Conversely, an explicit
+    // string never receives the YAML loader's implicit date conversion.
+    let yaml_timestamp = match tag {
+        Some("tag:yaml.org,2002:timestamp") => true,
+        Some(_) => false,
+        None => time
+            .and_then(|node| source.bytes().get(node.range.start.index))
+            .is_some_and(u8::is_ascii_digit),
+    };
     let syntax = if contract.time_format.is_some() {
         TimestampSyntax::Configured
-    } else if plain {
-        TimestampSyntax::Plain
+    } else if yaml_timestamp {
+        TimestampSyntax::Yaml
     } else {
-        TimestampSyntax::Quoted
+        TimestampSyntax::String
     };
-    if !timestamp_shaped(authored, syntax) {
-        let expected = if syntax == TimestampSyntax::Plain {
+    let incompatible_tag = matches!(
+        tag.and_then(|s| s.strip_prefix("tag:yaml.org,2002:")),
+        Some("null" | "int" | "float" | "bool" | "binary")
+    );
+    if incompatible_tag || !timestamp_shaped(authored, syntax) {
+        let expected = if syntax == TimestampSyntax::Yaml {
             "Changie timestamp or YAML date"
         } else {
             "RFC3339-shaped timestamp"
@@ -566,8 +580,8 @@ fn valid_date(date: &str, padded: bool) -> bool {
 #[derive(Clone, Copy, Eq, PartialEq)]
 enum TimestampSyntax {
     Configured,
-    Plain,
-    Quoted,
+    Yaml,
+    String,
 }
 
 fn without_zone(value: &str, allow_lowercase: bool) -> Option<&str> {
@@ -586,13 +600,13 @@ fn without_zone(value: &str, allow_lowercase: bool) -> Option<&str> {
 /// evaluation of Go layouts. Retain the existing configured RFC3339
 /// profile, including a space separator and leap seconds.
 fn timestamp_shaped(text: &str, syntax: TimestampSyntax) -> bool {
-    let plain = syntax == TimestampSyntax::Plain;
+    let plain = syntax == TimestampSyntax::Yaml;
     let configured = syntax == TimestampSyntax::Configured;
     let Some((date, value)) = text.split_once(['T', 't', ' ']) else {
         return plain && valid_date(text, false);
     };
     let separator = text.as_bytes().get(date.len());
-    if !valid_date(date, !plain) || (syntax == TimestampSyntax::Quoted && separator != Some(&b'T'))
+    if !valid_date(date, !plain) || (syntax == TimestampSyntax::String && separator != Some(&b'T'))
     {
         return false;
     }

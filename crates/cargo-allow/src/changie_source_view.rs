@@ -423,14 +423,25 @@ fn population_from_view(
     completeness: &mut ChangieAcquisitionCompleteness,
     limitations: &mut Vec<String>,
 ) -> Result<PopulationAssembly, ChangieSourceViewError> {
-    // A malformed or non-mapping config carries no derivable path
-    // fields: its malformed content flows into the sensor with an empty
-    // population instead of failing before the sensor can report it.
-    let config_root_is_mapping = matches!(
-        config.root.as_ref().map(|node| &node.value),
-        Some(allow_files::changie::ChangieValue::Mapping(_))
-    );
-    if !config_root_is_mapping {
+    // Let lint diagnose missing or mistyped settings, including both at
+    // once. Never guess a population or try a different source view.
+    // Authored paths still go through the shared traversal checks below.
+    use allow_files::changie::{ChangieFieldPresence, ChangieNode, ChangieValue, config_field};
+    let has_directories = ["changesDir", "unreleasedDir"].iter().all(|key| {
+        matches!(
+            config_field(config, key),
+            ChangieFieldPresence::Present(ChangieNode {
+                value: ChangieValue::String(_),
+                ..
+            })
+        )
+    });
+    if !has_directories {
+        *completeness = ChangieAcquisitionCompleteness::Partial;
+        limitations.push(
+            "No fragments scanned. Set both changesDir and unreleasedDir to directory paths."
+                .into(),
+        );
         return Ok(PopulationAssembly {
             root: String::new(),
             population: Vec::new(),
