@@ -4,11 +4,11 @@
   "repository": "EffortlessMetrics/cargo-allow",
   "pr_number": 4879,
   "base_ref": "main",
-  "base_sha": "d71de5339674af266b37f9bb28551bb2aff38f46",
+  "base_sha": "7963eb0190a1e78311953213e3e2f1de21d9b3b0",
   "head_ref": "fix/3613-fragment-timestamp",
-  "head_sha": "74f08902596be9eb9733a0fc1e4b500edbbcd2a4",
-  "merge_base": "a7e90a2da1b50c09e385f1a822e92f193bdf8c2a",
-  "reviewed_diff_digest": "sha256:v2:71f381b2ba25a37bebdcb7566a8ff2699c932fe6abf98b677b1ddb25a415c143",
+  "head_sha": "39b0c8ec89a690dd2868679bb18ad89e6a821387",
+  "merge_base": "d71de5339674af266b37f9bb28551bb2aff38f46",
+  "reviewed_diff_digest": "sha256:v2:d9996628874338095d826b298e212a635ef9b0399e9fda2fdac115f0e1cf9e5d",
   "review_protocol": "review-current-head-gen1",
   "actor_class": "same_maintainer",
   "reviewer_identity": "Codex, author-side directed review in this thread. Source edits paused during review.",
@@ -16,20 +16,21 @@
   "claimed_verdict": "review_clean",
   "findings": [],
   "threads_inspected": [
-    "A contributor can check the note staged for commit, map the generated schema into an editor and navigate from a diagnostic to the relevant setting. I reviewed the 25 paths against d71de533, including the change note, eight dependency proof files, smoke test and older review record. No changes to manifests, lockfile, policy, CI or release authority.",
-    "I followed configuration selection, YAML parsing, contract compilation, candidate discovery and the human, JSON and SARIF renderers. The scanner stays in one Git view and runs neither Changie nor a project build. The schema uses the same compiled choices. The guide distinguishes editor hints from calendar and byte limits and explains that the static sensor cannot evaluate templates.",
-    "I reproduced both late blockers before the repair. Tag lookup now follows the original byte offset, including after Unicode text. It preserves the public node shape and source equality. Lint agreed with Changie 1.25.2 on 168 tag and null cases. The source adapter now passes missing or mistyped directories to the existing path diagnostics with a partial result and no guessed fragment population. Traversals fail closed. The configuration matrix exercised 436 CLI calls, including 240 refused YAML writes and 32 blocked schema exports.",
-    "I checked the independent schema validator and byte identity of file and redirected output. The YAML language server matched all 133 path cases. Hidden drafts, nested folders and five live repairs were exercised. Staged renames keep the old path visible while checking the new bytes. With different directories in HEAD, the index and the worktree, the reports chose the correct note and 30 refused writes preserved the files and index.",
-    "I inspected 15 submitted reviews, 19 inline messages in seven resolved threads and both Conversation entries. I verified the earlier path, whitespace and date corrections plus the replies and confirmations on 5000543677 and 5000543690. Codecov reports 13 uncovered changed lines. I checked the affected rendering, path handling and tests against the external cases. I found no outstanding defect. The rate-limited automatic review provides no new assurance. This is my own directed review.",
-    "Rust 1.95 passed 68 focused library, 48 CLI and 31 output containment tests. I checked all 35 dependency rows and the eight retained files against artifact 17436540601 from run 50794697153. The selected Rust sources match. All four products are current. All 1,938 CLI unit tests passed with the retained records.",
-    "GitHub Compare agrees with the local integration and both reverse comparisons. Source run 50799173573 passed 32 applicable jobs against a7e90a2d. I found all eight selected regressions in each platform log. Main has since added the catalog. I tested integration tree fc2c92d3c02bf9cc3268efd793f72de68d4550c1 with that change. All 674 schema references resolved, the editor smoke and directory checks passed, and no-new scanned 17,736 findings with zero new or expired. There were no missing change notes.",
-    "Check 156770445914 correctly rejected the superseded review. The earlier evidence does not qualify the updated head. I found no remaining blocker on this source and base. The review record must be the only follow-up change, with fresh head and queue checks. The shared release prerequisite mismatch and authorization are separate."
+    "The author should be able to check a staged note, locate a configuration problem and get feedback in an editor without changing the draft or Git index. I traced the 25 paths from allow-files and Git source selection to the CLI, human and machine reports, sensor guide, smoke script, change note, dependency evidence and earlier disposition. This is a static check. Changie owns batching and rendering.",
+    "Two loading counterexamples failed before the repair. YAML binary values need decoding before time parsing and the pinned Go loader allows hour 24 and minute 60 on the default path. I compared this build with Changie 1.25.2 batch --dry-run across 195 cases including the quoted, tagged and malformed controls, then 784 more binary inputs. All outcomes agreed. A configured format retains the tighter documented profile. The byte-offset tests also cover a tag after Unicode text.",
+    "In the live editor validation path a percent-encoded URI and a normalized lookup can select different files. I checked each matcher independently, including literal glob characters, spaces, a literal percent escape and hidden filenames. Using both arrays together could select a sibling. The guide separates them, covers the bare .yaml name and explains when normalization loses identity. On YAML Language Server 1.25.0 and 2.0.0 I verified 1,968 comparisons, 133 live paths, 150 nested and checkout cases, completion and five live edits per version.",
+    "I replayed all 15 Git move, deletion and copy examples and validated their SARIF plus 48 partial reports. A rename keeps the old path visible and checks destination bytes once. An absent or mistyped directory reports partial coverage without guessing a population. Across 436 command cases I checked three reports and three source views, 240 refused writes, 32 refused schema exports and four rejected traversals. No rejected write replaced a draft or altered the caller's index.",
+    "The checks stay in the existing reader, rules and editor adapters. I found no change to ledger policy, manifests, the lockfile or release authority. The four records and four companions match artifact 17443564736 from run 50814011678 on ecbf95772, including 35 direct dependency rows. The selected source matches. Rust 1.95 passed 5,629 tests with seven ignored there. Locally I verified all 1,939 CLI tests with the receipts, four current drift results, library and focused tests, formatting and Clippy.",
+    "The integration on 7963eb019 has the same Rust and sensor guide as the build I exercised. The only intervening edits are the three operator guides and the review record for #4885. The comparison added 16 inventory rows and removed 14. The enforcing scan of 17,743 findings showed zero new or expired, all three evidence queues were empty and no change note was missing. Existing review dates and drift remain visible.",
+    "I checked 24 submitted reviews, 31 inline messages in 11 resolved threads and both Conversation entries. I confirmed the fixes to tag handling, source selection, path safety, offsets and schema matching. The reviewer withdrew the claim about the earlier bare-filename exclusion. The explicit three-suffix example passed both live servers. Codecov reported 95.79 percent against 86.39 with 13 patch lines uncovered. I checked the CLI boundaries directly, including malformed inputs and partial reports. I did not count skipped provider reviews as evidence.",
+    "Source run 50817731169 passed all 32 applicable jobs on d71de5339. I located each of 11 selected regressions in all four platform logs. Review-readiness check 156834158926 rejected the inherited disposition on the repaired source. That record predates these fixes. The source run and author checks support review only. The record update, queue and landed tree need separate checks. The release assessment still flags shared prerequisites and authorization.",
+    "I reacquired 39b0c8ec89 on 7963eb019 after #4885 landed. The effective merge base remains d71de5339. GitHub Compare agrees with all 25 paths and blobs. The older source preview still uses that earlier base. Combining the live pair produced f58a02528b and both reverse comparisons exactly recovered the originals. The main publisher correctly found no current review. I found no unresolved blocker on this pair. Recheck if the pair, effective diff, proof inputs or feedback change."
   ],
   "required_ci": {
     "owner": "The delivery lead checks the admission head and the native queue candidate separately.",
-    "observation_ref": "https://github.com/EffortlessMetrics/cargo-allow/actions/runs/50799173573"
+    "observation_ref": "https://github.com/EffortlessMetrics/cargo-allow/actions/runs/50817731169"
   },
   "evidence_class": "current_observation",
   "scope_claim_boundary": "pull-request:4879",
-  "reviewed_at_utc": "2026-12-21T13:03:48Z"
+  "reviewed_at_utc": "2026-12-21T14:59:56Z"
 }
