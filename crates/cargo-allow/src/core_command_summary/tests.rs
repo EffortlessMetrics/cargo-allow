@@ -889,6 +889,35 @@ fn adoption_scope() -> CommandScope<'static> {
 }
 
 #[test]
+fn scan_and_git_follow_ups_preserve_native_roots() -> Result<(), String> {
+    use std::path::Path;
+
+    for (native, windows) in [
+        (".", "."),
+        (r"C:\", "C:/"),
+        (r"\\server\share", "//server/share"),
+        (r"\\?\UNC\server\share\dir", "//server/share/dir"),
+        (r"\\?\C:\my project", "C:/my project"),
+        ("cafe\u{301}", "cafe\u{301}"),
+    ] {
+        let expected = if cfg!(windows) { windows } else { native };
+        let scope = CommandScope {
+            root: Path::new(native),
+            config: Some(Path::new("ledger.toml")),
+            include_untracked: false,
+        };
+        let scan = scope.command_args(strings(&["check"])).ok_or("scan argv")?;
+        let git = scope.git_diff_args().ok_or("git argv")?;
+        ensure(
+            scan.ends_with(&strings(&["--root", expected]))
+                && git.starts_with(&strings(&["-C", expected])),
+            format!("follow-ups changed root {native:?}: {scan:?}, {git:?}"),
+        )?;
+    }
+    Ok(())
+}
+
+#[test]
 fn adoption_scope_preserves_explicit_selection_for_supported_commands() -> Result<(), String> {
     let scope = CommandScope {
         config: Some(std::path::Path::new("-custom.toml")),
