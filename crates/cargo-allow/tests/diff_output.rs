@@ -109,7 +109,7 @@ fn diff_replays_inspections_with_the_selected_policy() -> Result<(), Box<dyn std
                 let replay = run_printed_command(cwd, command)?;
                 assert_status("why from diff", &replay, true);
                 let text = String::from_utf8(replay.stdout)?;
-                if command.contains("src/lib.rs")
+                if command.replace('\\', "/").contains("src/lib.rs")
                     && text.contains("status: matched")
                     && text.contains("allow-unwrap")
                     && !text.contains("cargo-allow add")
@@ -182,10 +182,80 @@ fn diff_requires_the_exact_config_at_a_revision() -> Result<(), Box<dyn std::err
 }
 
 #[test]
+fn diff_inspections_require_a_unique_native_target() -> Result<(), Box<dyn std::error::Error>> {
+    use printed_command::{isolated, run_printed_command};
+
+    let root = temp_root("diff-native-target");
+    fs::create_dir_all(root.join("src"))?;
+    fs::create_dir_all(root.join("policy"))?;
+    fs::write(root.join("policy/allow.toml"), "policy = \"cargo-allow\"\n")?;
+    // On Unix these two distinct Git filenames have the same matching key.
+    let selected = if cfg!(unix) {
+        r"src\call.rs"
+    } else {
+        "src/selected.rs"
+    };
+    fs::write(root.join(selected), "fn clean() {}\n")?;
+    fs::write(
+        root.join("src/call.rs"),
+        "fn other_subject(x: Option<u8>) -> u8 { x.unwrap() }\n",
+    )?;
+    let pair = root.join("src/pair.rs");
+    fs::write(&pair, "fn pair(x: Option<u8>) { x.unwrap(); }\n")?;
+    inspection_git(&root, &["init", "-q"])?;
+    inspection_git(&root, &["add", "--all"])?;
+    inspection_git(&root, &["commit", "-qm", "before"])?;
+    fs::write(
+        root.join(selected),
+        "fn real_subject(x: Option<u8>) -> u8 { x.unwrap() }\n",
+    )?;
+    // The original call is still present. A line alone cannot select the new one.
+    fs::write(
+        &pair,
+        "fn pair(x: Option<u8>) { x.unwrap(); x.unwrap(); }\n",
+    )?;
+    for revision in [false, true] {
+        if revision {
+            inspection_git(&root, &["commit", "-am", "after"])?;
+        }
+        let mut diff = isolated(cargo_allow_command());
+        diff.current_dir(&root).args(["diff", "--kind", "panic"]);
+        if revision {
+            diff.args(["--base", "HEAD~1", "--head", "HEAD", "--format", "markdown"]);
+        } else {
+            diff.args(["--base", "HEAD", "--format", "human"]);
+        }
+        let output = diff.output()?;
+        let report = String::from_utf8(output.stdout)?;
+        let commands: Vec<_> = report
+            .lines()
+            .filter_map(|line| line.strip_prefix("    "))
+            .filter(|line| line.starts_with("cargo-allow why "))
+            .collect();
+        if output.status.code() != Some(1)
+            || commands.len() != 1
+            || !report.contains("pair.rs")
+            || !report.contains("audit JSON")
+        {
+            return Err(format!("expected one command and one manual inspection: {report}").into());
+        }
+        let replay = run_printed_command(&root, commands[0])?;
+        assert_status("native finding inspection", &replay, true);
+        let text = String::from_utf8(replay.stdout)?;
+        if !text.contains("real_subject") || text.contains("other_subject") {
+            return Err(format!("wrong finding: {text}").into());
+        }
+    }
+    remove_temp_root(root);
+    Ok(())
+}
+
+#[test]
 fn diff_inspection_fixture_ignores_repository_environment() -> Result<(), String> {
     for test in [
         "diff_replays_inspections_with_the_selected_policy",
         "diff_requires_the_exact_config_at_a_revision",
+        "diff_inspections_require_a_unique_native_target",
         "repeated_removals_link_to_each_base_location",
     ] {
         repository_environment::require_isolated_fixture_test(test)?;

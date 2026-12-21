@@ -855,9 +855,13 @@ identify. An entry or a counted selector may already cover a new occurrence.
 - With `--head`, run the command from the root of a clean checkout of the
   compared commit. It uses that commit's policy path. If only the base has
   the policy, inspect the policy change first.
-- When the location is missing or a path cannot be quoted for the indicated
-  shell, check the audit JSON in the same checkout. Stop if the finding is
-  ambiguous.
+- The command uses the original source filename. Two spellings can share
+  a comparison key without pointing to the same file.
+- `why` selects by kind, path and line. If two calls of the same kind
+  share a line, even a precise column in the report cannot select one.
+  The report skips the command in that case, when the original location
+  is uncertain or when the shell cannot represent a path. Check the
+  audit JSON in the same checkout before acting.
 
 Check the exact location and status. If `why` reports `matched`, inspect the
 existing entry. For `new`, decide whether to repair the source or review the

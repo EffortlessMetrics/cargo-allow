@@ -104,19 +104,7 @@ pub(crate) fn cmd_diff(args: &DiffArgs) -> CargoAllowResult<()> {
     } else {
         Some(current_world_loaded(&current_world)?.cfg.clone())
     };
-    // A revision comparison can run in a different checkout, including CI.
-    // Never direct a reviewer to that checkout or the base-only policy.
-    let inspection = if args.head.is_some() {
-        DiffInspectionScope::Revision {
-            config: head_policy.as_ref().map(|_| policy_path.as_path()),
-        }
-    } else {
-        DiffInspectionScope::WorkingTree {
-            root: &root,
-            config: &policy_path,
-            include_untracked: args.include_untracked,
-        }
-    };
+    let head_policy_path = head_policy.as_ref().map(|_| policy_path.as_path());
     let head_cfg_for_diff = head_policy.unwrap_or_else(AllowConfig::empty);
     let base_revision_scan = allow_diff::scan_at_revision(&root, &base, &base_cfg)?;
     let mut base_findings = base_revision_scan.findings.clone();
@@ -133,11 +121,29 @@ pub(crate) fn cmd_diff(args: &DiffArgs) -> CargoAllowResult<()> {
     } else {
         None
     };
-    let mut head_findings_for_diff = if let Some(scan) = &head_revision_scan {
-        scan.findings.clone()
+    // An inspection needs the observed path and every call on the target line,
+    // including unchanged calls. A normalized diff row cannot supply either.
+    let head_findings = if let Some(scan) = &head_revision_scan {
+        &scan.findings
     } else {
-        current_world_loaded(&current_world)?.findings.clone()
+        &current_world_loaded(&current_world)?.findings
     };
+    let inspection = if args.head.is_some() {
+        // A revision comparison can run in a different checkout, including CI.
+        // Never direct a reviewer to that checkout or the base-only policy.
+        DiffInspectionScope::Revision {
+            config: head_policy_path,
+            findings: head_findings,
+        }
+    } else {
+        DiffInspectionScope::WorkingTree {
+            root: &root,
+            config: &policy_path,
+            include_untracked: args.include_untracked,
+            findings: head_findings,
+        }
+    };
+    let mut head_findings_for_diff = head_findings.clone();
     if let Some(kind) = &args.kind {
         let parsed = parse_kind_filter(kind)?;
         head_findings_for_diff.retain(|finding| parsed.matches_finding(finding));

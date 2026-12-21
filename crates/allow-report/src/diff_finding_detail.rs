@@ -1,6 +1,10 @@
-use std::path::Path;
+use std::collections::BTreeMap;
+use std::path::{Component, Path};
 
-use allow_core::{FindingKind, PresenceMovement, StructuralIdentity};
+use allow_core::{
+    Finding, FindingKind, PresenceMovement, StructuralIdentity, finding_identity_key,
+    normalize_path,
+};
 
 use crate::DiffFindingChange;
 
@@ -46,9 +50,12 @@ fn push_optional(fields: &mut Vec<String>, name: &str, value: Option<&str>) {
 
 /// Where an operator can inspect a finding from a diff. The comparison
 /// describes movement. Only a scan of the selected tree can confirm status.
+/// Supply all head findings, including unchanged occurrences, so a line
+/// shared by several calls cannot yield an ambiguous command.
 #[derive(Debug, Clone, Copy)]
 pub enum DiffInspectionScope<'a> {
-    /// The caller did not supply the comparison context.
+    /// The caller did not supply the comparison context. The caller must
+    /// supply original, unambiguous paths in the change rows.
     Unspecified,
     /// Inspect the same working tree, selected policy and inventory.
     /// Supply an absolute root to allow replay from another directory.
@@ -56,14 +63,61 @@ pub enum DiffInspectionScope<'a> {
         root: &'a Path,
         config: &'a Path,
         include_untracked: bool,
+        findings: &'a [Finding],
     },
     /// Inspect a clean checkout of the compared commit. A policy that
     /// exists only at the base cannot be used to explain the head.
-    Revision { config: Option<&'a Path> },
+    Revision {
+        config: Option<&'a Path>,
+        findings: &'a [Finding],
+    },
 }
 
-impl DiffInspectionScope<'_> {
-    fn why_command(self, change: &DiffFindingChange<'_>) -> Option<String> {
+impl<'a> DiffInspectionScope<'a> {
+    fn findings(self) -> Option<&'a [Finding]> {
+        match self {
+            Self::Unspecified => None,
+            Self::WorkingTree { findings, .. } | Self::Revision { findings, .. } => Some(findings),
+        }
+    }
+
+    /// The comparison key folds Unicode spellings and path separators.
+    /// Use the actual observation for argv and require a unique target for
+    /// `why`, which selects by kind, path and line without a column.
+    fn source_path<'b>(
+        self,
+        change: &DiffFindingChange<'b>,
+        kind: FindingKind,
+        candidates: &[&'b Finding],
+    ) -> Option<&'b str> {
+        if matches!(self, Self::Unspecified) {
+            return Some(change.path);
+        }
+        let on_line = candidates
+            .iter()
+            .copied()
+            .filter(|finding| finding.kind == kind);
+        let mut matching = on_line.clone().filter(|finding| {
+            finding.span.as_ref().map(|s| s.column) == change.column
+                && finding_identity_key(finding) == change.key
+        });
+        let target = matching.next()?;
+        if matching.next().is_some()
+            || on_line
+                .filter(|other| other.path == target.path)
+                .nth(1)
+                .is_some()
+        {
+            return None;
+        }
+        target.path.to_str()
+    }
+
+    fn why_command(
+        self,
+        change: &DiffFindingChange<'_>,
+        candidates: &[&Finding],
+    ) -> Option<String> {
         // Preserve native path arguments. Normalizing for matching can
         // erase a root of "." or select a different file.
         fn argument(path: &Path) -> Option<&str> {
@@ -73,8 +127,14 @@ impl DiffInspectionScope<'_> {
         let line = change.line.filter(|line| *line > 0)?;
         let kind = change.kind.parse::<FindingKind>().ok()?;
         let invalid = |part: &str| matches!(part, "" | "." | "..");
-        let path = change.path;
-        if path.contains(char::REPLACEMENT_CHARACTER) || path.split('/').any(invalid) {
+        let path = self.source_path(change, kind, candidates)?;
+        if path.contains(char::REPLACEMENT_CHARACTER)
+            || path.split(std::path::is_separator).any(invalid)
+            || !matches!(
+                Path::new(path).components().next(),
+                Some(Component::Normal(_))
+            )
+        {
             return None;
         }
         let mut args = vec!["why".to_string(), "--kind".to_string(), kind.to_string()];
@@ -86,6 +146,7 @@ impl DiffInspectionScope<'_> {
                 root,
                 config,
                 include_untracked,
+                ..
             } => {
                 crate::push_option_value(&mut args, "--root", argument(root)?);
                 crate::push_option_value(&mut args, "--config", argument(config)?);
@@ -93,7 +154,7 @@ impl DiffInspectionScope<'_> {
                     args.push("--include-untracked".to_string());
                 }
             }
-            Self::Revision { config } => {
+            Self::Revision { config, .. } => {
                 crate::push_option_value(&mut args, "--config", argument(config?)?);
             }
         }
@@ -127,10 +188,10 @@ pub(crate) fn append_finding_inspection(
             "Run from the compared checkout root with the same policy and inventory."
         }
         DiffInspectionScope::WorkingTree { .. } => "Use the working tree from this comparison.",
-        DiffInspectionScope::Revision { config: Some(_) } => {
-            "Run from the root of a clean checkout of the compared head."
-        }
-        DiffInspectionScope::Revision { config: None } => {
+        DiffInspectionScope::Revision {
+            config: Some(_), ..
+        } => "Run from the root of a clean checkout of the compared head.",
+        DiffInspectionScope::Revision { config: None, .. } => {
             out.push_str(
                 "The compared head has no selected policy. Review the policy change first.\n\n",
             );
@@ -144,9 +205,37 @@ pub(crate) fn append_finding_inspection(
     out.push_str(
         "The policy may already cover these findings. Check the location and status first.\n\n",
     );
+    // Index only visible locations. Many files can have findings at the
+    // same line and column, but only a few need a full identity comparison.
+    let mut locations = BTreeMap::<u32, BTreeMap<&str, Vec<&Finding>>>::new();
+    if let Some(head) = scope.findings() {
+        for change in introduced.clone() {
+            if let Some(line) = change.line {
+                locations
+                    .entry(line)
+                    .or_default()
+                    .entry(change.path)
+                    .or_default();
+            }
+        }
+        for finding in head {
+            if let Some(span) = &finding.span
+                && let Some(paths) = locations.get_mut(&span.line)
+                && let Some(rows) = paths.get_mut(normalize_path(&finding.path).as_str())
+            {
+                rows.push(finding);
+            }
+        }
+    }
     let mut omitted = false;
     for change in introduced {
-        if let Some(command) = scope.why_command(change) {
+        let candidates = change
+            .line
+            .and_then(|line| locations.get(&line))
+            .and_then(|paths| paths.get(change.path))
+            .map(Vec::as_slice)
+            .unwrap_or_default();
+        if let Some(command) = scope.why_command(change, candidates) {
             out.push_str(&format!("    {command}\n"));
         } else {
             omitted = true;
