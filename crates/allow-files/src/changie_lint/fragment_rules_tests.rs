@@ -285,6 +285,46 @@ fn insertion_advice_is_reserved_for_absent_keys() -> Result<(), String> {
 }
 
 #[test]
+fn binary_time_uses_the_decoded_text_without_implicit_yaml_date_conversion() {
+    // 2026-12-15T12:00:00Z and variants accepted by Changie 1.25.2.
+    for value in [
+        "!!binary MjAyNi0xMi0xNVQxMjowMDowMFo=",
+        "!!binary |\n  MjAyNi0xMi0x\n  NVQxMjowMDowMFo=",
+        "!<tag:yaml.org,2002:binary> 'MjAyNi0xMi0xNVQxMjowMDowMFo='",
+        "!!binary MjAyNi0xMi0xNVQxMjowMDowMCsyMzo1OQ==",
+        "!!binary MjAyNi0xMi0xNVQxMjowMDowMC4wMDBa",
+    ] {
+        let report = lint_with(ROOTS, &format!("body: b\ntime: {value}\n"));
+        assert!(
+            report.diagnostics.is_empty(),
+            "{value}: {:?}",
+            report.diagnostics
+        );
+    }
+    for value in [
+        "!!binary MjAyNi0xMi0xNQ==",             // date only
+        "!!binary MjAyNi0wMi0yOVQxMjowMDowMFo=", // 2026-02-29
+        "!!binary 2026-12-15T12:00:00Z",
+        "!!binary MjAyNi0xMi0xNVQxMjowMDowMFo",
+        "!!binary MjAyNi0xMi0xNVQxMjowMDowMFo=AAAA",
+        "!!binary MjAyNi0xMi0x NVQxMjowMDowMFo=",
+        "!!binary /w==",
+        "!!str MjAyNi0xMi0xNVQxMjowMDowMFo=",
+    ] {
+        let report = lint_with(ROOTS, &format!("body: b\ntime: {value}\n"));
+        assert!(
+            report.diagnostics.iter().any(|d| {
+                d.rule == ChangieRule::FragmentTimeInvalid
+                    && d.range.is_some()
+                    && d.actions.is_empty()
+            }),
+            "{value}: {:?}",
+            report.diagnostics
+        );
+    }
+}
+
+#[test]
 fn optional_time_checks_supplied_values_without_requiring_a_clock() -> Result<(), String> {
     let config = "changesDir: .changes\nunreleasedDir: .\nkinds:\n  - label: Fixed\n";
     for value in [
@@ -302,6 +342,11 @@ fn optional_time_checks_supplied_values_without_requiring_a_clock() -> Result<()
         "2026-12-15  10:02:12",
         "2026-12-15    10:02:12.123",
         "2026-12-15T17:18:45.558435324-05:00",
+        "2026-12-15T10:01:00+23:59",
+        "2026-12-15T10:01:00+24:00",
+        "'2026-12-15T10:01:00-00:60'",
+        "!!timestamp '2026-12-15T10:01:00-24:60'",
+        "!!str 2026-12-15T10:01:00+24:60",
         "2026-12-15T12:00:00Z",
         "'2026-12-15T12:00:00Z'",
     ] {
@@ -338,6 +383,8 @@ fn optional_time_checks_supplied_values_without_requiring_a_clock() -> Result<()
         "2026-12-15T10:01:00",
         "2026-02-29T10:00:00Z",
         "2026-12-15T10:01:00.Z",
+        "2026-12-15T10:01:00+25:00",
+        "'2026-12-15T10:01:00-00:61'",
         "2026-12-15T10:01:00+25:61",
     ] {
         let report = lint_with(config, &format!("kind: Fixed\nbody: b\ntime: {value}\n"));
@@ -364,6 +411,7 @@ fn rfc3339_shape_accepts_offsets_fractions_and_rejects_ambiguity() {
         "2026-08-16t10:30:00z",
         "2026-08-16 10:30:00+02:00",
         "2026-08-16T10:30:00.123456-07:30",
+        "2026-08-16T10:30:00+23:59",
         "2016-12-31T23:59:60Z",
         "2024-02-29T12:34:56Z",
     ] {
@@ -380,6 +428,8 @@ fn rfc3339_shape_accepts_offsets_fractions_and_rejects_ambiguity() {
         "2026-08-16T10:30:00",      // no offset: ambiguous local time
         "2026-08-16T10:30:00+2:00", // short offset hour
         "2026-08-16T10:30:00+08:90",
+        "2026-08-16T10:30:00+24:00",
+        "'2026-08-16T10:30:00-00:60'",
         "2026-08-16T10:30:00.Z",
         "2026-02-29T23:59:59Z",
         "not-a-time",

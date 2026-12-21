@@ -61,9 +61,9 @@ pub(crate) struct ChangieSchemaArgs {
     /// Emit the schema-association descriptor for schema-aware editors
     /// (YAML Language Server, VS Code YAML, coc-yaml) instead of the
     /// schema itself. Config documents stay associated with Changie's
-    /// official config schema. Use fragment_uri_patterns for editors
-    /// that match the encoded document URI. Copy the entire array
-    /// to include notes whose names start with a dot.
+    /// official config schema. Use fragment_uri_patterns for VS Code YAML
+    /// validation or fragment_resource_patterns for normalized schema
+    /// lookups. Copy the whole matching array to include dotfiles.
     #[arg(long, requires = "fragments")]
     pub(crate) association: bool,
     /// Schemas and editor associations are JSON. Use 'changie lint' for reports.
@@ -172,15 +172,17 @@ fn render_association(
         "  \"fragment_path_patterns\": [{}],\n",
         strings(&association.fragment_path_patterns)
     ));
-    // YAML Language Server matches document URIs. Encode the literal
-    // directory, then cover every direct child ending in .yaml. A leading
-    // wildcard skips dotfiles and ".*.yaml" misses the bare ".yaml".
-    let directory = artifact_uri(root);
-    let uri_patterns = ["*.yaml", ".*.yaml", ".yaml"].map(|name| format!("{directory}/{name}"));
-    out.push_str(&format!(
-        "  \"fragment_uri_patterns\": [{}],\n",
-        strings(&uri_patterns)
-    ));
+    // YAML Language Server validates the incoming URI but normalizes it
+    // for getAssociatedSchemas. Mixing both globs can match a sibling
+    // whose name literally contains "%20". Keep the sets separate.
+    for (key, directory) in [
+        ("fragment_uri_patterns", artifact_uri(root)),
+        ("fragment_resource_patterns", resource_pattern(root)),
+    ] {
+        // A leading wildcard skips dotfiles and ".*.yaml" misses ".yaml".
+        let patterns = ["*.yaml", ".*.yaml", ".yaml"].map(|name| format!("{directory}/{name}"));
+        out.push_str(&format!("  \"{key}\": [{}],\n", strings(&patterns)));
+    }
     out.push_str(&format!(
         "  \"source_subject\": \"{}\",\n",
         association.source_subject
@@ -202,6 +204,25 @@ fn render_association(
     out.push_str("  \"config_schema_note\": \".changie.yaml and .changie.yml remain associated with Changie's official config schema, not this fragment schema\"\n");
     out.push_str("}\n");
     out
+}
+
+/// URI.toString(true) retains the escapes for path delimiters '#' and
+/// '?'. Quote all literal glob operators exposed by the normalization.
+fn resource_pattern(directory: &str) -> String {
+    let mut pattern = String::with_capacity(directory.len());
+    for ch in directory.chars() {
+        match ch {
+            '#' => pattern.push_str("%23"),
+            '?' => pattern.push_str("%3F"),
+            _ => {
+                if r#"\!*+[]{}()|@$^""#.contains(ch) {
+                    pattern.push('\\');
+                }
+                pattern.push(ch);
+            }
+        }
+    }
+    pattern
 }
 
 fn cmd_changie_lint(args: &ChangieArgs, lint: &ChangieLintArgs) -> CargoAllowResult<()> {

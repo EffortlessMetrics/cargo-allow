@@ -272,27 +272,74 @@ fn editor_schema_requires_global_choices_without_kinds() -> Result<(), String> {
 #[test]
 fn editor_association_preserves_paths_and_encodes_the_literal_uri_prefix() -> Result<(), String> {
     use serde_json::json;
-    for (config, path, directory_uri) in [
-        (CONFIG, ".changes/*.yaml", ".changes"),
+    for (config, path, directory_uri, resource_glob) in [
+        (CONFIG, ".changes/*.yaml", ".changes", ".changes"),
         (
             "changesDir: 'notes [β]'\nunreleasedDir: 'next#1%20*?'\nkinds:\n  - label: Fixed\n",
             "notes [β]/next#1%20*?/*.yaml",
             "notes%20%5B%CE%B2%5D/next%231%2520%2A%3F",
+            r"notes \[β\]/next%231%20\*%3F",
+        ),
+        (
+            "changesDir: '!drafts'\nunreleasedDir: '{one,two}/@(next)'\n",
+            "!drafts/{one,two}/@(next)/*.yaml",
+            "%21drafts/%7Bone%2Ctwo%7D/%40%28next%29",
+            r"\!drafts/\{one,two\}/\@\(next\)",
         ),
     ] {
         let (_, metadata) = editor_documents(config)?;
-        let expected = json!([
-            format!("{directory_uri}/*.yaml"),
-            format!("{directory_uri}/.*.yaml"),
-            format!("{directory_uri}/.yaml"),
-        ]);
+        let expected = |prefix: &str| {
+            json!([
+                format!("{prefix}/*.yaml"),
+                format!("{prefix}/.*.yaml"),
+                format!("{prefix}/.yaml"),
+            ])
+        };
         if metadata.get("fragment_path_patterns") != Some(&json!([path]))
-            || metadata.get("fragment_uri_patterns") != Some(&expected)
+            || metadata.get("fragment_uri_patterns") != Some(&expected(directory_uri))
+            || metadata.get("fragment_resource_patterns") != Some(&expected(resource_glob))
         {
             return Err(format!(
                 "editor path and URI disagree for {path}: {metadata}"
             ));
         }
+    }
+    Ok(())
+}
+
+#[test]
+fn editor_patterns_keep_encoded_and_normalized_resources_separate() -> Result<(), String> {
+    // The common glob subset here has no escaped metacharacters. A
+    // literal percent in a sibling directory distinguishes the two forms.
+    let (_, metadata) = editor_documents("changesDir: release notes\nunreleasedDir: .\n")?;
+    for (key, directory, sibling) in [
+        (
+            "fragment_uri_patterns",
+            "release%20notes",
+            "release%2520notes",
+        ),
+        (
+            "fragment_resource_patterns",
+            "release notes",
+            "release%20notes",
+        ),
+    ] {
+        let patterns = metadata
+            .get(key)
+            .and_then(serde_json::Value::as_array)
+            .ok_or_else(|| format!("missing {key}"))?;
+        let matches = |path: &str| {
+            patterns.iter().any(|p| {
+                p.as_str()
+                    .is_some_and(|pattern| allow_core::glob_matches_str(pattern, path))
+            })
+        };
+        for name in ["Fixed.yaml", ".draft.yaml", ".yaml"] {
+            assert!(matches(&format!("{directory}/{name}")));
+            assert!(!matches(&format!("{sibling}/{name}")));
+        }
+        assert!(!matches(&format!("{directory}/sub/Fixed.yaml")));
+        assert!(!matches(&format!("{directory}/Fixed.yml")));
     }
     Ok(())
 }
