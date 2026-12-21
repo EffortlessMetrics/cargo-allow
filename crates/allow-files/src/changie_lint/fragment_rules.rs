@@ -506,11 +506,14 @@ fn validate_time(
     } else {
         TimestampSyntax::String
     };
-    let incompatible_tag = matches!(
-        tag.and_then(|s| s.strip_prefix("tag:yaml.org,2002:")),
-        Some("null" | "int" | "float" | "bool" | "binary")
-    );
-    if incompatible_tag || !timestamp_shaped(authored, syntax) {
+    let valid = match tag.and_then(|s| s.strip_prefix("tag:yaml.org,2002:")) {
+        Some("null" | "int" | "float" | "bool") => false,
+        // yaml.v3 decodes binary scalars before calling time.Time.UnmarshalText.
+        // The decoded text does not go through YAML's implicit date resolver.
+        Some("binary") => binary_time_text(authored).is_some_and(|s| timestamp_shaped(&s, syntax)),
+        _ => timestamp_shaped(authored, syntax),
+    };
+    if !valid {
         let expected = if syntax == TimestampSyntax::Yaml {
             "Changie timestamp or YAML date"
         } else {
@@ -533,6 +536,42 @@ fn validate_time(
             actions: Vec::new(),
         });
     }
+}
+
+/// Decode the standard padded Base64 form used by yaml.v3. Like Go's
+/// StdEncoding, ignore CR/LF in block scalars and require padding only
+/// in the last quartet. Only UTF-8 text can be a timestamp.
+fn binary_time_text(value: &str) -> Option<String> {
+    fn sextet(byte: u8) -> Option<u8> {
+        match byte {
+            b'A'..=b'Z' => Some(byte - b'A'),
+            b'a'..=b'z' => Some(byte - b'a' + 26),
+            b'0'..=b'9' => Some(byte - b'0' + 52),
+            b'+' => Some(62),
+            b'/' => Some(63),
+            _ => None,
+        }
+    }
+    let mut bytes = value.bytes().filter(|b| !matches!(b, b'\r' | b'\n'));
+    let mut text = Vec::with_capacity(value.len() / 4 * 3);
+    while let Some(first) = bytes.next() {
+        let (a, b) = (sextet(first)?, sextet(bytes.next()?)?);
+        let (third, fourth) = (bytes.next()?, bytes.next()?);
+        text.push((a << 2) | (b >> 4));
+        if fourth == b'=' && bytes.next().is_some() {
+            return None;
+        }
+        if (third, fourth) == (b'=', b'=') {
+            break;
+        }
+        let c = sextet(third)?;
+        text.push((b << 4) | (c >> 2));
+        if fourth == b'=' {
+            break;
+        }
+        text.push((c << 6) | sextet(fourth)?);
+    }
+    String::from_utf8(text).ok()
 }
 
 /// Lexical subset for schema clients. Component ranges and leap years
@@ -584,16 +623,24 @@ enum TimestampSyntax {
     String,
 }
 
-fn without_zone(value: &str, allow_lowercase: bool) -> Option<&str> {
+fn without_zone(value: &str, syntax: TimestampSyntax) -> Option<&str> {
     if let Some(clock) = value.strip_suffix('Z') {
         return Some(clock);
     }
-    if allow_lowercase && let Some(clock) = value.strip_suffix('z') {
+    if syntax == TimestampSyntax::Configured
+        && let Some(clock) = value.strip_suffix('z')
+    {
         return Some(clock);
     }
     let (clock, offset) = value.split_once(['+', '-'])?;
     let (hour, minute) = offset.split_once(':')?;
-    (component(hour, true)? <= 23 && component(minute, true)? <= 59).then_some(clock)
+    // Go 1.25's time.Parse accepts both upper bounds inclusively. Keep
+    // the narrower RFC 3339 profile for an explicitly configured format.
+    let (max_hour, max_minute) = match syntax {
+        TimestampSyntax::Configured => (23, 59),
+        TimestampSyntax::Yaml | TimestampSyntax::String => (24, 60),
+    };
+    (component(hour, true)? <= max_hour && component(minute, true)? <= max_minute).then_some(clock)
 }
 
 /// Static shapes only. No host clock, locale, time-zone conversion, or
@@ -613,7 +660,7 @@ fn timestamp_shaped(text: &str, syntax: TimestampSyntax) -> bool {
     let clock = if plain && separator == Some(&b' ') {
         // The YAML loader's local-time layout treats runs of ASCII spaces as one.
         value.trim_start_matches(' ')
-    } else if let Some(clock) = without_zone(value, configured) {
+    } else if let Some(clock) = without_zone(value, syntax) {
         clock
     } else {
         return false;
