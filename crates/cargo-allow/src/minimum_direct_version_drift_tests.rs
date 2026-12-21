@@ -398,82 +398,61 @@ fn minimum_direct_version_drift_malformed_live_digest_is_incomplete() {
 
 #[test]
 fn minimum_direct_version_drift_present_but_invalid_provenance_is_named_incomplete() {
-    // #4225's validator law, exercised on the shared section: blank
-    // identity fields, a non-canonical executable digest, and an
-    // executable path recorded without its digest are each named
-    // incomplete failures, never silent passes.
-    let base = observation("cargo-allow");
-    let mut bad_digest = receipt(
-        "cargo-allow",
-        vec![row("serde", MinimumFloorResultV1::Proven)],
-    );
-    let mut entry = provenance(&"6".repeat(64));
-    entry.selected_source_digest = "short".to_string();
-    bad_digest.execution_provenance = Some(entry);
-    let evaluation = evaluate_minimum_version_drift(&base, Some(&bad_digest));
-    assert_eq!(evaluation.verdict, MinimumVersionDriftVerdictV1::Incomplete);
-    assert!(
-        evaluation
-            .reasons
-            .iter()
-            .any(|reason| reason.contains("the selected-source digest is not bare sha256 hex")),
-        "the malformed digest is named: {:?}",
-        evaluation.reasons
-    );
-
-    let mut blank_field = receipt(
-        "cargo-allow",
-        vec![row("serde", MinimumFloorResultV1::Proven)],
-    );
-    let mut entry = provenance(&"7".repeat(64));
-    entry.working_directory = "   ".to_string();
-    blank_field.execution_provenance = Some(entry);
-    let evaluation = evaluate_minimum_version_drift(&base, Some(&blank_field));
-    assert_eq!(evaluation.verdict, MinimumVersionDriftVerdictV1::Incomplete);
-    assert!(
-        evaluation
-            .reasons
-            .iter()
-            .any(|reason| reason.contains("the working directory is empty")),
-        "the blank field is named: {:?}",
-        evaluation.reasons
-    );
-
-    let mut digest_without_path = receipt(
-        "cargo-allow",
-        vec![row("serde", MinimumFloorResultV1::Proven)],
-    );
-    let mut entry = provenance(&"8".repeat(64));
-    entry.executable_path = None;
-    digest_without_path.execution_provenance = Some(entry);
-    let evaluation = evaluate_minimum_version_drift(&base, Some(&digest_without_path));
-    assert_eq!(evaluation.verdict, MinimumVersionDriftVerdictV1::Incomplete);
-    assert!(
-        evaluation
-            .reasons
-            .iter()
-            .any(|reason| reason.contains("an executable digest is recorded without its path")),
-        "the pathless digest is named: {:?}",
-        evaluation.reasons
-    );
-
-    let mut non_canonical_digest = receipt(
-        "cargo-allow",
-        vec![row("serde", MinimumFloorResultV1::Proven)],
-    );
-    let mut entry = provenance(&"9".repeat(64));
-    entry.executable_digest = Some("deadbeef".to_string());
-    non_canonical_digest.execution_provenance = Some(entry);
-    let evaluation = evaluate_minimum_version_drift(&base, Some(&non_canonical_digest));
-    assert_eq!(evaluation.verdict, MinimumVersionDriftVerdictV1::Incomplete);
-    assert!(
-        evaluation
-            .reasons
-            .iter()
-            .any(|reason| reason.contains("the executable digest is not canonical sha256:v1: hex")),
-        "the non-canonical digest is named: {:?}",
-        evaluation.reasons
-    );
+    // #4225. Break one field at a time. A malformed identity must never
+    // become a source movement diagnosis, even if the digests differ.
+    type Fault = fn(&mut MinimumVersionExecutionProvenanceV1);
+    let cases: &[(&str, Fault)] = &[
+        ("the command is empty", |p| p.command.clear()),
+        ("the working directory is empty", |p| {
+            p.working_directory = "   ".into()
+        }),
+        ("the source commit is empty", |p| p.source_commit.clear()),
+        ("the source tree is empty", |p| p.source_tree.clear()),
+        ("the selected-source digest is not bare sha256 hex", |p| {
+            p.selected_source_digest = "short".into()
+        }),
+        ("the executable path is empty", |p| {
+            p.executable_path = Some("  ".into())
+        }),
+        ("an executable digest is recorded without its path", |p| {
+            p.executable_path = None
+        }),
+        ("an executable path is recorded without its digest", |p| {
+            p.executable_digest = None
+        }),
+        (
+            "the executable digest is not canonical sha256:v1: hex",
+            |p| p.executable_digest = Some("deadbeef".into()),
+        ),
+    ];
+    for (product, blocking) in [
+        ("cargo-allow", true),
+        ("shared", false),
+        ("cargo-intent", false),
+        ("cargo-proof", false),
+    ] {
+        let live = observation(product);
+        let mut proof = receipt(product, vec![row("serde", MinimumFloorResultV1::Proven)]);
+        for digest in ["0".repeat(64), "7".repeat(64)] {
+            for &(detail, corrupt) in cases {
+                let mut entry = provenance(&digest);
+                corrupt(&mut entry);
+                proof.execution_provenance = Some(entry);
+                let result = evaluate_minimum_version_drift(&live, Some(&proof));
+                assert_eq!(
+                    (result.verdict, result.blocking),
+                    (MinimumVersionDriftVerdictV1::Incomplete, blocking),
+                    "{product}, {detail}, digest {digest}: {:?}",
+                    result.reasons
+                );
+                assert_eq!(
+                    result.reasons,
+                    [format!("execution provenance is malformed: {detail}")],
+                    "{product}, digest {digest}"
+                );
+            }
+        }
+    }
 }
 
 #[test]
