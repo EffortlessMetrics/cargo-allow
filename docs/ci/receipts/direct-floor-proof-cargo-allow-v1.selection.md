@@ -7,18 +7,18 @@ they are local activation witnesses, not a complete cross-crate feature graph.
 - Product: cargo-allow
 - Package roots: cargo-allow
 - Selected closure: allow-core, allow-diff, allow-files, allow-inventory, allow-match, allow-policy, allow-policy-legacy, allow-report, allow-rust, cargo-allow, effortless-repo-edit, effortless-repo-protocol, effortless-repo-snapshot
-- Starting source commit: b6cde8d9b38a39707b80bd56e466464f44236b77
+- Starting source commit: ecbf957720820d59c4ff86cc2c2972650a5c2e7a
 - Workspace projection: cargo-allow.direct-floor-product-workspace.v1
 - Projected manifest digest: sha256:v1:e6fabff168f75940bde3bf194711a359cbb013a3d4438db6c0d8fe746f02afdd
 - Certified member paths: crates/cargo-allow, crates/allow-core, crates/allow-policy, crates/allow-inventory, crates/allow-files, crates/allow-rust, crates/allow-match, crates/allow-report, crates/allow-diff, crates/allow-policy-legacy, crates/effortless-repo-protocol, crates/effortless-repo-snapshot, crates/effortless-repo-edit
 - Execution member paths: crates/cargo-allow, crates/allow-core, crates/allow-policy, crates/allow-inventory, crates/allow-files, crates/allow-rust, crates/allow-match, crates/allow-report, crates/allow-diff, crates/allow-policy-legacy, crates/effortless-repo-protocol, crates/effortless-repo-snapshot, crates/effortless-repo-edit, crates/effortless-rust-source-index, crates/intent-model, crates/intent-protocol, crates/intent-engine
-- Executed floor commit: b1dc1d9e3a3d2072928606b38bdca9215b24e281
-- Executed floor tree: f86ca204416fc77aa274117b90285af031d98ebf
+- Executed floor commit: bb21f561825df067ae86da8757194cf44b309b2a
+- Executed floor tree: 3da23d2cc85a48dedaac953b481829164836cf9f
 - Receipt: direct-floor-proof-cargo-allow-v1.json
-- Receipt SHA-256: sha256:v1:18a3a6bf3fe35856196b43e3fee5ecb1eda5770723f7feb837254624daa0b7c3
+- Receipt SHA-256: sha256:v1:1321e735f2729034dc1ee7fde7fa9160051e2353c02f75900e0841ed0439fe4f
 - Manifest-set digest: 3e5ed7aee25f676112eb2ab78a9c214e06b67bb6ac5d2feb3d65565acf583d8c
 - Starting lock digest: b5d0627af7c416f0427ec18650ee1660b22db4095fe1dfe7d9735db1ac029dba
-- Executed floor-lock digest: sha256:v1:9e33708458ee1181f9ba369ce0a12b2039c11a2c065a01c40b9223a119d1ba00
+- Executed floor-lock digest: sha256:v1:4d17505db4d935191bb024cdf88449ada209e27464fe7f9838e5a4145a9ba0a0
 
 | Owner | Table | Optional dependency | Disposition | Reason | Activation witnesses |
 | --- | --- | --- | --- | --- | --- |
@@ -30,14 +30,14 @@ they are local activation witnesses, not a complete cross-crate feature graph.
 
 Original locked-workspace topology contracts only; not direct-floor proof. These tests remain enforced before the product workspace is projected.
 
-- Source commit: b6cde8d9b38a39707b80bd56e466464f44236b77
-- Source tree: b79a70326cb8627ab45f61d22c2ffe0d15afecf0
+- Source commit: ecbf957720820d59c4ff86cc2c2972650a5c2e7a
+- Source tree: 8191abe7e8fb2bbd9ab264f02a2f03f16f95f96f
 - Original manifest digest: sha256:v1:ade9ede715032ac13c190fdf507cdcefbe45e5a2ff510005f5fe07d577b9e52a
 - Original lock digest: sha256:v1:b5d0627af7c416f0427ec18650ee1660b22db4095fe1dfe7d9735db1ac029dba
 - Target: x86_64-unknown-linux-gnu
 - Command: cargo test --locked --target x86_64-unknown-linux-gnu --target-dir target/floor-proof/source-workspace-target -p cargo-allow --bin cargo-allow -- --format pretty --color never ci_lane_topology_tests::crate_sets_partition_the_workspace_exactly package_topology_enforcement_tests::topology_classifies_every_workspace_package_exactly product_package_topology_tests::current_v2_authorities_drive_package_candidate publish_order_validation_tests::publish_order_covers_all_workspace_members release_prep_tests::published_release_versions_match_workspace
-- Standard-output digest: sha256:v1:4a0d32693c122367725a6b3937e9300eb98e08032944b14a7d0b339f8fc03f00
-- Standard-error digest: sha256:v1:01fefa12bb70cb0a0d1fec8921f5ec1eac363354b5ed279cd40ae734bb587645
+- Standard-output digest: sha256:v1:cfb75d4c0ec48f6bd586137349331db137a840213357865691ea11999856f455
+- Standard-error digest: sha256:v1:febde8ea49db8043b63c5a7a08644e9173a861cffc9f801daa065035e02f1cfe
 
 - Passed before projection: ci_lane_topology_tests::crate_sets_partition_the_workspace_exactly
 - Passed before projection: package_topology_enforcement_tests::topology_classifies_every_workspace_package_exactly
