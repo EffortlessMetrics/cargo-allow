@@ -232,14 +232,16 @@ fn diff_inspections_require_a_unique_native_target() -> Result<(), Box<dyn std::
             .filter_map(|line| line.strip_prefix("    "))
             .filter(|line| line.starts_with("cargo-allow why "))
             .collect();
+        let [command] = commands.as_slice() else {
+            return Err(format!("expected a single inspection command: {report}").into());
+        };
         if output.status.code() != Some(1)
-            || commands.len() != 1
             || !report.contains("pair.rs")
             || !report.contains("audit JSON")
         {
             return Err(format!("expected one command and one manual inspection: {report}").into());
         }
-        let replay = run_printed_command(&root, commands[0])?;
+        let replay = run_printed_command(&root, command)?;
         assert_status("native finding inspection", &replay, true);
         let text = String::from_utf8(replay.stdout)?;
         if !text.contains("real_subject") || text.contains("other_subject") {

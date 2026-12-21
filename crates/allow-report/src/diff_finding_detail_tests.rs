@@ -159,8 +159,9 @@ fn diff_never_invents_a_location_or_policy() -> Result<(), String> {
             return Err(text);
         }
     }
-    let head = [observed("src/lib.rs")];
-    let key = allow_core::finding_identity_key(&head[0]);
+    let target = observed("src/lib.rs");
+    let key = allow_core::finding_identity_key(&target);
+    let head = [target];
     let valid = introduced("src/lib.rs", &key);
     let missing = DiffInspectionScope::Revision {
         config: None,
@@ -197,8 +198,9 @@ fn diff_never_invents_a_location_or_policy() -> Result<(), String> {
 fn diff_inspection_preserves_the_native_root_argument() -> Result<(), String> {
     use std::path::Path;
 
-    let head = [observed("src/lib.rs")];
-    let key = allow_core::finding_identity_key(&head[0]);
+    let target = observed("src/lib.rs");
+    let key = allow_core::finding_identity_key(&target);
+    let head = [target];
     for root in [
         ".",
         r"C:\",
@@ -231,25 +233,24 @@ fn diff_inspection_requires_a_unique_original_path() -> Result<(), String> {
     other_line.span = Some(allow_core::Span { line: 3, column: 5 });
     let mut other_kind = observed(native);
     other_kind.kind = allow_core::FindingKind::Unsafe;
-    let head = [
-        observed(native),
-        observed("src/other.rs"),
-        other_line,
-        other_kind,
-        observed(normalized),
-    ];
-    let key = allow_core::finding_identity_key(&head[0]);
+    let target = observed(native);
+    let key = allow_core::finding_identity_key(&target);
+    let unrelated = vec![observed("src/other.rs"), other_line, other_kind];
+    let mut with_target = unrelated.clone();
+    with_target.push(target.clone());
+    let mut aliases = with_target.clone();
+    aliases.push(observed(normalized));
     let rows = [introduced(normalized, &key)];
     for (findings, unique) in [
-        (&head[..1], true),
-        (&head[..4], true),
-        (&head[..], false),
-        (&head[1..4], false),
-        (&head[..0], false),
+        (vec![target], true),
+        (with_target, true),
+        (aliases, false),
+        (unrelated, false),
+        (Vec::new(), false),
     ] {
         let scope = DiffInspectionScope::Revision {
             config: Some(std::path::Path::new("team.toml")),
-            findings,
+            findings: &findings,
         };
         for text in reports(&rows, scope) {
             let command = text.lines().find(|s| s.starts_with("    cargo-allow why "));
@@ -268,8 +269,9 @@ fn diff_inspection_requires_a_unique_original_path() -> Result<(), String> {
 #[test]
 fn diff_preserves_command_text_outside_markdown_tables() -> Result<(), String> {
     let path = "src/a | `tick`.rs";
-    let head = [observed(path)];
-    let key = allow_core::finding_identity_key(&head[0]);
+    let target = observed(path);
+    let key = allow_core::finding_identity_key(&target);
+    let head = [target];
     let scope = DiffInspectionScope::Revision {
         config: Some(std::path::Path::new("policy/allow.toml")),
         findings: &head,
