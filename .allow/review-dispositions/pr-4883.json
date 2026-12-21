@@ -4,33 +4,32 @@
   "repository": "EffortlessMetrics/cargo-allow",
   "pr_number": 4883,
   "base_ref": "main",
-  "base_sha": "8163070e2c8aaff9fc3a65e2dcbf989a0763db62",
+  "base_sha": "d16264300b48c5bf3d84735eb8071d408e4ef10b",
   "head_ref": "fix/4862-pipe-fixtures",
-  "head_sha": "a70315d6bfb655761843cfd18c18407308b9100a",
+  "head_sha": "a595bbf918d7d9c0962943c8dd98588b4a1f7efa",
   "merge_base": "8163070e2c8aaff9fc3a65e2dcbf989a0763db62",
-  "reviewed_diff_digest": "sha256:v2:49a112b6bcb30c61f7cc272e8ba5012938ae0fdf43960b8cf8618ee6c256c83a",
+  "reviewed_diff_digest": "sha256:v2:2ca58fa4f82fc01abf77014041f2b64045cd1b7dffad683fb38e2f0fa7b2f606",
   "review_protocol": "review-current-head-gen1",
   "actor_class": "same_maintainer",
-  "reviewer_identity": "Codex, author-side directed review in this thread. Paused source edits for the review.",
+  "reviewer_identity": "Codex, author-side directed review in this thread. Source edits paused during review.",
   "independent_review": "not_retained",
   "claimed_verdict": "review_clean",
   "findings": [],
   "threads_inspected": [
-    "What must a contributor observe? The commands in docs/release/final-tag-transaction-v1.md select the Python I/O suite and the real typed Rust bridge. With the first read interrupted, a ten-byte echo must exceed a nine-byte output limit. At ten bytes, the test requires exactly the original bytes after both a transient read and a transient write. It also checks that each injected interruption occurred.",
-    "What could conceal a failure? Job 156112218759 on the unchanged base fixture caught the overflow first. Then killpg raised PermissionError and the final verdict was uncertain. Job 153174160601 on ARM had an earlier unexpected uncertain result on a larger reply without an identified cause. The new child flushes before it can exit on all overflow paths. The exact-limit child still exits normally. None of the assertions accepts either verdict interchangeably.",
-    "Which callers run this? The test target release_final_tag_driver passes a typed fixture and the compiled CLI to the Python entry point and requires a successful exit. The Python runner selects IoContracts only on POSIX. Unsupported hosts retain their refusal cases and the pure bridge controls. I checked the evidence-surface inventory, the test-only script list and the release-sensitive classification in job 156120544973.",
-    "Could the test leave a child behind or mask a cleanup error? A denied group signal must interrupt an actual output-bound error. The test checks the injected exception context, sends a separate kill to its own single child, and reaps it through Popen. The wait error is injected after the real wait. Writers have a ten-second backstop beyond the five-second test deadline. The exited-leader FIFO test still exercises the descendant case.",
-    "Does the fix belong here? Only scripts/test-release-final-tag.py changes. The production driver, operation store, transport, native test, release contract and exception ledger retain their original blobs. The driver must keep treating uncertain cleanup as uncertain. A reviewed revert would restore the previous test writers. No provider mutation or release action is exercised.",
-    "Which findings remain? I inspected all three Conversation comments, the empty submitted-review list and the empty inline thread list. Gemini and CodeRabbit reported limits. Codecov reported no uncovered changed lines. Its Rust report cannot establish the Python behavior. This is a same-maintainer review with no independent verdict.",
-    "What qualifies this source? In CI 50596104120 attempt 1, all 26 applicable jobs passed. The compiled bridge test passed on Linux, both Macs and Windows. The pipe cases run on POSIX. The four platform logs account for 5,613, 5,610, 5,610 and 5,536 passing tests respectively, with seven ignored on each. Pregate reported zero new findings among 17,731. I matched job steps and all 14 upload digests to GitHub metadata. I did not separately rehash downloaded archives.",
-    "Proof route 156120383403 and the unchanged selector classify this single listed script as test_only. The workflow conditions support not_applicable_with_evidence for package-smoke, product-candidates-interop, operator-latency, integrated-dogfood, compat-delegation, both dependent cutover steps and merge-group-only checks. The release rehearsal ran and reports mismatched shared prerequisites and incomplete authorization.",
-    "No blocking finding on this source. The readiness check correctly reports the missing review disposition. Inspect the evidence-only change, refresh feedback and verify all applicable admission and native queue checks separately. A changed subject, different cleanup diagnosis or missed interruption would reopen the review. No release authority."
+    "What should the release driver test distinguish? I checked the documented I/O command and release_final_tag_driver. After a transient read, ten bytes against a nine-byte bound must trigger the output error. At ten bytes, the child must exit successfully and return exactly the payload, even after a transient write.",
+    "What used to fail? Intel Mac job 156112218759 and Apple Silicon job 156477754091 both recorded the overflow followed by PermissionError during process group cleanup. The uncertain cleanup verdict displaced the overflow. The fixture now flushes before waiting, with a ten-second backstop beyond its five-second deadline. The exact-limit case exits without waiting.",
+    "Could the fixture hide cleanup trouble? I traced bounded_run from the real pipe reads through killpg, wait and stream closure. Separate cases still require uncertainty on a failed wait or refused signal. The refused-signal test checks the original failure context and owns a single child through ExitStack. The exited-leader case still exercises an inherited pipe. The driver and provider interfaces are unchanged.",
+    "What changed on main? I checked both files in the effective diff, including the earlier record and its original digest. The live main ref and the first parent of GitHub preview 20d7b5013f886146fd65eccc71b9604089ca8093 are d1626430. The previous PR base snapshot 8163070e remains the merge base. The dependency comparison update in #4881 changes CI and its own controls, leaving the tested driver, Rust bridge, selector and policy unchanged.",
+    "What ran together? My integration tree 32ff04135990a0fb97934123e4e555fabb452c06 matches the preview. All 30 intercepted I/O tests, the compiled Rust bridge test, 22 dependency input tests and 23 merge group tests passed. I repeated the four pipe and cleanup cases 100 times each on Linux. All 400 passed, the descriptor count held at four and no direct child remained. No real provider writes or release action.",
+    "What is historical? Run 50599087917 on a595bbf9 against 8163070e passed 32 applicable jobs. I confirmed the compiled bridge in the Linux, Intel Mac, Apple Silicon and Windows logs. POSIX pipe checks run only on supported hosts. Each platform had seven ignored cases. This does not qualify the new composition.",
+    "What feedback remains? I read the submitted Devin review, the empty inline thread list and all three Conversation comments. CodeRabbit reported no actionable finding. Gemini hit a limit. Codecov cannot attest to the Python behavior. No separate independent review claimed.",
+    "No blocking finding. The post-push readiness check correctly lacks current evidence. Recheck the disposition-only successor, its actual checks and the native merge group separately. A changed integration tree, a child leak, a lost interruption or a weaker cleanup verdict reopens review. Reverting the fixture change restores the former writers without touching production or authorizing any release."
   ],
   "required_ci": {
-    "owner": "The delivery lead verifies required results on the admission head and the native merge group separately.",
-    "observation_ref": "https://github.com/EffortlessMetrics/cargo-allow/actions/runs/50596104120"
+    "owner": "The delivery lead checks the admission head and the native queue candidate separately.",
+    "observation_ref": "https://github.com/EffortlessMetrics/cargo-allow/actions/runs/50599087917"
   },
   "evidence_class": "current_observation",
   "scope_claim_boundary": "pull-request:4883",
-  "reviewed_at_utc": "2026-12-20T07:57:08Z"
+  "reviewed_at_utc": "2026-12-21T03:42:18Z"
 }
