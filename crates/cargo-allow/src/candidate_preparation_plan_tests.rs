@@ -418,15 +418,28 @@ fn control_11_semantic_identity_is_root_and_volatile_free() {
 /// Control 12: the command never writes source, policy, Git state, tags,
 /// registry, or GitHub state.
 #[test]
-fn control_12_projection_is_read_only() {
+fn control_12_projection_is_read_only() -> std::io::Result<()> {
+    with_projection_environment(
+        "control_12_projection_is_read_only",
+        check_read_only_projection,
+    )
+}
+
+fn check_read_only_projection() -> std::io::Result<()> {
     let checkout = workspace_root();
-    let roots = [checkout.as_path(), shared_fixture().as_path()];
-    let read = |args: &[&str]| roots.map(|root| git_text(root, args));
-    let status_before = read(&["status", "--porcelain"]);
-    let head_before = read(&["rev-parse", "HEAD"]);
-    let _ = live_preparation_result("0.2.0");
-    let status_after = read(&["status", "--porcelain"]);
-    let head_after = read(&["rev-parse", "HEAD"]);
+    let fixture = shared_fixture();
+    let read = |args: &[&str]| -> std::io::Result<_> {
+        Ok([git_text(&checkout, args)?, git_text(fixture, args)?])
+    };
+    let status_before = read(&["status", "--porcelain"])?;
+    let head_before = read(&["rev-parse", "HEAD"])?;
+    let result = live_preparation_result("0.2.0");
+    assert_eq!(
+        result.readiness,
+        CandidatePreparationReadinessV1::DecisionRequired
+    );
+    let status_after = read(&["status", "--porcelain"])?;
+    let head_after = read(&["rev-parse", "HEAD"])?;
     assert_eq!(status_before, status_after, "projection mutated git state");
     assert_eq!(head_before, head_after, "projection mutated the head");
 
@@ -461,6 +474,7 @@ fn control_12_projection_is_read_only() {
             "command source contains mutating git verb {mutating:?}"
         );
     }
+    Ok(())
 }
 
 /// Acceptance: the live topology projects the exact final transition with
@@ -595,15 +609,90 @@ fn live_preparation_result(version: &str) -> allow_report::CandidatePreparationR
     .expect("live preparation must not be a process error")
 }
 
-fn git_text(root: &std::path::Path, args: &[&str]) -> String {
-    let output = std::process::Command::new("git")
+fn isolate_fixture(command: &mut std::process::Command) -> &mut std::process::Command {
+    crate::repository_environment::isolate_repository(command)
+        .env_remove("GIT_CONFIG_COUNT")
+        .env_remove("GIT_CONFIG_PARAMETERS")
+}
+
+fn git_text(root: &std::path::Path, args: &[&str]) -> std::io::Result<String> {
+    // A hook can select a different index or config even with git -C.
+    let mut command = std::process::Command::new("git");
+    let output = isolate_fixture(&mut command)
+        .args([
+            "--no-optional-locks",
+            "-c",
+            "maintenance.auto=false",
+            "-c",
+            "commit.gpgsign=false",
+        ])
         .arg("-C")
         .arg(root)
         .args(args)
-        .output()
-        .expect("git runs");
-    assert!(output.status.success(), "git {:?} failed", args);
-    String::from_utf8_lossy(&output.stdout).trim().to_string()
+        .output()?;
+    if !output.status.success() {
+        return Err(std::io::Error::other(format!(
+            "git {args:?} failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        )));
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
+}
+
+// The projection runs in-process and inherits Git's repository selection.
+// In a hook, rerun this exact test in a clean child. Changing the process
+// environment here could redirect Git in a different test running in parallel.
+fn with_projection_environment(
+    name: &str,
+    check: impl FnOnce() -> std::io::Result<()>,
+) -> std::io::Result<()> {
+    let mut child = std::process::Command::new(std::env::current_exe()?);
+    isolate_fixture(&mut child);
+    if !child
+        .get_envs()
+        .any(|(key, value)| value.is_none() && std::env::var_os(key).is_some())
+    {
+        return check();
+    }
+    let test = format!("candidate_preparation_plan_tests::{name}");
+    let output = child
+        .args(["--exact", &test, "--color", "never"])
+        .output()?;
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let passed = format!("test {test} ... ok");
+    assert!(
+        output.status.success() && stdout.lines().any(|line| line == passed),
+        "isolated {test} failed: {stdout}\n{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    Ok(())
+}
+
+// Exercise setup itself under the caller's Git environment, separately
+// from the two in-process projections that run in a clean child.
+#[test]
+fn projection_fixture_owns_its_index() -> std::io::Result<()> {
+    let root = shared_fixture();
+    assert_eq!(
+        git_text(root, &["ls-files", "--error-unmatch", "Cargo.toml"])?,
+        "Cargo.toml"
+    );
+    assert!(git_text(root, &["status", "--porcelain"])?.is_empty());
+    Ok(())
+}
+
+#[test]
+fn projection_fixtures_ignore_repository_environment() -> Result<(), String> {
+    for name in [
+        "projection_fixture_owns_its_index",
+        "command_layer_rejects_malformed_targets",
+        "control_12_projection_is_read_only",
+    ] {
+        crate::repository_environment::require_isolated_fixture_test(&format!(
+            "candidate_preparation_plan_tests::{name}"
+        ))?;
+    }
+    Ok(())
 }
 
 /// The hidden command parses through the real clap surface and the
@@ -644,14 +733,17 @@ fn command_dispatch_parses_through_the_real_cli() {
 
 /// Test target syntax independently of the contributor's origin remote.
 #[test]
-fn command_layer_rejects_malformed_targets() {
-    let result = live_preparation_result("0.2.0-beta.9");
-    assert_eq!(
-        result.readiness,
-        CandidatePreparationReadinessV1::Unsupported
-    );
-    assert!(result.plan.is_none());
-    assert!(result.reasons[0].contains("only supported prerelease form is rc.N"));
+fn command_layer_rejects_malformed_targets() -> std::io::Result<()> {
+    with_projection_environment("command_layer_rejects_malformed_targets", || {
+        let result = live_preparation_result("0.2.0-beta.9");
+        assert_eq!(
+            result.readiness,
+            CandidatePreparationReadinessV1::Unsupported
+        );
+        assert!(result.plan.is_none());
+        assert!(result.reasons[0].contains("only supported prerelease form is rc.N"));
+        Ok(())
+    })
 }
 
 /// Gather-path error arms: git facts against a non-repository directory
@@ -1033,8 +1125,6 @@ fn mutation_target_collisions_are_detected() {
 /// matrices, changie corpus, policy, and a version-derived reference.
 #[cfg(test)]
 fn fixture_apply_repo(tag: &str) -> std::path::PathBuf {
-    use std::process::Command as Process;
-
     let root = std::env::temp_dir().join(format!(
         "cargo-allow-apply-fixture-{tag}-{}",
         std::process::id()
@@ -1092,17 +1182,8 @@ fn fixture_apply_repo(tag: &str) -> std::path::PathBuf {
     .expect("github note");
 
     let git = |args: &[&str]| {
-        let output = Process::new("git")
-            .arg("-C")
-            .arg(&root)
-            .args(args)
-            .output()
-            .expect("git runs");
-        assert!(
-            output.status.success(),
-            "git {args:?} failed: {}",
-            String::from_utf8_lossy(&output.stderr)
-        );
+        let result = git_text(&root, args);
+        assert!(result.is_ok(), "git {args:?} failed: {result:?}");
     };
     git(&["init", "-b", "main"]);
     git(&["config", "user.email", "fixture@example.test"]);
