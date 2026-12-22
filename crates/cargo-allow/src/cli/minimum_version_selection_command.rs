@@ -22,6 +22,8 @@ use crate::minimum_version_selection::{
     retained_receipt_path, selected_source_digest, workspace_msrv,
 };
 
+const REGENERATION: &str = "follow the floor-receipt-regeneration workflow in docs/ci/direct-floor-proof.md to collect fresh evidence.";
+
 /// Read-only direct-floor drift evaluation (hidden automation tooling).
 #[derive(Debug, Clone, Parser)]
 #[command(disable_version_flag = true)]
@@ -54,8 +56,10 @@ pub(crate) struct MinVersionDriftEvaluateArgs {
     /// Repository root to observe (defaults to the current directory).
     #[arg(long, default_value = ".")]
     pub(crate) root: PathBuf,
-    /// Retained receipt JSON path. Missing when the file does not
-    /// exist; malformed when it exists but does not parse.
+    /// Receipt JSON file, relative to the current directory or absolute.
+    ///
+    /// An omitted or missing file yields `unproven`. Use `min-version-drift check`
+    /// to read the repository receipts under --root.
     #[arg(long)]
     pub(crate) receipt: Option<PathBuf>,
     /// Output rendering.
@@ -80,7 +84,16 @@ pub(super) fn cmd_min_version_drift(args: &MinVersionDriftArgs) -> CargoAllowRes
             let receipt = load_receipt(evaluate.receipt.as_deref())?;
             let evaluation = evaluate_minimum_version_drift(&observation, receipt.as_ref());
             render(&evaluation, evaluate.format)?;
-            finish(evaluation)
+            let next_step = match (&evaluate.receipt, &receipt) {
+                (None, _) => {
+                    "pass --receipt for one file or use `min-version-drift check` for the repository receipts."
+                }
+                (Some(_), None) => {
+                    "check the --receipt path. Relative paths start in the current directory."
+                }
+                (Some(_), Some(_)) => REGENERATION,
+            };
+            finish(evaluation, next_step)
         }
         MinVersionDriftSubcommand::Check(check) => {
             let mut evaluations = Vec::new();
@@ -132,7 +145,8 @@ pub(super) fn cmd_min_version_drift(args: &MinVersionDriftArgs) -> CargoAllowRes
                             .collect::<Vec<_>>()
                             .join(" | ")
                     ),
-                ))
+                )
+                .with_next_step(REGENERATION))
             }
         }
     }
@@ -199,21 +213,23 @@ fn load_receipt(path: Option<&Path>) -> CargoAllowResult<Option<MinimumVersionPr
     let Some(path) = path else {
         return Ok(None);
     };
-    if !path.exists() {
-        return Ok(None);
-    }
-    let bytes = std::fs::read(path).map_err(|error| {
-        CargoAllowError::with_kind(
-            CargoAllowErrorKind::Inventory,
-            format!("receipt {} reads: {error}", path.display()),
-        )
-    })?;
+    let bytes = match std::fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => {
+            return Err(CargoAllowError::with_kind(
+                CargoAllowErrorKind::Inventory,
+                format!("cannot read receipt {}: {error}", path.display()),
+            )
+            .with_next_step("check the receipt path and read permissions, then retry."));
+        }
+    };
     let receipt: MinimumVersionProofReceiptV1 =
         serde_json::from_slice(&bytes).map_err(|error| {
             CargoAllowError::with_kind(
                 CargoAllowErrorKind::InvalidConfig,
-                format!("receipt {} parses: {error}", path.display()),
-            )
+                format!("cannot parse receipt {}: {error}", path.display()),
+            ).with_next_step("select a direct-floor JSON receipt and verify it against the original workflow artifact.")
         })?;
     Ok(Some(receipt))
 }
@@ -241,17 +257,18 @@ fn render(
     Ok(())
 }
 
-fn finish(evaluation: MinimumVersionDriftEvaluationV1) -> CargoAllowResult<()> {
+fn finish(evaluation: MinimumVersionDriftEvaluationV1, next_step: &str) -> CargoAllowResult<()> {
     if evaluation.blocking {
         Err(CargoAllowError::with_kind(
             CargoAllowErrorKind::PolicyViolation,
             format!(
-                "release-set floor proof is {} for {}; rerun scripts/proof-direct-floors.sh: {}",
+                "release-set floor proof is {} for {}: {}",
                 evaluation.verdict.label(),
                 evaluation.product,
                 evaluation.reasons.join("; ")
             ),
-        ))
+        )
+        .with_next_step(next_step))
     } else {
         Ok(())
     }
@@ -289,39 +306,59 @@ mod tests {
     }
 
     #[test]
-    fn evaluate_fails_closed_on_a_malformed_receipt() {
-        let path =
-            std::env::temp_dir().join(format!("min-drift-malformed-{}.json", std::process::id()));
-        std::fs::write(&path, b"{ not json }").expect("fixture write succeeds");
+    fn evaluate_fails_closed_on_a_malformed_receipt() -> Result<(), String> {
+        let root = workspace_root();
+        // A readable file, but not a JSON receipt.
+        let path = root.join("Cargo.toml");
         let args = MinVersionDriftArgs {
             command: MinVersionDriftSubcommand::Evaluate(MinVersionDriftEvaluateArgs {
                 product: "shared".to_string(),
-                root: workspace_root(),
-                receipt: Some(path.clone()),
+                root,
+                receipt: Some(path),
                 format: MinVersionDriftOutputFormat::Human,
             }),
         };
-        let outcome = cmd_min_version_drift(&args);
-        let _ = std::fs::remove_file(&path);
-        assert!(outcome.is_err(), "a malformed receipt fails closed");
+        let Err(error) = cmd_min_version_drift(&args) else {
+            return Err("a malformed receipt must fail even for an advisory product".to_string());
+        };
+        assert_eq!(error.kind(), CargoAllowErrorKind::InvalidConfig);
+        assert!(error.message().contains("cannot parse receipt"), "{error}");
+        assert!(
+            error
+                .next_step()
+                .is_some_and(|step| step.contains("JSON receipt"))
+        );
+        Ok(())
     }
 
     #[test]
-    fn evaluate_treats_a_missing_receipt_as_unproven_per_posture() {
+    fn evaluate_treats_a_missing_receipt_as_unproven_per_posture() -> Result<(), String> {
         let root = workspace_root();
         let missing = root.join("target/does-not-exist-receipt.json");
-        let release_set = MinVersionDriftArgs {
-            command: MinVersionDriftSubcommand::Evaluate(MinVersionDriftEvaluateArgs {
-                product: "cargo-allow".to_string(),
-                root: root.clone(),
-                receipt: Some(missing.clone()),
-                format: MinVersionDriftOutputFormat::Human,
-            }),
-        };
-        assert!(
-            cmd_min_version_drift(&release_set).is_err(),
-            "a release-set product with no receipt blocks"
-        );
+        for (receipt, hint) in [
+            (None, "min-version-drift check"),
+            (Some(missing.clone()), "current directory"),
+        ] {
+            let release_set = MinVersionDriftArgs {
+                command: MinVersionDriftSubcommand::Evaluate(MinVersionDriftEvaluateArgs {
+                    product: "cargo-allow".to_string(),
+                    root: root.clone(),
+                    receipt,
+                    format: MinVersionDriftOutputFormat::Human,
+                }),
+            };
+            let Err(error) = cmd_min_version_drift(&release_set) else {
+                return Err("a release-set product with no receipt must block".to_string());
+            };
+            assert_eq!(error.kind(), CargoAllowErrorKind::PolicyViolation);
+            assert!(error.message().contains("unproven"), "{error}");
+            assert!(
+                error
+                    .next_step()
+                    .is_some_and(|step| step.contains("--receipt") && step.contains(hint)),
+                "{error:?}"
+            );
+        }
         let advisory = MinVersionDriftArgs {
             command: MinVersionDriftSubcommand::Evaluate(MinVersionDriftEvaluateArgs {
                 product: "shared".to_string(),
@@ -334,6 +371,29 @@ mod tests {
             cmd_min_version_drift(&advisory).is_ok(),
             "an advisory product with no receipt reports without blocking"
         );
+        Ok(())
+    }
+
+    #[test]
+    fn receipt_read_errors_are_distinct_from_missing_evidence() -> Result<(), String> {
+        let root = workspace_root();
+        // Unix reports a non-directory path component separately from a missing file.
+        let path = if cfg!(unix) {
+            root.join("Cargo.toml/receipt.json")
+        } else {
+            root
+        };
+        let Err(error) = load_receipt(Some(&path)) else {
+            return Err("a receipt read error was graded as missing evidence".to_string());
+        };
+        assert_eq!(error.kind(), CargoAllowErrorKind::Inventory);
+        assert!(error.message().contains("cannot read receipt"), "{error}");
+        assert!(
+            error
+                .next_step()
+                .is_some_and(|step| step.contains("read permissions"))
+        );
+        Ok(())
     }
 
     #[test]
@@ -382,6 +442,12 @@ mod tests {
             };
             assert_eq!(error.kind(), CargoAllowErrorKind::PolicyViolation);
             assert!(error.to_string().contains(expected), "{error}");
+            assert!(
+                error
+                    .next_step()
+                    .is_some_and(|step| step.contains("docs/ci/direct-floor-proof.md")),
+                "{error}"
+            );
         }
         Ok(())
     }
