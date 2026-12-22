@@ -2,12 +2,14 @@
 """Discriminating controls for scripts/ci-proof-route.py (#4332).
 
 Locks the lane plan, the ci.yml skip expressions, and the rule that the
-four required contexts are never filtered. Stdlib only.
+four required contexts are never path-filtered. Stdlib only.
 """
 
 from __future__ import annotations
 
+import hashlib
 import importlib.util
+import io
 import json
 import os
 import re
@@ -15,6 +17,7 @@ import subprocess
 import sys
 import tempfile
 import tomllib
+import zipfile
 from pathlib import Path
 from unittest.mock import patch
 
@@ -261,9 +264,15 @@ def assert_plan(name: str, plan: dict, class_name: str, narrow: bool) -> None:
     if plan["class"] != class_name or plan["narrow"] is not narrow:
         fail(f"{name}: got class={plan['class']} narrow={plan['narrow']}")
     decisions = {lane["id"]: lane["decision"] for lane in plan["lanes"]}
-    for required in REQUIRED_CONTEXTS:
-        if decisions.get(required) != "execute":
-            fail(f"{name}: {required} decision is {decisions.get(required)}")
+    outside_event = {
+        "pull_request": {"queue-qualification"},
+        "push": {"queue-qualification", "frozen-subject-lock"},
+        "workflow_dispatch": {"queue-qualification", "frozen-subject-lock", "review-readiness"},
+    }.get(plan["event"], set())
+    for required in [*REQUIRED_CONTEXTS, "queue-qualification", "queue-subject"]:
+        want = "not_applicable" if required in outside_event else "execute"
+        if decisions.get(required) != want:
+            fail(f"{name}: {required} decision is {decisions.get(required)}, expected {want}")
     if decisions.get("cargo-deny") != "execute":
         fail(f"{name}: cargo-deny decision is {decisions.get('cargo-deny')}")
     paths = list(plan.get("effective_paths") or []) + list(plan.get("successor_paths") or [])
@@ -783,10 +792,6 @@ def check_classifications() -> None:
     for name, event, successor, effective, class_name, narrow in cases:
         plan = fixture(event, successor, effective)
         assert_plan(name, plan, class_name, narrow)
-        for required in REQUIRED_CONTEXTS:
-            decision = next(lane["decision"] for lane in plan["lanes"] if lane["id"] == required)
-            if decision != "execute":
-                fail(f"{name}: {required} disappeared from the plan")
 
     admitted = fixture(
         "pull_request",
@@ -1362,6 +1367,7 @@ def reduce_observation(observation: dict) -> dict:
 
 def wide_observation(sha: str, **changes: object) -> dict:
     jobs = {job: "success" for job in CI_JOBS}
+    jobs["queue-qualification"] = "skipped"
     job_changes = changes.pop("ci_jobs", None)
     if isinstance(job_changes, dict):
         jobs.update(job_changes)
@@ -1369,6 +1375,14 @@ def wide_observation(sha: str, **changes: object) -> dict:
     identity = changes.pop("identity", None)
     plan_paths = changes.pop("plan_paths", SOURCE_PATHS)
     plan = {
+        "schema_id": "cargo-allow.ci-proof-plan.v1",
+        "schema_version": 1,
+        "event": "pull_request",
+        "class": "review_ledger_only" if narrow else "source_bearing",
+        "lanes": [
+            {"id": name, "decision": "not_applicable" if name == "queue-qualification" else "execute"}
+            for name in CI_JOBS + RECORD_ONLY
+        ],
         "narrow": narrow,
         "head": sha,
         "base": changes.pop("plan_base", BASE),
@@ -1382,10 +1396,11 @@ def wide_observation(sha: str, **changes: object) -> dict:
         plan_value = plan
     publisher = str(changes.pop("publisher", "success"))
     frozen = str(changes.pop("frozen", "success"))
-    review = str(changes.pop("review", "neutral"))
+    review = str(changes.pop("review", "success"))
     runs = [
         {
             "workflow": ".github/workflows/ci.yml",
+            "event": "pull_request",
             "head_sha": sha,
             "status": changes.pop("status", "completed"),
             "conclusion": changes.pop("conclusion", "success"),
@@ -1396,6 +1411,7 @@ def wide_observation(sha: str, **changes: object) -> dict:
         },
         {
             "workflow": ".github/workflows/review-readiness.yml",
+            "event": "pull_request",
             "head_sha": sha,
             "status": "completed",
             "conclusion": "success" if publisher == "success" else publisher,
@@ -1404,6 +1420,7 @@ def wide_observation(sha: str, **changes: object) -> dict:
         },
         {
             "workflow": ".github/workflows/frozen-subject-lock.yml",
+            "event": "pull_request",
             "head_sha": sha,
             "status": "completed",
             "conclusion": "success" if frozen == "success" else frozen,
@@ -1442,12 +1459,63 @@ def expect_reason(name: str, observation: dict, reason: str) -> None:
 def check_predecessor_policy() -> None:
     admitted = reduce_observation(wide_observation(PROVEN))
     if not admitted.get("admitted") or admitted["evidence"]["proven_head"] != PROVEN:
-        fail(f"wide neutral review-readiness was not proof: {admitted}")
+        fail(f"wide successful review-readiness was not proof: {admitted}")
     if admitted["evidence"]["source_paths"] != SOURCE_PATHS:
         fail("wide proof changed the source identity")
+    for name in ("shared_impact", "unproven_predecessor"):
+        wide = wide_observation(PROVEN, review="success")
+        wide["runs"][0]["plan"]["class"] = name
+        if not reduce_observation(wide)["admitted"]:
+            fail(f"complete wide {name} proof was refused")
 
-    expect_reason("failed review check", wide_observation(PROVEN, review="failure"), "failed")
-    expect_reason("skipped heavy job", wide_observation(PROVEN, ci_jobs={"msrv": "skipped"}), "skipped")
+    for job in CI_JOBS:
+        if job == "queue-qualification":
+            continue
+        expect_reason(f"skipped {job}", wide_observation(PROVEN, ci_jobs={job: "skipped"}), "skipped")
+    for value, reason in [
+        (None, "absent"),
+        ("failure", "failed"),
+        ("pending", "pending"),
+        ("success", "failed"),
+        ("cancelled", "cancelled"),
+    ]:
+        expect_reason(
+            f"unexpected queue result {value}",
+            wide_observation(PROVEN, ci_jobs={"queue-qualification": value}),
+            reason,
+        )
+    for scope in ("run", "plan", "publisher", "frozen"):
+        for event in (None, "merge_group", "push", "workflow_dispatch"):
+            changed = wide_observation(PROVEN)
+            ci, publisher, frozen, _ = changed["runs"]
+            row = {"run": ci, "plan": ci["plan"], "publisher": publisher, "frozen": frozen}[scope]
+            row["event"] = event
+            expect_reason(f"{scope} event {event}", changed, "malformed")
+    for key, value in (
+        ("schema_id", None), ("schema_version", True), ("schema_version", 2),
+        ("class", "unknown"), ("class", "test_only"), ("class", "docs_only"),
+    ):
+        changed = wide_observation(PROVEN)
+        changed["runs"][0]["plan"][key] = value
+        expect_reason(f"invalid plan {key}: {value}", changed, "malformed")
+    lanes = wide_observation(PROVEN)["runs"][0]["plan"]["lanes"]
+    for name, invalid in (
+        ("absent", None),
+        ("empty", []),
+        ("incomplete", lanes[1:]),
+        ("duplicate", lanes + [lanes[0]]),
+        ("unrecognized", lanes + [{"id": "unknown", "decision": "execute"}]),
+        ("malformed", [None]),
+        ("unexpected queue execution", [dict(lane, decision="execute") for lane in lanes]),
+    ):
+        changed = wide_observation(PROVEN)
+        changed["runs"][0]["plan"]["lanes"] = invalid
+        expect_reason(f"invalid plan: {name}", changed, "malformed")
+
+    for conclusion in ("failure", "neutral", "skipped"):
+        reason = "skipped" if conclusion == "skipped" else "failed"
+        observation = wide_observation(PROVEN, review=conclusion)
+        expect_reason(f"{conclusion} review check", observation, reason)
     expect_reason("pending run", wide_observation(PROVEN, status="in_progress", conclusion=""), "pending")
     expect_reason("cancelled run", wide_observation(PROVEN, conclusion="cancelled"), "cancelled")
     expect_reason("failed run", wide_observation(PROVEN, conclusion="failure"), "failed")
@@ -1481,17 +1549,25 @@ def check_predecessor_policy() -> None:
     followed["runs"].append(
         {
             "workflow": ".github/workflows/ci.yml",
+            "event": "pull_request",
             "head_sha": BEFORE,
             "status": "completed",
             "conclusion": "success",
             "run_id": "9",
             "jobs": {job: "skipped" for job in CI_JOBS},
             "plan": {
+                "schema_id": "cargo-allow.ci-proof-plan.v1",
+                "schema_version": 1,
+                "event": "pull_request",
+                "class": "review_ledger_only",
                 "narrow": True,
                 "head": BEFORE,
                 "base": BASE,
+                "successor_before": PROVEN,
                 "effective_paths": SOURCE_PATHS + [".allow/review-dispositions/pr.json"],
                 "proof_identity": {
+                    "schema_id": "cargo-allow.ci-predecessor-proof.v1",
+                    "predecessor": PROVEN,
                     "status": "success",
                     "base": BASE,
                     "source_paths": SOURCE_PATHS,
@@ -1505,6 +1581,21 @@ def check_predecessor_policy() -> None:
         fail(f"narrow predecessor did not follow the wide proof: {result}")
     if result["evidence"]["predecessor"] != BEFORE:
         fail("followed proof lost the successor predecessor")
+    narrow_plan = followed["runs"][-1]["plan"]
+    for key, value, reason in [
+        ("class", "docs_only", "malformed"),
+        ("base", "e" * 40, "base_moved"),
+        ("effective_paths", ["docs/ci.md"], "wrong_source"),
+        ("successor_before", "e" * 40, "stale"),
+    ]:
+        with patch.dict(narrow_plan, {key: value}):
+            expect_reason(f"invalid narrow {key}", followed, reason)
+    with patch.dict(narrow_plan, {"successor_before": "0" * 40}), patch.dict(
+        narrow_plan["proof_identity"], {"predecessor": "0" * 40}
+    ):
+        expect_reason("missing predecessor commit", followed, "stale")
+    with patch.dict(narrow_plan["proof_identity"], {"schema_id": "unknown"}):
+        expect_reason("unknown proof identity schema", followed, "malformed")
 
     missing_identity = wide_observation(BEFORE, narrow=True)
     expect_reason("narrow plan without proof identity", missing_identity, "absent")
@@ -1566,6 +1657,8 @@ def api_job_rows(changes: dict[str, tuple[str, str]] | None = None, drop: set[st
             continue
         for name in MATRIX_DISPLAY.get(job, (job,)):
             status, conclusion = "completed", "success"
+            if job == "queue-qualification":
+                conclusion = "skipped"
             if changes and name in changes:
                 status, conclusion = changes[name]
             rows.append(
@@ -1582,20 +1675,110 @@ def api_job_rows(changes: dict[str, tuple[str, str]] | None = None, drop: set[st
     return rows
 
 
+def check_predecessor_lookup() -> None:
+    """Exercise the GitHub evidence join, replacing only the network reads."""
+    route = load_router()
+    ok = {"status": "completed", "conclusion": "success"}
+    runs = [
+        dict(ok, id=i, run_attempt=1, head_sha=PROVEN, path=path, event="pull_request")
+        for i, path in enumerate(
+            (route.CI_WORKFLOW, route.REVIEW_WORKFLOW, route.FROZEN_WORKFLOW), start=10
+        )
+    ]
+    jobs = {
+        10: api_job_rows(),
+        11: [dict(ok, name="review-readiness-publisher")],
+        12: [dict(ok, name="frozen-subject-lock")],
+    }
+    for run_id, cells in jobs.items():
+        for cell in cells:
+            cell.update(run_id=run_id, run_attempt=1, head_sha=PROVEN)
+    check = dict(ok, id=20, name="review-readiness", head_sha=PROVEN, app={"slug": "github-actions"})
+    plan = route.build_plan("pull_request", "source_bearing", False, PROVEN, BASE, "", [], SOURCE_PATHS)
+    data = io.BytesIO()
+    with zipfile.ZipFile(data, "w") as archive:
+        archive.writestr("proof-plan.json", json.dumps(plan))
+    payload = data.getvalue()
+    artifact = {
+        "id": 30,
+        "name": "ci-proof-plan",
+        "expired": False,
+        "workflow_run": {"id": 10, "head_sha": PROVEN},
+        "digest": "sha256:" + hashlib.sha256(payload).hexdigest(),
+    }
+
+    def observe(reason: str, checks: list[dict]) -> None:
+        def pages(path: str, query: dict, key: str) -> list[dict]:
+            if key == "workflow_runs":
+                return runs
+            if key == "check_runs":
+                # The default latest-only view could hide a duplicate.
+                return checks if query.get("filter") == "all" else checks[-1:]
+            if key == "jobs":
+                return jobs[int(path.split("/")[-2])]
+            if key == "artifacts":
+                return [artifact]
+            fail(f"unexpected lookup: {key}")
+
+        with (
+            patch.dict(os.environ, GITHUB_REPOSITORY="owner/repo"),
+            patch.object(route, "paged_items", side_effect=pages),
+            patch.object(route, "github_bytes", return_value=payload),
+        ):
+            try:
+                evidence, actual = route._lookup_predecessor(PROVEN, BASE, SOURCE_PATHS, BEFORE)
+            except route._LookupStop as stop:
+                evidence, actual = None, stop.reason
+        if actual != reason or (evidence is not None) != (reason == "success"):
+            fail(f"expected predecessor {reason}, got {actual} with {evidence}")
+
+    observe("success", [check])
+    for other in (BEFORE, None):
+        observe("absent", [dict(check, head_sha=other)])
+    for app in (None, {}, {"slug": "unrelated"}):
+        observe("malformed", [dict(check, app=app)])
+    observe("ambiguous", [dict(check, id=19), check])
+    observe("malformed", [dict(check, id=None)])
+    with patch.dict(runs[0], run_attempt=True):
+        observe("malformed", [check])
+    with patch.dict(runs[0], run_attempt=2):
+        observe("malformed", [check])
+    for cells in jobs.values():
+        for key, value in (("run_id", 90), ("head_sha", BEFORE), ("run_attempt", 2), ("run_attempt", None)):
+            with patch.dict(cells[0], {key: value}):
+                observe("malformed", [check])
+    for fields in (
+        {"expired": True},
+        {"workflow_run": None},
+        {"workflow_run": {"id": 11, "head_sha": PROVEN}},
+        {"workflow_run": {"id": 10, "head_sha": BEFORE}},
+        {"digest": None},
+        {"digest": "sha256:" + "a" * 64},
+    ):
+        with patch.dict(artifact, fields):
+            observe("absent", [check])
+
+
 def check_matrix_job_names() -> None:
     route = load_router()
     keys = frozenset(route.proof_job_rules())
     indexed = route.conclusions_from_job_rows(api_job_rows(), keys)
     for job in CI_JOBS:
-        if indexed.get(job) != "success":
+        expected = "skipped" if job == "queue-qualification" else "success"
+        if indexed.get(job) != expected:
             fail(f"matrix display names did not prove {job}: {indexed.get(job)}")
     if any("(" in key for key in indexed):
         fail(f"display names leaked into job keys: {sorted(indexed)}")
-    admitted = wide_observation(PROVEN)
-    admitted["runs"][0]["jobs"] = indexed
-    result = reduce_observation(admitted)
-    if not result.get("admitted"):
-        fail(f"API-shaped successful matrix jobs were not proof: {result}")
+    for job, names in MATRIX_DISPLAY.items():
+        for gap in names:
+            subset = [row for row in api_job_rows() if row["name"] != gap]
+            partial = route.conclusions_from_job_rows(subset, keys)
+            if partial.get(job) == "success":
+                fail(f"missing cell {gap} counted as complete proof")
+    renamed = api_job_rows()
+    next(row for row in renamed if row["name"] == "queue-qualification")["name"] += " (fake)"
+    if "queue-qualification" in route.conclusions_from_job_rows(renamed, keys):
+        fail("a matrix-style name supplied the queue-only result")
 
     failed_name = MATRIX_DISPLAY["test-core-platforms"][1]
     failed = route.conclusions_from_job_rows(
@@ -1652,7 +1835,7 @@ def check_matrix_job_names() -> None:
         {"id": 100, "name": "Build", "status": "completed", "conclusion": "failure"}
     ]
     ignored = route.conclusions_from_job_rows(extra, keys)
-    if "Build" in ignored or any(value != "success" for value in ignored.values()):
+    if ignored != indexed:
         fail(f"an unrelated job changed proof: {ignored}")
 
     duplicate = api_job_rows() + [
@@ -3062,6 +3245,7 @@ def main() -> None:
         if outside_index.exists():
             fail("a Git fixture wrote to the caller's index")
     check_predecessor_policy()
+    check_predecessor_lookup()
     check_matrix_job_names()
     print("ci-proof-route controls passed")
 

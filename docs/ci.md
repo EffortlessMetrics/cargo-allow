@@ -255,6 +255,91 @@ source, so a receipt pull request stays wide. Issue #4332 accepts a receipt
 or a run record for the docs-only measurement. A docs-only pull request's
 own narrow run is admissible evidence for that record.
 
+### Reading event-specific decisions
+
+The `ci-proof-plan` artifact records which jobs apply to this event.
+Check both the plan and the actual results before relying on an earlier run.
+
+| Job or check | Pull request | Merge group | Push to main | Manual CI run |
+| --- | --- | --- | --- | --- |
+| `queue-qualification` | Out of scope | Runs | Out of scope | Out of scope |
+| `frozen-subject-lock` | Runs | Runs | Out of scope | Out of scope |
+| `review-readiness` | Runs | Runs | Refreshes open PRs | Out of scope |
+
+When a PR update adds only review records, the router can reuse proof
+for the same source and base. The earlier CI, review publisher and lock
+runs must all come from a pull request. The earlier wide PR plan must
+list every lane once and mark only `queue-qualification` as
+`not_applicable`. GitHub must show that job as skipped.
+
+The review publisher must succeed. There must be exactly one
+`review-readiness` check on the earlier commit, published by GitHub
+Actions with a successful result. CI runs the full checks if the review
+is neutral, a platform is missing or skipped, or the earlier plan
+expected the queue job to run.
+
+Each workflow must supply its jobs from one run attempt on that commit.
+The plan archive must match the CI run, commit and GitHub artifact
+digest. A partial rerun that mixes attempts keeps the full checks.
+In a chain of review updates, each plan must identify the same base and
+source paths.
+
+The [merge queue](ci/merge-queue-cutover.md) always qualifies its own commit.
+
+#### Why a passing job can report a release mismatch
+
+A green `release-rehearsal-required` job confirms that CI followed the
+release-impact decision for the expected commits. Inspect the rehearsal
+result separately. For example, `aggregate` can be `passed` while
+`harness_aggregate_status` is `Mismatch` and the `shared_prerequisites`
+phase needs attention.
+
+When the release jobs run, download the `release-rehearsal-required` and
+`release-rehearsal-observation` artifacts from the same run and attempt.
+Extract both JSON files into a fresh directory and run these commands there.
+
+```bash
+jq '{expected_base_sha, expected_head_sha, expected_merge_base_sha,
+     aggregate, failure_reasons, rehearsal_required, rehearsal_outcome,
+     harness_aggregate_status}' release-rehearsal-required.json
+jq '{base_sha, head_sha, merge_base_sha, outcome, harness_commit_sha,
+     harness_aggregate_status, harness_phase_statuses}' release-rehearsal-observation.json
+```
+
+Match the base, head and merge base to the run under review. If
+`rehearsal_required` is true, check for `executed`, verify the harness
+commit against the head and investigate any incomplete or mismatched
+phases before claiming readiness. If false, a passing routing result
+can record that no rehearsal was needed. Neither result authorizes a release.
+
+#### When the queue still expects `review-readiness`
+
+If GitHub refuses an entry even though the required check passed, first
+confirm the PR head and whether it is already queued. For an unqueued
+head, substitute its full SHA below. These read-only GitHub CLI commands
+use a previously refused head from #4890 as an example.
+
+```bash
+repo=EffortlessMetrics/cargo-allow
+sha=ba1c8c4f6f8f4199454adb2b614bd4a830ee134d
+gh api --paginate "repos/$repo/commits/$sha/check-runs?check_name=review-readiness&filter=all&per_page=100" \
+  --jq '.check_runs[] | [.check_suite.id, .id, .conclusion, .html_url] | @tsv'
+gh api --paginate "repos/$repo/actions/runs?head_sha=$sha&per_page=100" \
+  --jq '.workflow_runs[] | [.check_suite_id, .path, .event, .conclusion, .html_url] | @tsv'
+```
+
+Match the suite IDs in the first column. On #4890 the check belonged to
+an older run of a workflow that ran again on that SHA. A title or body
+edit can start a new publisher without updating the readiness check.
+Treat the suite match as a diagnostic clue. A green check alone cannot
+confirm queue admission.
+
+Where possible, finish description edits before publishing the final
+review record. Mark the PR ready only after a clean review. If the queue
+still refuses the entry, recheck the current head, base, review and
+required results. A new review record needs fresh checks on its own
+commit. Use the protected queue with that exact SHA and verify the entry.
+
 ### Measured lane reduction
 
 One docs-only pull request was measured before `#4771` landed.
