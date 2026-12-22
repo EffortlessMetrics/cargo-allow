@@ -9,6 +9,15 @@ use super::worklist_priority::{
     DIFFICULTY_MEDIUM, DIFFICULTY_SMALL, RISK_HIGH, RISK_LOW, RISK_MEDIUM,
 };
 
+/// An entry shown for context (for example by `explain`) need not be
+/// the one selected by the evaluator.
+pub(super) fn selected_entry<'a>(
+    entry: Option<&'a AllowEntry>,
+    selected_id: Option<&str>,
+) -> Option<&'a AllowEntry> {
+    entry.filter(|entry| selected_id == Some(entry.id.as_str()))
+}
+
 pub(crate) fn work_item_kind(
     outcome: &MatchOutcome,
     finding: Option<&Finding>,
@@ -27,8 +36,8 @@ pub(crate) fn work_item_kind_for_status(
         // A lapsed broad rule also leaves an ID on a new finding. Only
         // a counted entry can run out of occurrences.
         MatchStatus::New
-            if outcome.allow_id.is_some()
-                && entry.is_some_and(|entry| entry.occurrence_limit.is_some()) =>
+            if selected_entry(entry, outcome.allow_id.as_deref())
+                .is_some_and(|entry| entry.occurrence_limit.is_some()) =>
         {
             OCCURRENCE_LIMIT_EXCEEDED.to_string()
         }
@@ -150,8 +159,14 @@ mod tests {
             (
                 outcome(MatchStatus::New, Some("allow-test")),
                 None,
-                Some(counted),
+                Some(counted.clone()),
                 OCCURRENCE_LIMIT_EXCEEDED,
+            ),
+            (
+                outcome(MatchStatus::New, Some("other-entry")),
+                None,
+                Some(counted),
+                NEW_UNRECEIPTED_FINDING,
             ),
             (
                 outcome(MatchStatus::New, Some("allow-test")),

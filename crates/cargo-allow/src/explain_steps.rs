@@ -28,8 +28,13 @@ pub(super) fn explain_next_steps(
     if let Some(outcome) = attention.first() {
         let finding = outcome.finding_index.and_then(|index| findings.get(index));
         let kind = worklist::work_item_kind(outcome, finding, Some(entry));
-        let mut suggested_actions =
-            worklist::suggested_actions_for_outcome(&kind, outcome.status, finding, Some(entry));
+        let mut suggested_actions = worklist::suggested_actions_for_outcome(
+            &kind,
+            outcome.status,
+            finding,
+            Some(entry),
+            outcome.allow_id.as_deref(),
+        );
         let competing_ids = attention
             .iter()
             .filter(|outcome| outcome.status == MatchStatus::Ambiguous)
@@ -49,7 +54,13 @@ pub(super) fn explain_next_steps(
         return (
             suggested_actions.into_iter().take(2).collect(),
             proofs
-                .for_outcome(&kind, finding, Some(entry), Some(outcome.status))
+                .for_outcome(
+                    &kind,
+                    finding,
+                    Some(entry),
+                    Some(outcome.status),
+                    outcome.allow_id.as_deref(),
+                )
                 .into_iter()
                 .take(EXPLAIN_PROOF_COMMAND_LIMIT)
                 .collect(),

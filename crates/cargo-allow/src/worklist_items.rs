@@ -91,7 +91,8 @@ fn work_item_from_outcome_with_status(
         finding.and_then(|finding| finding.source_package_name().map(ToOwned::to_owned));
     let exception_kind = work_item_exception_kind(finding, entry);
     let family = exception_family(finding, entry).map(ToOwned::to_owned);
-    let mut suggested_actions = suggested_actions_for_outcome(&kind, status, finding, entry);
+    let mut suggested_actions =
+        suggested_actions_for_outcome(&kind, status, finding, entry, outcome.allow_id.as_deref());
     if let Some(package) = &source_package {
         suggested_actions.push(format!(
             "focus source-tree review on package `{package}` without assuming Cargo metadata"
@@ -130,7 +131,13 @@ fn work_item_from_outcome_with_status(
             )
         },
         suggested_actions,
-        proof_commands: proofs.for_outcome(&kind, finding, entry, Some(status)),
+        proof_commands: proofs.for_outcome(
+            &kind,
+            finding,
+            entry,
+            Some(status),
+            outcome.allow_id.as_deref(),
+        ),
         ledger: WorkItemLedger::from_finding(finding),
         kind,
     }

@@ -244,7 +244,8 @@ fn proof_commands_cover_policy_family_aliases_and_unknown_policy_fallback() {
                 "review_due",
                 None,
                 Some(&entry),
-                Some(allow_core::MatchStatus::LocationDrift)
+                Some(allow_core::MatchStatus::LocationDrift),
+                Some(&entry.id),
             ),
             vec![
                 format!("cargo-allow explain allow-{family}"),
@@ -283,7 +284,8 @@ fn proof_commands_cover_policy_family_aliases_and_unknown_policy_fallback() {
             "review_due",
             None,
             Some(&unknown),
-            Some(allow_core::MatchStatus::ReviewDue)
+            Some(allow_core::MatchStatus::ReviewDue),
+            Some(&unknown.id),
         ),
         vec![
             "cargo-allow explain allow-policy",

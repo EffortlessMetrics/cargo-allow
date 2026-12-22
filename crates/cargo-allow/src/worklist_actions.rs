@@ -6,6 +6,7 @@ use super::worklist_item_kind::{
     NEW_UNRECEIPTED_FINDING, OCCURRENCE_HEADROOM, OCCURRENCE_LIMIT_EXCEEDED, REVIEW_DUE,
     STALE_ALLOW, UNSAFE_MISSING_EVIDENCE, WEAK_EVIDENCE_REFERENCE,
 };
+use super::worklist_scoring::selected_entry;
 
 pub(crate) fn suggested_actions(kind: &str) -> Vec<String> {
     match kind {
@@ -92,8 +93,9 @@ pub(crate) fn suggested_actions_for_outcome(
     status: allow_core::MatchStatus,
     finding: Option<&Finding>,
     entry: Option<&AllowEntry>,
+    selected_id: Option<&str>,
 ) -> Vec<String> {
-    if kind == NEW_UNRECEIPTED_FINDING && entry.is_some() {
+    if kind == NEW_UNRECEIPTED_FINDING && selected_entry(entry, selected_id).is_some() {
         return vec![
             "review the selected entry's scope and lifecycle with its owner".to_string(),
             "repair the source or reassess the exception with fresh evidence".to_string(),
@@ -269,7 +271,7 @@ impl ProofCommands<'_> {
         finding: Option<&Finding>,
         entry: Option<&AllowEntry>,
     ) -> Vec<String> {
-        self.for_outcome(kind, finding, entry, None)
+        self.for_outcome(kind, finding, entry, None, None)
     }
 
     pub(crate) fn for_outcome(
@@ -278,6 +280,7 @@ impl ProofCommands<'_> {
         finding: Option<&Finding>,
         entry: Option<&AllowEntry>,
         status: Option<allow_core::MatchStatus>,
+        selected_id: Option<&str>,
     ) -> Vec<String> {
         let mut plans = Vec::new();
         if let Some(entry) = entry {
@@ -309,7 +312,7 @@ impl ProofCommands<'_> {
         {
             why.extend(argv(&["--format", "json"]));
             plans.push(why);
-            if entry.is_none() {
+            if selected_entry(entry, selected_id).is_none() {
                 plans.extend(add_preview_args(finding));
             }
         }
