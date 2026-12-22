@@ -963,33 +963,44 @@ glob = "src/**/*.md"
         let human = stdout(&run(&root, &args)?)?;
         args.extend(["--format", "json"]);
         let (detail, summary) = summary_with_unchanged_output(&root, &args, 0)?;
+        let message = detail
+            .pointer("/outcome/message")
+            .and_then(Value::as_str)
+            .ok_or("missing evaluator message")?;
         let first = detail
             .pointer("/next/proof_plans/0/args")
             .and_then(Value::as_array);
         require(
-            detail["outcome"]["status"] == "new"
-                && detail["outcome"]["allow_id"] == id
+            detail.pointer("/outcome/status").and_then(Value::as_str) == Some("new")
+                && detail.pointer("/outcome/allow_id").and_then(Value::as_str) == Some(id)
                 && human.contains(reason)
                 && !human.contains("No same-kind allow entries")
                 && !human.contains("no allow entry matches")
                 && first.is_some_and(|args| {
                     args.starts_with(&[Value::from("explain"), Value::from(id)])
                 })
-                && summary["reason"]["code"] == "why.new"
-                && summary["reason"]["message"] == detail["outcome"]["message"]
-                && summary["reason"]["message"]
-                    .as_str()
-                    .is_some_and(|message| message.contains(id) && message.contains(reason))
-                && summary["posture"] == "blocking"
-                && summary["primary_action"]["write_posture"] == "read_only"
+                && message.contains(id)
+                && message.contains(reason)
+                && summary.pointer("/reason/code").and_then(Value::as_str) == Some("why.new")
+                && summary.pointer("/reason/message").and_then(Value::as_str) == Some(message)
+                && summary.get("posture").and_then(Value::as_str) == Some("blocking")
+                && summary
+                    .pointer("/primary_action/write_posture")
+                    .and_then(Value::as_str)
+                    == Some("read_only")
                 && summary.pointer("/primary_action/may_write_paths").is_none(),
             format!("expected read-only inspection of {id}: {summary} / {human}"),
         )?;
     }
     let worklist = run(&root, &["worklist", "--status", "new", "--format", "json"])?;
+    require(
+        worklist.status.success(),
+        format!("worklist failed: {worklist:?}"),
+    )?;
     let report: Value = serde_json::from_slice(&worklist.stdout).map_err(|e| e.to_string())?;
-    let items = report["work_items"]
-        .as_array()
+    let items = report
+        .get("work_items")
+        .and_then(Value::as_array)
         .ok_or("missing work items")?;
     for (id, kind, guidance) in [
         ("counted", "occurrence_limit_exceeded", "baseline count"),
@@ -997,17 +1008,23 @@ glob = "src/**/*.md"
     ] {
         let item = items
             .iter()
-            .find(|item| item["allow_id"] == id)
+            .find(|item| item.get("allow_id").and_then(Value::as_str) == Some(id))
             .ok_or_else(|| format!("missing new finding for {id}"))?;
+        let commands = item
+            .get("proof_commands")
+            .and_then(Value::as_array)
+            .ok_or("missing proof commands")?;
         let explanation = run(&root, &["explain", id])?;
         require(
-            item["item_kind"] == kind
-                && item["suggested_actions"][0]
-                    .as_str()
+            item.get("item_kind").and_then(Value::as_str) == Some(kind)
+                && item
+                    .pointer("/suggested_actions/0")
+                    .and_then(Value::as_str)
                     .is_some_and(|s| s.contains(guidance))
-                && !item["proof_commands"]
-                    .to_string()
-                    .contains("cargo-allow add ")
+                && !commands.is_empty()
+                && commands
+                    .iter()
+                    .all(|c| c.as_str().is_some_and(|s| !s.contains("cargo-allow add ")))
                 && explanation.status.success()
                 && stdout(&explanation)?.contains(guidance),
             format!("inconsistent remediation for {id}: {item} / {explanation:?}"),
