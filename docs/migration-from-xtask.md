@@ -266,8 +266,8 @@ cargo-allow worklist --status new --format json
 ```
 
 `closeout.legacy_retirement` in the migration summary lists which legacy
-sources are still `blocked` and why. Re-running migration into the existing
-`policy/allow.toml` requires `--force` (see the writer rules below). Once the
+sources are still `blocked` and why. To compare a second migration, use a
+fresh `--out` path and inspect the diff against `policy/allow.toml`. Once the
 legacy files are removed and the remaining infrastructure findings are
 receipted on their own merits, the same `check --mode no-new` passes.
 
@@ -292,8 +292,15 @@ The migration writer:
   executable, workflow, dependency-surface, process, and network companion
   findings needed by migrated policy entries, without re-entering `--compat`
   mode.
-- avoids overwriting without `--force`.
+- stops if the output already exists unless you request an update or replacement.
 - writes stable formatting.
+
+On the source candidate, `--update` appends a validated batch to an in-tree
+canonical ledger with matching settings. Duplicate IDs stop the update.
+`--force` replaces the whole ledger after saving a sibling backup (for example,
+`allow.toml.bak`). An existing backup stops replacement. Keep the backup until
+you have reviewed the result. On the older published channel, use a separate
+output even for updates to avoid losing unrelated entries.
 
 `--summary-format json --summary-output <path>` writes a
 `cargo-allow.migrate.v1` receipt for the conversion. The summary records the
@@ -379,9 +386,9 @@ link to unsafe-review or equivalent boundary-review artifacts.
 ## Bespoke xtask/ripr Ledger Migration
 
 Some repositories enforce source exceptions through bespoke xtask gates that
-store semantic selectors as flat triples (`selector`, `container`, `callee`,
-`receiver`) rather than shiplog-style per-lane TOML files. cargo-allow can
-import those ledgers when the file declares `dialect = "xtask-ripr"`.
+store semantic selectors in flat fields (`selector`, `container`, `callee`,
+`receiver`). cargo-allow imports these ledgers when the file declares
+`dialect = "xtask-ripr"`.
 
 Example legacy input (`policy/no-panic-ledger.toml`):
 
@@ -406,48 +413,86 @@ callee = "unwrap"
 receiver = "optional_value"
 ```
 
-When the finding moves but the semantic selector still matches, preserve
-advisory drift hints from the legacy ledger:
+This selector describes a call on the **local variable** `optional_value`.
+For example, suppose the tracked `src/lib.rs` begins with this legacy code.
+
+```rust
+pub fn load(input: Option<i32>) -> i32 {
+    let optional_value = input.filter(|value| *value >= 0);
+    if optional_value.is_none() {
+        return 0;
+    }
+    optional_value.unwrap()
+}
+```
+
+If the call is directly on the first parameter of this free function, the
+receiver fingerprint is `param:0`, even if the parameter is named
+`optional_value`. Inspect the actual finding before changing the selector.
+The match alone cannot establish that the call is safe or the cited test
+exists.
+
+If the ledger records an earlier location, keep `last_seen` on the same
+entry. Migration ignores the old `line_hint` field. For example, append
+these lines to the TOML above.
 
 ```toml
-line_hint = 14
-
 [entries.last_seen]
 line = 14
 column = 8
 ```
 
-Migrate a single bespoke ledger file:
+Run this from the repository root. Use fresh paths for both files. The
+candidate below is separate from the how-to guide's `bespoke-migrated.toml`.
 
 ```bash
 cargo-allow migrate \
   --from policy/no-panic-ledger.toml \
-  --out target/cargo-allow/bespoke-migrated.toml \
+  --out target/cargo-allow/bespoke-candidate.toml \
   --summary-format json \
   --summary-output target/cargo-allow/bespoke-migrate-summary.json
 ```
 
 `migrate --from` auto-detects `dialect = "xtask-ripr"` before legacy or
-canonical dispatch. The migration summary records `input_kind = "bespoke"` and
-compat kind `bespoke-ledger`. The writer refuses to overwrite an existing
-output: a second migration into the same `--out` path (for example after
-following the how-to guide's bespoke command, which writes the same default
-path) fails with `E0007_ARTIFACT ... already exists; use --force to overwrite`.
-Pass `--force` only when replacing the earlier artifact is intended.
+canonical dispatch. In the JSON summary, check that `input.kind` is
+`"bespoke"` and that the source in `closeout.legacy_retirement.sources` has
+`compat_kind` set to `"bespoke-ledger"`. If `E0007_ARTIFACT` reports an
+existing output, choose a fresh pair of paths and use the new ledger path
+for each `--config` below.
 
-After migration, run canonical check in no-new mode:
+Check the call first, then the whole repository. Adjust `--line` to the line
+of the `unwrap` in your file.
 
 ```bash
+cargo-allow why \
+  --config target/cargo-allow/bespoke-candidate.toml \
+  --kind panic --path src/lib.rs --line 6
 cargo-allow check \
-  --config target/cargo-allow/bespoke-migrated.toml \
+  --config target/cargo-allow/bespoke-candidate.toml \
   --mode no-new
 ```
 
-When a migrated entry's `last_seen` coordinates differ from the current finding
-location but the semantic selector still matches, cargo-allow reports
-`MatchStatus::LocationDrift` as an advisory instead of failing no-new. Use
-`cargo-allow refresh` to record operator-approved `last_seen` updates after
-reviewing drift advisories.
+`why` should link the example call to `unwrap-after-validate`. A near miss
+shows which selector field differs. The full check can still fail because
+the tracked `policy/no-panic-ledger.toml` itself is a new non-Rust finding.
+
+On and after December 18, 2026, this entry reports `review_due` even if
+the call moved. Review the exception and its evidence. A location refresh
+cannot clear a due review.
+
+For an otherwise current match, a move of more than three lines or a change
+of column on the same line produces an advisory `location_drift`. If `why`
+shows that status, preview the new `last_seen` coordinates.
+
+```bash
+cargo-allow refresh \
+  --config target/cargo-allow/bespoke-candidate.toml \
+  --allow-id unwrap-after-validate --dry-run
+```
+
+After reviewing the preview, replace `--dry-run` with `--write` to update
+the candidate. Both `location_drift` and `review_due` are advisory in
+`no-new` mode.
 
 Characterization fixtures live under
 `tests/fixtures/migration/bespoke-ledger-*.toml`. The in-repo ripr-style
@@ -457,8 +502,8 @@ batch migration; bespoke ledger import is a separate single-file path today.
 
 ### Bespoke Migration Claim Boundary
 
-Migration preserves owner, reason, evidence, semantic selector triples,
-`receiver`/`receiver_fingerprint`, and optional `last_seen`/`line_hint` hints.
+Migration preserves owner, reason, evidence, semantic selector fields,
+`receiver`/`receiver_fingerprint`, and optional `last_seen` coordinates.
 It does not execute legacy xtasks, scan with macro expansion or type analysis,
 import bespoke ledgers through `--repo-policy` batch mode, or prove external
 `ripr` repository cutover.

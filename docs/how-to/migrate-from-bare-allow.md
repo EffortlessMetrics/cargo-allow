@@ -3,12 +3,17 @@
 This guide shows how to adopt cargo-allow when your codebase already has
 scattered `#[allow(clippy::xxx)]` and `#[allow(warnings)]` attributes.
 
-Every cargo-allow command reads findings against a policy ledger, so the
-starter policy comes first. The `--compat` lint bridge is for repos that
-already have a shiplog-style `policy/clippy-exceptions.toml`; a repo with only
-bare attributes does not need it.
+Run `cargo-allow audit` to inspect the tree before creating a policy.
+The following steps use the source candidate. The `--compat` lint bridge
+is for repositories with a shiplog-style `policy/clippy-exceptions.toml`.
+Bare attributes alone need no bridge.
 
 ## Step 1: Generate a starter policy
+
+Start in a Git checkout with the source files tracked. Check the selected
+policy with `cargo-allow doctor`. If a ledger or federation already exists,
+keep it and use [the single-entry workflow](manage-an-exception.md).
+To preview the starter without writing, run `cargo-allow init --strict --dry-run`.
 
 ```bash
 cargo-allow init --strict
@@ -16,92 +21,136 @@ cargo-allow init --strict
 
 This creates `policy/allow.toml` with strict defaults (owner required, reason
 required, evidence required for unsafe) and seeds a self-receipt for the
-ledger file itself.
+ledger file itself. Review it, then run `git add -- policy/allow.toml`
+so the ledger is visible to the default scan.
 
 ## Step 2: See what you have
+
+Expect exit 1 if the gate finds unreceipted attributes.
 
 ```bash
 cargo-allow check --kind lint-exception --format human
 ```
 
-The check output is the attribute inventory: every `#[allow]`, `#[expect]`,
-`#[deny]`, `#[forbid]`, and `#[warn]` finding with its file location and
-attribute family. Use `--format json` or `why` (Step 5) for per-occurrence
-detail. `list` shows ledger entries, not attributes — after `init` it is
-empty; the attributes appear here as new findings.
+The check lists recognized `allow`, `expect`, `deny`, `forbid` and `warn`
+attributes by location and family. A tool prefix inside the argument list
+works, as in `#[allow(clippy::unwrap_used)]`. A tool prefix on the attribute
+name, as in `#[clippy::allow(dead_code)]`, puts it outside the
+[current scanner patterns](../status/SUPPORT_TIERS.md#claim-boundaries).
+
+Use `--format json` or `why` (Step 5) for per-occurrence detail. After
+`init`, `list` shows the ledger's self-receipt. Unreceipted findings appear
+as new in `check`.
 
 Running this with `--compat --kind lint-exception` instead requires a legacy
 `policy/clippy-exceptions.toml` file and fails with
-`E0009: failed to read legacy policy` when the repo has none.
+`error[E0009_UNKNOWN]: failed to read legacy policy` when the repo has none.
 
 ## Step 3: Generate baseline entries
 
+Preview the proposed changes before replacing the starter ledger.
+
 ```bash
-cargo-allow propose --kind lint-exception --write policy/allow.toml --force
+cargo-allow propose --kind lint-exception
 ```
 
-`propose` creates `baseline_debt` entries for the unreceipted findings it is
-allowed to receipt. Bare `#[allow(...)]` attributes are not: with the strict
-default `requirements.allow_bare_allow_attributes = false`, propose skips them
-and still exits 0, printing the skip notice:
+**Decide how to handle bare attributes before writing.** See
+[step 6](#step-6-decide-how-to-handle-bare-allow-attributes) and preview
+again after any change. If there are no entries to propose, skip the write
+and check the remaining findings.
+
+The write saves the original at `policy/allow.toml.bak`. Keep the backup
+out of the commit. If that path already exists, the command stops with exit 2.
+Preserve the backup and use step 5 to review each remaining finding.
+
+Read the summary even on exit 0. The proposal contains eligible findings
+as temporary `baseline_debt`. With the starter setting
+`requirements.allow_bare_allow_attributes = false`, two bare
+`#[allow(...)]` findings produce this warning.
 
 ```text
 not receiptable: 2 new findings not proposed; requirements.allow_bare_allow_attributes = false forbids receipting bare #[allow(...)] attributes
   next: set that requirement to true to baseline them, or repair the source so the findings disappear
 ```
 
-The generated entries are temporary — they pass `check --mode no-new` but
-show up as worklist items that need human review.
+If you accept the temporary debt and are still using the starter ledger
+from step 1, write the reviewed result. `--force` replaces that file.
+Inspect the diff and avoid overwriting any unrelated changes.
+
+```bash
+cargo-allow propose --kind lint-exception --write policy/allow.toml --force
+```
+
+A successful write can leave skipped findings or omit entries beyond the
+default limit of 50. Inspect the summary before relying on the gate.
 
 ## Step 4: Review the worklist
 
 ```bash
-cargo-allow worklist --baseline-debt --format human
+cargo-allow worklist --baseline-debt --format json
 ```
 
-This lists every generated baseline_debt entry. For each one, decide:
+The JSON queue includes the full set of matching work items. Human output
+can truncate a long queue. For each entry, decide whether to keep it.
 
-- **Keep**: add owner, reason, evidence, and lifecycle dates, then change
-  classification from `baseline_debt` to `reviewed_exception`
-- **Remove**: delete the `#[allow]` from source and remove the entry from policy
+- To keep an exception, review its scope, assign an owner, and supply the
+  reason, evidence and lifecycle dates before changing its classification.
+- To remove one, fix the source first. [Check for stale entries](prune-stale-allows.md)
+  and review the proposed removal.
 
 ## Step 5: Diagnose and receipt specific findings
 
-For a specific finding, use the `why` → `add` workflow:
+Use the coordinates of a remaining `new` finding. If it is a bare
+`#[allow]`, address step 6 before trying to receipt it. Supply the
+reviewed owner, reason and evidence for your specific attribute.
 
 ```bash
-# Find the finding coordinates
-cargo-allow check --kind lint-exception --format json | jq '.outcomes[] | select(.status == "new")'
+# Optional. Use jq to print the path, line and family for each new outcome.
+cargo-allow audit --kind lint-exception --format json |
+  jq -r '.findings as $findings | .outcomes[] |
+    select(.status == "new" and .finding_index != null) |
+    $findings[.finding_index] | [.path, .line, .family] | @tsv'
+```
 
-# Diagnose why it's unreceipted
+For example, inspect the finding at line 42 and preview an entry. Replace the
+location, owner, reason and test reference with your reviewed values.
+
+```bash
 cargo-allow why --kind lint-exception --path src/lib.rs --line 42
+cargo-allow add --kind lint-exception --path src/lib.rs --line 42 --owner core \
+  --reason "Fixture documents an intentionally unused parameter." \
+  --evidence "test:coverage_path"
+```
 
-# Receipt it with reviewed evidence
+Only after reviewing the preview, use `--update` to edit the live ledger.
+
+```bash
 cargo-allow add --kind lint-exception --path src/lib.rs --line 42 \
-  --owner "core" --reason "Reviewed: this unwrap is safe because..." \
+  --owner "core" --reason "Fixture documents an intentionally unused parameter." \
   --evidence "test:coverage_path" --update
 ```
 
-`add` on a bare `#[allow(...)]` finding fails with `E0003` and the safe
-recovery while `requirements.allow_bare_allow_attributes` is still `false`:
-
-```text
-error[E0003_INVALID_POLICY]: configuration conflict: 1 lint_exception entry/entries receipt bare #[allow(...)] attributes while requirements.allow_bare_allow_attributes = false:
-  - allow-0003
-Next safe action: set requirements.allow_bare_allow_attributes = true if this repository intentionally receipts bare #[allow(...)] occurrences, or remove/re-scope the listed entries to non-bare selectors.
-```
+If the policy forbids receipting this bare attribute, the update fails
+with `E0003_INVALID_POLICY` and leaves the ledger unchanged.
 
 ## Step 6: Decide how to handle bare `#[allow]` attributes
 
-Each remaining bare `#[allow(...)]` finding needs one of two decisions:
+- Remove suppressions that are no longer necessary. Use `#[expect]` only
+  where the lint really is expected. Review the result with the normal
+  project checks.
+- If the repository intentionally permits receipts for bare attributes,
+  review the policy change with the owner before setting
+  `allow_bare_allow_attributes = true` under `[requirements]`. This affects
+  the entire policy. A setting change alone creates no receipts.
 
-- **The repository intentionally keeps bare allows**: set
-  `requirements.allow_bare_allow_attributes = true` in `policy/allow.toml`,
-  then re-run the Step 3 `propose` command to baseline them.
-- **The attributes should go**: remove them from source (or convert to
-  `#[expect]`, which propose can receipt without the requirement flip).
+Preview again with `cargo-allow propose --kind lint-exception`. If you still
+have the starter, return to step 3. If you already saved a proposal, use step 5
+for each remaining decision and keep the recovery copy.
 
 ## Step 7: Verify the gate
+
+Review `git diff -- policy/allow.toml` against the staged starter. Run the
+full gate and check for expired or invalid entries as well as new findings.
 
 ```bash
 cargo-allow check --mode no-new
@@ -110,11 +159,13 @@ cargo-allow check --mode no-new
 This passes once every suppression attribute is removed from source or
 receipted — bare `#[allow]` occurrences only after the Step 6 decision — and
 the remaining finding kinds visible to a full check (panic-family,
-non-Rust, and other lanes) are receipted by their own commands. The ledger
-itself must be committed: the scanner reads git-tracked files, and an
-uncommitted `policy/allow.toml` turns the seeded self-receipt stale.
+non-Rust, and other lanes) are accounted for. An untracked
+`policy/allow.toml` leaves its self-receipt stale. Staging it is sufficient
+for the local inventory. Commit the reviewed policy with the source changes.
 
 ## Vocabulary
 
-Run `cargo-allow vocabulary` to list all accepted kind values, evidence prefixes,
-and match statuses.
+Run `cargo-allow vocabulary` to list finding kinds, evidence prefixes
+and match statuses. The [command maturity table](../status/SUPPORT_TIERS.md#command-maturity)
+marks `vocabulary` as Experimental on the source candidate. Published
+`0.1.11` does not include it.

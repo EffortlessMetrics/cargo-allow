@@ -1,29 +1,73 @@
 # Troubleshoot cargo-allow
 
-Use this matrix when a local or CI run fails closed. Prefer the cheapest next
-command. Do **not** broaden `policy/allow.toml` or add `baseline_debt` merely to
-get green.
+Start in the checkout that failed. Use the same `--root` and `--config` if you
+set them. Do **not** broaden the policy or add `baseline_debt` to clear a failure.
 
-Channel note: `why` shipped in Published `0.1.11`. Use it freely alongside
-`list` / `explain` / `worklist`. See
-[`published-command-registry.toml`](../dogfood/fixtures/getting-started/published-command-registry.toml).
+## Check the setup before writing
 
-| Symptom | Meaning | Next command |
+Run `cargo-allow doctor` and read the selected policy and inventory. A successful
+diagnostic can still report a problem. Use `cargo-allow doctor --require-clean`
+to get a nonzero exit for a missing or invalid policy or broken evidence.
+
+If you expected an existing ledger, check the path and the Git checkout first.
+For a new repository, [choose one bootstrap path](../getting-started.md#4-choose-one-bootstrap-path).
+
+| Goal | Preview | What writes the file |
+| --- | --- | --- |
+| Start with a new policy | `cargo-allow init --dry-run` | Plain `cargo-allow init` creates the ledger. |
+| Review existing debt | `cargo-allow propose` | `propose --write` takes a destination path. Review the entries first. |
+
+## Match the symptom
+
+The `why` command shipped in Published [`0.1.11`](../dogfood/fixtures/getting-started/published-command-registry.toml).
+Replace the angle brackets and their contents before running a command.
+The [examples below](#inspect-one-finding-or-entry) show the expected values.
+
+| Symptom | Meaning | Next step after [checking setup](#check-the-setup-before-writing) |
 | --- | --- | --- |
 | `no policy config found` / doctor suggests init | Policy file missing | `cargo-allow doctor`, then `cargo-allow init` or `cargo-allow propose` (preview, then `--write`) |
-| Empty inventory / no tracked files | Fresh or empty tree, or inventory cannot see sources | `cargo-allow doctor --format json`; confirm checkout and `--root` |
-| Inventory `completeness: fallback` or partial | Git inventory failed or scan was capped | `cargo-allow doctor`; read inventory warning; fix git checkout or narrow scope |
-| Invalid revision / missing base ref | `diff --base` cannot resolve the base (often shallow checkout) | Re-run with `fetch-depth: 0` (see [Run in CI](run-in-ci.md)); confirm `origin/<base>` exists |
+| Empty inventory | The scanner found no files in scope. | Check the root and file count with `cargo-allow doctor --format json`. In Git, compare with `git ls-files`. |
+| Fallback or partial inventory | The scan may omit files. | Read the warning and restore the intended scan scope before trusting a clean result. |
+| Invalid revision or missing base | `diff --base` cannot resolve the requested commit. | Verify the base exists locally. In GitHub Actions, use [`fetch-depth: 0`](run-in-ci.md). |
 | `new` unreceipted finding / Result: failed | New in-scope exception without a receipt | `cargo-allow audit --format json`; then source repair **or** deliberate `add` / `propose` after review |
-| Ambiguous match / multiple candidate IDs | Finding matches more than one allow row | `cargo-allow list`; `cargo-allow explain <id>`; Unreleased: `cargo-allow why --kind <kind> --path <path> --line <line>` |
-| Stale allow entry | Receipt no longer matches a finding | `cargo-allow list --stale`; `cargo-allow prune --dry-run` |
+| Ambiguous match / multiple candidate IDs | Multiple entries tie for the same finding | `cargo-allow list`, `cargo-allow explain <id>`, `cargo-allow why --kind <kind> --path <path> --line <line>` |
+| Stale allow entry | Receipt no longer matches a finding | `cargo-allow list --stale`, then `cargo-allow prune --stale --dry-run` after checking for untracked files |
 | Location drift | Finding moved relative to `last_seen` | `cargo-allow list --location-drift`; `cargo-allow refresh --allow-id <id> --dry-run` |
-| Expired or review-due | Lifecycle threshold crossed | `cargo-allow list --expired` / `--review-due`; `cargo-allow worklist --format json` |
-| Missing / broken / weak evidence | Evidence reference fails presence or policy rules | `cargo-allow list`; [Fix broken evidence](fix-broken-evidence.md); `cargo-allow explain <id>` |
-| Malformed policy / unsupported schema | Ledger parse or validation failure (often exit `1`, code `E0003`) | `cargo-allow doctor`; fix TOML; see [Error codes](../error-codes.md) |
-| Exit `2` | Usage / invocation error (`E0001` or Clap) | Fix flags/args; do not change policy ([Error codes](../error-codes.md)) |
-| Exit `1` with policy Result: failed | Gate rejected posture | Inspect Markdown/JSON artifact under `target/cargo-allow/`; follow the matching row above |
+| Expired or due for review | The entry has reached a lifecycle date. | Run `cargo-allow list --expired` and `cargo-allow list --review-due` separately. Review the entry with its owner. |
+| Missing, broken or weak evidence | An entry lacks a reference or needs a stronger or working one. | Choose the matching [evidence worklist](fix-broken-evidence.md). |
+| Malformed policy or unsupported schema | The selected file could not be loaded or validated. | Read the path and diagnostic from `cargo-allow doctor`. Fix that file and rerun `cargo-allow doctor --require-clean`. |
+| Exit `2` | Usage error. | Check the subcommand help. The parser can reject a flag before there is a [structured error code](../error-codes.md). |
+| Exit `1` | A gate failed or the command encountered a runtime error. | Read stderr and the result from this run. An old report under `target/cargo-allow/` can describe a different run. |
 | Package / runtime asset missing after install | Installed binary cannot run or help is incomplete | Re-run install pin; `cargo-allow --version`; `cargo-allow doctor`; see #2278 / package-smoke diagnostics |
+
+## Inspect one finding or entry
+
+For [`why`](explain-why-a-finding.md), substitute the kind, repository-relative
+path and line from the report. For [`explain`](explain-an-allow.md), replace
+`allow-0042` with an ID from `cargo-allow list`. Put options such as
+`--config policy/team.toml` before `--`. The separator lets you pass an ID
+that starts with a hyphen.
+
+```bash
+cargo-allow why --kind panic --path src/lib.rs --line 42
+cargo-allow explain -- allow-0042
+```
+
+If the source moved, compare the two lists before editing the ledger.
+
+```bash
+cargo-allow list --location-drift
+cargo-allow list --stale
+```
+
+- For a moved finding with the same identity, preview its new location with
+  `cargo-allow refresh --allow-id=allow-0042 --dry-run`.
+- Run `cargo-allow list --stale --include-untracked`. If an entry drops off
+  the list, check which files Git tracks before considering removal.
+- [Preview stale entries](prune-stale-allows.md) with
+  `cargo-allow prune --stale --dry-run`. Use
+  `cargo-allow prune --stale --dry-run --include-untracked` if untracked
+  files belong in the scan. Published `0.1.11` requires `--stale`.
 
 Related operator guides: [Manage an exception](manage-an-exception.md),
 [Review PR posture](review-pr-posture.md),
@@ -31,17 +75,18 @@ Related operator guides: [Manage an exception](manage-an-exception.md),
 
 ## Share a redacted support bundle
 
-When a maintainer needs setup and inventory context, write a bounded bundle
-inside the repository:
+On the source candidate, a maintainer can request a bounded setup and
+inventory bundle. Published `0.1.11` lacks `--support-bundle`. Run the
+following from the target repository.
 
 ```bash
+# Choose a fresh destination inside the repository.
 cargo-allow doctor --support-bundle target/cargo-allow/support-bundle.json
 ```
 
-The bundle is versioned as `cargo-allow.support-bundle.v2`. It contains only
-allowlisted setup metadata, repository-relative config identity, inventory
-counts, and federation presence/validity. The repository root is redacted; the
-bundle excludes source contents, policy reasons and evidence, environment
-variables, credentials, remotes, and unowned artifacts. It is written locally
-only and is not uploaded or sent over the network. Review the file before
-sharing it.
+The `cargo-allow.support-bundle.v2` file contains setup metadata, configuration
+identity, inventory counts and federation status. The command redacts the root
+and excludes source contents, policy reasons and evidence, environment variables,
+credentials, remotes and unrelated artifacts. It writes the file locally and
+does not upload it. Review the file before sharing it. The repository-relative
+configuration path can reveal project names.
