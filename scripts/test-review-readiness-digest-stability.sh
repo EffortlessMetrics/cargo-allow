@@ -22,7 +22,8 @@ export GIT_AUTHOR_NAME=Fixture GIT_AUTHOR_EMAIL=fixture@example.invalid
 export GIT_COMMITTER_NAME=Fixture GIT_COMMITTER_EMAIL=fixture@example.invalid
 
 repo="${work}/repo"
-git init -q "${repo}"
+# A caller template can install hooks or ignore file.txt in the fixture.
+git init -q --template= "${repo}"
 cd "${repo}"
 
 PINNED_FLAGS=(-c diff.algorithm=histogram -c diff.renames=true -c diff.noprefix=false -c core.autocrlf=false)
