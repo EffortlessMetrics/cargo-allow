@@ -183,7 +183,7 @@ fn git_init(root: &std::path::Path) {
 }
 
 #[test]
-fn compat_audit_follow_up_keeps_the_legacy_kind_and_path() -> Result<(), String> {
+fn compat_audit_follow_up_keeps_the_legacy_kind_and_path() -> TestResult {
     let root = write_compat_fixture("compat-audit-follow-up");
     let config = "policy/custom.toml";
     fs::write(
@@ -194,8 +194,7 @@ owner = "team"
 status = "advisory"
 allow = []
 "#,
-    )
-    .map_err(|error| error.to_string())?;
+    )?;
     git_init(&root);
     let sidecar = root.join("summary.json");
     let output = Command::new(env!("CARGO_BIN_EXE_cargo-allow"))
@@ -205,12 +204,9 @@ allow = []
         .arg(&root)
         .arg("--command-summary-output")
         .arg(&sidecar)
-        .output()
-        .map_err(|error| error.to_string())?;
-    assert!(output.status.success(), "{output:?}");
-    let summary: serde_json::Value =
-        serde_json::from_slice(&fs::read(&sidecar).map_err(|error| error.to_string())?)
-            .map_err(|error| error.to_string())?;
+        .output()?;
+    writer_checks::require(output.status.success(), format_args!("{output:?}"))?;
+    let summary: serde_json::Value = serde_json::from_slice(&fs::read(&sidecar)?)?;
     let argv = summary
         .pointer("/next_proof/args")
         .and_then(serde_json::Value::as_array)
@@ -218,24 +214,26 @@ allow = []
         .iter()
         .map(|arg| arg.as_str().ok_or("non-string argument"))
         .collect::<Result<Vec<_>, _>>()?;
-    assert_eq!(argv.first(), Some(&"check"));
-    assert!(argv.contains(&"--compat"));
-    assert!(argv.windows(2).any(|args| args == ["--kind", "unsafe"]));
+    writer_checks::equal(&argv.first(), &Some(&"check"), "compat follow-up verb")?;
+    writer_checks::require(
+        argv.contains(&"--compat") && argv.windows(2).any(|args| args == ["--kind", "unsafe"]),
+        format_args!("legacy selection lost from {argv:?}"),
+    )?;
     // A compatibility override is relative to the caller's working directory.
     let replay_policy = argv
         .windows(2)
         .find(|args| args.first() == Some(&"--config"))
         .and_then(|args| args.last())
         .ok_or("missing compat path")?;
-    assert_eq!(
-        fs::canonicalize(replay_policy).map_err(|error| error.to_string())?,
-        fs::canonicalize(root.join(config)).map_err(|error| error.to_string())?
-    );
+    writer_checks::equal(
+        &fs::canonicalize(replay_policy)?,
+        &fs::canonicalize(root.join(config))?,
+        "legacy check should read the policy selected by audit",
+    )?;
     let replay = Command::new(env!("CARGO_BIN_EXE_cargo-allow"))
         .args(&argv)
-        .output()
-        .map_err(|error| error.to_string())?;
-    assert!(replay.status.success(), "{replay:?}");
+        .output()?;
+    writer_checks::require(replay.status.success(), format_args!("{replay:?}"))?;
     remove_root(&root);
     Ok(())
 }
