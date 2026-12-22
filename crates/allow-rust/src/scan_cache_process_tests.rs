@@ -95,6 +95,9 @@ fn spawn_helper(
             "--exact",
             "scan_cache_store::process_tests::child_helper",
             "--nocapture",
+            // Exercise libtest's unterminated test label in the one-test
+            // child even when the parent suite runs in parallel.
+            "--test-threads=1",
         ])
         .env("CACHE_PROCESS_ROOT", root)
         .env("CACHE_PROCESS_MODE", mode)
@@ -603,6 +606,13 @@ fn require_unknown_mode_failure(root: &Path) -> Result<(), String> {
     Ok(())
 }
 
+fn signal_ready() -> std::io::Result<()> {
+    // Serial libtest can print "test ... " without a newline. End that
+    // line first so the reader still requires a standalone READY marker.
+    println!("\nREADY");
+    std::io::stdout().flush()
+}
+
 #[test]
 fn child_helper() -> Result<(), String> {
     let Some(root) = std::env::var_os("CACHE_PROCESS_ROOT") else {
@@ -620,8 +630,7 @@ fn child_helper() -> Result<(), String> {
             Vec::new(),
         );
         let stop = || {
-            println!("READY");
-            let _ = std::io::stdout().flush();
+            let _ = signal_ready();
             let mut byte = [0_u8; 1];
             let _ = std::io::stdin().read_exact(&mut byte);
         };
@@ -657,8 +666,7 @@ fn child_helper() -> Result<(), String> {
             .open(root.join(LOCK_FILE_NAME))
             .map_err(|e| e.to_string())?;
         lock.lock().map_err(|e| e.to_string())?;
-        println!("READY");
-        std::io::stdout().flush().map_err(|e| e.to_string())?;
+        signal_ready().map_err(|e| e.to_string())?;
         let mut input = [0_u8; 1];
         std::io::stdin()
             .read_exact(&mut input)
