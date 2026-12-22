@@ -238,11 +238,8 @@ fn enrich_with_regen_hint(
     bindings: &PlanFindingBindings,
     context: RegenHintContext<'_>,
 ) -> CargoAllowError {
-    let message = error.to_string();
-    if error.next_step().is_some()
-        || !message.contains("(policy unchanged)")
-        || message.contains("; regenerate with ")
-        || message.contains("; regenerate manually: ")
+    if !error.is_stale_input()
+        || error.next_step().is_some()
         || !same_semantic_finding(recorded_finding, bindings)
     {
         return error;

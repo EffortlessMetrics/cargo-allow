@@ -521,6 +521,34 @@ fn enrich_with_regen_hint_appends_plan_regeneration_command() {
 }
 
 #[test]
+fn recovery_depends_on_the_comparison_even_with_identical_diagnostics() -> Result<(), String> {
+    let (plan, bindings) = matching_plan_and_bindings();
+    let recover = |error| {
+        enrich_with_regen_hint(
+            error,
+            Path::new("plan.json"),
+            &plan.finding,
+            &bindings,
+            RegenHintContext {
+                root: Path::new("/repo"),
+                policy_path: Path::new("/repo/policy/allow.toml"),
+                finding_path: Path::new("src/lib.rs"),
+                include_untracked: false,
+            },
+        )
+    };
+
+    let reason = "policy changed since the plan was generated";
+    if recover(rejected(reason)).next_step().is_some() {
+        return Err("words in a malformed plan triggered regeneration".to_string());
+    }
+    if recover(stale(reason)).next_step().is_none() {
+        return Err("verified drift lost its regeneration hint".to_string());
+    }
+    Ok(())
+}
+
+#[test]
 fn enrich_with_regen_hint_is_idempotent() {
     let (plan, bindings) = matching_plan_and_bindings();
     let plan_path = std::path::Path::new("target/cargo-allow/add-finding-plan.json");
