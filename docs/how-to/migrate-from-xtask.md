@@ -21,8 +21,9 @@ suppress cargo-allow findings just to match the old checker.
 
 ## Generate Canonical Policy
 
-For a bespoke xtask/ripr ledger file (`dialect = "xtask-ripr"`), migrate the
-single file instead of `--repo-policy`:
+The source candidate can import a single ledger with
+`dialect = "xtask-ripr"`. Published `0.1.11` lacks this importer. For a
+supported legacy directory, skip to the `--repo-policy` example below.
 
 ```bash
 cargo-allow migrate \
@@ -52,9 +53,10 @@ three ways.
   its `.toml.bak` sibling. An existing backup stops replacement. Retain it
   until you have inspected the new file and verified the intended gate.
 
-The older published channel can replace unrelated entries during an
-update. On that channel, use a separate candidate and review the diff
-before adopting it.
+On published `0.1.11`, use a fresh `--out` path without `--force` or
+`--update`. That version can overwrite an existing backup with `--force`
+or drop unrelated entries with `--update`. Review the diff before adopting
+the new file.
 
 See [Bespoke xtask/ripr ledger migration](../migration-from-xtask.md#bespoke-xtaskripr-ledger-migration)
 for selector triples, advisory drift, and claim boundary.

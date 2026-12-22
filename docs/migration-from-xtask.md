@@ -299,8 +299,13 @@ On the source candidate, `--update` appends a validated batch to an in-tree
 canonical ledger with matching settings. Duplicate IDs stop the update.
 `--force` replaces the whole ledger after saving a sibling backup (for example,
 `allow.toml.bak`). An existing backup stops replacement. Keep the backup until
-you have reviewed the result. On the older published channel, use a separate
-output even for updates to avoid losing unrelated entries.
+you have reviewed the result.
+
+On published `0.1.11`, choose a **fresh `--out` path** and omit both
+`--force` and `--update`. On that version, `--force` can overwrite an
+existing `allow.toml.bak` and `--update` can replace the whole ledger,
+dropping unrelated entries. Compare the new file with the original before
+adopting it.
 
 `--summary-format json --summary-output <path>` writes a
 `cargo-allow.migrate.v1` receipt for the conversion. The summary records the
@@ -384,6 +389,9 @@ Unsafe comes later because its evidence requirements are stronger and should
 link to unsafe-review or equivalent boundary-review artifacts.
 
 ## Bespoke xtask/ripr Ledger Migration
+
+Use the source candidate for this walkthrough. Published `0.1.11` does
+not support the `xtask-ripr` dialect.
 
 Some repositories enforce source exceptions through bespoke xtask gates that
 store semantic selectors in flat fields (`selector`, `container`, `callee`,

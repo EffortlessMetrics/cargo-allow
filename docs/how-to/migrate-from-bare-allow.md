@@ -59,9 +59,14 @@ cargo-allow propose --kind lint-exception
 again after any change. If there are no entries to propose, skip the write
 and check the remaining findings.
 
-The write saves the original at `policy/allow.toml.bak`. Keep the backup
-out of the commit. If that path already exists, the command stops with exit 2.
-Preserve the backup and use step 5 to review each remaining finding.
+On the source candidate, the write saves the original at
+`policy/allow.toml.bak`. Keep the backup out of the commit. If that path
+already exists, the command stops with exit 2. Preserve the backup and use
+step 5 to review each remaining finding.
+
+On published `0.1.11`, skip the replacement command below. The `--force`
+flag can overwrite an existing backup. To compare a proposal on that version,
+use a fresh `--write` path without `--force`.
 
 Read the summary even on exit 0. The proposal contains eligible findings
 as temporary `baseline_debt`. With the starter setting
