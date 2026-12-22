@@ -81,7 +81,9 @@ summary for compatibility.
 `add --from-plan` keeps `E0001_USAGE` and exit status `2` for both
 malformed and stale plans. The code identifies a rejected invocation.
 To decide how to recover, use the fields in a fresh
-`--command-summary-output` file from that invocation.
+`--command-summary-output` file from that invocation. Choose a destination
+inside the selected source tree. When running from another directory,
+use an absolute path under `--root`.
 
 | Reason for refusal | `result_class` | `currentness` | Recovery |
 | --- | --- | --- | --- |

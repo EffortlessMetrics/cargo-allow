@@ -166,11 +166,13 @@ own selectors. `add --from-plan` rejects `--kind`, `--path` and `--line`.
 Keep the same `--root`, `--config` and `--include-untracked` settings. If
 the CLI cannot safely print a command, select those inputs manually.
 
-For scripts, pass a fresh `--command-summary-output` path separate from
-the plan and receipt. A stale target and a malformed plan both exit 2 with
-`E0001_USAGE`. Read [the summary's `result_class`](../error-codes.md#rejected-add-plans)
-to distinguish `stale_input` from `malformed_input`. Have a person review
-the current findings before trying a stale plan again.
+For scripts, save the command summary at a fresh path inside the selected
+repository, separate from the plan and application receipt. For example,
+add `--command-summary-output target/cargo-allow/add-result.json` when
+running from the repository root. A stale target and a malformed plan
+both exit 2 with `E0001_USAGE`. Read [the summary's `result_class`](../error-codes.md#rejected-add-plans)
+to distinguish `stale_input` from `malformed_input`. If the plan is stale,
+review the current findings before creating a new one.
 
 **What the workflow verifies**
 

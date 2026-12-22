@@ -329,7 +329,7 @@ impl RecoveryFixture {
             Refusal::Malformed | Refusal::Stale => (2, "E0001_USAGE"),
         };
         let receipt = self.caller.join("refused receipt.json");
-        let summary = self.caller.join("refusal summary.json");
+        let summary = self.root.join("refusal summary.json");
         require(!summary.try_exists()?, "summary must be fresh")?;
         let refused = self
             .add_command(Path::new(name), &receipt)
