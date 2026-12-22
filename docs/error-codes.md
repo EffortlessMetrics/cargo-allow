@@ -19,10 +19,11 @@ The `cargo-allow` binary maps failures to process exit codes as follows:
 | `1` | Policy/check/diff gate failure, or runtime / configuration / validation / IO / invariant failure. |
 | `2` | Operator invocation / usage failure: Clap parse errors, or structured `CargoAllowErrorKind::Usage` (`E0001_USAGE`). |
 
-Exit `2` means the invocation was wrong (bad flags, conflicting options, missing
-required arguments). It does **not** mean a policy violation or an internal
-instrument problem. Exit codes are chosen from the structured error kind (or by
-Clap before `main`), never by matching message text.
+Exit `2` means the command rejected the invocation. Check the flags,
+required arguments and any supplied plan. A valid plan can become stale
+between `why --plan` and `add --from-plan`. Clap or the structured error
+kind determines the exit code. Policy violations and internal errors exit
+`1` instead.
 
 Policy-gate failures in `check` / `diff` still exit `1` from those command
 handlers. Structured usage errors that reach `main` share exit `2` with Clap.
@@ -40,7 +41,7 @@ as a missing code.
 
 | Code | Kind | Meaning |
 | --- | --- | --- |
-| `E0001_USAGE` | `usage` | Invalid command-line usage or incompatible options. |
+| `E0001_USAGE` | `usage` | Invalid invocation, incompatible options or a [rejected add plan](#rejected-add-plans). |
 | `E0002_INVALID_CONFIG` | `invalid_config` | Missing or invalid runtime configuration. |
 | `E0003_INVALID_POLICY` | `invalid_policy` | Missing policy ledger, or invalid or malformed policy ledger, schema, or policy value. |
 | `E0004_INVENTORY` | `inventory` | Source inventory discovery or access failure. |
@@ -78,8 +79,9 @@ summary for compatibility.
 
 ## Rejected add plans
 
-`add --from-plan` keeps `E0001_USAGE` and exit status `2` for both
-malformed and stale plans. The code identifies a rejected invocation.
+On the unreleased CLI, `add --from-plan` keeps `E0001_USAGE` and exit
+status `2` for a malformed envelope or a stale plan. The code identifies a
+rejected invocation.
 To decide how to recover, use the fields in a fresh
 `--command-summary-output` file from that invocation. Choose a destination
 inside the selected source tree. When running from another directory,

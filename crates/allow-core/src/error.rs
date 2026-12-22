@@ -71,7 +71,8 @@ impl CargoAllowDiagnostic {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum CargoAllowErrorKind {
-    /// CLI usage error (bad flags, conflicting arguments).
+    /// Rejected invocation, including bad flags, conflicting arguments or an
+    /// incompatible add plan. See [`CargoAllowError::is_stale_input`].
     Usage,
     /// Invalid or missing configuration file/values.
     InvalidConfig,
