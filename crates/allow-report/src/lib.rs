@@ -558,7 +558,9 @@ pub use artifacts::{
     ReleaseExperiencePilotResultV1, ReleaseExperiencePilotV1, ReleaseExperienceResultV1,
     evaluate_release_experience_v1, render_release_experience_v1,
 };
-pub use command_display::render_argv_for_display;
+pub use command_display::{
+    push_option_value, render_argv_for_display, try_render_argv_for_display,
+};
 pub use contracts::{
     ADD_FINDING_PLAN_CLAIM_BOUNDARY, ADD_FINDING_PLAN_SCHEMA_ID, ADD_FINDING_PLAN_SCHEMA_VERSION,
     ADD_PLAN_APPLICATION_CLAIM_BOUNDARY, ADD_PLAN_APPLICATION_SCHEMA_ID,
@@ -583,12 +585,14 @@ pub use contracts::{
     is_quiet, scanner_limitations_for_schema_id,
 };
 pub use diff::{
-    DiffNetPosture, diff_net_posture, diff_posture_summary, insert_markdown_pr_summary,
-    render_diff_analysis_human, render_diff_analysis_markdown, render_diff_finding_changes_human,
+    DiffInspectionScope, DiffNetPosture, diff_net_posture, diff_posture_summary,
+    insert_markdown_pr_summary, render_diff_analysis_human, render_diff_analysis_markdown,
+    render_diff_finding_changes_human, render_diff_finding_changes_human_scoped,
     render_diff_finding_changes_human_styled, render_diff_finding_changes_markdown,
-    render_diff_json_with_posture, render_diff_policy_changes_human,
-    render_diff_policy_changes_human_styled, render_diff_policy_changes_markdown,
-    render_diff_posture_summary_human, render_diff_posture_summary_human_styled,
+    render_diff_finding_changes_markdown_scoped, render_diff_json_with_posture,
+    render_diff_policy_changes_human, render_diff_policy_changes_human_styled,
+    render_diff_policy_changes_markdown, render_diff_posture_summary_human,
+    render_diff_posture_summary_human_styled,
     render_diff_posture_summary_human_with_evidence_health,
     render_diff_posture_summary_human_with_evidence_health_counts,
     render_diff_posture_summary_human_with_evidence_health_counts_styled,
@@ -627,7 +631,10 @@ pub use mutation_receipt::{
     MutationReceipt, render_mutation_receipt_json,
 };
 pub use path_text::source_tree_path_text;
-pub use propose::{render_propose_human, render_propose_human_styled, render_propose_json};
+pub use propose::{
+    ProposeWorklistCommands, render_propose_human, render_propose_human_styled,
+    render_propose_human_with_commands, render_propose_json, render_propose_json_with_commands,
+};
 pub use prune::{
     render_prune_human, render_prune_human_with_context, render_prune_human_with_context_styled,
     render_prune_json,

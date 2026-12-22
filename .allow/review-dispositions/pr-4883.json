@@ -1,0 +1,36 @@
+{
+  "schema_id": "cargo-allow.review-disposition.v1",
+  "schema_version": 1,
+  "repository": "EffortlessMetrics/cargo-allow",
+  "pr_number": 4883,
+  "base_ref": "main",
+  "base_sha": "0f6cc94782c6b7052e6ccc110383affb606730e9",
+  "head_ref": "fix/4862-pipe-fixtures",
+  "head_sha": "e105c6e2317ee0fcf6dc316a49d998357e2a6282",
+  "merge_base": "8163070e2c8aaff9fc3a65e2dcbf989a0763db62",
+  "reviewed_diff_digest": "sha256:v2:536250d25e7fc2b7ea2b7a6120425de9f1204471be4af966be3943a6d2388185",
+  "review_protocol": "review-current-head-gen1",
+  "actor_class": "same_maintainer",
+  "reviewer_identity": "Codex, author-side directed review in this thread. Source edits paused during review.",
+  "independent_review": "not_retained",
+  "claimed_verdict": "review_clean",
+  "findings": [],
+  "threads_inspected": [
+    "What failed for users of the CI gate? Intel Mac job 156112218759 and Apple Silicon job 156477754091 saw PermissionError when killpg raced a writer that had already started exiting. That obscured the actual overflow verdict. The fix is confined to the intercepted pipe fixtures and the review record. No production cleanup, host support, ledger, Git operations or release permissions changed.",
+    "What have I checked on e105c6e2? I inspected both files against 8163070e, checked the retained review of 036e2565, and compared the local integration with GitHub preview 7d6e13ce on live main 0f6cc947. Its tree is 39850e1156cc6778bc019b90aba2d6ea873f6f54. The fixture source is unchanged since a70315d6.",
+    "Could keeping a writer alive hide an error? Only overflowing cases flush and hold open. A ten-byte reply on the exact bound still exits and must match byte for byte despite a transient read and write. Nine bytes of capacity must fail on the tenth byte. A ten-second upper bound outlasts the five-second deadline. The denial case checks that overflow caused the signal error and reaps its own child by PID.",
+    "Does cleanup still fail closed? I traced bounded_run through the selector, killpg, wait and descriptor closure. Failed waits and denied signals must still be uncertain. Four local pipe controls repeated 100 times left no children or open descriptor increase. Six targeted mutations each failed, including truncated data and weakened cleanup verdicts.",
+    "What executed? All 32 applicable jobs in 50737813087 passed. I checked the compiled bridge test in jobs 156566996080, 156566996121, 156566996173 and 156566996065. Both macOS architectures and Linux exercise POSIX I/O. Windows checks the native bridge and unsupported-host refusal. The queue-only job was skipped. No real release action was tested or authorized.",
+    "Did the older branch affect the result? Earlier dependency job 156519641239 failed before #4888. In 50737813087 the route and dependency jobs used the verified preview and job 156566157314 compared the branch against the actual PR event base. The same integrated tree passed 23 queue, 22 dependency-input and 30 intercepted I/O controls locally, plus the enforcing source guard.",
+    "Is review feedback current? I reread the Devin review, the empty inline list and four Conversation posts. CodeRabbit had no outstanding request. Both Gemini quota notices and Codecov supply no approval. I made this judgment as the same maintainer and sought no separate review.",
+    "Why renew the record? The queue refused e105c6e2 with review-readiness expected despite four passing required checks. Run 156567118218 completed at 05:49:51 UTC before Ready at 05:51:11 on December 21. The later publisher updated the same check. I verified no queue entry existed. This matches #4815. The earlier head never qualified for admission.",
+    "No blocking source finding remains. Review the evidence-only delta and require fresh checks on the Ready head, a new readiness completion, native queue admission, independent group qualification and post-merge verification. Revisit any changed base, fixture, feedback, failed check or unexpected tree. This disposition grants no release authority."
+  ],
+  "required_ci": {
+    "owner": "The delivery lead checks the admission head and the native queue candidate separately.",
+    "observation_ref": "https://github.com/EffortlessMetrics/cargo-allow/actions/runs/50737813087"
+  },
+  "evidence_class": "current_observation",
+  "scope_claim_boundary": "pull-request:4883",
+  "reviewed_at_utc": "2026-12-21T06:23:06Z"
+}

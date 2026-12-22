@@ -34,8 +34,8 @@ pub(super) fn validate_fragment(
                 range: fragment.root.as_ref().map(|n| n.range),
                 related_config_ranges: Vec::new(),
                 expected_actual: None,
-                message: "fragment root is not a mapping".into(),
-                actions: vec![ChangieAction::InsertMissingField],
+                message: "use a YAML mapping for the fragment".into(),
+                actions: Vec::new(),
             });
             return;
         }
@@ -46,7 +46,13 @@ pub(super) fn validate_fragment(
     validate_component(contract, entry, root, diagnostics);
     validate_project(contract, entry, root, diagnostics);
     validate_body(contract, kind.as_ref(), entry, root, diagnostics);
-    validate_time(contract, entry, root, diagnostics);
+    validate_time(
+        contract,
+        entry,
+        root.first("time"),
+        &fragment.source,
+        diagnostics,
+    );
     validate_custom_values(contract, kind.as_ref(), entry, root, diagnostics);
 }
 
@@ -94,11 +100,15 @@ fn resolve_kind(
             result_class: ChangieResultClass::Finding,
             repo_path: entry.repo_path.clone(),
             field_path: Some(ChangieFieldPath(vec!["kind".into()])),
-            range: None,
+            range: kind_node.map(|node| node.range),
             related_config_ranges: related,
             expected_actual: None,
-            message: "fragment `kind` is required but absent".into(),
-            actions: vec![ChangieAction::InsertMissingField],
+            message: "fragment `kind` is required".into(),
+            actions: if kind_node.is_some() {
+                vec![ChangieAction::ChooseConfiguredValue]
+            } else {
+                vec![ChangieAction::InsertMissingField]
+            },
         });
         return None;
     };
@@ -314,8 +324,8 @@ fn validate_body(
                 range: body.map(|n| n.range),
                 related_config_ranges: Vec::new(),
                 expected_actual: None,
-                message: "fragment `body` is required but absent".into(),
-                actions: vec![ChangieAction::InsertMissingField],
+                message: "fragment `body` requires a non-empty string".into(),
+                actions: insert_if_absent(body),
             });
             return;
         }
@@ -332,7 +342,7 @@ fn validate_body(
                     actual: "empty".into(),
                 }),
                 message: "fragment `body` is authored empty".into(),
-                actions: vec![ChangieAction::InsertMissingField],
+                actions: Vec::new(),
             });
             return;
         }
@@ -349,7 +359,7 @@ fn validate_body(
                     actual: "whitespace-only".into(),
                 }),
                 message: "fragment `body` is authored whitespace-only".into(),
-                actions: vec![ChangieAction::InsertMissingField],
+                actions: Vec::new(),
             });
             return;
         }
@@ -367,7 +377,7 @@ fn validate_body(
                     actual: shape(other).into(),
                 }),
                 message: "fragment `body` must be a string".into(),
-                actions: vec![ChangieAction::InsertMissingField],
+                actions: Vec::new(),
             });
             return;
         }
@@ -415,57 +425,55 @@ fn validate_body(
     }
 }
 
-/// Time is expected only when the configuration declares `timeFormat`:
-/// upstream authors the fragment `time` field in that layout. Without
-/// it, persisted fragments carry no time and none is required — the
-/// static contract follows the configuration, not a house rule.
+/// Null and empty values can violate requirements but already have a key.
+/// Offering an insertion in that case would create duplicate YAML fields.
+fn insert_if_absent(node: Option<&ChangieNode>) -> Vec<ChangieAction> {
+    if node.is_none() {
+        vec![ChangieAction::InsertMissingField]
+    } else {
+        Vec::new()
+    }
+}
+
+/// An explicit format requires a timestamp. In either mode validate any
+/// supplied value instead of dropping the field from the analysis.
 fn validate_time(
     contract: &ChangieCompiledFragmentContractV1,
     entry: &ChangieCandidateEntry,
-    root: &ChangieMapping,
+    time: Option<&ChangieNode>,
+    source: &crate::changie::ChangieSourceDocument,
     diagnostics: &mut Vec<ChangieDiagnostic>,
 ) {
-    let Some(time_format) = &contract.time_format else {
+    let tag = time.and_then(|node| source.scalar_tag(node));
+    let value = time.map(|n| &n.value);
+    let null = match (tag, value) {
+        (None | Some("tag:yaml.org,2002:null"), Some(ChangieValue::Null)) => true,
+        (Some("tag:yaml.org,2002:null"), Some(ChangieValue::EmptyString)) => true,
+        (Some("tag:yaml.org,2002:null"), Some(ChangieValue::String(s))) => {
+            matches!(s.as_str(), "~" | "null" | "Null" | "NULL")
+        }
+        _ => false,
+    };
+    let Some(value) = value.filter(|_| !null) else {
+        let Some(time_format) = &contract.time_format else {
+            return;
+        };
+        diagnostics.push(ChangieDiagnostic {
+            rule: ChangieRule::FragmentTimeMissing,
+            result_class: ChangieResultClass::Finding,
+            repo_path: entry.repo_path.clone(),
+            field_path: Some(ChangieFieldPath(vec!["time".into()])),
+            range: time.map(|n| n.range),
+            related_config_ranges: Vec::new(),
+            expected_actual: None,
+            message: format!(
+                "fragment `time` is required while timeFormat `{time_format}` is configured"
+            ),
+            actions: insert_if_absent(time),
+        });
         return;
     };
-    let time = root.first("time");
-    let authored = match time.map(|n| &n.value) {
-        None | Some(ChangieValue::Null) => {
-            diagnostics.push(ChangieDiagnostic {
-                rule: ChangieRule::FragmentTimeMissing,
-                result_class: ChangieResultClass::Finding,
-                repo_path: entry.repo_path.clone(),
-                field_path: Some(ChangieFieldPath(vec!["time".into()])),
-                range: time.map(|n| n.range),
-                related_config_ranges: Vec::new(),
-                expected_actual: None,
-                message: format!(
-                    "fragment `time` is required while timeFormat `{time_format}` is configured"
-                ),
-                actions: vec![ChangieAction::InsertMissingField],
-            });
-            return;
-        }
-        Some(ChangieValue::String(text)) => text,
-        Some(other) => {
-            diagnostics.push(ChangieDiagnostic {
-                rule: ChangieRule::FragmentTimeInvalid,
-                result_class: ChangieResultClass::Finding,
-                repo_path: entry.repo_path.clone(),
-                field_path: Some(ChangieFieldPath(vec!["time".into()])),
-                range: time.map(|n| n.range),
-                related_config_ranges: Vec::new(),
-                expected_actual: Some(ChangieExpectedActual {
-                    expected: "timestamp string".into(),
-                    actual: shape(other).into(),
-                }),
-                message: "fragment `time` must be a string".into(),
-                actions: vec![ChangieAction::InsertMissingField],
-            });
-            return;
-        }
-    };
-    if !rfc3339_shaped(authored) {
+    let ChangieValue::String(authored) = value else {
         diagnostics.push(ChangieDiagnostic {
             rule: ChangieRule::FragmentTimeInvalid,
             result_class: ChangieResultClass::Finding,
@@ -474,88 +482,209 @@ fn validate_time(
             range: time.map(|n| n.range),
             related_config_ranges: Vec::new(),
             expected_actual: Some(ChangieExpectedActual {
-                expected: "RFC3339-shaped timestamp".into(),
+                expected: "timestamp string".into(),
+                actual: shape(value).into(),
+            }),
+            message: "use a timestamp string for `time`, for example 2026-12-15T12:00:00Z".into(),
+            actions: Vec::new(),
+        });
+        return;
+    };
+    // An explicit timestamp can be quoted. Conversely, an explicit
+    // string never receives the YAML loader's implicit date conversion.
+    let yaml_timestamp = match tag {
+        Some("tag:yaml.org,2002:timestamp") => true,
+        Some(_) => false,
+        None => time
+            .and_then(|node| source.bytes().get(node.range.start.index))
+            .is_some_and(u8::is_ascii_digit),
+    };
+    let syntax = if contract.time_format.is_some() {
+        TimestampSyntax::Configured
+    } else if yaml_timestamp {
+        TimestampSyntax::Yaml
+    } else {
+        TimestampSyntax::String
+    };
+    let valid = match tag.and_then(|s| s.strip_prefix("tag:yaml.org,2002:")) {
+        Some("null" | "int" | "float" | "bool") => false,
+        // yaml.v3 decodes binary scalars before calling time.Time.UnmarshalText.
+        // The decoded text does not go through YAML's implicit date resolver.
+        Some("binary") => binary_time_text(authored).is_some_and(|s| timestamp_shaped(&s, syntax)),
+        _ => timestamp_shaped(authored, syntax),
+    };
+    if !valid {
+        let expected = if syntax == TimestampSyntax::Yaml {
+            "Changie timestamp or YAML date"
+        } else {
+            "RFC3339-shaped timestamp"
+        };
+        diagnostics.push(ChangieDiagnostic {
+            rule: ChangieRule::FragmentTimeInvalid,
+            result_class: ChangieResultClass::Finding,
+            repo_path: entry.repo_path.clone(),
+            field_path: Some(ChangieFieldPath(vec!["time".into()])),
+            range: time.map(|n| n.range),
+            related_config_ranges: Vec::new(),
+            expected_actual: Some(ChangieExpectedActual {
+                expected: expected.into(),
                 actual: authored.clone(),
             }),
             message: format!(
-                "fragment `time` is not parseable as a timestamp (modeled layout: RFC3339; configured `{time_format}`)"
+                "expected {expected} for fragment `time`, for example 2026-12-15T12:00:00Z"
             ),
-            actions: vec![ChangieAction::InsertMissingField],
+            actions: Vec::new(),
         });
     }
 }
 
-/// Bounded RFC3339 shape check: date `YYYY-MM-DD`, `T`/space separator,
-/// `HH:MM:SS`, optional fraction, and `Z` or `±HH:MM` offset. Component
-/// ranges are validated; no host timezone or locale is consulted.
-fn rfc3339_shaped(text: &str) -> bool {
-    let bytes = text.as_bytes();
-    if bytes.len() < 20 {
-        return false;
+/// Decode the standard padded Base64 form used by yaml.v3. Like Go's
+/// StdEncoding, ignore CR/LF in block scalars and require padding only
+/// in the last quartet. Only UTF-8 text can be a timestamp.
+fn binary_time_text(value: &str) -> Option<String> {
+    fn sextet(byte: u8) -> Option<u8> {
+        match byte {
+            b'A'..=b'Z' => Some(byte - b'A'),
+            b'a'..=b'z' => Some(byte - b'a' + 26),
+            b'0'..=b'9' => Some(byte - b'0' + 52),
+            b'+' => Some(62),
+            b'/' => Some(63),
+            _ => None,
+        }
     }
-    let at = |index: usize| bytes.get(index).copied();
-    let digits = |range: std::ops::Range<usize>| {
-        bytes
-            .get(range)
-            .map(|slice| slice.iter().all(|b| b.is_ascii_digit()))
-            .unwrap_or(false)
-    };
-    if !digits(0..4)
-        || at(4) != Some(b'-')
-        || !digits(5..7)
-        || at(7) != Some(b'-')
-        || !digits(8..10)
+    let mut bytes = value.bytes().filter(|b| !matches!(b, b'\r' | b'\n'));
+    let mut text = Vec::with_capacity(value.len() / 4 * 3);
+    while let Some(first) = bytes.next() {
+        let (a, b) = (sextet(first)?, sextet(bytes.next()?)?);
+        let (third, fourth) = (bytes.next()?, bytes.next()?);
+        text.push((a << 2) | (b >> 4));
+        if fourth == b'=' && bytes.next().is_some() {
+            return None;
+        }
+        if (third, fourth) == (b'=', b'=') {
+            break;
+        }
+        let c = sextet(third)?;
+        text.push((b << 4) | (c >> 2));
+        if fourth == b'=' {
+            break;
+        }
+        text.push((c << 6) | sextet(fourth)?);
+    }
+    String::from_utf8(text).ok()
+}
+
+/// Lexical subset for schema clients. Component ranges and leap years
+/// stay with the sensor. Plain YAML dates and local date/times are also
+/// loadable without a configured format in the pinned Changie generation.
+pub(super) const OPTIONAL_TIME_PATTERN: &str = concat!(
+    "^[0-9]{4}-[0-9]{1,2}-[0-9]{1,2}(",
+    "[Tt][0-9]{1,2}:[0-9]{1,2}:[0-9]{1,2}([.,][0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})",
+    "| +[0-9]{1,2}:[0-9]{1,2}:[0-9]{1,2}([.,][0-9]+)?)?$"
+);
+
+fn component(text: &str, padded: bool) -> Option<u32> {
+    if (text.len() == 2 || (!padded && text.len() == 1)) && text.bytes().all(|b| b.is_ascii_digit())
     {
+        text.parse().ok()
+    } else {
+        None
+    }
+}
+
+fn valid_date(date: &str, padded: bool) -> bool {
+    let Some((year, tail)) = date.split_once('-') else {
+        return false;
+    };
+    let Some((month, day)) = tail.split_once('-') else {
+        return false;
+    };
+    if year.len() != 4 || !year.bytes().all(|b| b.is_ascii_digit()) {
         return false;
     }
-    match at(10) {
-        Some(b'T') | Some(b't') | Some(b' ') => {}
+    let Ok(year) = year.parse::<u32>() else {
+        return false;
+    };
+    let leap = year.is_multiple_of(4) && (!year.is_multiple_of(100) || year.is_multiple_of(400));
+    let last = match component(month, padded) {
+        Some(2) if leap => 29,
+        Some(2) => 28,
+        Some(4 | 6 | 9 | 11) => 30,
+        Some(1..=12) => 31,
         _ => return false,
+    };
+    component(day, padded).is_some_and(|day| (1..=last).contains(&day))
+}
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum TimestampSyntax {
+    Configured,
+    Yaml,
+    String,
+}
+
+fn without_zone(value: &str, syntax: TimestampSyntax) -> Option<&str> {
+    if let Some(clock) = value.strip_suffix('Z') {
+        return Some(clock);
     }
-    if !digits(11..13)
-        || at(13) != Some(b':')
-        || !digits(14..16)
-        || at(16) != Some(b':')
-        || !digits(17..19)
+    if syntax == TimestampSyntax::Configured
+        && let Some(clock) = value.strip_suffix('z')
+    {
+        return Some(clock);
+    }
+    let (clock, offset) = value.split_once(['+', '-'])?;
+    let (hour, minute) = offset.split_once(':')?;
+    // Go 1.25's time.Parse accepts both upper bounds inclusively. Keep
+    // the narrower RFC 3339 profile for an explicitly configured format.
+    let (max_hour, max_minute) = match syntax {
+        TimestampSyntax::Configured => (23, 59),
+        TimestampSyntax::Yaml | TimestampSyntax::String => (24, 60),
+    };
+    (component(hour, true)? <= max_hour && component(minute, true)? <= max_minute).then_some(clock)
+}
+
+/// Static shapes only. No host clock, locale, time-zone conversion, or
+/// evaluation of Go layouts. Retain the existing configured RFC3339
+/// profile, including a space separator and leap seconds.
+fn timestamp_shaped(text: &str, syntax: TimestampSyntax) -> bool {
+    let plain = syntax == TimestampSyntax::Yaml;
+    let configured = syntax == TimestampSyntax::Configured;
+    let Some((date, value)) = text.split_once(['T', 't', ' ']) else {
+        return plain && valid_date(text, false);
+    };
+    let separator = text.as_bytes().get(date.len());
+    if !valid_date(date, !plain) || (syntax == TimestampSyntax::String && separator != Some(&b'T'))
     {
         return false;
     }
-    let number = |range: std::ops::Range<usize>| {
-        bytes
-            .get(range)
-            .and_then(|slice| std::str::from_utf8(slice).ok())
-            .and_then(|value| value.parse::<u32>().ok())
-    };
-    let (Some(month), Some(day), Some(hour), Some(minute), Some(second)) = (
-        number(5..7),
-        number(8..10),
-        number(11..13),
-        number(14..16),
-        number(17..19),
-    ) else {
+    let clock = if plain && separator == Some(&b' ') {
+        // The YAML loader's local-time layout treats runs of ASCII spaces as one.
+        value.trim_start_matches(' ')
+    } else if let Some(clock) = without_zone(value, syntax) {
+        clock
+    } else {
         return false;
     };
-    if !(1..=12).contains(&month) || day == 0 || day > 31 || hour > 23 || minute > 59 || second > 60
-    {
+    let whole = if let Some((whole, fraction)) = clock.split_once(['.', ',']) {
+        if (configured && clock.contains(','))
+            || fraction.is_empty()
+            || !fraction.bytes().all(|b| b.is_ascii_digit())
+        {
+            return false;
+        }
+        whole
+    } else {
+        clock
+    };
+    let Some((hour, tail)) = whole.split_once(':') else {
         return false;
-    }
-    let mut cursor = 19;
-    if at(cursor) == Some(b'.') {
-        cursor += 1;
-        while bytes.get(cursor).is_some_and(|b| b.is_ascii_digit()) {
-            cursor += 1;
-        }
-    }
-    match at(cursor) {
-        Some(b'Z') | Some(b'z') => bytes.len() == cursor + 1,
-        Some(b'+') | Some(b'-') => {
-            bytes.len() == cursor + 6
-                && at(cursor + 3) == Some(b':')
-                && digits(cursor + 1..cursor + 3)
-                && digits(cursor + 4..cursor + 6)
-        }
-        _ => false,
-    }
+    };
+    let Some((minute, second)) = tail.split_once(':') else {
+        return false;
+    };
+    component(hour, configured).is_some_and(|n| n < 24)
+        && component(minute, !plain).is_some_and(|n| n < 60)
+        && component(second, !plain).is_some_and(|n| n < 60 || (configured && n == 60))
 }
 
 fn validate_custom_values(
@@ -610,7 +739,7 @@ fn validate_custom_values(
                     related_config_ranges: vec![choice.declaration_range],
                     expected_actual: None,
                     message: format!("required custom choice `{}` is absent or empty", choice.key),
-                    actions: vec![ChangieAction::InsertMissingField],
+                    actions: insert_if_absent(value),
                 });
             }
             continue;
@@ -687,7 +816,7 @@ fn validate_int_choice(
                 "custom choice `{}` is not a parseable base-10 integer",
                 choice.key
             ),
-            actions: vec![ChangieAction::InsertMissingField],
+            actions: vec![ChangieAction::OpenRelatedConfigValue],
         });
         return;
     };
@@ -801,7 +930,7 @@ fn validate_string_choice(
                     actual: shape(other).into(),
                 }),
                 message: format!("custom choice `{}` must be a string", choice.key),
-                actions: vec![ChangieAction::InsertMissingField],
+                actions: vec![ChangieAction::OpenRelatedConfigValue],
             });
             return;
         }

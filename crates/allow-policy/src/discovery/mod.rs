@@ -1,6 +1,6 @@
 use std::path::{Component, Path, PathBuf};
 
-use allow_core::read_text_file_capped;
+use allow_core::{CargoAllowError, CargoAllowErrorKind, read_text_file_capped};
 use serde::Deserialize;
 
 use crate::policy_header::{SUPPORTED_SCHEMA_VERSION, SUPPORTED_SCHEMA_VERSION_ALIAS};
@@ -36,6 +36,47 @@ pub struct SkippedPolicyCandidate {
     pub path: PathBuf,
     pub source: &'static str,
     pub reason: String,
+}
+
+/// Describe skipped candidates without disclosing paths in portable reports.
+/// An absent target, bad metadata or a read failure proves nothing about
+/// the file's dialect. Use the specific label only for known mismatches.
+pub fn skipped_policy_summary(skipped: &[SkippedPolicyCandidate]) -> String {
+    let count = skipped.len();
+    let kind = if count > 0
+        && skipped
+            .iter()
+            .all(|candidate| candidate.reason.starts_with("not cargo-allow dialect ("))
+    {
+        "foreign-dialect"
+    } else {
+        "policy"
+    };
+    let plural = if count == 1 { "" } else { "s" };
+    format!("skipped {count} {kind} candidate{plural}")
+}
+
+/// Give direct discovery and federation fallback the same error and remedy.
+pub fn missing_policy_config_error(skipped: &[SkippedPolicyCandidate]) -> CargoAllowError {
+    if skipped.is_empty() {
+        return CargoAllowError::with_kind(
+            CargoAllowErrorKind::InvalidConfig,
+            "no policy config found",
+        );
+    }
+    let details = skipped
+        .iter()
+        .map(|candidate| format!("{} ({})", candidate.path.display(), candidate.reason))
+        .collect::<Vec<_>>()
+        .join("; ");
+    CargoAllowError::with_kind(
+        CargoAllowErrorKind::InvalidConfig,
+        format!(
+            "no cargo-allow policy config found ({}). {details}",
+            skipped_policy_summary(skipped)
+        ),
+    )
+    .with_next_step("inspect the skipped paths and select a cargo-allow policy with --config.")
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -348,9 +389,7 @@ fn classify_candidate(path: &Path, native: bool) -> CandidateClass {
     let text = match read_text_file_capped(path) {
         Ok(text) => text,
         Err(_) => {
-            return CandidateClass::Skip(
-                "not cargo-allow dialect (policy config could not be read)".to_string(),
-            );
+            return CandidateClass::Skip("policy config could not be read".to_string());
         }
     };
     let header = match toml::from_str::<PolicyHeaderProbe>(&text) {

@@ -1,4 +1,4 @@
-pub(crate) use allow_report::render_argv_for_display;
+pub(crate) use allow_report::{render_argv_for_display, try_render_argv_for_display};
 use effortless_repo_protocol::ResultClassV1;
 
 use super::{

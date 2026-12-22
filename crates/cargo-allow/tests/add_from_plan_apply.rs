@@ -1,7 +1,5 @@
 #[path = "add_from_plan_apply/recovery.rs"]
 mod recovery;
-#[path = "add_from_plan_apply/refusals.rs"]
-mod refusals;
 #[path = "support/repository_environment.rs"]
 mod repository_environment;
 mod support;
@@ -16,15 +14,10 @@ use support::{
     remove_temp_root, temp_root,
 };
 
-// Isolate children only: tests may run concurrently in the same parent process.
-fn isolated(mut command: Command) -> Command {
-    repository_environment::isolate_repository(&mut command);
-    for name in ["CARGO_ALLOW_ROOT", "CARGO_ALLOW_CONFIG", "ENV", "BASH_ENV"] {
-        command.env_remove(name);
-    }
-    command.env("NO_COLOR", "1");
-    command
-}
+#[path = "support/printed_command.rs"]
+mod printed_command;
+
+use printed_command::isolated;
 
 fn cargo_allow_command() -> Command {
     isolated(support::cargo_allow_command())
@@ -652,7 +645,7 @@ fn add_from_plan_moved_line_recovery_hint_runs_verbatim() -> Result<(), Box<dyn 
         ])
         .output()?;
     assert_status("stale moved-line add", &rejected, false);
-    refusals::assert_stale(&rejected, &root.join("moved-refusal.json"))?;
+    recovery::Refusal::Stale.check_summary(&root.join("moved-refusal.json"), "E0001_USAGE")?;
     let rejection_text = String::from_utf8(rejected.stderr.clone())?;
     assert!(
         rejection_text.contains("source inventory changed since the plan was generated")
@@ -682,7 +675,7 @@ fn add_from_plan_moved_line_recovery_hint_runs_verbatim() -> Result<(), Box<dyn 
         recovery::printed_regeneration_command(&rejection_text, Path::new("add-plan.json"))?;
     let retry_path = root.join("add-plan.retry-1.json");
     assert!(!retry_path.exists(), "hint output must initially be fresh");
-    let hinted = recovery::run_printed_command(&root, printed)?;
+    let hinted = printed_command::run_printed_command(&root, printed)?;
     let hinted_stderr = String::from_utf8(hinted.stderr.clone())?;
     assert_eq!(fs::read(&policy_path)?, policy_before);
     assert_eq!(fs::read(&plan_path)?, old_plan_before);
@@ -826,8 +819,7 @@ fn add_from_plan_moved_line_recovery_hint_runs_verbatim() -> Result<(), Box<dyn 
         ])
         .output()?;
     assert_status("replay regenerated moved-line plan", &replay, false);
-    refusals::assert_stale(&replay, &root.join("matched-refusal.json"))?;
-    refusals::replay_inspection(&replay, &root)?;
+    recovery::Refusal::Stale.check_summary(&root.join("matched-refusal.json"), "E0001_USAGE")?;
     let replay_text = String::from_utf8(replay.stderr)?;
     assert!(replay_text.contains("status `matched`"));
     assert!(replay_text.contains("(policy unchanged)"));
@@ -943,8 +935,7 @@ fn replacement_finding_must_not_receive_recovery_hint(
         ])
         .output()?;
     assert_status("stale replaced finding add", &refused, false);
-    refusals::assert_stale(&refused, &root.join("replaced-refusal.json"))?;
-    refusals::replay_inspection(&refused, &root)?;
+    recovery::Refusal::Stale.check_summary(&root.join("replaced-refusal.json"), "E0001_USAGE")?;
     let rejection = String::from_utf8(refused.stderr)?;
     assert!(
         rejection.contains("source inventory changed since the plan was generated"),
@@ -963,7 +954,7 @@ fn replacement_finding_must_not_receive_recovery_hint(
             recovery::printed_regeneration_command(&rejection, Path::new("add-plan.json"))?;
         let retry_path = root.join("add-plan.retry-1.json");
         assert!(!retry_path.exists());
-        let hinted = recovery::run_printed_command(&root, printed)?;
+        let hinted = printed_command::run_printed_command(&root, printed)?;
         assert_status("advertised different-target regeneration", &hinted, true);
         let hinted_plan: Value = serde_json::from_slice(&fs::read(&retry_path)?)?;
         assert_eq!(

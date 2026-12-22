@@ -17,28 +17,50 @@ Sibling references (do not duplicate every flag here):
 
 ## 1. Understand the finding
 
-Run the cheapest useful read first:
+Start at the root of a Git checkout. These examples use the default
+policy and tracked files. Use the same checkout, policy and inventory
+throughout. A new finding without a ledger entry appears in
+`worklist --status new`. Only retained entries appear in `list`.
 
 ```bash
 cargo-allow audit --format json --output target/cargo-allow/audit.json
+cargo-allow worklist --status new --format json
+cargo-allow list --format json
+```
+
+Run the gate separately. A new finding can make it fail. The Markdown
+report can omit some outcomes. Use the JSON reports to locate a finding.
+
+```bash
 cargo-allow check --mode no-new --format markdown \
   --receipt target/cargo-allow/check.receipt.json \
   --output target/cargo-allow/check.md
-cargo-allow worklist --status new --format json
-cargo-allow list --format json
-cargo-allow explain <allow-id> --format json
-cargo-allow why --kind <kind> --path <path> --line <line> --format json
-cargo-allow worklist --format json
 ```
 
-`list` projects retained allow entries only: a new finding with no allow entry
-never appears there, even while `check` reports it. Use `worklist --status new`
-to discover unreceipted findings and `list`/`explain` for entries already in
-the ledger.
+For an **existing entry**, replace `allow-0042` with its ID from `list`.
+
+```bash
+cargo-allow explain --format json -- allow-0042
+```
+
+For a **new panic finding**, look in `work_items` for an item with
+`exception_kind` set to `panic`.
+
+- On current source builds, use its `path` and `line` when present.
+- Published `0.1.11` omits `line` from worklist items. Open
+  `target/cargo-allow/audit.json` from the successful audit above. Look in
+  `findings` for the corresponding `panic` finding and use its path and line.
+
+Check the location against the source. If the line is missing or the
+match is unclear, stop. Otherwise, replace `src/lib.rs` and `42` below.
+Quote the path as a single shell argument.
+
+```bash
+cargo-allow why --kind panic --path 'src/lib.rs' --line 42 --format json
+```
 
 Confirm the exact allow ID or finding location, source path, selector, current
-status, evidence references, owner, and review date. Use `explain` for a
-retained entry and `why` for an unreceipted path/line. `review_due`,
+status, evidence references, owner and review date. `review_due`,
 `baseline_debt`, and advisory work items are signals, not approval. A partial
 or incomplete inventory is a reason to investigate before editing policy.
 
@@ -89,7 +111,19 @@ invalidate an existing plan.
 cargo-allow why \
   --kind panic --path src/lib.rs --line 42 \
   --plan target/cargo-allow/add-plan.json
+```
 
+If the plan command failed, stop. An older file may still exist at that
+path. Use a fresh path for `--plan` when you retry.
+
+Open the file written by the successful `why --plan` command. Check the
+repository, policy, path and line against the finding. Pass that exact
+file to `--from-plan` below, replacing the example path if it changed.
+
+After review, supply your own owner, reason and evidence. This step
+updates the ledger.
+
+```bash
 cargo-allow add \
   --from-plan target/cargo-allow/add-plan.json \
   --update \
@@ -98,7 +132,11 @@ cargo-allow add \
   --evidence doc:docs/design.md \
   --summary-format json \
   --summary-output target/cargo-allow/add-application.json
+```
 
+Recheck the same finding, then run the full gate.
+
+```bash
 cargo-allow why --kind panic --path src/lib.rs --line 42
 
 cargo-allow check --mode no-new \
@@ -107,47 +145,52 @@ cargo-allow check --mode no-new \
   --output target/cargo-allow/check.md
 ```
 
-### If the plan no longer matches
+For `why` or a manual `add`, two findings can be equally close to the
+requested line. Run the suggested read-only check. Inspect `path` and
+`line` in the JSON `findings` array, then retry with the exact line if it
+identifies one finding. The check can exit with status 1 when the findings
+fail the gate. It uses the same root, input policy and inventory, even if
+`add --write` would save a new file.
 
-The CLI leaves the ledger and the original plan untouched when it refuses
-a stale plan. Check the repository and policy in the printed command
-before running it.
+**If a saved plan fails**, leave the file untouched. The plan supplies its
+own selectors. `add --from-plan` rejects `--kind`, `--path` and `--line`.
 
-- If the same unique `New` finding moved within the file, the printed
-  `cargo-allow why --plan` command uses its current line and an unused
-  filename such as `add-plan.retry-1.json`. Read the new plan before using
-  its path with `add --from-plan`. Generating a plan leaves policy unchanged.
-- If a finding disappeared, was replaced, is ambiguous or already has a
-  receipt, `Next:` suggests a read-only `audit`. The audit uses the live
-  root, policy and untracked-file setting. A different root or policy
-  path also calls for inspection. If the shell cannot safely represent
-  the paths, the CLI gives manual instructions.
-- If the plan file itself is invalid, check its producer and format.
-  Changing the command's selectors cannot repair a plan. The
-  `--from-plan` route reads its selectors from the plan.
+| What happened | Next step |
+| --- | --- |
+| The plan is missing, malformed or unsupported | Check the path and run `cargo-allow why --help`. For a current `New` finding, use `why --plan` with its kind, path and line and an unused output path. |
+| The plan names a different checkout or ledger | Verify `--root` and `--config`. Use a plan made for that checkout and policy. |
+| The finding is gone, ambiguous or replaced | Run the suggested `cargo-allow audit --format json`. Inspect `findings` before deciding whether to plan a different target. New findings alone do not make an audit fail. |
+| The same `New` finding moved | Review the suggested `why --plan` command. It uses the current line and an unused output path. Apply the new plan only after checking its contents. |
+| The finding is already covered | Inspect the ledger with `list` or `explain`. Only a `New` finding can be planned. |
 
-For CI, add `--command-summary-output target/cargo-allow/add-status.json`
-to the invocation and use a fresh path for each run. The
-[error contract](../error-codes.md#rejected-add-plans) distinguishes
-`stale_input` from `malformed_input` even though both exit with status
-`2`. Reserve `--summary-output` for the application receipt.
+Keep the same `--root`, `--config` and `--include-untracked` settings. If
+the CLI cannot safely print a command, select those inputs manually.
 
-### What a successful apply changes
+For scripts, pass a fresh `--command-summary-output` path separate from
+the plan and receipt. A stale target and a malformed plan both exit 2 with
+`E0001_USAGE`. Read [the summary's `result_class`](../error-codes.md#rejected-add-plans)
+to distinguish `stale_input` from `malformed_input`. Have a person review
+the current findings before trying a stale plan again.
 
+**What the workflow verifies**
+
+- `why --plan` leaves policy unchanged. It never overwrites an existing plan.
+- `add --from-plan --update` re-scans and checks the repository, inventory,
+  policy, source, finding and selector before it writes. A stale binding
+  stops the write. Regeneration advice for a moved finding requires a
+  unique match with the same semantic identity and selector.
 - Both `add --from-plan --update` and the expert `add --update` shortcut append
   only the new canonical entry. Existing policy bytes, comments, quoting, order,
   BOM and mixed line endings are preserved. A policy shape that cannot accept
-  the append without rewriting (such as a root `allow = []`) is rejected with
-  the policy unchanged; there is no whole-ledger normalization fallback. Entry
-  paths that cannot be represented as UTF-8 are rejected before rendering.
+  the append without rewriting (such as a root `allow = []`) leaves the
+  policy unchanged. Entry paths must be valid UTF-8.
   The complete appended policy must fit the existing 8 MiB loader limit. An
-  oversized result refuses before replacement, leaving the original policy
-  readable and unchanged; a result exactly at that byte limit is accepted.
-- The third command rechecks the selected finding. Look for
-  `status: matched` and the new `allow_id`. Use `list` or `explain` to
-  inspect its receipt.
-- The final `check` verifies the full repository. Other findings can
-  still block this check after a successful targeted recheck.
+  oversized result leaves the original policy intact. An entry that brings
+  the file to exactly 8 MiB is accepted.
+- The third command is a **targeted recheck**. It verifies that the selected
+  finding reports `status: matched` with its new `allow_id`.
+- The final full `check` is the CI-grade repository proof. A passing targeted
+  recheck does not imply a passing check.
 
 A missing or untracked `doc:` file causes `add` to refuse the write.
 A newly tracked document can itself need a separate receipt. See the
@@ -169,33 +212,40 @@ broad mutation until its selection is understood.
 
 ## 4. Repair lifecycle and evidence
 
-Use the read model to distinguish the repair route:
+Replace `allow-0042` with the entry ID from `list` and run
+`cargo-allow explain -- allow-0042`. In the
+[worklist](feed-agent-worklists.md#follow-one-item), check the item's
+`status`. The `review_due` queue includes both moved findings
+and scheduled reviews. A scheduled review takes precedence when both apply.
 
-- location drift: inspect `explain`, then run `refresh --allow-id <id> --dry-run`;
-  after review, use `--write` for that selected ID. For a glob or counted
-  entry, treat `last_seen` as an entry-level review anchor: one occurrence at
-  the anchor may suppress sibling drift advisories, so this signal does not
-  prove exact per-occurrence movement. See [#2508](https://github.com/EffortlessMetrics/cargo-allow/issues/2508).
-- missing, broken, or weak evidence: repair the source reference or evidence
-  first, then rerun `check` and the relevant read model;
-- review due: review the exception before refreshing dates;
-- occurrence headroom: narrow, split, or reduce the exception rather than
-  automatically increasing its limit;
-- baseline debt: keep it explicitly advisory or normalize it deliberately;
-- mirror divergence: identify the authoritative ledger before repairing a
-  mirror.
+| What you see | What to do |
+| --- | --- |
+| `location_drift` | Verify the move and preview the new location before writing it. |
+| `review_due` | Reassess the exception and its evidence. Check the status again after your review. |
+| Missing, broken or weak evidence | [Repair the reference](fix-broken-evidence.md), then rerun `explain` and `check`. |
+| Occurrence headroom | Compare the actual count with the limit. Narrow or split the entry if possible. |
+| Baseline debt | Review each exception. Remove the cause or record a deliberate decision with evidence. |
+| Mirror divergence | Identify the authoritative ledger before repairing the mirror. |
 
-For a refresh, the supported shape is:
+Only `location_drift` permits a refresh. It updates `last_seen` and leaves
+review dates unchanged. For a glob or counted entry, one occurrence at the
+recorded location can hide movement of other occurrences. Inspect all matches
+before applying the change. See [#2508](https://github.com/EffortlessMetrics/cargo-allow/issues/2508).
+
+Preview the change, inspect the JSON, then use `--write` for the same ID.
 
 ```bash
-cargo-allow refresh --allow-id <allow-id> --dry-run \
+# Replace allow-0042 with the ID of the entry that moved.
+cargo-allow refresh --allow-id=allow-0042 --dry-run \
   --format json --output target/cargo-allow/refresh-preview.json
-cargo-allow refresh --allow-id <allow-id> --write \
-  --format json --output target/cargo-allow/refresh.json
 ```
 
-The preview and write must name the same subject. Verify the receipt and then
-rerun `list`, `explain`, and `check` against the changed head.
+Check the ID and the proposed location in `refresh-preview.json`. To apply
+the change, repeat the command with the same ID. Replace `--dry-run` with
+`--write` and save the result to `target/cargo-allow/refresh.json`.
+
+Verify the receipt, then rerun `list`, `explain` and `check` against the
+changed head.
 
 ## 5. Handle a weakening
 
@@ -235,15 +285,20 @@ edits.
 
 ## 6. Remove obsolete policy
 
-Never prune only because an entry is old. Select stale subjects explicitly and
-inspect the preview first:
+Age alone is no reason to remove an entry. On a current source build,
+replace `allow-0042` with one stale ID and inspect its proposed removal.
 
 ```bash
-cargo-allow prune --stale --dry-run \
+cargo-allow prune --allow-id=allow-0042 --dry-run \
   --format json --output target/cargo-allow/prune-preview.json
-cargo-allow prune --stale --write \
-  --format json --output target/cargo-allow/prune.json
 ```
+
+Check the ID and removed TOML in `prune-preview.json`. To remove that
+entry, keep `--allow-id` and replace `--dry-run` with `--write`. Use
+`target/cargo-allow/prune.json` for the result so you retain the preview.
+Omitting `--allow-id` selects **all stale entries**. See
+[Prune stale allows](prune-stale-allows.md#preview-first) for the bulk
+workflow, including published `0.1.11`.
 
 Review the selected IDs, mutation receipt, and post-write `list`/`explain`
 results. Keep source evidence and the controlling issue or closeout when the

@@ -162,6 +162,21 @@ mark a worker complete.
 
 ## Local validation
 
+Run these controls from the repository root with Python 3.11 or newer and
+Git. The queue checks need PyYAML. The dependency tests use Bash on Unix.
+
+```sh
+python3 scripts/test-ci-proof-route.py
+python3 scripts/test-merge-group-lifecycle.py
+python3 scripts/test-dependency-delta-inputs.py
+```
+
+The three suites build disposable Git histories. Their fixture commands ignore
+the caller's Git index, worktree and configuration and disable automatic
+maintenance for those commands. This keeps hooks from staging test files
+in the caller's index and avoids detached Git processes in containers. Normal
+Git commands and the production checks keep their own settings.
+
 `python3 scripts/test-merge-group-lifecycle.py` uses real temporary Git histories
 with a predecessor and candidate. It checks G versus bare H, exact checkout and
 base/ref/repository/run identity, nonancestor and dirty-source refusals, every

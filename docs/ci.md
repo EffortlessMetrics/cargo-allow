@@ -211,8 +211,9 @@ narrow plan. A skipped `package-smoke` does not skip `test`. A successful `docs_
 plan skips the heavy steps inside `test`. Those steps keep `success()`,
 so an earlier failure in `test` still stops the later ones. A diff that
 includes pinned machine-consumed markdown, a companion indirect reader, a helper-mediated markdown path, any `docs/architecture/*.md` path, or a `.changes/` path is not
-`docs_only`, and the heavy steps run. The inventory guard, fmt,
-audit, no-new, and the change-note guard still run. `docs_only`
+`docs_only`, and the heavy steps run. Even on `docs_only`, `test` keeps
+[the schema catalog check](schemas/README.md#how-to-resolve-a-schema), the
+inventory guard, fmt, audit, no-new and the change-note guard. `docs_only`
 and `test_only` leave the cutover receipt restore and status unrun,
 because those receipts are produced only by `package-smoke`. The
 change-note guard stays in `test` and runs whenever `test` runs. A
@@ -229,6 +230,20 @@ plan. The release graph is not a ruleset context.
 `package-smoke` stays for a ledger narrow plan and for every wide plan.
 It does not run for `docs_only` or `test_only`.
 
+The `test` job also checks relative links and images in tracked Markdown
+at the repository root and under `docs/`, including on narrow plans.
+Run `python3 -B scripts/test-doc-links.py` from the repository root with
+Python 3.9+ and `rustdoc` on PATH. Stage new files in this checkout's
+normal index so Git can see them. The check ignores repository and index
+overrides from a calling hook and reads the working copies of tracked files.
+The check renders Markdown in a temporary directory, skips external URLs
+and checks each relative path against tracked files and directories.
+For Markdown targets it checks fragments against heading text using
+GitHub-style slugs and duplicate suffixes, plus explicit HTML anchors.
+It does not fetch URLs, run code examples or verify the claims on a page.
+If a link fails, open the reported source, resolve the path from that
+file's directory and check the destination heading for a rename.
+
 Measurement receipts in `docs/ci/receipts/` are admitted one file at a time.
 Each has an exact-path `non_rust_file` allow in `policy/allow.toml`.
 `allow-11245` names
@@ -239,6 +254,91 @@ so the change-note guard also requires a revision note. Receipt JSON stays
 source, so a receipt pull request stays wide. Issue #4332 accepts a receipt
 or a run record for the docs-only measurement. A docs-only pull request's
 own narrow run is admissible evidence for that record.
+
+### Reading event-specific decisions
+
+The `ci-proof-plan` artifact records which jobs apply to this event.
+Check both the plan and the actual results before relying on an earlier run.
+
+| Job or check | Pull request | Merge group | Push to main | Manual CI run |
+| --- | --- | --- | --- | --- |
+| `queue-qualification` | Out of scope | Runs | Out of scope | Out of scope |
+| `frozen-subject-lock` | Runs | Runs | Out of scope | Out of scope |
+| `review-readiness` | Runs | Runs | Refreshes open PRs | Out of scope |
+
+When a PR update adds only review records, the router can reuse proof
+for the same source and base. The earlier CI, review publisher and lock
+runs must all come from a pull request. The earlier wide PR plan must
+list every lane once and mark only `queue-qualification` as
+`not_applicable`. GitHub must show that job as skipped.
+
+The review publisher must succeed. There must be exactly one
+`review-readiness` check on the earlier commit, published by GitHub
+Actions with a successful result. CI runs the full checks if the review
+is neutral, a platform is missing or skipped, or the earlier plan
+expected the queue job to run.
+
+Each workflow must supply its jobs from one run attempt on that commit.
+The plan archive must match the CI run, commit and GitHub artifact
+digest. A partial rerun that mixes attempts keeps the full checks.
+In a chain of review updates, each plan must identify the same base and
+source paths.
+
+The [merge queue](ci/merge-queue-cutover.md) always qualifies its own commit.
+
+#### Why a passing job can report a release mismatch
+
+A green `release-rehearsal-required` job confirms that CI followed the
+release-impact decision for the expected commits. Inspect the rehearsal
+result separately. For example, `aggregate` can be `passed` while
+`harness_aggregate_status` is `Mismatch` and the `shared_prerequisites`
+phase needs attention.
+
+When the release jobs run, download the `release-rehearsal-required` and
+`release-rehearsal-observation` artifacts from the same run and attempt.
+Extract both JSON files into a fresh directory and run these commands there.
+
+```bash
+jq '{expected_base_sha, expected_head_sha, expected_merge_base_sha,
+     aggregate, failure_reasons, rehearsal_required, rehearsal_outcome,
+     harness_aggregate_status}' release-rehearsal-required.json
+jq '{base_sha, head_sha, merge_base_sha, outcome, harness_commit_sha,
+     harness_aggregate_status, harness_phase_statuses}' release-rehearsal-observation.json
+```
+
+Match the base, head and merge base to the run under review. If
+`rehearsal_required` is true, check for `executed`, verify the harness
+commit against the head and investigate any incomplete or mismatched
+phases before claiming readiness. If false, a passing routing result
+can record that no rehearsal was needed. Neither result authorizes a release.
+
+#### When the queue still expects `review-readiness`
+
+If GitHub refuses an entry even though the required check passed, first
+confirm the PR head and whether it is already queued. For an unqueued
+head, substitute its full SHA below. These read-only GitHub CLI commands
+use a previously refused head from #4890 as an example.
+
+```bash
+repo=EffortlessMetrics/cargo-allow
+sha=ba1c8c4f6f8f4199454adb2b614bd4a830ee134d
+gh api --paginate "repos/$repo/commits/$sha/check-runs?check_name=review-readiness&filter=all&per_page=100" \
+  --jq '.check_runs[] | [.check_suite.id, .id, .conclusion, .html_url] | @tsv'
+gh api --paginate "repos/$repo/actions/runs?head_sha=$sha&per_page=100" \
+  --jq '.workflow_runs[] | [.check_suite_id, .path, .event, .conclusion, .html_url] | @tsv'
+```
+
+Match the suite IDs in the first column. On #4890 the check belonged to
+an older run of a workflow that ran again on that SHA. A title or body
+edit can start a new publisher without updating the readiness check.
+Treat the suite match as a diagnostic clue. A green check alone cannot
+confirm queue admission.
+
+Where possible, finish description edits before publishing the final
+review record. Mark the PR ready only after a clean review. If the queue
+still refuses the entry, recheck the current head, base, review and
+required results. A new review record needs fresh checks on its own
+commit. Use the protected queue with that exact SHA and verify the entry.
 
 ### Measured lane reduction
 
@@ -378,6 +478,32 @@ not claim macro expansion, type information, build awareness, proof adequacy, or
 coverage.
 
 ## Mainline
+
+The `dependency-graph-delta` job compares the commit before a push to the
+commit that landed. Pull requests and merge groups use their own event bases.
+If no manifest, lockfile, topology, feature or dependency policy changed,
+the job reports `not applicable` and skips the upload. For a changed input,
+download the `dependency-graph-delta` artifact to review the JSON delta
+and Markdown evidence summary.
+
+The PR job takes its comparison script from the same merge commit as the
+workflow. For an older branch, GitHub can test a merge with a newer `main`
+while the event still names an earlier comparison base. The job verifies
+the exact merge checkout, the submitted head as its second parent, and
+the event base as the first parent or one of its ancestors. It then runs
+the script at the submitted head against the original event base. This
+keeps changes made only on `main` out of the PR report. A merge group
+compares its base with the entire queued change.
+
+For a single-commit push, check out the landed commit and replay the job locally.
+
+```bash
+GITHUB_BASE_SHA="$(git rev-parse HEAD^)" bash scripts/check-dependency-graph-delta.sh
+```
+
+For multiple commits, set `GITHUB_BASE_SHA` to the push event's `before` SHA.
+A local run without a base uses the merge base with `origin/main`, which may
+already point to the same commit.
 
 Use the check workflow on `main`:
 

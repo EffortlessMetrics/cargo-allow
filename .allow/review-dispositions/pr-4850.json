@@ -1,0 +1,36 @@
+{
+  "schema_id": "cargo-allow.review-disposition.v1",
+  "schema_version": 1,
+  "repository": "EffortlessMetrics/cargo-allow",
+  "pr_number": 4850,
+  "base_ref": "main",
+  "base_sha": "257cd14565dba2fbae0d3c5d79697e5cb08b0b91",
+  "head_ref": "fix/4215-ready-reader-lifecycle",
+  "head_sha": "d50459f5bcef3bf95c4cdcfd9b88b2276bc69237",
+  "merge_base": "257cd14565dba2fbae0d3c5d79697e5cb08b0b91",
+  "reviewed_diff_digest": "sha256:v2:4f7aca843de3267759b09790a88e18cd3e104b15312c2cc43e1b9c1b1adc7eab",
+  "review_protocol": "review-current-head-gen1",
+  "actor_class": "same_maintainer",
+  "reviewer_identity": "Codex, author-side directed review in this thread. Source edits paused during review.",
+  "independent_review": "not_retained",
+  "claimed_verdict": "review_clean",
+  "findings": [],
+  "threads_inspected": [
+    "I reviewed the nine changed files and compared their GitHub blob IDs to the local checkout. The only Rust file belongs to scan_cache_store’s test module. I followed the child through lock contention and through the test hook between sync_all and replacement. These tests still verify the OS lock, original destination bytes, one readable orphan and successful recovery. The production store and its timeout are unchanged.",
+    "The old draft treated a non-Unicode path like a missing request. Seven process tests failed twice with a non-UTF-8 temporary root. The unknown-mode control returned success instead of exit 101. Reading the native environment value fixes the distinction. It also lets the invalid-mode test check an unpaired surrogate on Windows without creating a filename.",
+    "With one Linux CPU and default libtest settings the old interrupted-flush test timed out after ten seconds. The test label and READY shared a line. The corrected child ends that line before printing its marker. The same test took 0.01 seconds and all 251 library tests passed under that CPU constraint. Only the single-test child forces serial output. A truncated READY-like line still fails the handshake.",
+    "The guard retains the reader after READY and waits for the helper to exit before joining. On a timeout it kills and reaps first. Cleanup failure is reported and a failed reap cannot lead to a blocking join. The owned helper starts no descendants. I checked both deadline paths, the last flushed marker, eviction of early lines and the ten-line tail with 1,024 input bytes per line.",
+    "I traced six Linux cases with one CPU, default threads and a non-UTF-8 temporary path. The OS reported four forced terminations, one early exit with status 101 and one clean release. Each trace showed a completed wait, EOF and reader exit before the owning test ended. The subreaper found no orphan processes and all six fixture directories were empty.",
+    "On Rust 1.95 the ten process tests and all 251 library tests passed. Twelve full library suites across three temporary path types and four concurrency settings passed all 3,012 executions. I checked all eight retained files against artifact 17522000486 from run 50995451231 on 6c883d206d. The Rust, manifest and lock inputs match, and all four dependency drift checks were current. The enforcing scan found zero new or expired violations. Seven findings disappeared without a policy change.",
+    "I checked all 32 applicable jobs in run 51017252315 on attempt 1. Windows passed 244 library tests, Linux 251 and both macOS runners 252 each, including all ten process tests on each platform. Windows job 157509901759 used windows-2025-vs2026 and Rust 1.100.1. The job used the default temporary directory and test concurrency settings. It did not log the resolved directory or thread count. This leaves the cause of the original Windows 1.95 timeout open.",
+    "I checked the conversation, reviews and threads. CodeRabbit raised a freshness concern in its summary. The failure was job 136156237934 on the old draft 3d87996885. Job 157508140826 on d50459f5bc passed the freshness step and reported four current results. The failing readiness check explicitly names the missing disposition. No inline threads remain. Gemini reported a quota limit. The test harness is excluded from coverage reporting, so I relied on the actual platform test logs.",
+    "I found no blocking defect in this author review. Recheck the record, required checks and integrated tree on the final head. Revisit the result if the base, source, platform evidence or feedback changes. The release rehearsal still reports a mismatch in shared prerequisites and incomplete authorization."
+  ],
+  "required_ci": {
+    "owner": "The delivery lead checks the admission head and the native queue candidate separately.",
+    "observation_ref": "https://github.com/EffortlessMetrics/cargo-allow/actions/runs/51017252315"
+  },
+  "evidence_class": "current_observation",
+  "scope_claim_boundary": "pull-request:4850",
+  "reviewed_at_utc": "2026-12-22T09:43:36Z"
+}

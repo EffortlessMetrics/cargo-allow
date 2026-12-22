@@ -51,7 +51,8 @@ fn migrate_mutation_receipt<'a>(
     let mut entries = cfg.allow.iter().collect::<Vec<_>>();
     entries.sort_by(|left, right| left.id.cmp(&right.id));
 
-    let mut selection = vec!["--config".to_string(), output.to_string()];
+    let mut selection = Vec::new();
+    allow_report::push_option_value(&mut selection, "--config", output);
     if let Some(root) = &context.source_tree_root {
         selection.extend(["--root".to_string(), root.clone()]);
     }
