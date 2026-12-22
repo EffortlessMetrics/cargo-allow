@@ -338,6 +338,9 @@ fn control_7_stale_or_conflicting_authorities_are_explicit() {
 /// stable; the source identity keeps its rc channel.
 #[test]
 fn control_8_source_rc_line_is_not_represented_as_stable() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     let result = live_preparation_result("0.2.0");
     let plan = result.plan.as_ref().expect("live plan projects");
     assert_eq!(plan.source_release_identity.version, "0.2.0-rc.1");
@@ -349,6 +352,9 @@ fn control_8_source_rc_line_is_not_represented_as_stable() {
 /// Control 9: the prospective final is never represented as already public.
 #[test]
 fn control_9_prospective_final_is_not_public() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     let result = live_preparation_result("0.2.0");
     let plan = result.plan.as_ref().expect("live plan projects");
     assert_eq!(plan.target_publication_posture, "projected_not_public");
@@ -391,6 +397,9 @@ fn control_10_dirty_state_is_surfaced_not_normalized() {
 /// paths, or volatile timestamps, and equal inputs produce equal plans.
 #[test]
 fn control_11_semantic_identity_is_root_and_volatile_free() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     let first = live_preparation_result("0.2.0");
     let second = live_preparation_result("0.2.0");
     let first_plan = first.plan.as_ref().expect("plan projects");
@@ -477,6 +486,9 @@ fn control_12_projection_is_read_only() -> std::io::Result<()> {
 /// mixed-version ownership preserved.
 #[test]
 fn live_plan_projects_the_exact_final_graph() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     let result = live_preparation_result("0.2.0");
     let plan = result.plan.as_ref().expect("live plan projects");
 
@@ -559,6 +571,9 @@ fn live_plan_projects_the_exact_final_graph() {
 /// Acceptance: human and JSON summaries derive from the same typed plan.
 #[test]
 fn human_and_json_summaries_derive_from_one_plan() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     let result = live_preparation_result("0.2.0");
     let plan = result.plan.as_ref().expect("plan projects");
     let json = serde_json::to_string_pretty(&result).expect("result renders");
@@ -576,6 +591,9 @@ fn human_and_json_summaries_derive_from_one_plan() {
 /// validates against the registered contract schema.
 #[test]
 fn live_result_validates_against_the_registered_schema() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     let result = live_preparation_result("0.2.0");
     let instance = serde_json::to_value(&result).expect("result renders as JSON");
     let schema_text =
@@ -629,7 +647,7 @@ fn git_text(root: &std::path::Path, args: &[&str]) -> std::io::Result<String> {
 }
 
 // Exercise setup itself under the caller's Git environment, separately
-// from the two in-process projections that run in a clean child.
+// from the in-process projections that run in a clean child.
 #[test]
 fn projection_fixture_owns_its_index() -> std::io::Result<()> {
     let root = shared_fixture();
@@ -647,6 +665,9 @@ fn projection_fixtures_ignore_repository_environment() -> Result<(), String> {
         "projection_fixture_owns_its_index",
         "command_layer_rejects_malformed_targets",
         "control_12_projection_is_read_only",
+        "live_plan_projects_the_exact_final_graph",
+        "candidate_preparation_apply_applies_the_deterministic_set",
+        "candidate_preparation_apply_gather_failure_reports_every_missing_fact",
     ] {
         crate::repository_environment::require_isolated_fixture_test(&format!(
             "candidate_preparation_plan_tests::{name}"
@@ -659,6 +680,9 @@ fn projection_fixtures_ignore_repository_environment() -> Result<(), String> {
 /// projected plan reaches the command layer.
 #[test]
 fn command_dispatch_parses_through_the_real_cli() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     use clap::Parser as _;
     let cli = crate::cli::CargoAllowCli::try_parse_from([
         "cargo-allow",
@@ -848,6 +872,9 @@ fn bound_corpus_sources_project_without_stale_reasons() {
 /// live repository with the exact expected postures (omission control 1).
 #[test]
 fn operations_cover_every_required_owner_on_the_live_repo() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     let result = live_preparation_result("0.2.0");
     let Some(ops) = result.operations.as_ref() else {
         // Post-freeze parity: the live rebuild is stale-by-design, so the
@@ -905,6 +932,9 @@ fn operations_cover_every_required_owner_on_the_live_repo() {
 /// record, GitHub note, and the policy plan (controls 4-6).
 #[test]
 fn decisions_surface_exactly_the_human_judgments() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     let result = live_preparation_result("0.2.0");
     let ops = result.operations.as_ref().expect("operations compile");
     let mut ids: Vec<&str> = ops
@@ -992,6 +1022,9 @@ fn generated_bytes_never_touch_publication_or_incident_history() {
 /// decision-required while judgments are open (controls 10-11).
 #[test]
 fn operations_are_deterministic_and_stay_decision_required() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     let first = live_preparation_result("0.2.0");
     let second = live_preparation_result("0.2.0");
     let first_ops = first.operations.as_ref().expect("operations");
@@ -1010,6 +1043,9 @@ fn operations_are_deterministic_and_stay_decision_required() {
 /// (control 3).
 #[test]
 fn operations_never_include_unrelated_dirty_paths() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     let result = live_preparation_result("0.2.0");
     let ops = result.operations.as_ref().expect("operations compile");
     for operation in &ops.operations {
@@ -1196,6 +1232,9 @@ fn fixture_decisions(result: &allow_report::CandidatePreparationResultV1) -> Vec
 /// applies; equal inputs yield equal bytes).
 #[test]
 fn candidate_preparation_apply_applies_the_deterministic_set() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     let root = fixture_apply_repo("apply");
     let plan = fixture_plan(&root);
     let decisions = fixture_decisions(&plan);
@@ -1248,6 +1287,9 @@ fn candidate_preparation_apply_applies_the_deterministic_set() {
 /// write (controls 9; gate law).
 #[test]
 fn candidate_preparation_apply_requires_decision_acknowledgements() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     let root = fixture_apply_repo("decisions");
     let plan = fixture_plan(&root);
     let before = std::fs::read_to_string(root.join("Cargo.toml")).expect("manifest");
@@ -1272,6 +1314,9 @@ fn candidate_preparation_apply_requires_decision_acknowledgements() {
 /// zero writes (control 1).
 #[test]
 fn candidate_preparation_apply_detects_stale_plans() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     let root = fixture_apply_repo("stale");
     let plan = fixture_plan(&root);
     std::fs::write(
@@ -1302,6 +1347,9 @@ fn candidate_preparation_apply_detects_stale_plans() {
 /// writes; the repository stays at the applied state (control 10).
 #[test]
 fn candidate_preparation_apply_second_run_is_stale_without_writes() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     let root = fixture_apply_repo("rerun");
     let plan = fixture_plan(&root);
     let decisions = fixture_decisions(&plan);
@@ -1342,6 +1390,9 @@ fn candidate_preparation_apply_second_run_is_stale_without_writes() {
 /// (control 7; transaction law).
 #[test]
 fn candidate_preparation_faults_mid_commit_rolls_back_completely() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     let root = fixture_apply_repo("rollback");
     let before_manifest = std::fs::read_to_string(root.join("Cargo.toml")).expect("manifest");
     let before_topology =
@@ -1397,6 +1448,9 @@ fn candidate_preparation_faults_mid_commit_rolls_back_completely() {
 /// half; transaction law: validate staged bytes before replacement).
 #[test]
 fn candidate_preparation_faults_corrupt_staged_abort_without_writes() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     let root = fixture_apply_repo("corrupt");
     let before = std::fs::read_to_string(root.join("Cargo.toml")).expect("manifest");
     let plan = fixture_plan(&root);
@@ -1438,6 +1492,9 @@ fn candidate_preparation_faults_corrupt_staged_abort_without_writes() {
 /// the revalidation gate before any mutation (controls 4; gate law).
 #[test]
 fn candidate_preparation_apply_tampered_plan_fails_before_writes() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     let root = fixture_apply_repo("tampered");
     let plan = fixture_plan(&root);
     let mut tampered = serde_json::to_value(&plan).expect("plan serializes");
@@ -1474,6 +1531,9 @@ fn candidate_preparation_apply_tampered_plan_fails_before_writes() {
 /// (transaction law; control 2 complement).
 #[test]
 fn candidate_preparation_apply_preserves_unrelated_dirty_files() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     let root = fixture_apply_repo("dirty");
     std::fs::write(root.join("unrelated.txt"), "operator scratch\n").expect("dirty file");
     let plan = fixture_plan(&root);
@@ -1527,6 +1587,9 @@ fn candidate_preparation_apply_command_source_has_no_external_writes() {
 /// Applied state to success end to end.
 #[test]
 fn candidate_preparation_apply_command_writes_receipt_and_maps_exit() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     let root = fixture_apply_repo("cmd");
     let plan = fixture_plan(&root);
     // The plan file lives outside the fixture: an untracked file inside
@@ -1580,6 +1643,9 @@ fn candidate_preparation_apply_command_rejects_malformed_plan_files() {
 /// Mismatch with zero writes (control 6).
 #[test]
 fn candidate_preparation_faults_post_lock_mutation_is_a_mismatch() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     let root = fixture_apply_repo("postlock");
     let before = std::fs::read_to_string(root.join("Cargo.toml")).expect("manifest");
     let plan = fixture_plan(&root);
@@ -1616,6 +1682,9 @@ fn candidate_preparation_faults_post_lock_mutation_is_a_mismatch() {
 /// RecoveryRequired state instead of a silent green (transaction law).
 #[test]
 fn candidate_preparation_faults_incomplete_rollback_is_recovery_required() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     let root = fixture_apply_repo("recovery");
     let plan = fixture_plan(&root);
     let decisions = fixture_decisions(&plan);
@@ -1651,6 +1720,9 @@ fn candidate_preparation_faults_incomplete_rollback_is_recovery_required() {
 /// before any write (control 5).
 #[test]
 fn candidate_preparation_apply_receipt_path_collision_is_a_conflict() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     let root = fixture_apply_repo("receipt-collide");
     let plan = fixture_plan(&root);
     let decisions = fixture_decisions(&plan);
@@ -1675,6 +1747,9 @@ fn candidate_preparation_apply_receipt_path_collision_is_a_conflict() {
 /// already reached the target line) is an explicit Conflict, not a write.
 #[test]
 fn candidate_preparation_apply_planless_result_is_a_conflict() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     let root = fixture_apply_repo("planless");
     let plan = fixture_plan(&root);
     let decisions = fixture_decisions(&plan);
@@ -1714,6 +1789,9 @@ fn candidate_preparation_apply_planless_result_is_a_conflict() {
 /// while still rendering the typed result (exit-mapping coverage).
 #[test]
 fn candidate_preparation_plan_command_maps_stale_to_error() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     let root = fixture_apply_repo("plan-exit");
     let plan = fixture_plan(&root);
     let decisions = fixture_decisions(&plan);
@@ -1744,6 +1822,9 @@ fn candidate_preparation_plan_command_maps_stale_to_error() {
 /// explicitly rather than silently dropping the surface.
 #[test]
 fn candidate_preparation_surface_gather_reports_missing_declared_files() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     let root = fixture_apply_repo("gather-gap");
     std::fs::remove_file(root.join("docs/getting-started.md")).expect("remove reference");
     let result = crate::cli::candidate_preparation_command::build_preparation_result_for_root(
@@ -1766,6 +1847,9 @@ fn candidate_preparation_surface_gather_reports_missing_declared_files() {
 /// explicit reasons: the whole gather-failure aggregation path.
 #[test]
 fn candidate_preparation_apply_gather_failure_reports_every_missing_fact() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     let root =
         std::env::temp_dir().join(format!("cargo-allow-apply-nonrepo-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
@@ -1801,6 +1885,9 @@ fn candidate_preparation_apply_gather_failure_reports_every_missing_fact() {
 /// an explicit stale result (gate ordering: revalidation precedes writes).
 #[test]
 fn candidate_preparation_faults_unrebuildable_projection_is_stale() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     let root = std::env::temp_dir().join(format!(
         "cargo-allow-apply-unrebuildable-{}",
         std::process::id()
@@ -1833,6 +1920,9 @@ fn candidate_preparation_faults_unrebuildable_projection_is_stale() {
 /// apply wrapper's decision-refusal path maps to a structured error.
 #[test]
 fn candidate_preparation_apply_command_dispatch_and_error_mapping() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     let root = fixture_apply_repo("dispatch");
     let plan = fixture_plan(&root);
     let plan_file = std::env::temp_dir().join(format!(
@@ -1927,6 +2017,9 @@ fn asset_roots_parser_reads_all_declared_roots() {
 /// produce a structured invalid-config error (#3832 staging law).
 #[test]
 fn candidate_preparation_corrupted_topology_fails_loudly() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     let root = fixture_apply_repo("corrupt-topology");
     let invalid_utf8: Vec<u8> = vec![0xff, 0xfe, 0x00];
     std::fs::write(
@@ -1959,6 +2052,9 @@ fn candidate_preparation_corrupted_topology_fails_loudly() {
 /// Complete with coherent identity, graph, and corpus rows.
 #[test]
 fn prep_candidate_end_to_end_produces_complete_receipt() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     let root = fixture_apply_repo("e2e");
     let plan = fixture_plan(&root);
     let decisions = fixture_decisions(&plan);
@@ -2034,6 +2130,9 @@ fn prep_candidate_end_to_end_produces_complete_receipt() {
 /// validation row passes (control 9).
 #[test]
 fn candidate_preparation_receipt_outstanding_decisions_block_complete() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     let root = fixture_apply_repo("outstanding");
     let plan = fixture_plan(&root);
     let all = fixture_decisions(&plan);
@@ -2067,6 +2166,9 @@ fn candidate_preparation_receipt_outstanding_decisions_block_complete() {
 /// receipt Incomplete (controls 5 and 9).
 #[test]
 fn candidate_preparation_receipt_detects_support_drift() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     let root = fixture_apply_repo("support-drift");
     let plan = fixture_plan(&root);
     let decisions = fixture_decisions(&plan);
@@ -2108,6 +2210,9 @@ fn candidate_preparation_receipt_detects_support_drift() {
 /// (controls 8 and 12).
 #[test]
 fn candidate_preparation_receipt_complete_never_claims_authorization() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     let root = fixture_apply_repo("claim");
     let plan = fixture_plan(&root);
     let decisions = fixture_decisions(&plan);
@@ -2154,6 +2259,9 @@ fn candidate_preparation_receipt_complete_never_claims_authorization() {
 /// final receipt whose after-identity matches the applied tree.
 #[test]
 fn prep_candidate_end_to_end_final_receipt_writes_through_the_command() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     let root = fixture_apply_repo("cli-final");
     let plan = fixture_plan(&root);
     let plan_file = std::env::temp_dir().join(format!(
@@ -2193,6 +2301,9 @@ fn prep_candidate_end_to_end_final_receipt_writes_through_the_command() {
 /// explicit InstrumentFailure with the rebuild reason retained.
 #[test]
 fn candidate_preparation_receipt_rebuild_failure_is_instrument_failure() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     let root = std::env::temp_dir().join(format!(
         "cargo-allow-receipt-rebuild-fail-{}",
         std::process::id()
@@ -2237,6 +2348,9 @@ fn candidate_preparation_receipt_rebuild_failure_is_instrument_failure() {
 /// commands retained, never fabricated as executed.
 #[test]
 fn candidate_preparation_receipt_defers_external_rows_with_commands() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     let root = fixture_apply_repo("deferred");
     let plan = fixture_plan(&root);
     let decisions = fixture_decisions(&plan);

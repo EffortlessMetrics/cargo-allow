@@ -75,6 +75,9 @@ const FRAGMENT: &str = "kind: Fixed\nbody: text\n";
 
 #[test]
 fn saved_worktree_analysis_is_clean_and_carries_identity() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     let repo = committed("worktree-clean", CONFIG, FRAGMENT);
     let view = RepositorySourceView::filesystem(&repo.root)
         .unwrap_or_else(|err| std::panic::panic_any(format!("filesystem view: {err}")));
@@ -114,6 +117,9 @@ fn saved_worktree_analysis_is_clean_and_carries_identity() {
 
 #[test]
 fn committed_view_ignores_dirty_worktree_bytes() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     // Falsifier 1 (inverse direction): committed analysis must not read
     // dirty worktree bytes.
     let repo = committed("committed-dirty", CONFIG, FRAGMENT);
@@ -143,6 +149,9 @@ fn committed_view_ignores_dirty_worktree_bytes() {
 
 #[test]
 fn staged_view_reads_staged_bytes_not_worktree() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     // Falsifier 1: staged config with dirty-worktree fragment bytes must
     // analyze the staged bytes.
     let repo = committed("staged-dirty", CONFIG, FRAGMENT);
@@ -181,6 +190,9 @@ fn staged_view_reads_staged_bytes_not_worktree() {
 
 #[test]
 fn config_path_change_rediscoveries_the_population_in_the_same_view() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     // Falsifier 2: a config whose path fields change must rediscover the
     // fragment root inside the same view — the old root is not selected.
     let repo = committed("rediscovery", CONFIG, FRAGMENT);
@@ -208,6 +220,9 @@ fn config_path_change_rediscoveries_the_population_in_the_same_view() {
 
 #[test]
 fn malformed_nearer_config_does_not_fall_through() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     // Falsifier 3: a malformed .changie.yaml must not silently select a
     // clean .changie.yml.
     let repo = committed("malformed-fallthrough", CONFIG, FRAGMENT);
@@ -236,6 +251,9 @@ fn malformed_nearer_config_does_not_fall_through() {
 
 #[test]
 fn missing_config_fails_closed_not_empty_clean() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     // Falsifier 4 (config direction): no config in the view is an
     // error, never an empty clean population.
     let repo = FixtureRepo::new("no-config");
@@ -250,6 +268,9 @@ fn missing_config_fails_closed_not_empty_clean() {
 
 #[test]
 fn deleted_fragment_stays_typed_in_the_population() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     // Falsifier 5: a deleted tracked fragment remains visible with its
     // typed state instead of disappearing.
     let repo = committed("deleted-fragment", CONFIG, FRAGMENT);
@@ -287,6 +308,9 @@ fn deleted_fragment_stays_typed_in_the_population() {
 
 #[test]
 fn staged_moves_keep_the_old_path_and_lint_the_new_bytes() -> Result<(), String> {
+    if crate::fixture_test_support::reran_isolated() {
+        return Ok(());
+    }
     use effortless_repo_snapshot::StagedPathStatus::{Copied, Renamed};
     const OLD: &str = ".changes/Before.yaml";
     const NEW: &str = ".changes/After.yaml";
@@ -369,6 +393,9 @@ fn staged_moves_keep_the_old_path_and_lint_the_new_bytes() -> Result<(), String>
 
 #[test]
 fn explicit_config_selection_is_exact() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     let repo = committed("explicit-config", CONFIG, FRAGMENT);
     let view = RepositorySourceView::filesystem(&repo.root)
         .unwrap_or_else(|err| std::panic::panic_any(format!("filesystem view: {err}")));
@@ -392,6 +419,9 @@ fn explicit_config_selection_is_exact() {
 
 #[test]
 fn missing_directory_values_reach_lint_without_guessing_a_population() -> Result<(), String> {
+    if crate::fixture_test_support::reran_isolated() {
+        return Ok(());
+    }
     let repo = FixtureRepo::new("missing-directory");
     repo.write(".changes/draft.yaml", "time: yesterday\n");
     repo.write("draft.yaml", "time: yesterday\n");
@@ -433,6 +463,9 @@ fn missing_directory_values_reach_lint_without_guessing_a_population() -> Result
 
 #[test]
 fn traversal_escape_in_config_paths_fails_closed() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     // Falsifier 8: config path fields cannot escape the repository root.
     let repo = FixtureRepo::new("escape");
     repo.write(
@@ -451,6 +484,9 @@ fn traversal_escape_in_config_paths_fails_closed() {
 
 #[test]
 fn equal_subjects_produce_equal_analysis_identities() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     // Falsifier 9: traversal order cannot change the result identity.
     let repo = committed("determinism", CONFIG, FRAGMENT);
     repo.write(".changes/A-second.yaml", FRAGMENT);
@@ -490,6 +526,9 @@ fn equal_subjects_produce_equal_analysis_identities() {
 
 #[test]
 fn adapter_does_not_reimplement_fragment_rules() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     // Falsifier 10: the adapter delegates semantics — an invalid
     // fragment produces the sensor's rule identities, unchanged.
     let repo = committed("delegate", CONFIG, "kind: Added\nbody: x\n");
@@ -508,6 +547,9 @@ fn adapter_does_not_reimplement_fragment_rules() {
 
 #[test]
 fn yml_only_view_selects_yml() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     let repo = FixtureRepo::new("yml-only");
     repo.write(".changie.yml", CONFIG);
     repo.write(".changes/Fixture.yaml", FRAGMENT);
@@ -522,6 +564,9 @@ fn yml_only_view_selects_yml() {
 
 #[test]
 fn nested_and_wrong_extension_entries_stay_reported() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     let repo = committed("nested-entries", CONFIG, FRAGMENT);
     repo.write(".changes/Nested/deep.yaml", FRAGMENT);
     repo.write(".changes/Wrong.yml", FRAGMENT);
