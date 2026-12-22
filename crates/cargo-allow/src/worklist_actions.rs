@@ -93,6 +93,12 @@ pub(crate) fn suggested_actions_for_outcome(
     finding: Option<&Finding>,
     entry: Option<&AllowEntry>,
 ) -> Vec<String> {
+    if kind == NEW_UNRECEIPTED_FINDING && entry.is_some() {
+        return vec![
+            "review the selected entry's scope and lifecycle with its owner".to_string(),
+            "repair the source or reassess the exception with fresh evidence".to_string(),
+        ];
+    }
     let mut actions = suggested_actions_for_context(kind, finding, entry);
     if status == allow_core::MatchStatus::LocationDrift {
         actions.insert(
@@ -303,7 +309,9 @@ impl ProofCommands<'_> {
         {
             why.extend(argv(&["--format", "json"]));
             plans.push(why);
-            plans.extend(add_preview_args(finding));
+            if entry.is_none() {
+                plans.extend(add_preview_args(finding));
+            }
         }
         if let Some(shortcut) = worklist_shortcut_arg(kind) {
             plans.push(argv(&[

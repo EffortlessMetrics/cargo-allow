@@ -24,7 +24,14 @@ pub(crate) fn work_item_kind_for_status(
     entry: Option<&AllowEntry>,
 ) -> String {
     match status {
-        MatchStatus::New if outcome.allow_id.is_some() => OCCURRENCE_LIMIT_EXCEEDED.to_string(),
+        // A lapsed broad rule also leaves an ID on a new finding. Only
+        // a counted entry can run out of occurrences.
+        MatchStatus::New
+            if outcome.allow_id.is_some()
+                && entry.is_some_and(|entry| entry.occurrence_limit.is_some()) =>
+        {
+            OCCURRENCE_LIMIT_EXCEEDED.to_string()
+        }
         MatchStatus::New => NEW_UNRECEIPTED_FINDING.to_string(),
         MatchStatus::Expired => EXPIRED_ALLOW.to_string(),
         MatchStatus::Stale => STALE_ALLOW.to_string(),
@@ -130,6 +137,8 @@ mod tests {
 
     #[test]
     fn work_item_kind_maps_status_and_unsafe_evidence_cases() {
+        let mut counted = entry(FindingKind::Panic, Some("unwrap"));
+        counted.occurrence_limit = Some(1);
         let cases = vec![
             (outcome(MatchStatus::Matched, None), None, None, MATCHED),
             (
@@ -139,10 +148,16 @@ mod tests {
                 NEW_UNRECEIPTED_FINDING,
             ),
             (
-                outcome(MatchStatus::New, Some("allow-limit")),
+                outcome(MatchStatus::New, Some("allow-test")),
                 None,
-                None,
+                Some(counted),
                 OCCURRENCE_LIMIT_EXCEEDED,
+            ),
+            (
+                outcome(MatchStatus::New, Some("allow-test")),
+                None,
+                Some(entry(FindingKind::NonRustFile, None)),
+                NEW_UNRECEIPTED_FINDING,
             ),
             (
                 outcome(MatchStatus::Expired, Some("allow-expired")),

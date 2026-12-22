@@ -70,23 +70,6 @@ fn missing_evaluation_outcome_error(path: &std::path::Path, line: u32) -> CargoA
     )
 }
 
-/// The policy path the ranked add-receipt step would write, when that step is
-/// the promoted next action (#4393).
-///
-/// The receipt route exists only for a `New` finding, and the scoped world
-/// already carries the policy identity in the root-relative normalized form
-/// the summary's write disclosures use. `None` for every other status leaves
-/// the promoted inspection decision read-only.
-fn receipt_ledger_path(
-    scoped_world: &crate::world::ScopedWorldContext,
-    status: MatchStatus,
-) -> Option<String> {
-    if status != MatchStatus::New {
-        return None;
-    }
-    scoped_world.2.clone()
-}
-
 pub(crate) fn cmd_why(args: &WhyArgs) -> CargoAllowResult<()> {
     // #4632: `why` has no compat lane, so a compat-only kind would select a
     // finding no non-compat scan can ever produce.
@@ -342,7 +325,7 @@ pub(crate) fn cmd_why(args: &WhyArgs) -> CargoAllowResult<()> {
             candidates: &candidates,
             queried_line: args.line,
             plan_path: written_plan_path,
-            receipt_ledger_path: receipt_ledger_path(&scoped_world, outcome.status),
+            selected_ledger_path: scoped_world.2.clone(),
             inventory_facts,
             calendar_expiry_blocks_no_new: cfg.requirements.calendar_expiry_blocks_no_new,
         },
@@ -385,9 +368,8 @@ struct WhyFindingFacts<'a> {
     queried_line: u32,
     /// Source-tree-relative path of the add-finding plan this run wrote.
     plan_path: Option<String>,
-    /// Source-tree-relative policy path the ranked add-receipt step would
-    /// write, when that step is the promoted next action (#4393).
-    receipt_ledger_path: Option<String>,
+    /// Source-tree-relative policy path for a possible add route (#4393).
+    selected_ledger_path: Option<String>,
     inventory_facts: crate::InventoryFacts,
     /// Legacy calendar-expiry posture of the loaded policy (#4238).
     calendar_expiry_blocks_no_new: bool,
@@ -452,10 +434,12 @@ fn why_summary(
             location,
             outcome_status: facts.outcome.status,
             matched_allow_id: facts.outcome.allow_id.clone(),
+            outcome_message: Some(&facts.outcome.message),
             near_miss_candidate_count: facts.candidates.len(),
             suggested_actions: next.suggested_actions,
             plan_path: facts.plan_path,
-            receipt_ledger_path: facts.receipt_ledger_path,
+            // Only disclose a prospective ledger edit for an actual add route.
+            receipt_ledger_path: facts.selected_ledger_path.filter(|_| next.offers_add),
             calendar_expiry_blocks_no_new: facts.calendar_expiry_blocks_no_new,
             claim_boundary: effortless_repo_protocol::ClaimBoundaryV1::new(
                 "cargo-allow explained one source-tree finding against current source-exception ledger posture only",
@@ -523,6 +507,7 @@ fn why_target_summary(
             location,
             outcome_status: MatchStatus::New,
             matched_allow_id: None,
+            outcome_message: None,
             near_miss_candidate_count: 0,
             suggested_actions,
             plan_path: None,

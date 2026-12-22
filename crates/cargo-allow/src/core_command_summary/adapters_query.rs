@@ -64,6 +64,8 @@ pub struct WhySummaryFactsV1<'a> {
     /// The allow entry the evaluation bound to, when it bound to one. Near-miss
     /// candidates are never promoted into this field.
     pub matched_allow_id: Option<String>,
+    /// The evaluator's reason, including a limit or expiry on a selected entry.
+    pub outcome_message: Option<&'a str>,
     pub near_miss_candidate_count: usize,
     /// Ordered next steps from `why_render::why_next_steps`, unmodified.
     pub suggested_actions: Vec<String>,
@@ -277,6 +279,7 @@ pub fn core_command_summary_from_why(
         location,
         outcome_status,
         matched_allow_id,
+        outcome_message,
         near_miss_candidate_count,
         suggested_actions,
         plan_path,
@@ -292,6 +295,7 @@ pub fn core_command_summary_from_why(
         completeness,
         outcome_status,
         matched_allow_id.as_deref(),
+        outcome_message,
         near_miss_candidate_count,
         &location,
         calendar_expiry_blocks_no_new,
@@ -396,6 +400,7 @@ fn why_disposition(
     completeness: CompletenessV1,
     status: MatchStatus,
     matched_allow_id: Option<&str>,
+    outcome_message: Option<&str>,
     near_miss_candidate_count: usize,
     location: &str,
     calendar_expiry_blocks_no_new: bool,
@@ -439,6 +444,10 @@ fn why_disposition(
         );
     }
     let message = match (status, matched_allow_id) {
+        (MatchStatus::New, Some(id)) => match outcome_message {
+            Some(reason) if !reason.is_empty() => reason.to_string(),
+            _ => format!("allow entry `{id}` leaves the finding at {location} uncovered"),
+        },
         (MatchStatus::New, _) if near_miss_candidate_count > 0 => {
             let listed = if near_miss_candidate_count == 1 {
                 "1 near-miss entry was listed"

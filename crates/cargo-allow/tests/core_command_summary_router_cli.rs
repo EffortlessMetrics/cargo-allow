@@ -902,6 +902,121 @@ fn why_summary_keeps_a_skipped_target_partial_and_non_green() -> Result<(), Stri
 }
 
 #[test]
+fn why_inspects_a_selected_entry_that_cannot_cover_the_finding() -> Result<(), String> {
+    let root = temp_root("summary-why-uncovered")?;
+    let call = "pub fn value(v: Option<u8>) -> u8 { v.unwrap() }\n";
+    write_source(&root, call)?;
+    // The earlier file consumes the only slot. The call in lib.rs is still new.
+    fs::write(root.join("src/a.rs"), call).map_err(|e| e.to_string())?;
+    fs::write(root.join("src/guide.md"), "Guide\n").map_err(|e| e.to_string())?;
+    fs::create_dir_all(root.join("target/probe")).map_err(|e| e.to_string())?;
+    fs::create_dir_all(root.join("policy")).map_err(|e| e.to_string())?;
+    fs::write(
+        root.join("policy/allow.toml"),
+        r#"policy = "cargo-allow"
+[requirements]
+expires_or_review_after_required = false
+
+[[allow]]
+id = "counted"
+kind = "panic"
+family = "unwrap"
+glob = "src/**/*.rs"
+occurrence_limit = 1
+owner = "tests"
+reason = "Cover one call"
+classification = "reviewed_exception"
+evidence = ["test:one_call"]
+created = "2020-01-01"
+[allow.selector]
+ast_kind = "method_call"
+callee = "unwrap"
+
+[[allow]]
+id = "lapsed"
+kind = "non_rust_file"
+family = "documentation"
+glob = "src/**/*.md"
+owner = "tests"
+reason = "Temporary scope"
+classification = "reviewed_exception"
+evidence = ["test:temporary"]
+created = "2020-01-01"
+expires = "2020-02-01"
+[allow.selector]
+glob = "src/**/*.md"
+"#,
+    )
+    .map_err(|e| e.to_string())?;
+    git_commit_fixture(&root)?;
+
+    for (kind, path, id, reason) in [
+        (
+            "panic",
+            "src/lib.rs",
+            "counted",
+            "occurrence_limit exceeded",
+        ),
+        ("non-rust", "src/guide.md", "lapsed", "expired"),
+    ] {
+        let mut args = vec!["why", "--kind", kind, "--path", path, "--line", "1"];
+        let human = stdout(&run(&root, &args)?)?;
+        args.extend(["--format", "json"]);
+        let (detail, summary) = summary_with_unchanged_output(&root, &args, 0)?;
+        let first = detail
+            .pointer("/next/proof_plans/0/args")
+            .and_then(Value::as_array);
+        require(
+            detail["outcome"]["status"] == "new"
+                && detail["outcome"]["allow_id"] == id
+                && human.contains(reason)
+                && !human.contains("No same-kind allow entries")
+                && !human.contains("no allow entry matches")
+                && first.is_some_and(|args| {
+                    args.starts_with(&[Value::from("explain"), Value::from(id)])
+                })
+                && summary["reason"]["code"] == "why.new"
+                && summary["reason"]["message"] == detail["outcome"]["message"]
+                && summary["reason"]["message"]
+                    .as_str()
+                    .is_some_and(|message| message.contains(id) && message.contains(reason))
+                && summary["posture"] == "blocking"
+                && summary["primary_action"]["write_posture"] == "read_only"
+                && summary.pointer("/primary_action/may_write_paths").is_none(),
+            format!("expected read-only inspection of {id}: {summary} / {human}"),
+        )?;
+    }
+    let worklist = run(&root, &["worklist", "--status", "new", "--format", "json"])?;
+    let report: Value = serde_json::from_slice(&worklist.stdout).map_err(|e| e.to_string())?;
+    let items = report["work_items"]
+        .as_array()
+        .ok_or("missing work items")?;
+    for (id, kind, guidance) in [
+        ("counted", "occurrence_limit_exceeded", "baseline count"),
+        ("lapsed", "new_unreceipted_finding", "scope and lifecycle"),
+    ] {
+        let item = items
+            .iter()
+            .find(|item| item["allow_id"] == id)
+            .ok_or_else(|| format!("missing new finding for {id}"))?;
+        let explanation = run(&root, &["explain", id])?;
+        require(
+            item["item_kind"] == kind
+                && item["suggested_actions"][0]
+                    .as_str()
+                    .is_some_and(|s| s.contains(guidance))
+                && !item["proof_commands"]
+                    .to_string()
+                    .contains("cargo-allow add ")
+                && explanation.status.success()
+                && stdout(&explanation)?.contains(guidance),
+            format!("inconsistent remediation for {id}: {item} / {explanation:?}"),
+        )?;
+    }
+    remove_temp_root(root)
+}
+
+#[test]
 fn why_summary_preserves_ambiguous_candidates_and_read_only_posture() -> Result<(), String> {
     let root = temp_root("summary-why-ambiguous")?;
     write_source(&root, "pub fn value(v: Option<u8>) -> u8 { v.unwrap() }\n")?;

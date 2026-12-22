@@ -20,6 +20,7 @@ pub(super) struct WhyRenderMetadata<'a> {
 pub(super) struct WhyNextSteps {
     pub suggested_actions: Vec<String>,
     pub proof_plans: Vec<ProofPlan>,
+    pub offers_add: bool,
 }
 
 impl WhyNextSteps {
@@ -45,6 +46,7 @@ impl WhyNextSteps {
                         "Select the same repository and policy manually. A non-UTF-8 path prevents generating exact command arguments.".into(),
                     ],
                     proof_plans: Vec::new(),
+                    offers_add: false,
                 };
             };
             self.proof_plans = proof_plans;
@@ -63,9 +65,13 @@ pub(super) fn why_next_steps(
     candidates: &[WhyCandidate<'_>],
 ) -> WhyNextSteps {
     match outcome.status {
-        MatchStatus::New => {
+        // A counted rule can run out of slots and a broad rule can lapse.
+        // In both cases inspect the selected entry via the linked-entry route.
+        MatchStatus::New if outcome.allow_id.is_none() => {
             let mut proof_plans = Vec::new();
-            let receipt = if let Some(args) = crate::worklist::add_preview_args(finding) {
+            let preview = crate::worklist::add_preview_args(finding);
+            let offers_add = preview.is_some();
+            let receipt = if let Some(args) = preview {
                 proof_plans.push(ProofPlan::cargo_allow(args));
                 "Receipt this occurrence with cargo-allow add. Replace the example owner, reason and evidence. Review the preview before choosing --update."
             } else {
@@ -86,6 +92,7 @@ pub(super) fn why_next_steps(
             WhyNextSteps {
                 suggested_actions,
                 proof_plans,
+                offers_add,
             }
         }
         MatchStatus::Ambiguous => {
@@ -113,6 +120,7 @@ Inspect every candidate with cargo-allow explain; do not treat any one as author
             WhyNextSteps {
                 suggested_actions,
                 proof_plans,
+                offers_add: false,
             }
         }
         _ => {
@@ -134,6 +142,7 @@ Inspect every candidate with cargo-allow explain; do not treat any one as author
             WhyNextSteps {
                 suggested_actions,
                 proof_plans,
+                offers_add: false,
             }
         }
     }
@@ -305,12 +314,18 @@ pub(super) fn render_why_text_styled_with_evaluation_and_scanner_completeness(
     match outcome.status {
         MatchStatus::New => {
             out.push_str("## Candidate allow entries\n\n");
-            if candidates.is_empty() {
+            if let Some(id) = &outcome.allow_id {
+                out.push_str(&format!(
+                    "The selector for `{}` matched, but the entry does not cover this occurrence.\n\n",
+                    terminal_text(id)
+                ));
+            } else if candidates.is_empty() {
                 out.push_str(
                     "No same-kind allow entries look related to this finding. \
 The finding is unreceipted because no policy entry covers it.\n\n",
                 );
-            } else {
+            }
+            if !candidates.is_empty() {
                 out.push_str(
                     "Nearby same-kind entries that do not match, with selector mismatch reasons:\n\n",
                 );
