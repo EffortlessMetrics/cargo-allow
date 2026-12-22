@@ -106,7 +106,7 @@ fn print_report_with_summary_config(
         detail
     };
 
-    write_summary_artifact_with_config(args.root, &summary, summary_config)?;
+    write_summary_artifact_with_config(args.scope.root, &summary, summary_config)?;
 
     emit_text(args.output, &rendered)
 }
@@ -118,7 +118,7 @@ pub(crate) fn write_report_summary_artifact(args: &ReportRenderArgs<'_>) -> Carg
         return Ok(());
     };
     let summary = build_report_summary(args)?;
-    write_summary_artifact_with_config(args.root, &summary, Some(config))
+    write_summary_artifact_with_config(args.scope.root, &summary, Some(config))
 }
 
 /// Write the `--summary-output` artifact for a command that builds its own
@@ -303,7 +303,7 @@ fn write_summary_artifact_with_config(
 /// This boundary does not contain findings to rescan or policy to reevaluate.
 pub(crate) struct ReportSummaryFacts<'a> {
     pub(crate) command: &'a str,
-    pub(crate) root: &'a Path,
+    pub(crate) scope: crate::core_command_summary::CommandScope<'a>,
     pub(crate) selection: crate::reporting::ReportSelection<'a>,
     pub(crate) inventory_facts: crate::InventoryFacts,
     pub(crate) failed: bool,
@@ -318,7 +318,7 @@ pub(crate) struct ReportSummaryFacts<'a> {
 fn build_report_summary(args: &ReportRenderArgs<'_>) -> CargoAllowResult<CoreCommandSummaryV1> {
     build_report_summary_from_facts(ReportSummaryFacts {
         command: args.command,
-        root: args.root,
+        scope: args.scope,
         selection: args.selection,
         inventory_facts: args.inventory_facts,
         failed: args.failed,
@@ -428,7 +428,7 @@ pub(crate) fn build_report_summary_from_facts(
                         .unwrap_or_else(|_| dir.to_path_buf())
                 };
                 let dir_text = crate::policy_config::portable_relative_under_root(
-                    facts.root,
+                    facts.scope.root,
                     &resolved,
                 )
                 .map(|relative| {
@@ -470,49 +470,36 @@ pub(crate) fn build_report_summary_from_facts(
     })
 }
 
-/// Only Windows treats backslashes as path separators. Keep literal Unix
-/// filenames intact and decline to generate a lossy argv on either platform.
-fn follow_up_path(path: &Path) -> Option<String> {
-    #[cfg(windows)]
-    {
-        path.to_str()?;
-        Some(allow_report::source_tree_path_text(path))
-    }
-    #[cfg(not(windows))]
-    path.to_str().map(str::to_owned)
-}
-
 fn report_follow_ups(
     facts: &ReportSummaryFacts<'_>,
     completeness: CompletenessV1,
 ) -> (Option<CoreCommandActionV1>, Option<CoreCommandActionV1>) {
     let selection = facts.selection;
     let compat = selection.policy == crate::reporting::ReportPolicy::Legacy;
-    // Canonical policy overrides are relative to --root. A legacy override
-    // is relative to the caller's cwd, so pin that path before handing off.
-    let config = selection.config.and_then(|path| {
-        if compat {
-            follow_up_path(&std::path::absolute(path).ok()?)
-        } else {
-            // Use the same spelling for a discovered ledger and an explicit
-            // absolute path beneath this root. Do not resolve symlinks.
-            follow_up_path(path.strip_prefix(facts.root).unwrap_or(path))
-        }
-    });
-    let root_path = follow_up_path(facts.root);
-    let can_replay = root_path.is_some() && (selection.config.is_none() || config.is_some());
+    // Legacy config paths resolve against the original working directory.
+    // Keep the absolute spelling even inside the root. CommandScope normally
+    // makes a canonical policy relative to that root for a portable replay.
+    let mut scope = facts.scope;
+    let legacy_path = if compat {
+        scope
+            .config
+            .take()
+            .and_then(|path| std::path::absolute(path).ok())
+    } else {
+        None
+    };
+    let can_replay = scope.root.to_str().is_some()
+        && (facts.scope.config.is_none()
+            || scope
+                .config
+                .or(legacy_path.as_deref())
+                .and_then(Path::to_str)
+                .is_some());
     let action_args = |command: &str, options: &[&str]| {
         let mut argv = vec![command.to_owned()];
         argv.extend(options.iter().map(|value| (*value).to_owned()));
-        if let Some(path) = &config {
-            if path.starts_with('-') {
-                argv.push(format!("--config={path}"));
-            } else {
-                argv.extend(["--config".to_owned(), path.clone()]);
-            }
-        }
-        if command != "doctor" && selection.include_untracked {
-            argv.push("--include-untracked".to_owned());
+        if let Some(config) = legacy_path.as_deref().and_then(Path::to_str) {
+            allow_report::push_option_value(&mut argv, "--config", config);
         }
         // The canonical audit follow-up is deliberately a full check.
         // In compatibility mode the kind selects the legacy policy dialect.
@@ -524,10 +511,7 @@ fn report_follow_ups(
         {
             argv.extend(["--kind".to_owned(), kind.to_owned()]);
         }
-        crate::core_command_summary::rooted_command_args(
-            root_path.as_deref().unwrap_or_default(),
-            &argv,
-        )
+        argv
     };
     let needs_review =
         completeness != CompletenessV1::Complete || facts.advisory_count > 0 || facts.failed;
@@ -535,16 +519,14 @@ fn report_follow_ups(
     // policy. A working-tree command could send the user to a different ledger.
     let review_title = if selection.federation_failure().is_some() {
         if facts.subject.kind == CoreSourceSubjectKindV1::Index {
-            Some(
-                "Review .allow/config.toml, the registered ledgers and git diff --cached in the selected repository",
-            )
+            Some("Review .allow/config.toml and the registered ledgers for the selected Git index")
         } else {
             Some("Review .allow/config.toml and the registered ledgers in the selected repository")
         }
     } else if !can_replay {
         Some("Review the report locally using the original root and policy paths")
     } else if facts.subject.kind == CoreSourceSubjectKindV1::Index {
-        Some("Review the staged findings and git diff --cached in the selected repository")
+        Some("Review the source and policy in the Git index")
     } else if compat {
         Some("Review the legacy policy and coverage in this report")
     } else {
@@ -552,16 +534,25 @@ fn report_follow_ups(
     };
     let primary_action = if let Some(title) = review_title.filter(|_| needs_review) {
         Some(
-            CoreCommandActionV1::decision(format!("{}.review_selection", facts.command), title)
-                .with_contract(
-                    "the standard worklist or doctor command cannot reproduce this selection",
-                    "the operator reviews the original inputs and report",
-                    "review alone does not change policy or prove the gate",
-                ),
+            CoreCommandActionV1::decision(
+                if facts.subject.kind == CoreSourceSubjectKindV1::Index
+                    && selection.federation_failure().is_none()
+                {
+                    "check.inspect_index".to_owned()
+                } else {
+                    format!("{}.review_selection", facts.command)
+                },
+                title,
+            )
+            .with_contract(
+                "the standard worklist or doctor command cannot reproduce this selection",
+                "the operator reviews the original inputs and report",
+                "review alone does not change policy or prove the gate",
+            ),
         )
     } else if completeness != CompletenessV1::Complete {
         Some(
-            CoreCommandActionV1::command(
+            scope.action(
                 format!("{}.diagnose_coverage", facts.command),
                 "Diagnose coverage",
                 "cargo-allow",
@@ -575,31 +566,33 @@ fn report_follow_ups(
         )
     } else if can_replay && selection.policy == crate::reporting::ReportPolicy::Missing {
         Some(
-            CoreCommandActionV1::command(
-                "audit.preview_adoption",
-                "Preview adoption",
-                "cargo-allow",
-                action_args("adopt", &[]),
-            )
-            .with_contract(
-                "audit found no policy for worklist or check to read",
-                "preview a read-only adoption recommendation for this repository",
-                "the preview does not write or approve a ledger",
-            ),
+            scope
+                .action(
+                    "audit.preview_adoption",
+                    "Preview adoption",
+                    "cargo-allow",
+                    action_args("adopt", &[]),
+                )
+                .with_contract(
+                    "audit found no policy for worklist or check to read",
+                    "preview a read-only adoption recommendation for this repository",
+                    "the preview does not write or approve a ledger",
+                ),
         )
     } else if facts.advisory_count > 0 || facts.failed {
         Some(
-            CoreCommandActionV1::command(
-                format!("{}.inspect_worklist", facts.command),
-                "Inspect the worklist",
-                "cargo-allow",
-                action_args("worklist", &["--format", "json"]),
-            )
-            .with_contract(
-                "the report contains one or more exact maintenance or repair outcomes",
-                "the current typed work items and their detailed actions are emitted",
-                "the worklist is guidance and does not mutate source or policy",
-            ),
+            scope
+                .action(
+                    format!("{}.inspect_worklist", facts.command),
+                    "Inspect the worklist",
+                    "cargo-allow",
+                    action_args("worklist", &["--format", "json"]),
+                )
+                .with_contract(
+                    "the report contains one or more exact maintenance or repair outcomes",
+                    "the current typed work items and their detailed actions are emitted",
+                    "the worklist is guidance and does not mutate source or policy",
+                ),
         )
     } else {
         None
@@ -610,17 +603,18 @@ fn report_follow_ups(
         && selection.policy != crate::reporting::ReportPolicy::Missing
         && can_replay)
         .then(|| {
-            CoreCommandActionV1::command(
-                "audit.full_no_new_check",
-                "Run the enforcing no-new check",
-                "cargo-allow",
-                action_args("check", &["--mode", "no-new"]),
-            )
-            .with_contract(
-                "audit is informational even when its source inputs are complete",
-                "the current repository is evaluated under the no-new gate",
-                "the source-syntax gate does not prove compiled or runtime correctness",
-            )
+            scope
+                .action(
+                    "audit.full_no_new_check",
+                    "Run the enforcing no-new check",
+                    "cargo-allow",
+                    action_args("check", &["--mode", "no-new"]),
+                )
+                .with_contract(
+                    "audit is informational even when its source inputs are complete",
+                    "the current repository is evaluated under the no-new gate",
+                    "the source-syntax gate does not prove compiled or runtime correctness",
+                )
         });
 
     (primary_action, next_proof)
@@ -694,6 +688,7 @@ pub(crate) fn canonical_semantic_identity(
             format!("failed to parse report identity input: {error}"),
         )
     })?;
+    scrub_local_guidance(&mut value);
     scrub_non_semantic_fields(&mut value);
     if let Some(root) = redact_root {
         redact_root_text(&mut value, root);
@@ -706,6 +701,38 @@ pub(crate) fn canonical_semantic_identity(
         )
     })?;
     Ok(allow_core::sha256_v1_bytes(&bytes))
+}
+
+/// A checkout name can change a command's quoting or suppress it entirely.
+/// Hash the observations that produced the advice, even when the operator
+/// has to select the repository manually. Only edit the digest input.
+fn scrub_local_guidance(report: &mut Value) {
+    fn remove_actions(section: &mut Value) {
+        if let Some(fields) = section.as_object_mut() {
+            for key in ["suggested_actions", "proof_commands", "proof_plans"] {
+                fields.remove(key);
+            }
+        }
+    }
+
+    match report.get("schema_id").and_then(Value::as_str) {
+        Some(allow_report::WHY_SCHEMA_ID | allow_report::EXPLAIN_SCHEMA_ID) => {
+            if let Some(next) = report.get_mut("next") {
+                remove_actions(next);
+            }
+        }
+        Some(allow_report::WORKLIST_SCHEMA_ID) => {
+            if let Some(items) = report.get_mut("work_items").and_then(Value::as_array_mut) {
+                items.iter_mut().for_each(remove_actions);
+            }
+        }
+        Some(allow_report::DOCTOR_SCHEMA_ID) => {
+            if let Some(config) = report.get_mut("config").and_then(Value::as_object_mut) {
+                config.remove("suggested_init_command");
+            }
+        }
+        _ => {}
+    }
 }
 
 fn scrub_non_semantic_fields(value: &mut Value) {
@@ -773,6 +800,14 @@ fn root_spellings(root: &Path) -> Vec<String> {
             .chars()
             .any(|character| !matches!(character, '/' | '\\'))
     });
+    // A shell display can wrap a path in quotes or escape an apostrophe
+    // inside it. Replace the whole argument, including any quoting, before
+    // replacing a raw root so the checkout name cannot change the digest.
+    let displayed: Vec<_> = spellings
+        .iter()
+        .filter_map(|spelling| allow_report::try_render_argv_for_display(spelling, &[]).ok())
+        .collect();
+    spellings.extend(displayed);
     // Longest first, so a longer spelling is never left half-redacted by a
     // shorter prefix of itself.
     spellings.sort_by(|left, right| right.len().cmp(&left.len()).then_with(|| left.cmp(right)));
@@ -921,13 +956,13 @@ pub(crate) fn partial_coverage_reason(facts: &crate::InventoryFacts) -> String {
 fn selected_step(args: &ReportRenderArgs<'_>, summary: &CoreCommandSummaryV1) -> Option<String> {
     let selection = args.selection;
     if selection.policy == crate::reporting::ReportPolicy::Canonical
-        && selection.config.is_none()
+        && args.scope.config.is_none()
         && selection.federation_failure().is_none()
         && selection.kind.is_none()
-        && !selection.include_untracked
+        && !args.scope.include_untracked
         && args.inventory_source_identity.is_none()
         && summary.completeness == CompletenessV1::Complete
-        && std::env::current_dir().is_ok_and(|cwd| cwd == args.root)
+        && std::env::current_dir().is_ok_and(|cwd| cwd == args.scope.root)
     {
         return None;
     }
@@ -941,7 +976,7 @@ fn selected_step(args: &ReportRenderArgs<'_>, summary: &CoreCommandSummaryV1) ->
 
 fn render_detail(args: &ReportRenderArgs<'_>, summary: &CoreCommandSummaryV1) -> String {
     let source_context = SourceTreeReportContext::new_with_identity(
-        args.root,
+        args.scope.root,
         args.inventory_facts,
         args.inventory_source_identity,
     );
@@ -1023,7 +1058,7 @@ fn render_detail(args: &ReportRenderArgs<'_>, summary: &CoreCommandSummaryV1) ->
 
 fn render_detail_json(args: &ReportRenderArgs<'_>) -> String {
     let source_context = SourceTreeReportContext::new_with_identity(
-        args.root,
+        args.scope.root,
         args.inventory_facts,
         args.inventory_source_identity,
     );

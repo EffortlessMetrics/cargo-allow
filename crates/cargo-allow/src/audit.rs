@@ -116,8 +116,8 @@ pub(crate) fn cmd_audit(args: &ReportArgs) -> CargoAllowResult<()> {
         outcomes: &projected_outcomes,
         failed: false,
         output: args.output.as_deref(),
-        root: &root,
-        selection: crate::reporting::ReportSelection {
+        scope: crate::core_command_summary::CommandScope {
+            root: &root,
             // A follow-up check can inherit CARGO_ALLOW_CONFIG even though
             // audit does not. Pin the discovered ledger as well as overrides.
             config: args.config.as_deref().or_else(|| {
@@ -129,6 +129,8 @@ pub(crate) fn cmd_audit(args: &ReportArgs) -> CargoAllowResult<()> {
                 })
             }),
             include_untracked: args.include_untracked,
+        },
+        selection: crate::reporting::ReportSelection {
             policy: if args.compat {
                 crate::reporting::ReportPolicy::Legacy
             } else if selected_policy.is_none() {

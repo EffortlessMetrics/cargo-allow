@@ -15,13 +15,12 @@ policy_impact: none
 ## Summary
 
 This spec defines the ownership model for cargo-allow governance profile state
-and read-only import roots for external spec ecosystems. It was documentation
-only for `0.1.10`; the implementation was sequenced in
-[plans/spec-system/allow-import-plan.md](../../plans/spec-system/allow-import-plan.md).
-
-The implementation has since landed in the 0.2.x line. The historical
-`0.1.10` non-goals below are therefore superseded by implementation; the
-design, ownership model, and claim boundary remain the governing reference.
+and read-only import roots for external spec ecosystems. The
+[implementation plan](../../plans/spec-system/allow-import-plan.md)
+split the work into stages.
+The `0.1.10` release already included profile resolution and read-only
+import adapters. The original design limits below describe that first
+planning step.
 
 ## Ownership Model
 
@@ -72,11 +71,10 @@ current statements of product capability:
 - No Kiro/Spec Kit/generic import adapters.
 - No dogfood migration of `.codex/goals/` to `.allow/`.
 
-The corresponding implementation closeouts are recorded in the
-[0.2.0 changelog](../../CHANGELOG.md#020---2026-07-19), including `.allow/`
-resolution, `.codex/goals/` migration, and the generic, Kiro, Spec Kit, and
-xtask import adapters. Future changes must update this section's status rather
-than restoring these items as current non-goals.
+The [0.1.10 changelog](../../CHANGELOG.md#0110---2026-07-08) records
+`.allow/` resolution, the migration from `.codex/goals/`, and the generic,
+Kiro, Spec Kit, and xtask import adapters. See the linked closeouts for
+the profile and migration work.
 
 ## Linked Artifacts
 

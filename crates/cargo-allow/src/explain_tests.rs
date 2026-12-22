@@ -334,6 +334,7 @@ fn explain_summary_reuses_the_rendered_status() -> Result<(), String> {
         &outcomes,
         None,
         ExplainContext {
+            proofs: Default::default(),
             inventory: source_context.inventory(),
             as_of: EXPLAIN_TEST_AS_OF,
         },
@@ -349,7 +350,7 @@ fn explain_summary_reuses_the_rendered_status() -> Result<(), String> {
     entry.lifecycle.expires = Some("2000-01-01".to_string());
     let summary = super::explain_summary(
         &detail_json,
-        root,
+        crate::core_command_summary::CommandScope::for_test(root),
         &source_context,
         super::ExplainEntryFacts {
             entry: &entry,
@@ -432,6 +433,7 @@ fn explain_surfaces_agree_with_their_own_as_of_snapshot() -> Result<(), String> 
                 &outcomes,
                 None,
                 ExplainContext {
+                    proofs: Default::default(),
                     inventory: source_context.inventory(),
                     as_of,
                 },
@@ -448,7 +450,7 @@ fn explain_surfaces_agree_with_their_own_as_of_snapshot() -> Result<(), String> 
         // alone, so only the as_of snapshot can move the reason code.
         let summary = super::explain_summary(
             &detail_json,
-            root,
+            crate::core_command_summary::CommandScope::for_test(root),
             &source_context,
             super::ExplainEntryFacts {
                 entry: &entry,
@@ -868,6 +870,7 @@ fn explain_preserves_all_competitors_after_an_occurrence_limit_failure() -> Resu
         entry,
         &findings,
         ExplainContext {
+            proofs: Default::default(),
             inventory: allow_report::InventoryContext::default(),
             as_of: EXPLAIN_TEST_AS_OF,
         },

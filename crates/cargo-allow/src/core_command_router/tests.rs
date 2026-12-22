@@ -31,7 +31,7 @@ fn report_args<'a>(
         outcomes,
         failed: false,
         output,
-        root,
+        scope: crate::core_command_summary::CommandScope::for_test(root),
         selection: crate::reporting::ReportSelection::default(),
         inventory_facts,
         legacy_compatibility: None,
@@ -56,7 +56,7 @@ fn report_summary_declares_absolute_artifact_dir_writes() {
         .join("target/absolute-artifacts-probe");
     let facts = crate::core_command_router::ReportSummaryFacts {
         command: "check",
-        root: &root,
+        scope: crate::core_command_summary::CommandScope::for_test(&root),
         selection: crate::reporting::ReportSelection::default(),
         inventory_facts: crate::InventoryFacts::scanned(
             allow_inventory::InventorySource::GitTracked,
@@ -470,8 +470,8 @@ fn report_guidance_uses_only_commands_that_read_the_selected_inputs() -> Result<
     let mut facts = crate::InventoryFacts::scanned(InventorySource::GitTracked, 1);
     facts.completeness = InventoryCompleteness::Partial;
     let mut args = report_args(&root, None, OutputFormat::Human, &[], &[], facts);
-    args.selection.config = Some(Path::new("ops/custom policy.toml"));
-    args.selection.include_untracked = true;
+    args.scope.config = Some(Path::new("ops/custom policy.toml"));
+    args.scope.include_untracked = true;
     let primary = |report: &ReportRenderArgs<'_>| {
         build_report_summary(report)
             .map_err(|error| error.to_string())?
@@ -501,7 +501,7 @@ fn report_guidance_uses_only_commands_that_read_the_selected_inputs() -> Result<
     args.failed = true;
     let staged = primary(&args)?;
     require(
-        staged.program.is_none() && staged.title.contains("git diff --cached"),
+        staged.program.is_none() && staged.title.contains("Git index"),
         "worklist cannot inspect the staged snapshot",
     )?;
     args.selection.blocking_divergences = 2;
@@ -515,7 +515,7 @@ fn report_guidance_uses_only_commands_that_read_the_selected_inputs() -> Result<
             && divergence.primary_action.as_ref().is_some_and(|action| {
                 action.program.is_none()
                     && action.title.contains(".allow/config.toml")
-                    && action.title.contains("git diff --cached")
+                    && action.title.contains("Git index")
             })
             && detail.contains("2 blocking federation divergences")
             && detail.contains("1 broken evidence link)"),
@@ -616,6 +616,54 @@ fn semantic_identity_survives_repository_relocation() -> Result<(), String> {
         left == right,
         format!("relocated identity drifted: {left} != {right}"),
     )
+}
+
+#[test]
+fn semantic_identity_ignores_checkout_quoting_in_proof_commands() -> Result<(), String> {
+    let artifact = |path: &str| -> Result<String, String> {
+        let root = Path::new(path);
+        let config = root.join("policy/my team.toml");
+        let scope = crate::core_command_summary::CommandScope {
+            root,
+            config: Some(&config),
+            include_untracked: true,
+        };
+        let proof = scope
+            .display_command(vec!["explain".into(), "--help".into()])
+            .ok_or("missing display command")?;
+        identity(
+            &serde_json::json!({"proof_commands": [proof]}).to_string(),
+            root,
+        )
+    };
+    let expected = artifact("/repo")?;
+    for path in ["/checkout with spaces", "/team's checkout", "/team (ci)"] {
+        require(
+            artifact(path)? == expected,
+            format!("display quote changed identity for {path}"),
+        )?;
+    }
+    Ok(())
+}
+
+#[test]
+fn semantic_identity_keeps_the_content_behind_local_guidance() -> Result<(), String> {
+    let root = Path::new("/repo");
+    let reports = |id: &str| {
+        [
+            serde_json::json!({"schema_id": allow_report::WORKLIST_SCHEMA_ID, "work_items": [{"allow_id": id}]}),
+            serde_json::json!({"schema_id": allow_report::WHY_SCHEMA_ID, "outcome": {"allow_id": id}}),
+            serde_json::json!({"schema_id": allow_report::EXPLAIN_SCHEMA_ID, "entry": {"id": id}}),
+            serde_json::json!({"schema_id": allow_report::DOCTOR_SCHEMA_ID, "config": {"policy_digest": id}}),
+        ]
+    };
+    for (first, second) in reports("a").into_iter().zip(reports("b")) {
+        require(
+            identity(&first.to_string(), root)? != identity(&second.to_string(), root)?,
+            format!("local guidance filtering lost a meaningful change: {first}"),
+        )?;
+    }
+    Ok(())
 }
 
 #[test]

@@ -76,8 +76,6 @@ pub(crate) enum ReportPolicy {
 #[derive(Clone, Copy, Default)]
 pub(crate) struct ReportSelection<'a> {
     pub(crate) policy: ReportPolicy,
-    pub(crate) config: Option<&'a Path>,
-    pub(crate) include_untracked: bool,
     pub(crate) kind: Option<&'a str>,
     /// When federation selection failed, another worklist over fallback
     /// inputs cannot diagnose the rejected registry or its divergence.
@@ -107,7 +105,7 @@ pub(crate) struct ReportRenderArgs<'a> {
     pub(crate) outcomes: &'a [MatchOutcome],
     pub(crate) failed: bool,
     pub(crate) output: Option<&'a Path>,
-    pub(crate) root: &'a Path,
+    pub(crate) scope: crate::core_command_summary::CommandScope<'a>,
     pub(crate) selection: ReportSelection<'a>,
     pub(crate) inventory_facts: InventoryFacts,
     pub(crate) inventory_source_identity: Option<&'a str>,
@@ -250,7 +248,7 @@ fn style_for(format: OutputFormat, output: Option<&Path>) -> allow_report::Style
 
 pub(crate) fn print_report(args: ReportRenderArgs<'_>) -> CargoAllowResult<()> {
     let source_context = SourceTreeReportContext::new_with_identity(
-        args.root,
+        args.scope.root,
         args.inventory_facts,
         args.inventory_source_identity,
     );
@@ -502,7 +500,7 @@ mod tests {
                 outcomes: &[],
                 failed: false,
                 output: Some(&output),
-                root: &root,
+                scope: crate::core_command_summary::CommandScope::for_test(&root),
                 inventory_facts: InventoryFacts::scanned(InventorySource::GitTracked, 7),
                 legacy_compatibility: None,
                 selection: ReportSelection::default(),

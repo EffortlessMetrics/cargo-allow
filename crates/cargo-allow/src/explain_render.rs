@@ -31,6 +31,7 @@ pub(super) fn render_explain_entry_styled(
         outcomes,
         evidence_source_tree_files,
         ExplainContext {
+            proofs: Default::default(),
             inventory: allow_report::InventoryContext::default(),
             as_of,
         },
@@ -101,8 +102,11 @@ pub(super) fn render_explain_report<R>(
             diagnostic.status == EvidenceReferenceStatus::LocalFileNotInventoried
         }),
     };
-    let (suggested_actions, proof_commands) =
-        explain_next_steps(entry, findings, outcomes, references);
+    let (mut suggested_actions, proof_commands) =
+        explain_next_steps(context.proofs, entry, findings, outcomes, references);
+    if !suggested_actions.is_empty() && proof_commands.is_empty() {
+        crate::worklist::note_manual_selection(&mut suggested_actions);
+    }
     let normalized_targets = evidence_diagnostics
         .iter()
         .map(evidence_reference_target_text)
@@ -200,6 +204,7 @@ mod tests {
             &[],
             None,
             ExplainContext {
+                proofs: Default::default(),
                 inventory: allow_report::InventoryContext::source_syntax(
                     "git_tracked",
                     Some("H:/Code/Rust/cargo-allow"),
@@ -237,6 +242,7 @@ mod tests {
             &[],
             Some(&source_tree_files),
             ExplainContext {
+                proofs: Default::default(),
                 inventory: allow_report::InventoryContext::default(),
                 as_of: TEST_AS_OF,
             },
@@ -316,6 +322,7 @@ mod tests {
             &outcomes,
             None,
             ExplainContext {
+                proofs: Default::default(),
                 inventory: allow_report::InventoryContext::default(),
                 as_of: TEST_AS_OF,
             },

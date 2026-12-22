@@ -4,7 +4,8 @@ use allow_policy::federation::{FederationLoadOutcome, load_federation_config};
 use allow_policy::load_policy;
 use allow_policy::{
     PrecedenceTier, SkippedPolicyCandidate, discover_config, evaluate_source_exception_policy,
-    parse_policy_at, parse_policy_with_reportable_evidence_at,
+    missing_policy_config_error as missing_config_error, parse_policy_at,
+    parse_policy_with_reportable_evidence_at,
 };
 #[cfg(test)]
 use allow_policy::{
@@ -71,13 +72,12 @@ pub(crate) struct BackupLocks {
     _directory: crate::mutation_lock::MutationLock,
 }
 
-/// Two different policy names can share the same .toml.bak sibling. Hold
-/// its lock through the write, including when init explicitly rotates it.
-pub(crate) fn lock_policy_backup(
+/// Resolve and check the backup destination without creating a file or taking a lock.
+/// Retain the requested path for the writer's final identity check.
+pub(crate) fn policy_backup_target(
     root: &Path,
     target: &effortless_repo_edit::MutationTarget,
-) -> CargoAllowResult<BackupLocks> {
-    let directory = lock_backup_directory(root, target)?;
+) -> CargoAllowResult<(PathBuf, effortless_repo_edit::MutationTarget)> {
     let path = target.normalized_absolute().with_extension("toml.bak");
     let backup = policy_mutation_target(&path, root)?;
     crate::report_outputs::protect_new_paths(root, &[backup.normalized_absolute()])?;
@@ -87,6 +87,17 @@ pub(crate) fn lock_policy_backup(
             format!("backup {} aliases another target", path.display()),
         ));
     }
+    Ok((path, backup))
+}
+
+/// Two different policy names can share the same .toml.bak sibling. Hold
+/// its lock through the write, including when init explicitly rotates it.
+pub(crate) fn lock_policy_backup(
+    root: &Path,
+    target: &effortless_repo_edit::MutationTarget,
+) -> CargoAllowResult<BackupLocks> {
+    let directory = lock_backup_directory(root, target)?;
+    let (path, backup) = policy_backup_target(root, target)?;
     let lock = crate::mutation_lock::MutationLock::acquire_for_target(&backup)
         .map_err(crate::extraction_repo_edit_runtime::map_repo_edit_error)?;
     effortless_repo_edit::assert_target_matches_held(&backup, &path, root)
@@ -122,13 +133,78 @@ pub(crate) fn reserve_fresh_backup(
     Ok(None)
 }
 
-/// Centralized "no policy config found" error constructor (#2824).
-/// Used by 18+ sites that previously copy-pasted this message.
-pub(crate) fn missing_policy_config_error() -> CargoAllowError {
-    CargoAllowError::with_kind(
-        CargoAllowErrorKind::InvalidConfig,
-        "no policy config found; run `cargo-allow init` or pass --config",
+/// Only suggest `init` for the file it would create. Resolve existing
+/// symlinks before folding `..` in the missing suffix, then compare native
+/// paths so distinct names cannot collapse to the same display string.
+fn is_default_policy_path(path: &Path, root: &Path) -> bool {
+    use crate::artifact_emit::best_effort_canonical;
+
+    crate::report_outputs::same_target(
+        &best_effort_canonical(path),
+        &best_effort_canonical(&root.join("policy/allow.toml")),
     )
+}
+
+#[cfg(test)]
+#[path = "capabilities_default_policy_path_tests.rs"]
+mod default_policy_path_tests;
+
+/// Only an absent ledger warrants creation advice. A dangling symlink
+/// already occupies the path, and stat errors cannot prove it is vacant.
+pub(crate) fn with_policy_path_hint(
+    root: &Path,
+    path: &Path,
+    error: CargoAllowError,
+) -> CargoAllowError {
+    let absent = |candidate: &Path| {
+        candidate
+            .symlink_metadata()
+            .is_err_and(|cause| cause.kind() == std::io::ErrorKind::NotFound)
+    };
+    if error.next_step().is_some() || !absent(path) {
+        return error;
+    }
+    if is_default_policy_path(path, root) && absent(&root.join("policy/allow.toml")) {
+        error.with_next_step(starter_policy_guidance(root))
+    } else {
+        error.with_next_step(
+            "create a cargo-allow policy at the reported path, or rerun with --config pointing at an existing policy, then retry.",
+        )
+    }
+}
+
+/// Offer a preview only when discovery really found no policy. An arbitrary
+/// E0002 can also mean a bad option, an unreadable file or an invalid registry.
+fn starter_policy_guidance(root: &Path) -> String {
+    crate::init::default_preview_issue(root, false)
+        .map_or_else(|| starter_preview_hint(root), str::to_owned)
+}
+
+/// The caller has already checked the default preview for this root.
+pub(crate) fn starter_preview_hint(root: &Path) -> String {
+    let scope = crate::core_command_summary::CommandScope {
+        root,
+        config: None,
+        include_untracked: false,
+    };
+    scope
+        .display_command(vec!["init".into(), "--dry-run".into()])
+        .map_or_else(
+            || "check the selected root and policy path before creating a policy.".to_string(),
+            |cmd| {
+                format!(
+                    "select an existing policy with --config or preview a starter with `{cmd}`."
+                )
+            },
+        )
+}
+
+pub(crate) fn with_policy_hint(root: &Path, error: CargoAllowError) -> CargoAllowError {
+    if error.next_step().is_none() && is_missing_policy_config_error(&error) {
+        error.with_next_step(starter_policy_guidance(root))
+    } else {
+        error
+    }
 }
 
 pub(crate) fn is_missing_policy_config_error(error: &CargoAllowError) -> bool {
@@ -142,15 +218,16 @@ pub(crate) fn is_missing_policy_config_error(error: &CargoAllowError) -> bool {
 pub(crate) fn missing_plan_policy_config_error() -> CargoAllowError {
     CargoAllowError::with_kind(
         CargoAllowErrorKind::InvalidConfig,
-        "no policy config found for add-finding plan; run `cargo-allow init`",
+        "no policy config found for add-finding plan",
     )
+    .with_next_step("select a policy with --config before preparing the plan.")
 }
 
 #[cfg(test)]
 pub(crate) fn missing_plan_update_policy_config_error() -> CargoAllowError {
     CargoAllowError::with_kind(
         CargoAllowErrorKind::InvalidConfig,
-        "no policy config found to update; run `cargo-allow init`",
+        "no policy config found to update",
     )
 }
 
@@ -268,14 +345,23 @@ fn load_policy_for_root(
 }
 
 pub(crate) fn load_policy_at_path_with_digest(
-    path: PathBuf,
+    root: &Path,
+    path: &Path,
     evidence_validation: EvidenceValidationMode,
 ) -> CargoAllowResult<(AllowConfig, String)> {
-    let bytes = allow_core::read_file_capped(&path).map_err(|error| {
-        CargoAllowError::with_kind(
+    let bytes = allow_core::read_file_capped(path).map_err(|error| {
+        let failure = CargoAllowError::with_kind(
             CargoAllowErrorKind::InvalidConfig,
             format!("could not read policy {}: {error}", path.display()),
-        )
+        );
+        match error {
+            allow_core::CappedReadError::Io(cause)
+                if cause.kind() == std::io::ErrorKind::NotFound =>
+            {
+                with_policy_path_hint(root, path, failure)
+            }
+            _ => failure,
+        }
     })?;
     let text = std::str::from_utf8(&bytes).map_err(|error| {
         CargoAllowError::with_kind(
@@ -284,9 +370,9 @@ pub(crate) fn load_policy_at_path_with_digest(
         )
     })?;
     let config = if evidence_validation.permits_reportable_policy_evidence() {
-        parse_policy_with_reportable_evidence_at(&path, text)?
+        parse_policy_with_reportable_evidence_at(path, text)?
     } else {
-        parse_policy_at(&path, text)?
+        parse_policy_at(path, text)?
     };
     Ok((config, allow_core::sha256_v1_bytes(&bytes)))
 }
@@ -326,7 +412,7 @@ pub(crate) fn select_policy_path(
     root: &Path,
     config: Option<&Path>,
 ) -> CargoAllowResult<(PathBuf, allow_policy::federation::FederationEvaluation)> {
-    evaluate_source_exception_policy(root, config)
+    evaluate_source_exception_policy(root, config).map_err(|error| with_policy_hint(root, error))
 }
 
 pub(crate) fn discover_config_path(root: &Path, config: Option<&Path>) -> ConfigDiscovery {
@@ -396,25 +482,6 @@ fn federation_config_observed(root: &Path) -> bool {
         .unwrap_or(false)
 }
 
-fn missing_config_error(skipped: &[SkippedPolicyCandidate]) -> CargoAllowError {
-    if skipped.is_empty() {
-        return missing_policy_config_error();
-    }
-    let details = skipped
-        .iter()
-        .map(|candidate| format!("{} ({})", candidate.path.display(), candidate.reason))
-        .collect::<Vec<_>>()
-        .join("; ");
-    CargoAllowError::with_kind(
-        CargoAllowErrorKind::InvalidConfig,
-        format!(
-            "no cargo-allow policy config found; skipped {} foreign-dialect candidate(s): {}; run `cargo-allow init` or pass --config",
-            skipped.len(),
-            details
-        ),
-    )
-}
-
 pub(crate) fn root_relative_path(root: &Path, path: &Path) -> PathBuf {
     if path.is_absolute() {
         path.to_path_buf()
@@ -440,6 +507,100 @@ pub(crate) const CONTAINED_PATH_ACTION: &str =
 
 pub(crate) fn strip_verbatim_prefix(path: &Path) -> PathBuf {
     effortless_repo_edit::strip_verbatim_prefix(path)
+}
+
+/// Check the original option before profile selection or joining it to
+/// a canonical root. A Windows verbatim root can normalize away a final dot.
+pub(crate) fn require_ledger_filename(path: &Path, flag: &str) -> CargoAllowResult<()> {
+    // Path::file_name alone also accepts "ledger/" and "ledger/.".
+    if !path.file_name().is_some_and(|name| {
+        path.as_os_str()
+            .as_encoded_bytes()
+            .ends_with(name.as_encoded_bytes())
+    }) {
+        return Err(CargoAllowError::with_kind(
+            CargoAllowErrorKind::Usage,
+            format!("{flag} must end with a filename, such as policy/team.toml"),
+        ));
+    }
+    Ok(())
+}
+
+/// Inspect the original leaf before following links. This preflight does
+/// not replace the writer's lock and final checks.
+pub(crate) fn ledger_file_exists(path: &Path, flag: &str) -> CargoAllowResult<bool> {
+    let invalid = |message: String| {
+        CargoAllowError::with_kind(CargoAllowErrorKind::Artifact, message).with_next_step(format!(
+            "choose a regular file for {flag} under a writable directory."
+        ))
+    };
+    // A missing file is fine if its closest existing parent is a directory.
+    // A directory link inside the root is usable, but a file link is not.
+    for candidate in path.ancestors() {
+        match std::fs::symlink_metadata(candidate) {
+            Ok(metadata) if candidate == path && metadata.is_file() => return Ok(true),
+            Ok(_) if candidate != path && candidate.is_dir() => return Ok(false),
+            Ok(metadata) if metadata.is_symlink() => {
+                return Err(invalid(format!(
+                    "{flag} cannot write through the symbolic link {}",
+                    candidate.display()
+                )));
+            }
+            Ok(_) => {
+                return Err(invalid(format!(
+                    "{flag} requires a regular file and usable parent directories. Check {}",
+                    candidate.display()
+                )));
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(error) => {
+                return Err(invalid(format!(
+                    "failed to read {flag} destination {}: {error}",
+                    candidate.display()
+                )));
+            }
+        }
+    }
+    Err(invalid(format!("no existing parent directory for {flag}")))
+}
+
+/// A new ledger records its own name as UTF-8 with forward slashes.
+/// Lossy conversion or a literal Unix backslash would name another file.
+pub(crate) fn ledger_receipt_path(
+    root: &Path,
+    path: &Path,
+    flag: &str,
+) -> CargoAllowResult<String> {
+    let relative = portable_relative_under_root(root, path)?;
+    let name = relative
+        .to_str()
+        .filter(|value| cfg!(windows) || !value.contains('\\'))
+        .ok_or_else(|| {
+            CargoAllowError::with_kind(
+                CargoAllowErrorKind::Usage,
+                format!("choose a UTF-8 {flag} path with portable separators so the policy can record its own filename"),
+            )
+        })?;
+    Ok(name.replace(std::path::MAIN_SEPARATOR, "/"))
+}
+
+/// Predict the non-Rust finding for a new ledger once it is tracked. A
+/// custom filename or directory can change its family. Use the scanner's
+/// path rules without probing the contents of a file we have yet to write.
+pub(crate) fn tracked_ledger_finding(
+    workspace: &allow_core::WorkspaceConfig,
+    path: &Path,
+) -> Option<allow_core::Finding> {
+    if allow_core::source_tree_path_is_ignored(path, &workspace.ignored) {
+        return None;
+    }
+    let options = allow_files::FileScanOptions {
+        generated: workspace.generated.clone(),
+        file_families: workspace.file_families.clone(),
+        content_aware_generated: false,
+    };
+    allow_files::classify_path_with_options(path, &options)
+        .filter(|finding| finding.kind == allow_core::FindingKind::NonRustFile)
 }
 
 /// Portable repository-relative path for mutation apply targets.
@@ -577,7 +738,7 @@ mod tests {
 
     #[test]
     fn missing_policy_classifier_rejects_other_invalid_config_errors() {
-        let missing = missing_policy_config_error();
+        let missing = missing_config_error(&[]);
         assert!(is_missing_policy_config_error(&missing));
 
         let foreign = missing_config_error(&[SkippedPolicyCandidate {

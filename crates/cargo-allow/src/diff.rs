@@ -4,6 +4,7 @@ use allow_core::{
 };
 use allow_inventory::{InventorySource, resolve_source_tree_root};
 use allow_match::{CheckMode, evaluate};
+use allow_report::{DiffInspectionScope, MissingChangeNote};
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -98,12 +99,13 @@ pub(crate) fn cmd_diff(args: &DiffArgs) -> CargoAllowResult<()> {
 
     let base_cfg = allow_diff::policy_config_at_revision(&root, &base, &policy_path)?
         .unwrap_or_else(AllowConfig::empty);
-    let head_cfg_for_diff = if let Some(head) = &args.head {
+    let head_policy = if let Some(head) = &args.head {
         allow_diff::policy_config_at_revision(&root, head, &policy_path)?
-            .unwrap_or_else(AllowConfig::empty)
     } else {
-        current_world_loaded(&current_world)?.cfg.clone()
+        Some(current_world_loaded(&current_world)?.cfg.clone())
     };
+    let head_policy_path = head_policy.as_ref().map(|_| policy_path.as_path());
+    let head_cfg_for_diff = head_policy.unwrap_or_else(AllowConfig::empty);
     let base_revision_scan = allow_diff::scan_at_revision(&root, &base, &base_cfg)?;
     let mut base_findings = base_revision_scan.findings.clone();
     if let Some(kind) = &args.kind {
@@ -119,11 +121,29 @@ pub(crate) fn cmd_diff(args: &DiffArgs) -> CargoAllowResult<()> {
     } else {
         None
     };
-    let mut head_findings_for_diff = if let Some(scan) = &head_revision_scan {
-        scan.findings.clone()
+    // An inspection needs the observed path and every call on the target line,
+    // including unchanged calls. A normalized diff row cannot supply either.
+    let head_findings = if let Some(scan) = &head_revision_scan {
+        &scan.findings
     } else {
-        current_world_loaded(&current_world)?.findings.clone()
+        &current_world_loaded(&current_world)?.findings
     };
+    let inspection = if args.head.is_some() {
+        // A revision comparison can run in a different checkout, including CI.
+        // Never direct a reviewer to that checkout or the base-only policy.
+        DiffInspectionScope::Revision {
+            config: head_policy_path,
+            findings: head_findings,
+        }
+    } else {
+        DiffInspectionScope::WorkingTree {
+            root: &root,
+            config: &policy_path,
+            include_untracked: args.include_untracked,
+            findings: head_findings,
+        }
+    };
+    let mut head_findings_for_diff = head_findings.clone();
     if let Some(kind) = &args.kind {
         let parsed = parse_kind_filter(kind)?;
         head_findings_for_diff.retain(|finding| parsed.matches_finding(finding));
@@ -203,6 +223,7 @@ pub(crate) fn cmd_diff(args: &DiffArgs) -> CargoAllowResult<()> {
         check_change_notes(
             &root,
             &args.revisions_dir,
+            head_revision_scan.as_ref(),
             &base_cfg,
             &head_cfg_for_diff,
             &policy_changes,
@@ -219,10 +240,12 @@ pub(crate) fn cmd_diff(args: &DiffArgs) -> CargoAllowResult<()> {
             ));
         }
         write_change_note_template(&root, template_path, &missing_change_notes)?;
-        eprintln!(
-            "change note template written: {}",
-            root.join(template_path).display()
-        );
+        if args.format != OutputFormat::Json {
+            eprintln!(
+                "change note template written: {}",
+                root.join(template_path).display()
+            );
+        }
     }
     let evidence = evidence_summary_for_diff(
         &root,
@@ -319,6 +342,7 @@ pub(crate) fn cmd_diff(args: &DiffArgs) -> CargoAllowResult<()> {
             report_context,
             current_failures,
             &ledger,
+            args.require_change_note.then_some(&missing_change_notes),
         ),
         OutputFormat::Html => allow_report::render_html_with_context(
             "diff",
@@ -378,6 +402,7 @@ pub(crate) fn cmd_diff(args: &DiffArgs) -> CargoAllowResult<()> {
         &finding_changes,
         &head_cfg_for_diff,
         style,
+        inspection,
     );
     append_policy_changes_styled(
         &mut text,
@@ -386,6 +411,14 @@ pub(crate) fn cmd_diff(args: &DiffArgs) -> CargoAllowResult<()> {
         &head_cfg_for_diff,
         style,
     );
+    // A failure replays diff with its own selection. The successful
+    // follow-up is check, which can inherit CARGO_ALLOW_CONFIG. Pin the
+    // resolved ledger so a different shell cannot silently change the gate.
+    let follow_up_policy = if failed {
+        args.config.as_deref()
+    } else {
+        Some(policy_path.as_path())
+    };
     let summary = diff_summary(
         &root,
         &base,
@@ -393,6 +426,13 @@ pub(crate) fn cmd_diff(args: &DiffArgs) -> CargoAllowResult<()> {
         result_class,
         current_failures,
         failed,
+        crate::core_command_summary::DiffSelection {
+            config: follow_up_policy,
+            kind: args.kind.as_deref(),
+            include_untracked: args.include_untracked,
+            revisions_dir: args.require_change_note.then_some(&args.revisions_dir),
+            missing_change_notes: missing_change_notes.len(),
+        },
     )?;
     crate::core_command_router::write_summary_artifact(&root, &summary)?;
     if args.format == OutputFormat::Human {
@@ -406,13 +446,19 @@ pub(crate) fn cmd_diff(args: &DiffArgs) -> CargoAllowResult<()> {
             if args.format == OutputFormat::Human {
                 text.push_str("\nChanged files from git diff:\n");
                 for path in changed.iter().take(80) {
-                    text.push_str(&format!("  {}\n", normalize_path(path)));
+                    // Display the Git filename, not its comparison key. A newline
+                    // belongs to this path and must not start another report row.
+                    let name = allow_report::sanitize_terminal_text(&path.to_string_lossy());
+                    text.push_str(&format!("  {name}\n"));
                 }
             }
         }
         Err(err) => {
             if args.format == OutputFormat::Human {
-                text.push_str(&format!("\nwarning: could not compute git diff: {err}\n"));
+                let message = allow_report::sanitize_terminal_text(&err.to_string());
+                text.push_str(&format!(
+                    "\nwarning: could not compute git diff: {message}\n"
+                ));
             }
         }
     }
@@ -441,7 +487,11 @@ pub(crate) fn cmd_diff(args: &DiffArgs) -> CargoAllowResult<()> {
         if !finding_changes.is_empty() {
             crate::emit_stderr_text(
                 None,
-                &render_finding_posture_changes_human(&finding_changes, &head_cfg_for_diff),
+                &render_finding_posture_changes_human(
+                    &finding_changes,
+                    &head_cfg_for_diff,
+                    inspection,
+                ),
             )?;
         }
     }
@@ -599,6 +649,7 @@ fn diff_summary(
     result_class: allow_diff::DiffResultClass,
     current_failures: usize,
     failed: bool,
+    selection: crate::core_command_summary::DiffSelection<'_>,
 ) -> CargoAllowResult<crate::core_command_summary::CoreCommandSummaryV1> {
     use effortless_repo_protocol::{CompletenessV1, CurrentnessV1, ResultClassV1};
     let (result_class_v1, completeness, currentness) = match result_class {
@@ -634,7 +685,8 @@ fn diff_summary(
         crate::core_command_summary::DiffSummaryFactsV1 {
             repository_identity: "local-repository:current".to_string(),
             portable_identity: format!("diff:{base}:{}", head.unwrap_or("current-worktree")),
-            root_path: allow_report::source_tree_path_text(root),
+            root_path: root,
+            selection,
             base: base.to_string(),
             head: head.map(str::to_string),
             result_class: result_class_v1,
@@ -735,12 +787,13 @@ fn git_relative_config_path_for_diff(
         if revision_has_config(root, head, &path)? || revision_has_config(root, base, &path)? {
             return Ok(path);
         }
+        let label = match path.to_str() {
+            Some(name) if !name.contains(char::is_control) => name.to_owned(),
+            _ => format!("{path:?}"),
+        };
         return Err(CargoAllowError::with_kind(
             CargoAllowErrorKind::InvalidConfig,
-            format!(
-                "policy config {} not found in compared revisions",
-                normalize_path(&path)
-            ),
+            format!("policy config {label} not found in compared revisions"),
         ));
     }
     for candidate in default_diff_policy_paths() {
@@ -771,6 +824,7 @@ fn default_diff_policy_paths() -> [&'static str; 4] {
 }
 
 fn explicit_diff_config_path(root: &Path, config: &Path) -> CargoAllowResult<PathBuf> {
+    crate::policy_config::require_ledger_filename(config, "--config")?;
     if config.is_absolute() {
         return git_relative_config_path(root, Some(config));
     }
@@ -787,14 +841,13 @@ fn explicit_diff_config_path(root: &Path, config: &Path) -> CargoAllowResult<Pat
             "explicit --config path must stay inside the source tree",
         ));
     }
-    let normalized = normalize_path(config);
-    if normalized.is_empty() {
-        return Err(CargoAllowError::with_kind(
-            CargoAllowErrorKind::Usage,
-            "explicit --config path must name a policy file",
-        ));
-    }
-    Ok(PathBuf::from(normalized))
+    // Git looks up the actual tree entry. Collapse redundant separators
+    // and "." components without rewriting Unicode, native bytes or a
+    // literal Unix backslash into the name of a different policy.
+    Ok(config
+        .components()
+        .filter(|part| *part != std::path::Component::CurDir)
+        .collect())
 }
 
 fn revision_has_config(root: &Path, revision: &str, path: &Path) -> CargoAllowResult<bool> {
@@ -1002,13 +1055,99 @@ fn local_evidence_reference(reference: &str) -> Option<LocalEvidenceReference> {
     )))
 }
 
-/// A weakening policy edit that lacks a matching revision note (#2075).
-struct MissingChangeNote {
-    allow_id: String,
-    change_kind: String,
-    severity: String,
-    before_fingerprint: Option<String>,
-    after_fingerprint: Option<String>,
+/// Read only direct TOML children, from one source. Explicit comparisons
+/// use the scan's resolved commit even if a branch moves after the scan.
+fn is_change_note(path: &Path) -> bool {
+    path.extension().is_some_and(|ext| ext == "toml")
+}
+
+fn note_input_error(message: String) -> CargoAllowError {
+    CargoAllowError::with_kind(CargoAllowErrorKind::Inventory, message)
+        .with_next_step("check --revisions-dir and provide readable regular .toml files")
+}
+
+fn visit_change_notes(
+    root: &Path,
+    revisions_dir: &Path,
+    head: Option<&allow_diff::RevisionScanResult>,
+    mut visit: impl FnMut(&Path, &str) -> CargoAllowResult<()>,
+) -> CargoAllowResult<()> {
+    use std::path::Component;
+
+    if let Some(scan) = head {
+        // Lexical selection only. A directory present at the selected head
+        // need not exist (or even be a directory) in the caller's checkout.
+        let relative = revisions_dir.strip_prefix(root).unwrap_or(revisions_dir);
+        let mut directory = PathBuf::new();
+        for component in relative.components() {
+            match component {
+                Component::CurDir => {}
+                Component::Normal(name) => directory.push(name),
+                _ => {
+                    return Err(CargoAllowError::with_kind(
+                        CargoAllowErrorKind::Usage,
+                        "--revisions-dir with --head must be inside the repository and contain no parent components",
+                    )
+                    .with_next_step("use a repository-relative directory in the selected commit, such as .allow/revisions"));
+                }
+            }
+        }
+        return scan.visit_regular_files(
+            root,
+            |path| path.parent() == Some(directory.as_path()) && is_change_note(path),
+            visit,
+        );
+    }
+
+    visit_local_note_paths(&root.join(revisions_dir), |path| {
+        // A size cap alone cannot bound opening a named pipe. Preserve
+        // local links to regular files while rejecting special targets.
+        let metadata = fs::metadata(path)
+            .map_err(|error| note_input_error(format!("inspect {}: {error}", path.display())))?;
+        if !metadata.is_file() {
+            return Err(note_input_error(format!(
+                "read revision note {}: expected a regular file",
+                path.display()
+            )));
+        }
+        let text = read_text_file_capped(path)
+            .map_err(|error| note_input_error(format!("read {}: {error}", path.display())))?;
+        visit(path, &text)
+    })
+}
+
+/// The CLI reserves report destinations before dispatch. Protect the same
+/// local inputs a comparison will read, including links and untracked drafts.
+pub(crate) fn visit_local_note_paths(
+    dir: &Path,
+    mut visit: impl FnMut(&Path) -> CargoAllowResult<()>,
+) -> CargoAllowResult<()> {
+    let entries = match fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(error) => {
+            // A missing directory means there are no local notes. A
+            // dangling link or a file at that path is an input error.
+            if error.kind() == std::io::ErrorKind::NotFound
+                && fs::symlink_metadata(dir)
+                    .is_err_and(|meta| meta.kind() == std::io::ErrorKind::NotFound)
+            {
+                return Ok(());
+            }
+            return Err(note_input_error(format!(
+                "read revisions dir {}: {error}",
+                dir.display()
+            )));
+        }
+    };
+    for entry in entries {
+        let path = entry
+            .map_err(|error| note_input_error(format!("read entry in {}: {error}", dir.display())))?
+            .path();
+        if is_change_note(&path) {
+            visit(&path)?;
+        }
+    }
+    Ok(())
 }
 
 /// Check whether every weakening policy edit (`severity == Fail` or `Review`)
@@ -1026,83 +1165,15 @@ struct MissingChangeNote {
 /// Matching is structural on `(allow_id, change_kind, before_fingerprint,
 /// after_fingerprint)` for retained entries. A note covers a change if the
 /// change's identity and transition are both exact. Added entries have no
-/// before fingerprint and remain keyed by `(allow_id, change_kind)`.
+/// before fingerprint and still require the exact after fingerprint.
 fn check_change_notes(
     root: &std::path::Path,
     revisions_dir: &std::path::Path,
+    head: Option<&allow_diff::RevisionScanResult>,
     base_cfg: &AllowConfig,
     head_cfg: &AllowConfig,
     policy_changes: &[allow_diff::PolicyChange],
 ) -> CargoAllowResult<Vec<MissingChangeNote>> {
-    let dir = root.join(revisions_dir);
-    let mut covered: Vec<(String, String, Option<String>, Option<String>)> = Vec::new();
-    if dir.is_dir() {
-        for entry in fs::read_dir(&dir).map_err(|e| {
-            CargoAllowError::with_kind(
-                CargoAllowErrorKind::Inventory,
-                format!("read revisions dir {}: {e}", dir.display()),
-            )
-        })? {
-            let entry = entry.map_err(|e| {
-                CargoAllowError::with_kind(
-                    CargoAllowErrorKind::Inventory,
-                    format!("read dir entry: {e}"),
-                )
-            })?;
-            let path = entry.path();
-            if path.extension().and_then(|e| e.to_str()) != Some("toml") {
-                continue;
-            }
-            let text = read_text_file_capped(&path).map_err(|e| {
-                CargoAllowError::with_kind(
-                    CargoAllowErrorKind::Inventory,
-                    format!("read {}: {e}", path.display()),
-                )
-            })?;
-            let table: toml::Table = toml::from_str(&text).map_err(|error| {
-                CargoAllowError::with_kind(
-                    CargoAllowErrorKind::InvalidConfig,
-                    format!("parse revision note {}: {error}", path.display()),
-                )
-            })?;
-            if let Some(records) = table.get("records").and_then(|v| v.as_array()) {
-                for record in records {
-                    let allow_ids: Vec<String> = record
-                        .get("allow_ids")
-                        .and_then(|v| v.as_array())
-                        .into_iter()
-                        .flatten()
-                        .filter_map(|v| v.as_str().map(str::to_string))
-                        .collect();
-                    let change_kinds: Vec<String> = record
-                        .get("change_kinds")
-                        .and_then(|v| v.as_array())
-                        .into_iter()
-                        .flatten()
-                        .filter_map(|v| v.as_str().map(str::to_string))
-                        .collect();
-                    let before_fingerprint = record
-                        .get("before_fingerprint")
-                        .and_then(|v| v.as_str())
-                        .map(str::to_string);
-                    let after_fingerprint = record
-                        .get("after_fingerprint")
-                        .and_then(|v| v.as_str())
-                        .map(str::to_string);
-                    for aid in &allow_ids {
-                        for kind in &change_kinds {
-                            covered.push((
-                                aid.clone(),
-                                kind.clone(),
-                                before_fingerprint.clone(),
-                                after_fingerprint.clone(),
-                            ));
-                        }
-                    }
-                }
-            }
-        }
-    }
     let mut missing = Vec::new();
     for change in policy_changes {
         if !matches!(
@@ -1122,22 +1193,84 @@ fn check_change_notes(
             .iter()
             .find(|entry| entry.id == change.allow_id)
             .map(allow_core::allow_entry_content_fingerprint);
-        if !covered.iter().any(|(aid, kind, before, after)| {
-            aid == &change.allow_id
-                && kind == kind_str
-                && before == &before_fingerprint
-                && after == &after_fingerprint
-        }) {
-            missing.push(MissingChangeNote {
-                allow_id: change.allow_id.clone(),
-                change_kind: kind_str.to_string(),
-                severity: change.severity.as_str().to_string(),
-                before_fingerprint,
-                after_fingerprint,
-            });
-        }
+        missing.push(MissingChangeNote {
+            allow_id: change.allow_id.clone(),
+            change_kind: kind_str.to_string(),
+            severity: change.severity.as_str().to_string(),
+            before_fingerprint,
+            after_fingerprint,
+        });
     }
+    // A read or syntax error interrupts matching. Show a bounded sample of
+    // what the comparison requires, without claiming those notes are absent
+    // or depending on the order in which the directory was read.
+    let required = missing.len();
+    let preview = missing.iter().take(3).cloned().collect::<Vec<_>>();
+    // Only retain outstanding obligations. Avoid expanding every note into
+    // a cross-product of IDs and kinds or retaining unrelated note content.
+    visit_change_notes(root, revisions_dir, head, |path, text| {
+        let table: toml::Table = toml::from_str(text).map_err(|error| {
+            let next = if head.is_some() {
+                "fix the revision note TOML, commit it and retry with that commit as --head"
+            } else {
+                "fix the revision note TOML and retry the comparison"
+            };
+            CargoAllowError::with_kind(
+                CargoAllowErrorKind::InvalidConfig,
+                format!("parse revision note {}: {error}", path.display()),
+            )
+            .with_next_step(next)
+        })?;
+        if let Some(records) = table.get("records").and_then(toml::Value::as_array) {
+            missing.retain(|note| !records.iter().any(|record| note_covers(record, note)));
+        }
+        Ok(())
+    })
+    .map_err(|error| {
+        if preview.is_empty()
+            || !matches!(
+                error.kind(),
+                CargoAllowErrorKind::Inventory | CargoAllowErrorKind::InvalidConfig
+            )
+        {
+            return error;
+        }
+        let mut context = format!(
+            "\nPolicy changes requiring revision notes ({} of {required})",
+            preview.len()
+        );
+        for note in preview {
+            context.push_str(&format!(
+                "\n  allow_id={:?} change_kind={:?}{}",
+                note.allow_id,
+                note.change_kind,
+                format_fingerprint_hint(
+                    note.before_fingerprint.as_deref(),
+                    note.after_fingerprint.as_deref()
+                ),
+            ));
+        }
+        error.with_message_suffix(context)
+    })?;
     Ok(missing)
+}
+
+fn note_covers(record: &toml::Value, note: &MissingChangeNote) -> bool {
+    let contains = |field: &str, target: &str| {
+        record
+            .get(field)
+            .and_then(toml::Value::as_array)
+            .is_some_and(|items| items.iter().any(|item| item.as_str() == Some(target)))
+    };
+    let matches = |field: &str, expected: Option<&str>| match (record.get(field), expected) {
+        (None, None) => true,
+        (Some(actual), Some(expected)) => actual.as_str() == Some(expected),
+        _ => false,
+    };
+    contains("allow_ids", &note.allow_id)
+        && contains("change_kinds", &note.change_kind)
+        && matches("before_fingerprint", note.before_fingerprint.as_deref())
+        && matches("after_fingerprint", note.after_fingerprint.as_deref())
 }
 
 fn format_fingerprint_hint(before: Option<&str>, after: Option<&str>) -> String {
@@ -1244,6 +1377,7 @@ mod summary_tests {
                 result_class,
                 1,
                 true,
+                Default::default(),
             )
             .map_err(|error| error.to_string())?;
             if summary.result_class != expected {
@@ -1263,12 +1397,34 @@ mod summary_tests {
             DiffResultClass::Complete,
             0,
             false,
+            Default::default(),
         )
         .map_err(|error| error.to_string())?;
         if clean.result_class != ResultClassV1::Completed
             || clean.posture != crate::core_command_summary::CoreCommandPostureV1::Satisfied
         {
             return Err("complete clean diff must be satisfied".to_string());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn explicit_revision_config_keeps_native_filename_bytes() -> Result<(), String> {
+        let verify = |name: &std::ffi::OsStr| -> Result<(), String> {
+            let config = Path::new("./policy//").join(name);
+            let path = super::explicit_diff_config_path(Path::new("."), &config)
+                .map_err(|error| error.to_string())?;
+            if path.as_os_str() != Path::new("policy").join(name).as_os_str() {
+                return Err(format!("changed Git policy name {config:?} to {path:?}"));
+            }
+            Ok(())
+        };
+        verify("cafe\u{301}.toml".as_ref())?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::ffi::OsStrExt;
+            verify(r"team\ledger.toml".as_ref())?;
+            verify(std::ffi::OsStr::from_bytes(b"team-\xff.toml"))?;
         }
         Ok(())
     }

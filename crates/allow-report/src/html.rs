@@ -97,20 +97,17 @@ pub fn render_html_with_guidance(
     }
     out.push_str("<h2>Status Counts</h2>\n");
     render_status_count_table_html(&summary, context, &mut out);
+    if command == "check" && context.inventory.is_staged() {
+        out.push_str(&format!("<p>{}</p>\n", crate::contracts::STAGED_REVIEW));
+    }
     if let Some(step) = guidance.next_step {
         out.push_str(&format!(
             "<p>Next step: <code>{}</code></p>\n",
             html_escape(step)
         ));
-    } else if command != "audit" {
+    } else if context.uses_worktree_roadmap(command) {
         let signals = ReviewSignals::from_summary(&summary, context);
-        if context.inventory.is_staged() {
-            if failed || signals.review_items > 0 {
-                out.push_str(&format!("<p>{}</p>\n", crate::contracts::STAGED_REVIEW));
-            }
-        } else {
-            render_evidence_repair_queues_html(&summary, signals, &mut out);
-        }
+        render_evidence_repair_queues_html(&summary, signals, &mut out);
     }
     if command == "audit" {
         render_source_inventory_html(findings, outcomes, &mut out);

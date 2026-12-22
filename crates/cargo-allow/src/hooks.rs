@@ -941,6 +941,19 @@ fn remove_resolved(args: &HookRemoveArgs, root: &Path) -> CargoAllowResult<()> {
     let result_target =
         crate::report_outputs::Destination::hook_receipt(root, &result_receipt, &inputs)?;
 
+    let finish = |receipt: &HookRemoveReceiptV1, action: &str| {
+        finish_removal(&result_target, receipt, root, &result_receipt, || {
+            crate::emit_text(
+                None,
+                &format!(
+                    "hooks remove: {action} {}; receipt: {}",
+                    hook_path.display(),
+                    result_receipt.display()
+                ),
+            )
+        })
+    };
+
     let metadata = match fs::symlink_metadata(&hook_path) {
         Ok(metadata) => metadata,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
@@ -954,16 +967,7 @@ fn remove_resolved(args: &HookRemoveArgs, root: &Path) -> CargoAllowResult<()> {
                 removed: false,
                 rollback: "no mutation; re-run hooks apply with a matching plan if the hook should be restored",
             };
-            write_json_receipt(&result_target, &receipt)?;
-            crate::emit_text(
-                None,
-                &format!(
-                    "hooks remove: no managed hook at {}; receipt: {}",
-                    hook_path.display(),
-                    result_receipt.display()
-                ),
-            )?;
-            return Ok(());
+            return finish(&receipt, "no managed hook at");
         }
         Err(error) => {
             return Err(CargoAllowError::with_kind(
@@ -1011,16 +1015,7 @@ fn remove_resolved(args: &HookRemoveArgs, root: &Path) -> CargoAllowResult<()> {
             removed: true,
             rollback: "re-run hooks plan for this stage and hooks apply with --accept to recreate the managed hook",
         };
-        write_json_receipt(&result_target, &receipt)?;
-        crate::emit_text(
-            None,
-            &format!(
-                "hooks remove: removed managed hook {}; receipt: {}",
-                hook_path.display(),
-                result_receipt.display()
-            ),
-        )?;
-        return Ok(());
+        return finish(&receipt, "removed managed hook");
     }
 
     match locate_managed_block(&contents, &plan) {
@@ -1040,15 +1035,7 @@ fn remove_resolved(args: &HookRemoveArgs, root: &Path) -> CargoAllowResult<()> {
                         removed: true,
                         rollback: "re-run hooks plan for this stage and hooks apply with --accept to recreate the managed block",
                     };
-                    crate::emit_text(
-                        None,
-                        &format!(
-                            "hooks remove: removed managed block from {}; receipt: {}",
-                            hook_path.display(),
-                            result_receipt.display()
-                        ),
-                    )?;
-                    write_json_receipt(&result_target, &receipt)
+                    finish(&receipt, "removed managed block from")
                 }
                 None => {
                     // Nothing user-authored remains around the managed
@@ -1074,15 +1061,7 @@ fn remove_resolved(args: &HookRemoveArgs, root: &Path) -> CargoAllowResult<()> {
                         removed: true,
                         rollback: "re-run hooks plan for this stage and hooks apply with --accept to recreate the managed hook",
                     };
-                    crate::emit_text(
-                        None,
-                        &format!(
-                            "hooks remove: removed managed block from {}; receipt: {}",
-                            hook_path.display(),
-                            result_receipt.display()
-                        ),
-                    )?;
-                    write_json_receipt(&result_target, &receipt)
+                    finish(&receipt, "removed managed block from")
                 }
             }
         }
@@ -1103,6 +1082,38 @@ fn remove_resolved(args: &HookRemoveArgs, root: &Path) -> CargoAllowResult<()> {
             "managed hook is Conflict: it contains duplicate or malformed cargo-allow markers",
         ),
     }
+}
+
+// Never announce a removal before saving its result. Once the receipt
+// exists, a reporting error can safely direct the caller to it.
+fn finish_removal(
+    target: &crate::report_outputs::Destination,
+    receipt: &HookRemoveReceiptV1,
+    root: &Path,
+    result_receipt: &Path,
+    report: impl FnOnce() -> CargoAllowResult<()>,
+) -> CargoAllowResult<()> {
+    write_json_receipt(target, receipt).map_err(|error| {
+        if receipt.removed {
+            error.with_next_step(
+                "keep the apply receipt. The hook changed, so inspect it before retrying.",
+            )
+        } else {
+            error
+        }
+    })?;
+    report().map_err(|error| {
+        let saved = match result_receipt.strip_prefix(root) {
+            Ok(path) => format!("{path:?} (from the repository root)"),
+            Err(_) if !result_receipt.has_root() => {
+                format!("{result_receipt:?} (from the current directory)")
+            }
+            Err(_) => format!("{result_receipt:?}"),
+        };
+        error.with_next_step(format!(
+            "inspect the saved removal receipt at {saved} before retrying."
+        ))
+    })
 }
 
 fn remove_conflict_receipt(
@@ -3087,6 +3098,72 @@ mod tests {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.path);
         }
+    }
+
+    #[test]
+    fn removal_reports_only_after_saving_its_own_receipt() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let root = HookFixture::new("remove-receipt-race")?;
+        let hook = root.path.join("pre-push");
+        let plan = build_plan(HookStage::PrePush);
+        for removed in [true, false] {
+            let receipt = HookRemoveReceiptV1 {
+                schema: HOOK_REMOVE_RECEIPT_SCHEMA,
+                stage: plan.stage.clone(),
+                plan_identity: plan.plan_identity.clone(),
+                hook_path: portable_path(&root.path, &hook),
+                disposition: if removed { "Composed" } else { "Missing" },
+                operation: if removed { "remove_block" } else { "none" },
+                removed,
+                rollback: "fixture",
+            };
+            let path = root.path.join(format!("remove-{removed}.json"));
+            let target =
+                crate::report_outputs::Destination::hook_receipt(&root.path, &path, &[&hook])?;
+
+            // A second writer wins the race after destination validation.
+            fs::write(&path, b"other writer")?;
+            let mut announced = false;
+            let error = finish_removal(&target, &receipt, &root.path, &path, || {
+                announced = true;
+                Ok(())
+            })
+            .err()
+            .ok_or("overwrote another writer's receipt")?;
+            if announced || fs::read(&path)? != b"other writer" {
+                return Err("announced success or replaced the other writer's file".into());
+            }
+            let hint = error.next_step().unwrap_or_default();
+            if hint.contains("keep the apply receipt") != removed || hint.contains("saved removal")
+            {
+                return Err(
+                    format!("misleading recovery advice after a failed save: {hint}").into(),
+                );
+            }
+
+            // A failed announcement must point to a complete, readable result.
+            let path = root.path.join(format!("saved-{removed}.json"));
+            let target =
+                crate::report_outputs::Destination::hook_receipt(&root.path, &path, &[&hook])?;
+            let mut expected = serde_json::to_vec_pretty(&receipt)?;
+            expected.push(b'\n');
+            let mut observed = None;
+            let error = finish_removal(&target, &receipt, &root.path, &path, || {
+                observed = fs::read(&path).ok();
+                Err(CargoAllowError::new("stdout unavailable"))
+            })
+            .err()
+            .ok_or("ignored a reporting error")?;
+            if observed.as_ref() != Some(&expected) || fs::read(&path)? != expected {
+                return Err("receipt was incomplete when reporting started".into());
+            }
+            let hint = error.next_step().unwrap_or_default();
+            if !hint.contains(&format!("saved-{removed}.json")) || !hint.contains("repository root")
+            {
+                return Err(format!("missing saved receipt location: {hint}").into());
+            }
+        }
+        Ok(())
     }
 
     #[test]

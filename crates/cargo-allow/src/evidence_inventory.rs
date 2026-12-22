@@ -58,13 +58,14 @@ pub(crate) fn validate_evidence_references_for_source_tree(
         {
             let remedy = match reference.diagnostic.status {
                 EvidenceReferenceStatus::LocalFileNotInventoried => {
-                    "track the existing file in Git (`git add -- <path>`) if it belongs in the repository, or point the reference at a tracked file."
+                    "track the existing file in Git if it belongs in the repository, \
+                     or point the reference at a tracked file."
                 }
                 EvidenceReferenceStatus::InvalidLocalPath => {
                     "correct the reference to name a valid repository-relative file."
                 }
                 EvidenceReferenceStatus::LocalFileMissing => {
-                    "create the referenced evidence file and track it in Git (`git add -- <path>`)."
+                    "create the referenced evidence file and track it in Git."
                 }
                 EvidenceReferenceStatus::LocalFilePresent
                 | EvidenceReferenceStatus::TraceabilityOnly
@@ -79,8 +80,10 @@ pub(crate) fn validate_evidence_references_for_source_tree(
                 reference.source.message(&reference.diagnostic.message)
             );
             let next = format!(
-                "{remedy} If using `--from-plan`, regenerate the plan with \
-                 `cargo-allow why --plan <path>` and the original finding selectors before retrying."
+                "{remedy} If using `--from-plan`, check the original finding again. \
+                 If it is still new, run `cargo-allow why` with its current selectors \
+                 and an unused `--plan` path. Review the new file before passing it \
+                 to `--from-plan`."
             );
             return Err(
                 CargoAllowError::with_kind(CargoAllowErrorKind::Artifact, message)

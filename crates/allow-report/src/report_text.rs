@@ -15,6 +15,10 @@ use allow_core::{Finding, MatchOutcome, MatchStatus, json_escape};
 const HUMAN_NON_MATCHED_OUTCOME_LIMIT: usize = 80;
 pub(crate) const REPORT_NON_MATCHED_OUTCOME_LIMIT: usize = 100;
 const AUDIT_REVIEW_QUEUE_LIMIT: usize = 20;
+const EXAMPLE_SCOPE: &str =
+    "\nRun examples from the repo root. Keep --config and --include-untracked if used.\n";
+const NEW_FINDING_HINT: &str =
+    "To inspect a new finding, pass its --kind, --path and --line to cargo-allow why.";
 
 pub fn render_human(
     command: &str,
@@ -69,7 +73,10 @@ pub fn render_human_with_guidance(
         inventory_files_suffix(context)
     ));
     if let Some(root) = context.inventory.root {
-        out.push_str(&format!("Source tree root: {root}\n"));
+        out.push_str(&format!(
+            "Source tree root: {}\n",
+            crate::sanitize_terminal_text(root)
+        ));
     }
     append_empty_git_tracked_warning_human(context, &mut out);
     for status in STATUS_COUNT_ORDER {
@@ -140,16 +147,13 @@ pub fn render_human_with_guidance(
     if let Some(legacy) = context.legacy_compatibility_for(command) {
         legacy.push_human(&mut out);
     }
-    if command != "audit" && guidance.next_step.is_none() {
+    if command == "check" && context.inventory.is_staged() {
+        out.push_str(&format!("\n{}\n", crate::contracts::STAGED_REVIEW));
+    }
+    if guidance.next_step.is_none() && context.uses_worktree_roadmap(command) {
         let signals = ReviewSignals::from_summary(&summary, context);
-        if context.inventory.is_staged() {
-            if failed || signals.review_items > 0 {
-                out.push_str(&format!("\n{}\n", crate::contracts::STAGED_REVIEW));
-            }
-        } else {
-            append_remediation_roadmap_human(&summary, signals, &mut out);
-            append_evidence_repair_queues_human(&summary, signals, &mut out);
-        }
+        append_remediation_roadmap_human(&summary, signals, &mut out);
+        append_evidence_repair_queues_human(&summary, signals, &mut out);
     }
     out.push('\n');
     // `--quiet` drops advisory outcomes but never the blocking ones: those are
@@ -380,6 +384,7 @@ fn render_audit_summary_human(
         "baseline_debt", signals.baseline_debt
     ));
     if default_guidance {
+        out.push_str(EXAMPLE_SCOPE);
         out.push_str(&audit_recommended_next_step(
             summary,
             signals,
@@ -395,7 +400,7 @@ fn render_audit_summary_human(
             out.push_str(&format!(
                 "  {}: {}{}\n",
                 status.as_str(),
-                message,
+                crate::sanitize_terminal_text(message),
                 occurrence_suffix(*count)
             ));
         }
@@ -517,22 +522,19 @@ pub fn render_markdown_with_guidance(
     if let Some(legacy) = context.legacy_compatibility_for(command) {
         legacy.push_markdown(&mut out);
     }
+    if command == "check" && context.inventory.is_staged() {
+        out.push_str(&format!("\n{}\n", crate::contracts::STAGED_REVIEW));
+    }
     if let Some(step) = guidance.next_step {
         // Indentation keeps quotes, pipes and backticks in the argv literal.
         out.push_str("\n### Next step\n\n");
         for line in step.lines() {
             out.push_str(&format!("    {line}\n"));
         }
-    } else if command != "audit" {
+    } else if context.uses_worktree_roadmap(command) {
         let signals = ReviewSignals::from_summary(&summary, context);
-        if context.inventory.is_staged() {
-            if failed || signals.review_items > 0 {
-                out.push_str(&format!("\n{}\n", crate::contracts::STAGED_REVIEW));
-            }
-        } else {
-            append_remediation_roadmap_markdown(&summary, signals, &mut out);
-            append_evidence_repair_queues_markdown(&summary, signals, &mut out);
-        }
+        append_remediation_roadmap_markdown(&summary, signals, &mut out);
+        append_evidence_repair_queues_markdown(&summary, signals, &mut out);
     }
     let non_matched_lines = outcome_lines(
         outcomes.iter().enumerate(),
@@ -551,7 +553,7 @@ pub fn render_markdown_with_guidance(
             out.push_str(&format!(
                 "- `{}`: {}{}\n",
                 status.as_str(),
-                message,
+                crate::sanitize_terminal_text(message),
                 occurrence_suffix(*count)
             ));
         }
@@ -705,6 +707,7 @@ fn render_audit_summary_markdown(
     ));
     out.push_str(&format!("| Baseline debt | {} |\n", signals.baseline_debt));
     if default_guidance {
+        out.push_str(EXAMPLE_SCOPE);
         out.push_str(&audit_recommended_next_step(
             summary,
             signals,
@@ -721,7 +724,7 @@ fn render_audit_summary_markdown(
             out.push_str(&format!(
                 "- `{}`: {}{}\n",
                 status.as_str(),
-                message,
+                crate::sanitize_terminal_text(message),
                 occurrence_suffix(*count)
             ));
         }
@@ -894,14 +897,13 @@ fn append_remediation_roadmap_human(summary: &Summary, signals: ReviewSignals, o
     if items.is_empty() {
         return;
     }
-    out.push_str("\nRemediation roadmap:\n");
+    out.push_str("\nRemediation roadmap:");
+    out.push_str(EXAMPLE_SCOPE);
     for item in items {
         out.push_str(&format!("  {}: {}\n", item.label, item.command));
     }
     if summary.count(MatchStatus::New) > 0 {
-        out.push_str(
-            "  To diagnose and receipt a new finding: cargo-allow why --kind <kind> --path <path> --line <line>\n",
-        );
+        out.push_str(&format!("  {NEW_FINDING_HINT}\n"));
     }
     if let Some(hint) = unreceipted_ledger_bootstrap_hint(summary) {
         out.push_str(&format!("  {hint}\n"));
@@ -919,8 +921,8 @@ fn unreceipted_ledger_bootstrap_hint(summary: &Summary) -> Option<&'static str> 
         return None;
     }
     Some(
-        "No allow entry matched any finding yet. To baseline an existing tree in one step: \
-         cargo-allow propose (preview), then cargo-allow propose --write policy/allow.toml",
+        "No allow entry matched any finding yet. Preview a baseline with cargo-allow propose. \
+         Review the entries before using --write with your chosen policy path.",
     )
 }
 
@@ -933,13 +935,15 @@ fn append_remediation_roadmap_markdown(
     if items.is_empty() {
         return;
     }
-    out.push_str("\n## Remediation Roadmap\n\n");
+    out.push_str("\n## Remediation Roadmap\n");
+    out.push_str(EXAMPLE_SCOPE);
+    out.push('\n');
     out.push_str("| Signal | Command |\n|---|---|\n");
     for item in items {
         out.push_str(&format!("| {} | `{}` |\n", item.label, item.command));
     }
     if summary.count(MatchStatus::New) > 0 {
-        out.push_str("\nTo diagnose and receipt a new finding: `cargo-allow why --kind <kind> --path <path> --line <line>`\n");
+        out.push_str(&format!("\n{NEW_FINDING_HINT}\n"));
     }
     if let Some(hint) = unreceipted_ledger_bootstrap_hint(summary) {
         out.push_str(&format!("\n{hint}\n"));
@@ -1202,6 +1206,29 @@ mod tests {
     }
 
     #[test]
+    fn outcome_messages_cannot_start_another_report_row() -> Result<(), String> {
+        let message = "src/team\nnew: part\r\t.rs";
+        let outcomes = [
+            outcome(MatchStatus::New, message),
+            outcome(MatchStatus::New, message),
+        ];
+        let context = ReportContext::source_syntax("git_tracked", None, None, Some(0));
+        for command in ["audit", "check", "diff"] {
+            for report in [
+                render_human_with_context(command, &[], &outcomes, true, context),
+                render_markdown_with_context(command, &[], &outcomes, true, context),
+            ] {
+                if report.contains(message)
+                    || !report.contains(r"src/team\nnew: part\r\t.rs (2 occurrences)")
+                {
+                    return Err(format!("expected a single escaped outcome row: {report}"));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
     fn audit_human_lists_each_review_item_once() {
         let outcomes = review_outcomes();
         let human = render_human_with_context(
@@ -1262,8 +1289,8 @@ mod tests {
             "a ledger matching nothing should offer the baseline path: {hint:?}"
         );
         assert!(
-            hint.is_some_and(|text| text.contains("--write policy/allow.toml")),
-            "the baseline path should name the write step: {hint:?}"
+            hint.is_some_and(|text| text.contains("--write") && !text.contains("policy/allow.toml")),
+            "name the write step without choosing a different ledger for the user: {hint:?}"
         );
 
         // Once anything matches, the ledger is in use and the operator wants

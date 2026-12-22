@@ -39,23 +39,34 @@ impl Fixture {
         Ok(serde_json::from_slice(&fs::read(&self.output)?)?)
     }
 
+    fn command_scope(
+        &self,
+        include_untracked: bool,
+    ) -> crate::core_command_summary::CommandScope<'_> {
+        crate::core_command_summary::CommandScope {
+            root: &self.root,
+            config: Some(std::path::Path::new("policy/allow.toml")),
+            include_untracked,
+        }
+    }
+
     fn apply_action(&self, args: &[String]) -> TestResult {
         use clap::Parser;
-        let mut argv = vec!["cargo-allow".to_owned()];
-        argv.extend_from_slice(args);
-        // The projected argv already carries the root its summary suggested
-        // (#4393), and these fixtures build that root from this fixture, so a
-        // second `--root` would be a duplicate argument, not an override.
-        if !args.iter().any(|arg| arg == "--root") {
-            argv.extend([
-                "--root".to_owned(),
-                self.root.to_string_lossy().into_owned(),
-            ]);
-        }
+        let argv = std::iter::once("cargo-allow").chain(args.iter().map(String::as_str));
         let parsed = crate::CargoAllowCli::try_parse_from(argv)?;
         let Some(crate::CargoAllowCommand::Prune(args)) = parsed.command else {
             return Err("summary action did not parse as prune".into());
         };
+        // Replay only the suggested argv. Check the checkout before any write.
+        let root = args
+            .root
+            .root
+            .as_deref()
+            .ok_or("prune action lost --root")?;
+        require(
+            root.is_absolute() && root.canonicalize()? == self.root.canonicalize()?,
+            "prune action must select the fixture checkout from any working directory",
+        )?;
         cmd_prune(&args)?;
         Ok(())
     }
@@ -255,15 +266,13 @@ fn prune_selection_preview_limits_json_human_and_receipt() -> TestResult {
 fn prune_selection_summary_apply_command_retains_selected_id() -> TestResult {
     use crate::core_command_summary::{PruneSummaryFactsV1, core_command_summary_from_prune};
     with_fixture(|fixture| {
-        let root_path = fixture.root.to_string_lossy().into_owned();
         let summary = core_command_summary_from_prune(PruneSummaryFactsV1 {
             repository_identity: "local-repository:test".to_owned(),
             portable_identity: "worktree:prune:policy/allow.toml:1".to_owned(),
-            root_path: root_path.clone(),
+            selection: fixture.command_scope(false),
             policy_path: "policy/allow.toml".to_owned(),
             candidate_count: 1,
             allow_id: Some("allow-stale-a".to_owned()),
-            include_untracked: false,
             write_requested: false,
             dry_run: true,
             completeness: effortless_repo_protocol::CompletenessV1::Complete,
@@ -272,17 +281,20 @@ fn prune_selection_summary_apply_command_retains_selected_id() -> TestResult {
         let expected = vec![
             "prune".to_owned(),
             "--stale".to_owned(),
-            "--config".to_owned(),
-            "policy/allow.toml".to_owned(),
             "--allow-id=allow-stale-a".to_owned(),
             "--write".to_owned(),
+            "--config".to_owned(),
+            "policy/allow.toml".to_owned(),
             // The suggested command names its root so it runs from any cwd (#4393).
             "--root".to_owned(),
-            root_path,
+            allow_report::source_tree_path_text(&fixture.root),
         ];
         require(
             action.args == expected,
-            "summary apply command widened selected preview to bulk removal",
+            &format!(
+                "expected selected prune action {expected:?}, got {:?}",
+                action.args
+            ),
         )?;
         let mut unselected = load_policy(&fixture.policy)?;
         unselected.allow.retain(|entry| entry.id != "allow-stale-a");
@@ -311,11 +323,10 @@ fn prune_summary_apply_preserves_hyphen_leading_id() -> TestResult {
         let summary = core_command_summary_from_prune(PruneSummaryFactsV1 {
             repository_identity: "local-repository:test".to_owned(),
             portable_identity: "worktree:prune:policy/allow.toml:1".to_owned(),
-            root_path: fixture.root.to_string_lossy().into_owned(),
+            selection: fixture.command_scope(false),
             policy_path: "policy/allow.toml".to_owned(),
             candidate_count: 1,
             allow_id: Some("--write".to_owned()),
-            include_untracked: false,
             write_requested: false,
             dry_run: true,
             completeness: effortless_repo_protocol::CompletenessV1::Complete,
@@ -365,11 +376,10 @@ fn prune_summary_apply_preserves_untracked_inventory() -> TestResult {
         let summary = core_command_summary_from_prune(PruneSummaryFactsV1 {
             repository_identity: "local-repository:test".to_owned(),
             portable_identity: "worktree:prune:policy/allow.toml:2".to_owned(),
-            root_path: fixture.root.to_string_lossy().into_owned(),
+            selection: fixture.command_scope(true),
             policy_path: "policy/allow.toml".to_owned(),
             candidate_count: 2,
             allow_id: None,
-            include_untracked: true,
             write_requested: false,
             dry_run: true,
             completeness: effortless_repo_protocol::CompletenessV1::Complete,

@@ -366,10 +366,12 @@ fn cmd_check_source_tree(args: &CheckArgs, persistent_cache: bool) -> CargoAllow
         outcomes: &projected_outcomes,
         failed,
         output: args.output.as_deref(),
-        root: &root,
-        selection: crate::reporting::ReportSelection {
+        scope: crate::core_command_summary::CommandScope {
+            root: &root,
             config: args.config.as_deref(),
             include_untracked: args.include_untracked,
+        },
+        selection: crate::reporting::ReportSelection {
             policy: if args.compat {
                 crate::reporting::ReportPolicy::Legacy
             } else {
@@ -736,7 +738,11 @@ fn cmd_check_staged_source_tree(args: &CheckArgs) -> CargoAllowResult<()> {
             outcomes: &projected_outcomes,
             failed,
             output: args.output.as_deref(),
-            root: &staged.root,
+            scope: crate::core_command_summary::CommandScope {
+                root: &staged.root,
+                config: args.config.as_deref(),
+                include_untracked: false,
+            },
             selection: crate::reporting::ReportSelection {
                 registry_invalid: federation_registry_failed,
                 blocking_divergences: blocking_divergence_count,

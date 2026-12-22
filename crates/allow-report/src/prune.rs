@@ -36,7 +36,10 @@ pub fn render_prune_human_with_context_styled(
         inventory.files_scanned_suffix()
     ));
     if let Some(root) = inventory.root {
-        out.push_str(&format!("Source tree root: {root}\n"));
+        out.push_str(&format!(
+            "Source tree root: {}\n",
+            crate::sanitize_terminal_text(root)
+        ));
     }
     if mode.write_requested {
         out.push_str("mode: write\n");
@@ -67,7 +70,7 @@ pub fn render_prune_human_with_context_styled(
         out.push_str(&format!(
             "| `{}` | `{}` | `{}` | `{}` | `{}` | `{}` | {} |\n",
             markdown_cell(candidate.id),
-            candidate.kind,
+            markdown_cell(candidate.kind),
             markdown_cell(candidate.family.unwrap_or("-")),
             markdown_cell(candidate.owner),
             markdown_cell(candidate.classification),

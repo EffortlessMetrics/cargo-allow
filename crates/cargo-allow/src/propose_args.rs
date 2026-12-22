@@ -22,7 +22,11 @@ pub(crate) struct ProposeArgs {
     /// Expiry date for generated baseline_debt entries. Defaults to 67 days from today.
     #[arg(long, value_parser = parse_propose_expires_arg)]
     pub(super) expires: Option<String>,
-    /// Write proposed policy to this path.
+    /// Save the proposed policy inside the selected repository.
+    ///
+    /// Relative paths start in the current directory. When running from
+    /// outside --root, use an absolute path under that root. Choose a UTF-8
+    /// filename the ledger can record. Omit --write to preview first.
     #[arg(long)]
     pub(crate) write: Option<PathBuf>,
     /// Replace an existing --write candidate after saving its .toml.bak

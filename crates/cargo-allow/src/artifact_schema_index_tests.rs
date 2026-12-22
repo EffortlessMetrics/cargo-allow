@@ -26,6 +26,7 @@ const REUSABLE_COMPONENT_SCHEMA_NAMES: &[&str] = &[
 ];
 const SELF_DESCRIPTION_SCHEMA_NAMES: &[&str] = &[
     "tool-identity",
+    "cargo-allow.cli-reference.v1",
     "cargo-allow-provider-contract-v1",
     "sensor-capabilities",
     "merge-group-receipt-v1",

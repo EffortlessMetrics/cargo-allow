@@ -277,6 +277,40 @@ fn markdown_audit_report_discloses_omitted_review_queue_items() {
 }
 
 #[test]
+fn reports_keep_worktree_repairs_out_of_commit_diffs() -> Result<(), String> {
+    let mut report = context("git_tracked");
+    report.broken_evidence_links = Some(1);
+    for head_revision in [None, Some("HEAD")] {
+        report.diff_analysis = Some(DiffAnalysisContext {
+            head_revision,
+            ..DiffAnalysisContext::default()
+        });
+        for (format, output) in [
+            (
+                "human",
+                render_human_with_context("diff", &[], &[], true, report),
+            ),
+            (
+                "markdown",
+                render_markdown_with_context("diff", &[], &[], true, report),
+            ),
+            (
+                "html",
+                render_html_with_context("diff", &[], &[], true, report),
+            ),
+        ] {
+            if output.contains("cargo-allow worklist --broken-evidence") != head_revision.is_none()
+            {
+                return Err(format!(
+                    "wrong {format} repair queue for {head_revision:?}: {output}"
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn staged_reports_never_direct_a_worktree_repair() -> Result<(), String> {
     let mut staged = context("git_index_staged_candidate");
     staged.policy_missing_evidence_entries = Some(2);

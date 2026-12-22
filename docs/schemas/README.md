@@ -191,7 +191,11 @@ Consumers should rely on these properties:
   currently per command, not per repository, and is **design-pending**
   (#4393): most commands derive the digest from their own rendered detail
   (equal for re-runs of the same command on the same content, from any
-  checkout location). The documented non-digest identities are: `init` and
+  checkout location). The `doctor`, `why`, `explain` and `worklist` digests
+  exclude local follow-up instructions. A checkout name can change shell
+  quoting or require manual selection without changing any finding. Use the
+  actual report for follow-ups and a file digest to verify its exact bytes.
+  The documented non-digest identities are: `init` and
   `diff` — and the hard-error sidecars below, which hold no rendered detail
   to digest — emit the unresolved placeholder `local-repository:current`;
   successful `add` and `propose` summaries also emit
@@ -212,14 +216,45 @@ Consumers should rely on these properties:
   exception, and it names the exact candidate plan path it wrote. A `decision`
   action that directs a writing command — `why`'s add-receipt route — carries
   the writing posture and the ledger path it would write, so a
-  `Receipt this occurrence with cargo-allow add.` decision is never labelled
-  `read_only` (#4393).
+  decision to retain a new exception is never labelled `read_only` (#4393).
+  The `add` template in `why` and its saved plan contains example inputs.
+  It uses `--dry-run` even when the decision would change the ledger.
 - Suggested scan-surface command actions name their subject root: every
   `check`, `worklist`, `doctor`, `explain`, `diff`, and root-scoped policy
   follow-up argv carries `--root <root-path>` (the prune recovery diff uses
   `git -C <root-path>`), spelled in the portable forward-slash form, so a
   wrapper can execute the suggestion from any working directory instead of
   failing config discovery with `E0002` (#4393).
+- The source candidate's `adopt --command-summary-output` binds command
+  actions to the inspected root, any explicit `--config`, and
+  `--include-untracked` for commands that accept it. Use `program` and
+  `args` directly for `command` actions. A `decision` requires user input.
+  The separate `adopt --format json` plan keeps its portable root and
+  action templates, which can contain placeholders such as `<finding>`.
+- For the source candidate's starter policy, `adopt --strict` on a clean
+  tree without a policy recommends `init --dry-run --strict` when that
+  preview can create a ledger. A blocked location or a file the preview
+  would keep routes the plan to `RepairPolicy` instead. The preview's
+  write action retains the requested mode, root and policy path. If the
+  preview would keep an existing file, the action is a `decision`.
+  After a write, the suggested check selects the same policy and mode.
+- On the source candidate, `propose --write` asks for review first. Its
+  common summary's `next_proof` checks the written candidate under the
+  inspected root, retaining `--include-untracked` when requested. If the
+  root cannot be expressed as UTF-8, select it manually. The proposal
+  summary's worklist commands use the same saved policy. An unsaved
+  preview has counts but no worklist commands for the proposed entries.
+- On the source candidate, `worklist`, `explain` and `why` carry the
+  selected repository, policy and inventory into detailed proof commands.
+  `why` exposes the argument vectors in `next.proof_plans`. A path inside
+  the repository may appear relative to `--root`. Preserve a joined option
+  such as `--config=-team.toml` and the `--` separator before an entry ID.
+  Use the program and arguments directly. Display text targets POSIX
+  shells on Unix and `cmd.exe` on Windows. Control characters, and on
+  Windows also `%`, `!` or embedded double quotes, prevent a pasteable
+  command. In those cases `why` shows the arguments separately.
+  Refresh previews require location drift. A due review date by itself
+  requires a policy decision.
 - A summary-supported command that exits on a hard error still writes the
   configured sidecar, classified by its typed error code (`result_class`
   `malformed_input`, `unsupported`, or `instrument_failure`, posture
@@ -299,7 +334,11 @@ runtime, reachability, or semantic analysis.
 |---|---|---|
 | Current topology-derived release payload and execution envelope | `cargo-allow.release-manifest.v2` | release workflow / topology receipt / typed `allow-report` contract |
 | [Topology candidate receipt](topology-publish-receipt.schema.json) | `cargo-allow.topology-publish-receipt.v1` | `scripts/release-topology-publisher.py` |
-| Shared package candidate receipt | `cargo-allow.shared-package-candidate.v1` | `scripts/release-topology-publisher.py --mode shared --package-only` |
+| [Shared package candidate receipt](shared-package-candidate.v1.schema.json) | `cargo-allow.shared-package-candidate.v1` | package-only evidence from `scripts/release-topology-publisher.py --mode shared --package-only` |
+| [Allow-files Changie package admission](allow-files-changie-package-admission.schema.json) | `cargo-allow.allow-files-changie-package-admission.v1` | internal test record for the `allow-files` `changie` feature closure and API surface, built by `allow_files_changie_admission_tests::admission_record` |
+| [Mixed-version package candidate](package-candidate-v2.schema.json) | `cargo-allow.package-candidate.v2` | internal package identity and manifest expectations from `scripts/exact-candidate-package-candidate.py` |
+| [Isolated local-registry install receipt](isolated-install-receipt-v2.schema.json) | `cargo-allow.isolated-install.v2` | internal evidence of the exact candidate install and graph comparison from `scripts/exact-candidate-isolated-install.py` |
+| [Exact candidate qualification receipt](exact-candidate-receipt-v2.schema.json) | `cargo-allow.exact-candidate.v2` | internal evidence binding the package candidate and isolated install to the installed-binary journey, assembled by `scripts/exact-candidate-qualification.sh` |
 | [RC publication incident reconciliation](rc-publication-incident-v1.schema.json) | `cargo-allow.rc-publication-incident.v1` | retained evidence record (`docs/release/evidence/`), typed `allow-report` contract (#3759) |
 | [Candidate preparation result](candidate-preparation-plan-v1.schema.json) | `cargo-allow.candidate-preparation-result.v1` (embedding `cargo-allow.candidate-preparation-plan.v1`) | hidden `cargo-allow prep-candidate plan` projection, typed `allow-report` contract (#3831) |
 | [Candidate preparation receipt](candidate-preparation-receipt-v1.schema.json) | `cargo-allow.candidate-preparation-receipt.v1` | hidden `cargo-allow prep-candidate apply --final-receipt`, typed `allow-report` contract (#3834) |
@@ -321,6 +360,13 @@ scaffold's authentication law contradicted the shipped token-backed mechanism.
 The current V2 shape is defined by
 [release-manifest-v2.schema.json](release-manifest-v2.schema.json).
 
+## Pull request evidence
+
+The [GitHub PR check projection](github-pr-check-v1.schema.json)
+(`cargo-allow.github-pr-check.v1`) comes from
+`allow_report::project_github_pr_check`. It describes one diff evaluation at
+a specific commit. This advisory record grants no merge or release authority.
+
 ## Self-description contract (not a governed artifact)
 
 | Self-description | Schema ID | Producer |
@@ -328,6 +374,16 @@ The current V2 shape is defined by
 | Tool identity | `cargo-allow.tool-identity.v1` | `cargo-allow tool identity --format json` |
 | [Provider descriptor](cargo-allow-provider-contract-v1.schema.json) | `proof.cargo-allow-provider-contract.v1` | `cargo-allow capabilities --provider-contract --format json` |
 | [Sensor capabilities](sensor-capabilities.schema.json) | `cargo-allow.sensor-capabilities.v1` | `cargo-allow capabilities --format json` |
+| [CLI reference](cargo-allow.cli-reference.v1.schema.json) | `cargo-allow.cli-reference.v1` | `cargo-allow reference --format json` |
+
+In the CLI reference, the candidate's `command_groups` index lists public
+commands by purpose and maturity. The recursive `commands` tree lists options.
+An argument's `long_aliases` lists public alternatives to its `long` name,
+such as `out` for `migrate --output`. Check `takes_values` before using
+`value_names` as operands. Clap also supplies names for boolean switches.
+Older v1 output can omit the index, aliases and `takes_values`. Consult that
+binary's help for missing details. Use the separate `support` block for product
+channels.
 
 The tool-identity contract carries `schema_id`/`schema_version` for
 self-description but is **not** a governed artifact: it omits
@@ -613,6 +669,17 @@ values, and exact `cargo-allow worklist ... --format json` commands. These
 queues point generated baseline debt at the existing baseline-debt and weak
 unsafe-evidence worklist routes; they do not convert generated debt into
 approval.
+
+For the current source candidate, `propose --write` scopes the queue
+commands and `mutation_receipt.next_commands` to the written candidate,
+the inspected root and the requested untracked-file setting. The input
+policy can differ from the output. A stdout preview has no saved candidate.
+In that case, or when a path cannot be represented safely for the shell,
+the CLI omits `follow_up_queues` and returns an empty `next_commands` array.
+Read the summary counts in either case. Earlier producers can emit command
+templates without a root or policy. For programmatic execution, prefer
+`next_proof.args` on a `command` in the [common command summary](#common-command-summary).
+
 `migrate` summary artifacts always include `summary.lint_exception_entries`.
 The schema requires this renderer-emitted count. Those artifacts may also include
 `summary.evidence_entries`, `summary.entries_with_links`, `summary.link_entries`,
@@ -678,6 +745,23 @@ scan the safe structural subset without losing lifecycle context. Work items
 also include optional `blocking_eligible` and `blocking_reason` fields so agents
 can route objective repairs separately from judgment-heavy lifecycle checks,
 which remain advisory.
+
+With `diff --require-change-note --format json`, the detailed report
+includes `diff.missing_change_notes` (#4221). Each row gives the `allow_id`,
+`change_kind`, `severity` (`review` or `fail`), `before_fingerprint` and
+`after_fingerprint` needed for a matching note. A fingerprint is `null`
+when that side has no entry. An empty array means the check found no
+outstanding notes. When the check was disabled, or when reading an older
+report, the field is absent. Always inspect the overall result too, since
+other checks can still fail. Strict v1 consumers should update their pinned
+report schema before enabling this option.
+
+For a complete comparison with outstanding notes, the command summary
+uses reason code `diff.missing_change_notes`. Its read-only follow-up
+keeps `--require-change-note` and any custom `--revisions-dir`. Use the
+detailed JSON report for the individual transitions. The receipt and
+`--emit json` artifact do not contain the detailed `diff` object.
+
 Diff reports may include optional `diff.summary.broken_evidence_links`,
 `diff.summary.missing_evidence`, and `diff.summary.weak_evidence_references`
 when the compared head policy has evidence-health signals. These duplicate the
@@ -755,12 +839,16 @@ weak evidence references. These rows mirror report JSON queue routing, including
 `signal`, `label`, machine `route_kind`, optional `item_kind`, optional
 `worklist_filter`, `count`, and `command`, so CI artifacts can point directly at
 the worklist command needed to repair retained evidence gaps.
-Doctor JSON may include optional `config.evidence_repair_queues` rows when setup
-diagnostics find broken local evidence links or weak evidence references in the
-loaded policy. The rows include `signal`, `label`, machine `route_kind`,
-`item_kind`, `count`, and `command` so root/config readiness checks stay
-machine-routable while preserving the source-tree/no-code-execution claim
-boundary.
+
+Doctor JSON includes a top-level `evidence_repair_queues` array. It is empty
+when setup finds no broken local links or weak references. Use `config.found`
+and `config.valid` to distinguish a loaded, healthy policy from an absent
+or unreadable one. Route by `signal`, `route_kind` and `item_kind` or
+`worklist_filter`. Queue `command` values in doctor, report and receipt JSON
+are examples for the default checkout. When replaying from another directory
+or using a custom policy, pass the same `--root` and `--config` to
+`cargo-allow worklist`. The source candidate's human doctor report includes
+the selected paths when safe to display.
 
 ## Claim Boundary Vocabulary
 
@@ -827,6 +915,44 @@ Enum additions are reviewed contract changes even when they are additive. Update
 the schema file, renderer or parser, focused schema tests, and this index
 together so agent and CI consumers can adapt deliberately.
 
+### How to resolve a schema
+
+Start with the catalog link in the same checkout as the producer. Open that
+file locally. A validator that uses a schema registry can register the file
+under its exact `$id`. All current `$ref` values resolve inside their own
+documents, so validation needs no network access.
+
+Keep the payload ID, filename and schema URI separate. For example, the
+provider descriptor carries `schema_id = proof.cargo-allow-provider-contract.v1`.
+Its file `cargo-allow-provider-contract-v1.schema.json` has the
+`$id` `https://effortlessmetrics.dev/schemas/cargo-allow/provider-contract.v1.schema.json`.
+A path built from the payload ID would miss this file.
+
+Use the first namespace for new governed CLI schemas. Preserve existing
+identifiers when reorganizing files. Changing an identifier can break a
+consumer's registry even if the JSON fields stay the same.
+
+| Schema family | URI base |
+|---|---|
+| Governed CLI artifacts, shared fragments, provider descriptor and other default schemas | `https://effortlessmetrics.dev/schemas/cargo-allow/` |
+| Release, registry, package, extraction and PR check evidence, except the families below | `https://github.com/EffortlessMetrics/cargo-allow/blob/main/docs/schemas/` |
+| Candidate preparation plan and receipt | `https://raw.githubusercontent.com/EffortlessMetrics/cargo-allow/main/docs/schemas/` |
+| Command-case evidence and CLI reference schemas, where present | `https://cargo-allow.dev/schemas/` |
+| Worklist page coverage | `https://effortlessmetrics.com/schemas/` |
+| Shared package candidate | `https://effortlessmetrics.dev/schemas/` |
+
+The merge-group receipt omits `$id`. Load it by its local filename,
+`merge-group-receipt-v1.schema.json`.
+
+Link each schema by filename in this catalog and describe its producer and
+scope. Run `python3 -B scripts/test-schema-catalog.py`
+from the repository root with Python 3 and `rustdoc` on your path. The test
+renders this page in a temporary directory, compares local JSON links with
+files in both directions and checks the documented URI bases and identifiers.
+It uses the Python standard library and the installed Rust toolchain. It
+does not build a crate, run the examples or fetch schema URLs. Run the
+producer's conformance tests for payload changes.
+
 ## Baseline Debt Counts
 
 Baseline debt can appear in two related but distinct places:
@@ -843,20 +969,25 @@ use the same distinction under `counts.policy_baseline_debt`. Consumers should
 use the policy-level field for debt-burn-down metrics and the outcome-level
 field for current check-status accounting.
 
-Diff report `policy_changes` use `baseline_debt_added` when a PR adds generated
-baseline debt, `baseline_debt_introduced` when an existing reviewed entry is
-reclassified as generated baseline debt, and `baseline_debt_normalized` when an
-existing `classification = "baseline_debt"` entry is reclassified as reviewed
-policy. These are failing policy-posture signals so generated adoption debt
-cannot be silently laundered into approval or introduced into reviewed entries.
+For debt changes in `diff.policy_changes`, read each row's `kind` and
+`severity` together.
 
-Diff report `policy_changes` also distinguish traceability and provenance
-changes. Removed policy `links` emit `link_removed` review items, added links
-emit `link_added` improvements, removed `created` dates emit `created_removed`
-failures, changed `created` dates emit `created_changed` review items, and
-added `created` dates emit `created_added` improvements. These are posture
-signals for the exception ledger only; they do not imply build-aware or
-proof-level validation.
+| Kind | Transition | Severity |
+| --- | --- | --- |
+| `baseline_debt_added` | New entry classified as `baseline_debt` | `fail` |
+| `baseline_debt_introduced` | Existing entry reclassified as `baseline_debt` | `fail` |
+| `baseline_debt_normalized` | Existing `baseline_debt` entry given another nonempty classification | `improvement` |
+
+Review the underlying exception before accepting a classification change.
+Other rows can still make the [net posture](../pr-posture.md#net-posture)
+worse.
+
+The severity of `link_removed` and `link_added` depends on the references.
+For example, removing a local file link fails. See
+[evidence and link changes](../policy-weakening.md#evidence-and-link-changes).
+For creation dates, `created_removed` fails, `created_changed` requires
+review and `created_added` counts as an improvement.
+
 Added local evidence references that are missing or invalid in the scanned
 source tree remain `evidence_added` rows, but their severity is `fail` and their
 message identifies broken local evidence. cargo-allow validates only the local
@@ -1075,9 +1206,11 @@ policy model. When a policy model is available, current doctor artifacts emit
 these counts even when they are zero so healthy evidence setup is explicit. The
 fields are omitted when no policy model is available.
 When no policy config is found, doctor JSON may include
-`config.suggested_init_command` with the standalone `cargo-allow init --root`
-command for the diagnosed source tree. This field is additive and is omitted
-when a config is found.
+`config.suggested_init_command`. The source candidate offers a
+`cargo-allow init --dry-run --root …` preview for the diagnosed tree.
+This optional display string is omitted when a config is found or the
+path cannot be rendered safely. Older producers can suggest a live write.
+Use `config.found` to check for a policy.
 Doctor config metadata follows omit-when-absent semantics: `config.found` is
 always present, while absent path, policy metadata, validity, and diagnostics
 are omitted instead of represented as JSON `null`. Evidence counters retain
@@ -1165,14 +1298,17 @@ source-tree outcomes rather than synthetic policy-health rows.
 
 ## Boundary
 
-Every schema carries explicit source-tree claim-boundary and scanner-limitation
-fields. Current cargo-allow artifacts mean:
+A passing check can include new findings in shadow or advisory lanes.
+For a [no-new claim](../claim-boundaries.md#current-valid-claims), use a
+passing `check --mode no-new` report with complete coverage of the
+selected inventory and `summary.new = 0`. In the corresponding check
+receipt, look for `counts.new`.
 
 ```text
 No new unreceipted findings were found in scanned source-tree inventory.
 ```
 
-They do not mean:
+The scan cannot establish the following stronger claim.
 
 ```text
 No unsafe, panic, lint suppression, or policy exception exists outside the

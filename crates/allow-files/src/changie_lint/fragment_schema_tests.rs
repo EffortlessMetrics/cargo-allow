@@ -53,6 +53,33 @@ fn cargo_allow_flat_config_projects_kind_and_body_shape() {
 }
 
 #[test]
+fn fragment_time_is_optional_until_time_format_is_configured() -> Result<(), String> {
+    let time_rule = "changie.fragment.time_invalid";
+    let flat = fragment_json_schema(&compiled(CARGO_ALLOW_CONFIG));
+    if !flat.schema_text.contains("\"time\": {")
+        || !flat
+            .schema_text
+            .contains("\"required\": [\"kind\", \"body\"]")
+        || !flat.expressible_rule_ids.contains(&time_rule)
+        || !flat.schema_text.contains(time_rule)
+    {
+        return Err("Check a supplied timestamp without requiring the field".into());
+    }
+    let config = format!("{CARGO_ALLOW_CONFIG}timeFormat: RFC3339\n");
+    let configured = fragment_json_schema(&compiled(&config));
+    if !configured
+        .schema_text
+        .contains("\"required\": [\"kind\", \"body\", \"time\"]")
+        || !configured.schema_text.contains("\"format\": \"date-time\"")
+        || !configured.expressible_rule_ids.contains(&time_rule)
+        || !configured.schema_text.contains(time_rule)
+    {
+        return Err("a configured timeFormat must still require a timestamp".into());
+    }
+    Ok(())
+}
+
+#[test]
 fn perl_config_projects_components_and_custom_choices() {
     // Fixture 2/3: projects, components, optional and required choices.
     let schema = fragment_json_schema(&compiled(PERL_CONFIG));
@@ -98,29 +125,29 @@ fn kind_specific_branches_are_deterministic_and_ordered() {
 }
 
 #[test]
-fn string_valued_integers_annotate_not_enforce() {
+fn string_valued_integers_annotate_not_enforce() -> Result<(), String> {
     // Fixture 5 / negative control 5: lexical pattern plus namespaced
     // numeric annotations; never JSON-Schema numeric min/max on strings.
-    let schema = fragment_json_schema(&compiled(PERL_CONFIG));
-    let text = schema.schema_text;
-    assert!(text.contains("\"pattern\": \"^-?[0-9]+$\""));
-    assert!(text.contains("x-changie-min-int\": 1"));
-    // The honest note is present.
-    assert!(text.contains("annotated, not JSON-Schema-enforced"));
-    // And there is no numeric minimum claim on the string property.
-    let pr_at = text
-        .find("\"PR\"")
-        .unwrap_or_else(|| std::panic::panic_any("PR property missing"));
-    // The PR property ends where the next property or the custom-object
-    // close begins; assert absence over that structural window.
-    let pr_close = text
-        .get(pr_at..)
-        .and_then(|remainder| remainder.find("\n      }"))
-        .map(|offset| pr_at + offset)
-        .unwrap_or(text.len());
-    let pr_block = text.get(pr_at..pr_close).unwrap_or("");
-    assert!(!pr_block.contains("\"minimum\""));
-    assert!(!pr_block.contains("\"maximum\""));
+    let contract = compiled(
+        "changesDir: .changes\nunreleasedDir: .\ncustom:\n  - key: PR\n    type: int\n    minInt: 1\n    maxInt: 500\n",
+    );
+    let text = fragment_json_schema(&contract).schema_text;
+    for expected in [
+        r#""PR": {"#,
+        r#""type": ["string", "integer"]"#,
+        r#""pattern": "^[+-]?[0-9]+$""#,
+        r#""x-changie-min-int": 1"#,
+        r#""x-changie-max-int": 500"#,
+        "annotated, not JSON-Schema-enforced",
+    ] {
+        if !text.contains(expected) {
+            return Err(format!("integer schema missing {expected}"));
+        }
+    }
+    if text.contains("\"minimum\"") || text.contains("\"maximum\"") {
+        return Err("the sensor owns integer bounds".into());
+    }
+    Ok(())
 }
 
 #[test]
@@ -192,7 +219,7 @@ kinds:
     let strip_identity_lines = |text: &str| -> Vec<String> {
         text.lines()
             .filter(|line| {
-                !line.contains("contract=")
+                !line.trim_start().starts_with("\"$id\":")
                     && !line.contains("contract digest")
                     && !line.contains("(contract ")
                     && !line.contains("x-changie-contract-digest")
@@ -270,20 +297,19 @@ fn expressible_rules_map_to_canonical_sensor_identities() {
 }
 
 #[test]
-fn schema_is_valid_json() {
-    // Independent-parse fixture (fixture 10's Rust half; the CI smoke
-    // runs the independent validator).
-    let schema = fragment_json_schema(&compiled(PERL_CONFIG));
-    // Parse without a JSON dependency: structural checks over the text.
-    assert!(schema.schema_text.starts_with('{'));
-    assert!(schema.schema_text.ends_with(
-        "}
-"
-    ));
-    assert!(
-        schema
-            .schema_text
-            .contains("\"$schema\": \"https://json-schema.org/draft/2020-12/schema\"")
-    );
-    assert!(schema.schema_text.contains("\"properties\": {"));
+fn schema_declares_the_draft_and_object_properties() -> Result<(), String> {
+    // The CLI's editor tests parse and compile the complete schema.
+    let contract = compiled(PERL_CONFIG);
+    let schema = fragment_json_schema(&contract);
+    let text = &schema.schema_text;
+    let association = fragment_schema_association(&contract, &schema, ".changie.yaml", ".changes");
+    if !text.starts_with('{')
+        || !text.ends_with("}\n")
+        || !text.contains("\"$schema\": \"https://json-schema.org/draft/2020-12/schema\"")
+        || !text.contains("\"properties\": {")
+        || !text.contains(&format!("\"$id\": \"{}\"", association.schema_id))
+    {
+        return Err("schema must declare the draft, object properties and associated ID".into());
+    }
+    Ok(())
 }

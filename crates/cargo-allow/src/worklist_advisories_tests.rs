@@ -19,7 +19,7 @@ fn matched_outcome_for_entry_call_presence_observer() {
         "matched",
     )];
 
-    let items = work_items_from_policy_advisories(&cfg, &[], &outcomes, 0);
+    let items = work_items_from_policy_advisories(Default::default(), &cfg, &[], &outcomes, 0);
 
     match items.as_slice() {
         [item] => {
@@ -36,7 +36,8 @@ fn matched_outcome_for_entry_call_presence_observer() {
         None,
         "stale",
     )];
-    let skipped = work_items_from_policy_advisories(&cfg, &[], &stale_outcomes, 0);
+    let skipped =
+        work_items_from_policy_advisories(Default::default(), &cfg, &[], &stale_outcomes, 0);
     assert_eq!(skipped, Vec::new());
 }
 
@@ -53,7 +54,7 @@ fn occurrence_headroom_work_item_reports_remaining_capacity() {
         "matched",
     )];
 
-    let items = work_items_from_policy_advisories(&cfg, &[], &outcomes, 0);
+    let items = work_items_from_policy_advisories(Default::default(), &cfg, &[], &outcomes, 0);
 
     let item = items
         .first()
@@ -92,7 +93,8 @@ fn baseline_debt_queue_counts_entries_whose_match_a_sibling_claims() {
         "matched",
     )];
 
-    let items = work_items_from_policy_advisories(&cfg, &[finding], &outcomes, 0);
+    let items =
+        work_items_from_policy_advisories(Default::default(), &cfg, &[finding], &outcomes, 0);
 
     let baseline_items: Vec<_> = items
         .iter()
@@ -129,7 +131,8 @@ fn source_package_name_call_presence_observer() {
         "matched",
     )];
 
-    let items = work_items_from_policy_advisories(&cfg, &[finding], &outcomes, 0);
+    let items =
+        work_items_from_policy_advisories(Default::default(), &cfg, &[finding], &outcomes, 0);
 
     match items.as_slice() {
         [item] => {
