@@ -79,8 +79,9 @@ exits non-zero so heavy lanes still run. Lookup failure stays wide and
 exits zero: absence is not proof.
 
 The ruleset contexts (pregate, test, review-readiness,
-frozen-subject-lock) and cargo-deny always execute. The release graph
-executes unless this plan succeeds as ``docs_only`` with ``narrow=true``
+frozen-subject-lock) and cargo-deny are never path-filtered. Event
+boundaries still apply. Only merge_group executes queue-qualification.
+The release graph executes unless this plan succeeds as ``docs_only`` with ``narrow=true``
 and every effective and successor path is provably unrelated under the
 release-impact denominator. That denominator is the path rules in
 ``crates/allow-report/src/artifacts/release_impact_v1.rs`` plus the
@@ -246,8 +247,8 @@ _PATH_CHARS = frozenset(
 )
 _SURFACE_CACHE: dict[str, tuple[str, frozenset[str]]] = {}
 
-# Jobs in ci.yml that execute on a narrow plan. review-readiness and
-# frozen-subject-lock are recorded here and live in their own workflows.
+# Jobs in ci.yml outside the general narrow-plan filter. lane_rows
+# records event, package and release exclusions separately.
 ALWAYS_CI = [
     (
         "queue-subject",
@@ -1228,6 +1229,7 @@ def release_lanes_output(plan: dict[str, object]) -> str:
 
 
 def lane_rows(
+    event: str,
     class_name: str,
     narrow: bool,
     release_lanes: str = "execute",
@@ -1240,6 +1242,20 @@ def lane_rows(
         *ALWAYS_CI[2:],
     ]
     for job, reason in ordered:
+        # Event boundaries precede path routing. Unknown events stay wide.
+        if (
+            (job == "queue-qualification" and event in {"pull_request", "push", "workflow_dispatch"})
+            or (job == "frozen-subject-lock" and event in {"push", "workflow_dispatch"})
+            or (job == "review-readiness" and event == "workflow_dispatch")
+        ):
+            rows.append(
+                {
+                    "id": job,
+                    "decision": "not_applicable",
+                    "reason": f"{job} does not run on {event}",
+                }
+            )
+            continue
         if job in RELEASE_LANE_JOBS and release_lanes == "not_applicable":
             rows.append(
                 {
@@ -1311,6 +1327,7 @@ def build_plan(
         "successor_paths": successor_paths,
         "effective_paths": effective_paths,
         "lanes": lane_rows(
+            event,
             class_name,
             narrow,
             release_lane_decision(class_name, narrow, effective_paths, successor_paths),
@@ -1375,17 +1392,20 @@ def predecessor_state(before: str) -> str:
 
 
 def proof_job_rules() -> dict[str, frozenset[str]]:
-    """Conclusions that count as proof on the wide predecessor run.
+    """Required observations on a wide pull request predecessor.
 
-    ``review-readiness`` may be neutral: a draft with no disposition still
-    publishes a successful publisher job and a neutral check. Failure does
-    not. Skipped heavy jobs are not success.
+    The publisher and its review check must both succeed. A neutral
+    review or a skipped applicable job keeps the next run wide.
+    The queue-only job cannot certify any part of the PR.
     """
     rules = {job: frozenset({"success"}) for job, _reason in ALWAYS_CI}
+    # A PR cannot produce queue proof. Require the explicit event skip
+    # and verify its scope in the plan before testing these conclusions.
+    rules["queue-qualification"] = frozenset({"skipped"})
     for job in NARROW_WITH_PREGATE + NARROW_STANDALONE:
         rules[job] = frozenset({"success"})
     rules["review-readiness-publisher"] = frozenset({"success"})
-    rules["review-readiness"] = frozenset({"success", "neutral"})
+    rules["review-readiness"] = frozenset({"success"})
     rules["frozen-subject-lock"] = frozenset({"success"})
     return rules
 
@@ -1439,20 +1459,6 @@ def classify_group(matched: list[dict[str, object]]) -> tuple[str, dict[str, obj
     return "candidate", successes[0]
 
 
-def classify_check(matched: list[dict[str, object]]) -> tuple[str, str | None]:
-    if not matched:
-        return "absent", None
-    if any(run.get("status") != "completed" for run in matched):
-        return "pending", None
-    good = [run for run in matched if run.get("conclusion") in {"success", "neutral"}]
-    if len(good) != 1 or len(matched) != 1:
-        if not good:
-            chosen = max(matched, key=lambda run: str(run.get("run_id", "")))
-            return terminal_reason(chosen.get("conclusion")), None
-        return "ambiguous", None
-    return "candidate", str(good[0].get("conclusion"))
-
-
 def job_problem(conclusion: object, allowed: frozenset[str]) -> str | None:
     if conclusion is None:
         return "absent"
@@ -1474,6 +1480,8 @@ def proof_conclusions(
     review_kind, review = classify_group(runs_for(runs, REVIEW_WORKFLOW, sha))
     if review_kind != "candidate" or review is None:
         reasons.append(review_kind)
+    elif review.get("event") != "pull_request":
+        reasons.append("malformed")
     else:
         publisher = review.get("jobs") if isinstance(review.get("jobs"), dict) else {}
         problem = job_problem(publisher.get("review-readiness-publisher"), frozenset({"success"}))
@@ -1482,12 +1490,14 @@ def proof_conclusions(
     frozen_kind, frozen = classify_group(runs_for(runs, FROZEN_WORKFLOW, sha))
     if frozen_kind != "candidate" or frozen is None:
         reasons.append(frozen_kind)
+    elif frozen.get("event") != "pull_request":
+        reasons.append("malformed")
     else:
         frozen_jobs = frozen.get("jobs") if isinstance(frozen.get("jobs"), dict) else {}
         problem = job_problem(frozen_jobs.get("frozen-subject-lock"), frozenset({"success"}))
         if problem:
             reasons.append(problem)
-    check_kind, _check_value = classify_check(runs_for(runs, REVIEW_CHECK, sha))
+    check_kind, _ = classify_group(runs_for(runs, REVIEW_CHECK, sha))
     if check_kind != "candidate":
         reasons.append(check_kind)
     ci_rules = {
@@ -1500,6 +1510,28 @@ def proof_conclusions(
         if problem:
             reasons.append(problem)
     return aggregate(reasons)
+
+
+def complete_pr_plan(plan: dict[str, object]) -> bool:
+    """Match each wide PR decision once, including the queue-only exclusion."""
+    if plan.get("class") not in ("source_bearing", "shared_impact", "unproven_predecessor"):
+        return False
+    lanes = plan.get("lanes")
+    if not isinstance(lanes, list):
+        return False
+    expected = {
+        row["id"]: row["decision"]
+        for row in lane_rows("pull_request", "source_bearing", False)
+    }
+    for row in lanes:
+        if not isinstance(row, dict):
+            return False
+        name = row.get("id")
+        if not isinstance(name, str) or name not in expected:
+            return False
+        if row.get("decision") != expected.pop(name):
+            return False
+    return not expected
 
 
 def reduce_observation(observation: object) -> dict[str, object]:
@@ -1533,15 +1565,34 @@ def reduce_observation(observation: object) -> dict[str, object]:
         plan = run.get("plan")
         if not isinstance(plan, dict):
             return rejection("absent")
+        if (
+            run.get("event") != "pull_request"
+            or plan.get("event") != "pull_request"
+            or plan.get("schema_id") != SCHEMA_ID
+            or type(plan.get("schema_version")) is not int
+            or plan["schema_version"] != 1
+        ):
+            return rejection("malformed")
         if str(plan.get("head", "")).lower() != sha:
             return rejection("stale")
+        if str(plan.get("base", "")).lower() != base:
+            return rejection("base_moved")
+        if source_paths_from(plan.get("effective_paths")) != source_paths:
+            return rejection("wrong_source")
         if plan.get("narrow") is True:
+            if plan.get("class") != "review_ledger_only":
+                return rejection("malformed")
             identity = plan.get("proof_identity")
             if not isinstance(identity, dict):
                 return rejection("absent")
+            if identity.get("schema_id") != PROOF_SCHEMA_ID:
+                return rejection("malformed")
             if identity.get("status") != "success":
-                mapped = terminal_reason(identity.get("status"))
-                return rejection(mapped if mapped != "failed" else "failed")
+                return rejection(terminal_reason(identity.get("status")))
+            predecessor = str(identity.get("predecessor", "")).lower()
+            previous = str(plan.get("successor_before", "")).lower()
+            if predecessor_state(predecessor) != "sha" or predecessor != previous:
+                return rejection("stale")
             if str(identity.get("base", "")).lower() != base:
                 return rejection("base_moved")
             if identity.get("source_paths") != source_paths:
@@ -1553,10 +1604,8 @@ def reduce_observation(observation: object) -> dict[str, object]:
             continue
         if plan.get("narrow") is not False:
             return rejection("malformed")
-        if str(plan.get("base", "")).lower() != base:
-            return rejection("base_moved")
-        if source_paths_from(plan.get("effective_paths")) != source_paths:
-            return rejection("wrong_source")
+        if not complete_pr_plan(plan):
+            return rejection("malformed")
         job_reason = proof_conclusions(runs, sha, run)
         if job_reason != "success":
             return rejection(job_reason)
@@ -1783,13 +1832,27 @@ def combine_cell_conclusions(values: list[str]) -> str:
     return "success" if kinds else "failure"
 
 
+# Expected Actions display names for the current CI matrices. Partial or
+# renamed matrices cannot establish complete predecessor proof.
+PROOF_MATRIX = {
+    "test-core-platforms": (
+        "ubuntu-latest, x86_64-unknown-linux-gnu",
+        "windows-latest, x86_64-pc-windows-msvc",
+        "macos-26, aarch64-apple-darwin",
+        "macos-15-intel, x86_64-apple-darwin",
+    ),
+    "compat-delegation": ("ubuntu-latest", "windows-latest"),
+    "test-proof-experimental": ("ubuntu-latest", "windows-latest"),
+}
+
+
 def conclusions_from_job_rows(rows: list[object], keys: frozenset[str]) -> dict[str, str]:
     """Index Actions job rows by expected key.
 
-    Duplicate display names are ambiguous. A key with no row is omitted so
-    the caller rejects it as missing. Any unsuccessful, skipped, or
-    unfinished row keeps that key from counting as success. Rows whose
-    names match no expected key are ignored.
+    Duplicate display names are ambiguous. Missing, extra or renamed
+    cells omit the key so the caller rejects it as incomplete. Only a
+    complete set of successful rows yields success. Rows whose names
+    match no expected key are ignored.
     """
     grouped: dict[str, list[str]] = {}
     seen: set[str] = set()
@@ -1810,7 +1873,13 @@ def conclusions_from_job_rows(rows: list[object], keys: frozenset[str]) -> dict[
         else:
             conclusion = str(job.get("conclusion") or "")
         grouped.setdefault(key, []).append(conclusion)
-    return {key: combine_cell_conclusions(values) for key, values in grouped.items()}
+    conclusions = {}
+    for key, values in grouped.items():
+        cells = PROOF_MATRIX.get(key)
+        expected = {f"{key} ({cell})" for cell in cells} if cells else {key}
+        if expected <= seen and len(values) == len(expected):
+            conclusions[key] = combine_cell_conclusions(values)
+    return conclusions
 
 
 def list_job_conclusions(repo: str, run_id: str) -> dict[str, str]:
@@ -1849,6 +1918,7 @@ def summarize_action_run(repo: str, run: dict[str, object]) -> dict[str, object]
     conclusion = run.get("conclusion")
     record: dict[str, object] = {
         "workflow": path,
+        "event": run.get("event"),
         "head_sha": str(run.get("head_sha", "")).lower(),
         "status": status,
         "conclusion": conclusion if isinstance(conclusion, str) else "",
@@ -1911,6 +1981,8 @@ def _lookup_predecessor(
         )
         for check in checks:
             if not isinstance(check, dict) or check.get("name") != "review-readiness":
+                continue
+            if str(check.get("head_sha") or "").lower() != sha:
                 continue
             collected.append(
                 {

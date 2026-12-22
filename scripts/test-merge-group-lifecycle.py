@@ -343,6 +343,33 @@ class WorkflowWiringTests(unittest.TestCase):
             with self.subTest(workflow=name):
                 check_queue_root(self.workflows[name])
 
+    def test_proof_plan_tracks_workflow_events_and_matrix_cells(self):
+        spec = importlib.util.spec_from_file_location("route", ROOT / "scripts/ci-proof-route.py")
+        route = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(route)
+        ci = self.workflows["ci.yml"]
+        for event in triggers(ci):
+            plan = route.build_plan(event, "full_boundary", False, "head", "base", "", [], [])
+            decisions = {row["id"]: row["decision"] for row in plan["lanes"]}
+            for name in ("review-readiness", "frozen-subject-lock"):
+                runs = event in triggers(self.workflows[name + ".yml"])
+                self.assertEqual(decisions[name], "execute" if runs else "not_applicable", (event, name))
+            self.assertEqual(decisions["queue-qualification"],
+                             "execute" if event == "merge_group" else "not_applicable")
+
+        cells = {}
+        for name, job in ci["jobs"].items():
+            matrix = job.get("strategy", {}).get("matrix")
+            if matrix is None:
+                continue
+            self.assertNotIn("name", job)
+            if set(matrix) == {"include"}:
+                cells[name] = tuple(", ".join(row.values()) for row in matrix["include"])
+            else:
+                self.assertEqual(set(matrix), {"os"})
+                cells[name] = tuple(matrix["os"])
+        self.assertEqual(cells, route.PROOF_MATRIX)
+
     def assert_supplier_inspection_trigger(self, events):
         self.assertEqual(events, {"push": {
             "branches": ["main"],
