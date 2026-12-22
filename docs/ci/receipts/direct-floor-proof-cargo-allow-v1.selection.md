@@ -7,15 +7,15 @@ they are local activation witnesses, not a complete cross-crate feature graph.
 - Product: cargo-allow
 - Package roots: cargo-allow
 - Selected closure: allow-core, allow-diff, allow-files, allow-inventory, allow-match, allow-policy, allow-policy-legacy, allow-report, allow-rust, cargo-allow, effortless-repo-edit, effortless-repo-protocol, effortless-repo-snapshot
-- Starting source commit: b01c4d0aa1e749ffb970594824df537cb0d8ea1a
+- Starting source commit: dafb3d22cd740f5bb7b1a219e38a1fbd2484707b
 - Workspace projection: cargo-allow.direct-floor-product-workspace.v1
 - Projected manifest digest: sha256:v1:e6fabff168f75940bde3bf194711a359cbb013a3d4438db6c0d8fe746f02afdd
 - Certified member paths: crates/cargo-allow, crates/allow-core, crates/allow-policy, crates/allow-inventory, crates/allow-files, crates/allow-rust, crates/allow-match, crates/allow-report, crates/allow-diff, crates/allow-policy-legacy, crates/effortless-repo-protocol, crates/effortless-repo-snapshot, crates/effortless-repo-edit
 - Execution member paths: crates/cargo-allow, crates/allow-core, crates/allow-policy, crates/allow-inventory, crates/allow-files, crates/allow-rust, crates/allow-match, crates/allow-report, crates/allow-diff, crates/allow-policy-legacy, crates/effortless-repo-protocol, crates/effortless-repo-snapshot, crates/effortless-repo-edit, crates/effortless-rust-source-index, crates/intent-model, crates/intent-protocol, crates/intent-engine
-- Executed floor commit: 419f6cc8cfb91d508b59e256900750a9fcd316d9
-- Executed floor tree: 58619f7e5cced59929ec91dfdcd915b733dbc490
+- Executed floor commit: d5564d1a74b69c5513499be631b5f0c26776f09a
+- Executed floor tree: ba5971129c9ee85e2f48ec02a93225dfe407541c
 - Receipt: direct-floor-proof-cargo-allow-v1.json
-- Receipt SHA-256: sha256:v1:589960f863a3287fbdbe4a9477fdc17c26c49aeb71d9147b1c94cadc7bb1c1b0
+- Receipt SHA-256: sha256:v1:fb189196607d8ada01af372253680f0d6ed3e9803df19afdc89f4cf2e0cc9d9e
 - Manifest-set digest: 3e5ed7aee25f676112eb2ab78a9c214e06b67bb6ac5d2feb3d65565acf583d8c
 - Starting lock digest: b5d0627af7c416f0427ec18650ee1660b22db4095fe1dfe7d9735db1ac029dba
 - Executed floor-lock digest: sha256:v1:b2a6631f507fd3196662010a3405a13bfa230d45a86f713c5811c2cca6a4affd
@@ -30,14 +30,14 @@ they are local activation witnesses, not a complete cross-crate feature graph.
 
 Original locked-workspace topology contracts only; not direct-floor proof. These tests remain enforced before the product workspace is projected.
 
-- Source commit: b01c4d0aa1e749ffb970594824df537cb0d8ea1a
-- Source tree: aceaa9bc7b63f14a8baf99d3ca513a236d2c0225
+- Source commit: dafb3d22cd740f5bb7b1a219e38a1fbd2484707b
+- Source tree: 64adfaeb965bcdfcc491dfabfdeab5de7270e07c
 - Original manifest digest: sha256:v1:ade9ede715032ac13c190fdf507cdcefbe45e5a2ff510005f5fe07d577b9e52a
 - Original lock digest: sha256:v1:b5d0627af7c416f0427ec18650ee1660b22db4095fe1dfe7d9735db1ac029dba
 - Target: x86_64-unknown-linux-gnu
 - Command: cargo test --locked --target x86_64-unknown-linux-gnu --target-dir target/floor-proof/source-workspace-target -p cargo-allow --bin cargo-allow -- --format pretty --color never ci_lane_topology_tests::crate_sets_partition_the_workspace_exactly package_topology_enforcement_tests::topology_classifies_every_workspace_package_exactly product_package_topology_tests::current_v2_authorities_drive_package_candidate publish_order_validation_tests::publish_order_covers_all_workspace_members release_prep_tests::published_release_versions_match_workspace
-- Standard-output digest: sha256:v1:e93fd28f5c41bd5cb3ba9d0482e562b358638c0e1decfa51fb9f48d7aeb3c28a
-- Standard-error digest: sha256:v1:aa1b8cd407f8d8db630a44507cdfd684e21ea74fb2774eb5450ca7d7cac12f07
+- Standard-output digest: sha256:v1:e2e40dbe7c731ffaf1b8734ae8e507fff2f0b75c9e57c47576aa0818cc73fb06
+- Standard-error digest: sha256:v1:656c781fdb6b451a8ec0806faad74810d86b0f2160da0dce82fe43e5a8e65797
 
 - Passed before projection: ci_lane_topology_tests::crate_sets_partition_the_workspace_exactly
 - Passed before projection: package_topology_enforcement_tests::topology_classifies_every_workspace_package_exactly
