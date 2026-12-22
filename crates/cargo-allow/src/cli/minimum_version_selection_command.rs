@@ -285,6 +285,23 @@ mod tests {
             .expect("workspace root resolves")
     }
 
+    fn assert_receipt_error(
+        error: &CargoAllowError,
+        kind: CargoAllowErrorKind,
+        message: &str,
+        hints: &[&str],
+    ) {
+        assert_eq!(error.kind(), kind, "{error}");
+        assert!(
+            error.message().contains(message),
+            "expected {message:?} in {error}"
+        );
+        let next = error.next_step().unwrap_or_default();
+        for hint in hints {
+            assert!(next.contains(hint), "expected {hint:?} in {next:?}");
+        }
+    }
+
     #[test]
     fn evaluate_rejects_an_unregistered_product() {
         let args = MinVersionDriftArgs {
@@ -321,12 +338,11 @@ mod tests {
         let Err(error) = cmd_min_version_drift(&args) else {
             return Err("a malformed receipt must fail even for an advisory product".to_string());
         };
-        assert_eq!(error.kind(), CargoAllowErrorKind::InvalidConfig);
-        assert!(error.message().contains("cannot parse receipt"), "{error}");
-        assert!(
-            error
-                .next_step()
-                .is_some_and(|step| step.contains("JSON receipt"))
+        assert_receipt_error(
+            &error,
+            CargoAllowErrorKind::InvalidConfig,
+            "cannot parse receipt",
+            &["JSON receipt"],
         );
         Ok(())
     }
@@ -350,13 +366,11 @@ mod tests {
             let Err(error) = cmd_min_version_drift(&release_set) else {
                 return Err("a release-set product with no receipt must block".to_string());
             };
-            assert_eq!(error.kind(), CargoAllowErrorKind::PolicyViolation);
-            assert!(error.message().contains("unproven"), "{error}");
-            assert!(
-                error
-                    .next_step()
-                    .is_some_and(|step| step.contains("--receipt") && step.contains(hint)),
-                "{error:?}"
+            assert_receipt_error(
+                &error,
+                CargoAllowErrorKind::PolicyViolation,
+                "unproven",
+                &["--receipt", hint],
             );
         }
         let advisory = MinVersionDriftArgs {
@@ -386,12 +400,11 @@ mod tests {
         let Err(error) = load_receipt(Some(&path)) else {
             return Err("a receipt read error was graded as missing evidence".to_string());
         };
-        assert_eq!(error.kind(), CargoAllowErrorKind::Inventory);
-        assert!(error.message().contains("cannot read receipt"), "{error}");
-        assert!(
-            error
-                .next_step()
-                .is_some_and(|step| step.contains("read permissions"))
+        assert_receipt_error(
+            &error,
+            CargoAllowErrorKind::Inventory,
+            "cannot read receipt",
+            &["read permissions"],
         );
         Ok(())
     }
@@ -440,13 +453,11 @@ mod tests {
             let Err(error) = outcome? else {
                 return Err(format!("expected a blocking diagnosis for {expected}").into());
             };
-            assert_eq!(error.kind(), CargoAllowErrorKind::PolicyViolation);
-            assert!(error.to_string().contains(expected), "{error}");
-            assert!(
-                error
-                    .next_step()
-                    .is_some_and(|step| step.contains("docs/ci/direct-floor-proof.md")),
-                "{error}"
+            assert_receipt_error(
+                &error,
+                CargoAllowErrorKind::PolicyViolation,
+                expected,
+                &["docs/ci/direct-floor-proof.md"],
             );
         }
         Ok(())
