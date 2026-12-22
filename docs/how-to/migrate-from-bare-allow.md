@@ -61,8 +61,8 @@ and check the remaining findings.
 
 On the source candidate, the write saves the original at
 `policy/allow.toml.bak`. Keep the backup out of the commit. If that path
-already exists, the command stops with exit 2. Preserve the backup and use
-step 5 to review each remaining finding.
+already exists, the command stops with exit 2. Keep the backup. Use the audit
+in step 5 to find the remaining locations and check for lints that share a line.
 
 On published `0.1.11`, skip the replacement command below. The `--force`
 flag can overwrite an existing backup. To compare a proposal on that version,
@@ -117,8 +117,26 @@ cargo-allow audit --kind lint-exception --format json |
     $findings[.finding_index] | [.path, .line, .family] | @tsv'
 ```
 
-For example, inspect the finding at line 42 and preview an entry. Replace the
-location, owner, reason and test reference with your reviewed values.
+**Check for repeated locations.** For example,
+`#[allow(dead_code, unused_variables)]` produces two `allow_attribute`
+findings on one line. On the source candidate, `why` and `add` report an
+ambiguous location because the kind, path and line match both findings.
+
+If the policy forbids receipts for bare attributes, follow step 6. If it
+permits them and you need to review each lint separately, put the attributes
+on separate lines above the same item.
+
+```rust
+#[allow(dead_code)]
+#[allow(unused_variables)]
+```
+
+Run the project checks, preview the proposal again and repeat the audit.
+Use the new line numbers. Keep any existing backup and review one finding
+at a time without replacing the ledger.
+
+For example, inspect a single finding at line 42 and preview an entry. Replace
+the location, owner, reason and test reference with your reviewed values.
 
 ```bash
 cargo-allow why --kind lint-exception --path src/lib.rs --line 42
