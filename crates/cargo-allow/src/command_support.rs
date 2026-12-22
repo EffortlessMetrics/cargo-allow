@@ -147,9 +147,9 @@ thread_local! {
     static SILENCE_FIXTURE_REPORTS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-/// Nested parity commands run synchronously. Their terminal reports describe
-/// disposable repositories. Keep the outer
-/// evidence stream usable as JSON, including when a nested operation fails.
+/// Nested parity commands run synchronously. Keep their terminal reports
+/// about disposable repositories out of the JSON evidence stream and
+/// restore the caller's output even if a nested operation fails.
 pub(crate) fn without_fixture_reports<T>(run: impl FnOnce() -> T) -> T {
     struct Restore(bool);
     impl Drop for Restore {
@@ -395,9 +395,17 @@ mod io_tests {
             write_bytes_to_stream(&mut sink, b"outer")?;
             Err::<(), _>(allow_core::CargoAllowError::new("fixture error"))
         });
-        assert!(result.is_err());
+        if !result.is_err_and(|error| error.message() == "fixture error") {
+            return Err(allow_core::CargoAllowError::new(
+                "suppressing fixture reports must preserve the original error",
+            ));
+        }
         write_bytes_to_stream(&mut sink, b" after")?;
-        assert_eq!(sink, b"before after");
+        if sink != b"before after" {
+            return Err(allow_core::CargoAllowError::new(format!(
+                "nested reports leaked or caller output was lost: {sink:?}"
+            )));
+        }
         Ok(())
     }
 
