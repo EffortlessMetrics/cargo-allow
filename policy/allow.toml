@@ -13669,6 +13669,27 @@ line = 1
 column = 1
 
 [[allow]]
+id = "allow-1785-doc-links-guard"
+kind = "non_rust_file"
+family = "python_tool"
+path = "scripts/test-doc-links.py"
+owner = "core/governance"
+classification = "policy_guard_test"
+reason = "Checks relative paths and Markdown anchors in the repository documentation with standalone rustdoc."
+evidence = ["issue:1785", "doc:docs/ci.md"]
+created = "2026-12-21"
+review_after = "2027-03-21"
+
+[allow.selector]
+ast_kind = "tracked_file"
+symbol = "scripts/test-doc-links.py"
+target_fingerprint = "py"
+
+[allow.last_seen]
+line = 1
+column = 1
+
+[[allow]]
 id = "allow-11175"
 kind = "non_rust_file"
 family = "python_tool"

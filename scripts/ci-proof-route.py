@@ -207,6 +207,7 @@ TEST_ONLY_SCRIPT_DECISIONS = frozenset(
         "scripts/test-command-case-evidence.py",
         "scripts/test-command-mutation-evidence.py",
         "scripts/test-dependency-delta-inputs.py",
+        "scripts/test-doc-links.py",
         "scripts/test-extraction-cutover-status.sh",
         "scripts/test-feature-config-routing.py",
         "scripts/test-final-packaged-surface.py",
