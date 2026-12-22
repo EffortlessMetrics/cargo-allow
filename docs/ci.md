@@ -490,11 +490,15 @@ records.
 Keep the disposition in a regular JSON file directly under
 `.allow/review-dispositions/`. Use one JSON document per file and a full
 commit ID in `head_sha`. A branch name such as `main` can move and cannot
-identify the reviewed source. The push reader rejects links and records
-larger than 8 MiB. A missing, stale, malformed or ambiguous review fails
-the PR check. A temporary name like `record-2-<object-id>.json` identifies
-a blob. Run `git ls-tree <head-sha> -- .allow/review-dispositions/` to find
-its path. Compare the base, merge base and digest in the check summary
+identify the reviewed source. The push reader rejects links and checks
+the entire list before copying files. Each record can be at most 8 MiB.
+The per-PR limits are 4,096 records, 32 MiB of record contents and 4 MiB
+of tree listing. Two names for one blob count twice.
+
+An over-limit ledger or a missing, stale, malformed or ambiguous review
+fails the PR check. Run `git ls-tree -l <head-sha> -- .allow/review-dispositions/`
+to check sizes and find the path for a temporary name like
+`record-2-<object-id>.json`. Compare the base, merge base and digest in the check summary
 with the reviewed pair. If the source or base moved, review the new pair
 and retain the updated decision. A fresh record alone cannot make a stale
 review current.

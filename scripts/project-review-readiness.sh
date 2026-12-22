@@ -263,9 +263,16 @@ validate_projection() {
 # Return 2 for invalid input and 1 for an acquisition failure.
 snapshot_push_ledger() {
   local head="$1" dir="$2" row path name mode kind oid size record bytes count=0
-  if ! git ls-tree -z -l --full-tree "$head" -- "${LEDGER_DIR}/" >"$dir/tree" 2>/dev/null; then
+  local total=0 i
+  local oids=() sizes=()
+  # Retain at most 4 MiB plus one sentinel byte. Drain the listing so
+  # pipefail still distinguishes a Git failure from an oversized tree.
+  if ! git ls-tree -z -l --full-tree "$head" -- "${LEDGER_DIR}/" 2>/dev/null |
+    (head -c 4194305 >"$dir/tree" && cat >/dev/null); then
     return 1
   fi
+  bytes="$(wc -c <"$dir/tree")" || return 1
+  [ "$bytes" -le 4194304 ] || return 2
   while IFS= read -r -d '' row; do
     [[ "$row" = *$'\t'* ]] || return 1
     path="${row#*$'\t'}"
@@ -280,19 +287,28 @@ snapshot_push_ledger() {
       ! [[ "$size" =~ ^[0-9]+$ ]] || [ "$size" -gt 8388608 ]; then
       return 2
     fi
-    # Keep duplicate files distinct, even if they carry the same blob.
-    # Include the object ID in diagnostics without echoing PR filenames.
+    # Preflight the entire ledger before writing any records. Each
+    # filename costs a copy, even when it references a repeated blob.
     count=$((count + 1))
-    record="$dir/record-$count-$oid.json"
+    total=$((total + 10#$size))
+    if (( count > 4096 || total > 33554432 )); then return 2; fi
+    oids+=("$oid")
+    sizes+=("$size")
+  done <"$dir/tree"
+  # ls-tree -z terminates every entry, including the last one.
+  [ -z "$row" ] || return 1
+
+  for ((i=0; i<count; i++)); do
+    # Include the object ID in diagnostics without echoing PR filenames.
+    oid="${oids[i]}"
+    record="$dir/record-$((i + 1))-$oid.json"
     if ! git cat-file blob "$oid" >"$record" 2>/dev/null; then
       return 1
     fi
     # A valid prefix of a damaged input could look like a complete review.
     bytes="$(wc -c <"$record")" || return 1
-    [ "$bytes" -eq "$size" ] || return 1
-  done <"$dir/tree"
-  # ls-tree -z terminates every entry, including the last one.
-  [ -z "$row" ] || return 1
+    [ "$bytes" -eq "${sizes[i]}" ] || return 1
+  done
 }
 
 # Keep each push input private to one PR. The subshell also scopes cleanup
@@ -481,7 +497,7 @@ project_pr() {
       rm -f "$live_file"
       if [ "$input_status" -eq 2 ]; then
         publish "$head_sha" failure \
-          "a PR review record must be a regular JSON file of at most 8 MiB. Invalid evidence fails closed" \
+          "each review must be a regular JSON file of at most 8 MiB. Limit the ledger to 4096 records and 32 MiB total, with a tree listing up to 4 MiB. Invalid evidence fails closed" \
           "$base_sha" "$merge_base" "$diff_digest" "$pr_number" "$pr_json" || return 1
         return 2
       fi

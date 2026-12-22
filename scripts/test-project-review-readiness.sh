@@ -111,12 +111,22 @@ case "${rest[0]}" in
       case "${FIXTURE_PUSH_INPUT:-}" in
         link) mode=120000 ;;
         oversized) size=8388609 ;;
+        aggregate_bytes|at_byte_limit) size=8388608 ;;
         short_blob) size=$((size + 1)) ;;
       esac
       printf '%s blob %040d %s\t.allow/review-dispositions/pr %s.json\0' "$mode" "$head" "$size" "$pr"
-      if [ "${FIXTURE_PUSH_INPUT:-}" = duplicate ]; then
-        printf '%s blob %040d %s\t.allow/review-dispositions/duplicate.json\0' "$mode" "$head" "$size"
-      fi
+      # Each name references the same blob. Every copy consumes space.
+      case "${FIXTURE_PUSH_INPUT:-}" in
+        duplicate) extra=1 ;;
+        aggregate_bytes) extra=4 ;;
+        at_byte_limit) extra=3 ;;
+        aggregate_count) extra=4096 ;;
+        oversized_tree) extra=0; head -c 4194304 /dev/zero ;;
+        *) extra=0 ;;
+      esac
+      for ((i=0; i<extra; i++)); do
+        printf '%s blob %040d %s\t.allow/review-dispositions/copy-%d.json\0' "$mode" "$head" "$size" "$i"
+      done
     fi
     if [ "${FIXTURE_PUSH_INPUT:-}" = truncated_tree ]; then printf 'partial row'; fi
     if [ "${FIXTURE_PUSH_INPUT:-}" = partial_tree ]; then exit 29; fi
@@ -623,6 +633,17 @@ for input in link oversized; do
   grep -Fq 'regular JSON file of at most 8 MiB' "${FIXTURE_STATE}/mutation-args" || fail "missing size and type diagnostic"
   if grep -Fxq cat-file "${FIXTURE_STATE}/git-args-4165"; then fail "read invalid blob"; fi
 done
+for input in aggregate_bytes aggregate_count oversized_tree; do
+  FIXTURE_PUSH_INPUT="$input"
+  EXPECTED_CONCLUSION=failure run_case "push_invalid_$input" 0 POST 'published failure'
+  grep -Fq '4096 records and 32 MiB total' "${FIXTURE_STATE}"/mutation-args || fail "missing ledger limits"
+  if grep -Fxq cat-file "${FIXTURE_STATE}"/git-args-4165; then fail "copied from oversized ledger"; fi
+done
+# Exactly four 8 MiB entries fit. Their fixture contents are deliberately
+# short, so acquisition must reach the byte check and publish nothing.
+FIXTURE_PUSH_INPUT=at_byte_limit
+run_case input_push_at_byte_limit 1 none 'could not acquire PR review records'
+grep -Fxq cat-file "${FIXTURE_STATE}"/git-args-4165 || fail "rejected ledger at byte limit"
 for input in partial_tree partial_blob truncated_tree short_blob; do
   FIXTURE_PUSH_INPUT="$input"
   run_case "input_push_$input" 1 none 'could not acquire PR review records'
