@@ -246,9 +246,20 @@ are recorded in the apply receipt. The generated wrapper invokes either the
 ambient exact offline `cargo-allow check --mode no-new` command or, for a
 verified plan, the selected `hooks run` runtime over the tracked worktree; it
 does not claim exact staged-index evidence or install a binary.
-For a verified hook, retain the exact JSON plan alongside its apply receipt.
-Ambient hooks preserve the receipt-only removal route; verified hooks pass the
-matching plan explicitly. To remove a recognized managed hook or block, run:
+
+Keep the apply receipt and the JSON plan together. To remove the managed
+hook or block, choose the command that matches how you installed it.
+
+**Hook resolved from `PATH`.** The apply receipt is enough. You can also
+pass the original plan with `--plan`.
+
+```bash
+cargo-allow hooks remove \
+  --receipt target/cargo-allow/hooks/pre-commit.apply.receipt.json \
+  --accept
+```
+
+**Hook with a verified binary.** Pass the same plan you used for `hooks apply`.
 
 ```bash
 cargo-allow hooks remove \
@@ -269,6 +280,20 @@ refused. It writes a separate
 recreate route through `hooks plan` and `hooks apply`. Existing hook
 composition remains supported; exact staged-index support for this direct
 managed-hook planner remains a separate follow-up capability.
+
+Removal saves the result before printing it. The default path is
+`target/cargo-allow/hooks/<stage>.remove.receipt.json` under the repository
+root. For a separate record, pass `--result-receipt <path>` with a fresh
+filename. A relative path starts in your current directory. Avoid reusing
+the path of an untracked plan. If you omit `--plan`, the result can
+overwrite that file.
+
+- If printing fails, compare `plan_identity` in the saved result with the
+  apply receipt. Check `operation` and `removed` before retrying.
+- If saving fails, the hook may already have changed. Keep the apply
+  receipt and check `cargo-allow hooks status --stage pre-commit`. For a
+  verified hook, add `--plan` with the original plan. A shared hook can
+  still contain your own commands after the managed block is gone.
 
 ### Root resolution and fixture testing
 
