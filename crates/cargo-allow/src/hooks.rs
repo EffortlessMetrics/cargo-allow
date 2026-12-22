@@ -962,9 +962,15 @@ fn remove_resolved(args: &HookRemoveArgs, root: &Path) -> CargoAllowResult<()> {
             ),
         )
         .map_err(|error| {
-            let saved = result_receipt.strip_prefix(root).unwrap_or(&result_receipt);
+            let saved = match result_receipt.strip_prefix(root) {
+                Ok(path) => format!("{path:?} (from the repository root)"),
+                Err(_) if !result_receipt.has_root() => {
+                    format!("{result_receipt:?} (from the current directory)")
+                }
+                Err(_) => format!("{result_receipt:?}"),
+            };
             error.with_next_step(format!(
-                "inspect the saved removal receipt at {saved:?} before retrying."
+                "inspect the saved removal receipt at {saved} before retrying."
             ))
         })
     };

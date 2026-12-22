@@ -1125,27 +1125,33 @@ fn composed_hook_removal_keeps_the_receipt_on_stdout_failure() -> TestResult {
             format!("{user}{managed}")
         };
         fs::write(&hook, composed)?;
+        let nested = root.join("src");
+        fs::create_dir(&nested)?;
         let mut remove = command(
-            root,
-            &["hooks", "remove", "--receipt", "apply.json", "--accept"],
+            &nested,
+            &["hooks", "remove", "--receipt", "../apply.json", "--accept"],
         );
-        let receipt_path = if user.is_empty() {
-            "target/cargo-allow/hooks/pre-commit.remove.receipt.json"
+        // The same spelling can name two different files. The default
+        // starts at the repository root, an explicit relative path at src.
+        let receipt_path = "target/cargo-allow/hooks/pre-commit.remove.receipt.json";
+        let (base, origin) = if user.is_empty() {
+            (root, "repository root")
         } else {
-            remove.args(["--result-receipt", "remove.json"]);
-            "remove.json"
+            remove.args(["--result-receipt", receipt_path]);
+            (&nested, "current directory")
         };
         let output = remove
             .stdout(fs::File::options().write(true).open("/dev/full")?)
             .output()?;
         let stderr = String::from_utf8(output.stderr)?;
-        let hint = format!("inspect the saved removal receipt at {receipt_path:?}");
+        let hint =
+            format!("inspect the saved removal receipt at {receipt_path:?} (from the {origin})");
         require(
             output.status.code() == Some(1) && stderr.contains(&hint),
             &format!("expected a report failure with the receipt location, got {stderr}"),
         )?;
 
-        let saved = fs::read(root.join(receipt_path))?;
+        let saved = fs::read(base.join(receipt_path))?;
         let receipt: Value = serde_json::from_slice(&saved)?;
         let apply: Value = serde_json::from_slice(&fs::read(root.join("apply.json"))?)?;
         let plan_id = apply
