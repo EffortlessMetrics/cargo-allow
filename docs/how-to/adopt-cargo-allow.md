@@ -291,9 +291,11 @@ overwrite that file.
 - If printing fails, compare `plan_identity` in the saved result with the
   apply receipt. Check `operation` and `removed` before retrying.
 - If saving fails, the hook may already have changed. Keep the apply
-  receipt and check `cargo-allow hooks status --stage pre-commit`. For a
-  verified hook, add `--plan` with the original plan. A shared hook can
-  still contain your own commands after the managed block is gone.
+  receipt. Run `cargo-allow hooks status --stage <stage>` in the same
+  repository, replacing `<stage>` with the receipt’s `stage` value
+  (`pre-commit` or `pre-push`). For a verified hook, add `--plan` with
+  the original plan. A shared hook can still contain your own commands
+  after the managed block is gone.
 
 ### Root resolution and fixture testing
 
