@@ -130,7 +130,7 @@ pub fn evaluate_minimum_version_drift(
 
     let Some(receipt) = receipt else {
         reasons.push(format!(
-            "no retained receipt for product {}",
+            "no retained receipt supplied for product {}",
             observation.product
         ));
         return finish(MinimumVersionDriftVerdictV1::Unproven, reasons);
