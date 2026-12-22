@@ -21,11 +21,18 @@ pub(super) fn explain_next_steps(
     outcomes: &[MatchOutcome],
     references: ExplainReferenceAttention,
 ) -> (Vec<String>, Vec<String>) {
+    // An earlier match can be due for review while a later one exceeds the
+    // limit. Lead with the failure that changing a date cannot fix. Keep the
+    // original order within each group and all rows in the detailed report.
     let attention = outcomes
         .iter()
-        .filter(|outcome| outcome.status != MatchStatus::Matched)
-        .collect::<Vec<_>>();
-    if let Some(outcome) = attention.first() {
+        .find(|outcome| outcome.status.is_failure_in_no_new())
+        .or_else(|| {
+            outcomes
+                .iter()
+                .find(|outcome| outcome.status != MatchStatus::Matched)
+        });
+    if let Some(outcome) = attention {
         let finding = outcome.finding_index.and_then(|index| findings.get(index));
         let kind = worklist::work_item_kind(outcome, finding, Some(entry));
         let mut suggested_actions = worklist::suggested_actions_for_outcome(
@@ -35,7 +42,7 @@ pub(super) fn explain_next_steps(
             Some(entry),
             outcome.allow_id.as_deref(),
         );
-        let competing_ids = attention
+        let competing_ids = outcomes
             .iter()
             .filter(|outcome| outcome.status == MatchStatus::Ambiguous)
             .flat_map(|outcome| outcome.candidate_ids.iter().cloned())

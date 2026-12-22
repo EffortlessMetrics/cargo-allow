@@ -19,6 +19,14 @@ The human view shows the allow entry, current match status, owner, reason,
 classification, lifecycle, selector details, evidence diagnostics, suggested
 actions, proof commands, and claim boundary.
 
+Use the exact ID from the report. On the source candidate,
+`cargo-allow explain 42` opens the entry named `42` if it exists. Otherwise, it tries
+`allow-0042`. When both exist, use `cargo-allow explain allow-0042` to open
+the prefixed ID. Published `0.1.11` only accepts exact IDs.
+
+For an ID that looks like a flag, put options first and the ID after `--`,
+as in `cargo-allow explain -- --help`.
+
 Current match state comes from evaluating the complete effective ledger and
 then selecting the outcomes for the requested entry. If two entries tie for a
 finding, explaining either entry retains the `ambiguous` finding outcome and
@@ -31,6 +39,12 @@ ambiguous. The common summary uses the same entry status and also states the
 finding that still needs attention. Its posture considers every projected
 outcome: an advisory lifecycle annotation does not remove an ambiguity decision
 or a blocking new finding.
+
+For example, if an entry covers one call and a second call exceeds that
+limit, `explain` directs you to the extra occurrence even when the first
+call is due for review. Changing a review date cannot cover an extra call.
+Use [the two-file example](explain-why-a-finding.md#when-a-new-finding-already-has-an-allow-id)
+to find which call used the available slot.
 
 `current_matches` counts the finding rows shown for this entry, including tied
 findings. It is not a count of authorized exceptions: check each row's status.

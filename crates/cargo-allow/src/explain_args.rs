@@ -5,7 +5,7 @@ use crate::{HumanJsonFormat, ProfileArg, RootArgs};
 
 #[derive(Debug, Clone, Parser)]
 pub(crate) struct ExplainArgs {
-    /// Allow entry ID.
+    /// Allow entry ID. An exact ID takes priority over numeric shorthand (42 for allow-0042).
     pub(super) id: String,
     #[command(flatten)]
     pub(crate) root: RootArgs,

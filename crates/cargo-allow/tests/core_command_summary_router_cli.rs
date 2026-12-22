@@ -911,6 +911,7 @@ fn why_inspects_a_selected_entry_that_cannot_cover_the_finding() -> Result<(), S
     fs::write(root.join("src/guide.md"), "Guide\n").map_err(|e| e.to_string())?;
     fs::create_dir_all(root.join("target/probe")).map_err(|e| e.to_string())?;
     fs::create_dir_all(root.join("policy")).map_err(|e| e.to_string())?;
+    // Following the literal ID 42 must never open the unrelated allow-0042.
     fs::write(
         root.join("policy/allow.toml"),
         r#"policy = "cargo-allow"
@@ -918,7 +919,7 @@ fn why_inspects_a_selected_entry_that_cannot_cover_the_finding() -> Result<(), S
 expires_or_review_after_required = false
 
 [[allow]]
-id = "counted"
+id = "42"
 kind = "panic"
 family = "unwrap"
 glob = "src/**/*.rs"
@@ -928,12 +929,13 @@ reason = "Cover one call"
 classification = "reviewed_exception"
 evidence = ["test:one_call"]
 created = "2020-01-01"
+review_after = "2020-02-01"
 [allow.selector]
 ast_kind = "method_call"
 callee = "unwrap"
 
 [[allow]]
-id = "lapsed"
+id = "allow-0042"
 kind = "non_rust_file"
 family = "documentation"
 glob = "src/**/*.md"
@@ -951,13 +953,8 @@ glob = "src/**/*.md"
     git_commit_fixture(&root)?;
 
     for (kind, path, id, reason) in [
-        (
-            "panic",
-            "src/lib.rs",
-            "counted",
-            "occurrence_limit exceeded",
-        ),
-        ("non-rust", "src/guide.md", "lapsed", "expired"),
+        ("panic", "src/lib.rs", "42", "occurrence_limit exceeded"),
+        ("non-rust", "src/guide.md", "allow-0042", "expired"),
     ] {
         let mut args = vec!["why", "--kind", kind, "--path", path, "--line", "1"];
         let human = stdout(&run(&root, &args)?)?;
@@ -1003,8 +1000,12 @@ glob = "src/**/*.md"
         .and_then(Value::as_array)
         .ok_or("missing work items")?;
     for (id, kind, guidance) in [
-        ("counted", "occurrence_limit_exceeded", "baseline count"),
-        ("lapsed", "new_unreceipted_finding", "scope and lifecycle"),
+        ("42", "occurrence_limit_exceeded", "baseline count"),
+        (
+            "allow-0042",
+            "new_unreceipted_finding",
+            "scope and lifecycle",
+        ),
     ] {
         let item = items
             .iter()
@@ -1015,8 +1016,43 @@ glob = "src/**/*.md"
             .and_then(Value::as_array)
             .ok_or("missing proof commands")?;
         let explanation = run(&root, &["explain", id])?;
+        let (detail, summary) =
+            summary_with_unchanged_output(&root, &["explain", id, "--format", "json"], 0)?;
+        let next = detail.pointer("/next/suggested_actions/0");
+        require(
+            detail.pointer("/allow_entry/id").and_then(Value::as_str) == Some(id),
+            format!("explain opened a different entry for {id}: {detail}"),
+        )?;
+        if id == "42" {
+            // The first call needs review, but only the second breaks the gate.
+            require(
+                detail
+                    .pointer("/match_outcomes/0/status")
+                    .and_then(Value::as_str)
+                    == Some("review_due")
+                    && detail
+                        .pointer("/match_outcomes/1/status")
+                        .and_then(Value::as_str)
+                        == Some("new")
+                    && summary.pointer("/reason/code").and_then(Value::as_str)
+                        == Some("explain.review_due"),
+                format!("expected a due review and an uncovered call: {detail} / {summary}"),
+            )?;
+        }
+        let queue = format!("--item-kind {kind}");
+        let follow_ups = detail
+            .pointer("/next/proof_commands")
+            .and_then(Value::as_array)
+            .ok_or("missing explain proof commands")?;
         require(
             item.get("item_kind").and_then(Value::as_str) == Some(kind)
+                && summary.get("posture").and_then(Value::as_str) == Some("blocking")
+                && summary.pointer("/primary_action/title") == next
+                && next == item.pointer("/suggested_actions/0")
+                && follow_ups
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .any(|s| s.contains(&queue))
                 && item
                     .pointer("/suggested_actions/0")
                     .and_then(Value::as_str)
@@ -1027,9 +1063,16 @@ glob = "src/**/*.md"
                     .all(|c| c.as_str().is_some_and(|s| !s.contains("cargo-allow add ")))
                 && explanation.status.success()
                 && stdout(&explanation)?.contains(guidance),
-            format!("inconsistent remediation for {id}: {item} / {explanation:?}"),
+            format!("inconsistent remediation for {id}: {item} / {detail} / {summary}"),
         )?;
     }
+    // No entry has the literal ID 0042, so the shorthand remains available.
+    let (short, _) =
+        summary_with_unchanged_output(&root, &["explain", "0042", "--format", "json"], 0)?;
+    require(
+        short.pointer("/allow_entry/id").and_then(Value::as_str) == Some("allow-0042"),
+        format!("numeric shorthand did not resolve: {short}"),
+    )?;
     remove_temp_root(root)
 }
 

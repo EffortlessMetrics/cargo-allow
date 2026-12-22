@@ -1,3 +1,3 @@
 kind: Fixed
-body: When a matching entry cannot cover a new finding, `why` shows the reason and suggests inspecting that entry. `worklist` and `explain` distinguish an expired broad rule from an exceeded occurrence limit.
+body: When a matching entry cannot cover a finding, `why` shows the reason and points to that entry. `explain` prefers exact IDs over numeric shorthand and highlights an exceeded occurrence limit even when review is due. `worklist` distinguishes that limit from an expired broad rule.
 time: 2026-12-22T02:05:58Z

@@ -41,9 +41,17 @@ cargo-allow diff --base HEAD
 ```
 
 Use the path, line and ID from your report. Keep the same `--config` and
-`--include-untracked` options as the check. For committed changes, compare
-the relevant commits with `--base <base> --head <head>`. A blocking diff
-can exit with status 1 even when it produced the comparison successfully.
+`--include-untracked` options as the check. In `explain`, put options before
+`--` and the ID after it. This example uses `policy/team.toml` and includes
+untracked files.
+
+```bash
+cargo-allow explain --config policy/team.toml --include-untracked -- allow-0042
+```
+
+For committed changes, compare the relevant commits with
+`--base <base> --head <head>`. A blocking diff can exit with status 1 even
+when it produced the comparison successfully.
 
 An expired broad rule without a limit can also leave an ID on a `new`
 finding. Look for `new_unreceipted_finding` in

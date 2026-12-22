@@ -55,14 +55,15 @@ pub(crate) fn cmd_explain(args: &ExplainArgs) -> CargoAllowResult<()> {
         args.include_untracked,
         EvidenceValidationMode::ReportOnly,
     )?;
-    // Normalize numeric shorthand: "42" → "allow-0042", matching the ledger's
-    // zero-padded id format (#3166).
-    let normalized_id = normalize_allow_id_shorthand(&args.id);
-    let entry = cfg
-        .allow
-        .iter()
-        .find(|e| e.id == normalized_id)
-        .ok_or_else(|| missing_allow_entry_error(&normalized_id))?;
+    // A follow-up from why or worklist carries the literal ID. A ledger can
+    // contain both "42" and "allow-0042", so shorthand is only a fallback.
+    let lookup = |id: &str| cfg.allow.iter().find(|entry| entry.id == id);
+    let entry = if let Some(exact) = lookup(&args.id) {
+        exact
+    } else {
+        let expanded = normalize_allow_id_shorthand(&args.id);
+        lookup(&expanded).ok_or_else(|| missing_allow_entry_error(&expanded))?
+    };
     let source_context = SourceTreeReportContext::new(&root, inventory_facts);
     let evidence_source_tree_files =
         current_evidence_source_tree_files(&root, args.include_untracked);
@@ -272,7 +273,7 @@ pub(crate) fn missing_allow_entry_error(id: &str) -> CargoAllowError {
         .with_next_step("run `cargo-allow list` to see valid IDs, then retry with an existing ID.")
 }
 
-/// Normalize an allow-entry id shorthand for lookup.
+/// Expand numeric shorthand after an exact ledger lookup misses (#3166).
 ///
 /// If `raw` is purely numeric, expands to `allow-{raw:04}` (zero-padded to 4
 /// digits, matching the ledger's standard id format). Non-numeric ids pass
