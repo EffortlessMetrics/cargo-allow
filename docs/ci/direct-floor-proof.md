@@ -305,6 +305,23 @@ ones, matching the producer's clean-source admission.
 Run `cargo run -p cargo-allow --locked -- min-version-drift check --format human`.
 Read each product’s verdict and reason. Only a non-current
 `cargo-allow` row blocks the check. The other three products are advisory.
+An unreadable file or invalid JSON stops the command before it can grade
+the evidence, even for an advisory product.
+
+To inspect one file, run this from the repository root. You can replace
+the path with a downloaded receipt before copying it into the checkout.
+
+```sh
+cargo run -p cargo-allow --locked -- min-version-drift evaluate \
+  --product cargo-allow \
+  --receipt docs/ci/receipts/direct-floor-proof-cargo-allow-v1.json \
+  --format human
+```
+
+`evaluate` reads only the file you name. Without `--receipt` or if the
+file is missing, the verdict is `unproven`. A relative receipt path starts
+in the current directory, even when `--root` selects a different source
+checkout. Use `check` to read all four receipts under that root.
 
 Once the MSRV, manifests, lockfile and recorded package roots match,
 the drift guard compares the source evidence.
