@@ -1,0 +1,3 @@
+kind: Fixed
+body: The release rehearsal summary now shows the base and head commits under the correct labels. They match the saved JSON observation.
+time: 2026-12-20T21:17:30Z

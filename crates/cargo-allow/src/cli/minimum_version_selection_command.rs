@@ -337,39 +337,53 @@ mod tests {
     }
 
     #[test]
-    fn evaluate_blocks_on_a_stale_receipt_and_reports_the_reason() {
+    fn evaluate_names_lock_drift_and_missing_source() -> Result<(), Box<dyn std::error::Error>> {
+        use std::io::Write;
+
         let root = workspace_root();
-        let selection = crate::minimum_version_selection::derive_selection(&root, "shared")
-            .expect("the shared selection derives");
-        let mut receipt: MinimumVersionProofReceiptV1 = serde_json::from_str(
-            &std::fs::read_to_string(root.join(
-                crate::minimum_version_selection::retained_receipt_path("shared"),
-            ))
-            .expect("the retained receipt reads"),
-        )
-        .expect("the retained receipt parses");
-        receipt.lock_digest = "stale-lock".to_string();
-        let _ = selection;
-        let path =
-            std::env::temp_dir().join(format!("min-drift-stale-{}.json", std::process::id()));
-        std::fs::write(
-            &path,
-            serde_json::to_vec(&receipt).expect("fixture serializes"),
-        )
-        .expect("fixture write succeeds");
+        let product = "cargo-allow";
+        let live = build_observation(&root, product)?;
+        let name = format!("min-drift-{}.json", std::process::id());
+        let path = std::env::temp_dir().join(name);
         let args = MinVersionDriftArgs {
             command: MinVersionDriftSubcommand::Evaluate(MinVersionDriftEvaluateArgs {
-                product: "cargo-allow".to_string(),
+                product: product.to_string(),
                 root,
                 receipt: Some(path.clone()),
                 format: MinVersionDriftOutputFormat::Human,
             }),
         };
-        let _ = std::fs::remove_file(&path);
-        // The shared receipt names a different product, so the
-        // evaluation is unproven-and-blocking for the release set
-        // either way; the exit contract is what the test pins.
-        assert!(cmd_min_version_drift(&args).is_err());
+
+        // Exercise the actual product and file. A different product or a
+        // missing file would also fail, but would test a different reason.
+        let current = live.lock_digest.as_str();
+        for (lock, expected) in [
+            ("old", "Cargo.lock moved since the receipt"),
+            (current, "receipt lacks execution provenance"),
+        ] {
+            let bytes = serde_json::to_vec(&serde_json::json!({
+                "schema_id": "cargo-allow.minimum-direct-version.v1",
+                "schema_version": 1,
+                "product": product,
+                "msrv": live.msrv,
+                "toolchain": format!("{}.0", live.msrv),
+                "target": "host:x86_64-unknown-linux-gnu",
+                "manifest_set_digest": live.manifest_set_digest,
+                "lock_digest": lock,
+                "claim_boundary": "test fixture without source identity",
+            }))?;
+            let mut file = std::fs::File::create_new(&path)?;
+            let written = file.write_all(&bytes);
+            drop(file);
+            let outcome = written.map(|()| cmd_min_version_drift(&args));
+            std::fs::remove_file(&path)?;
+            let Err(error) = outcome? else {
+                return Err(format!("expected a blocking diagnosis for {expected}").into());
+            };
+            assert_eq!(error.kind(), CargoAllowErrorKind::PolicyViolation);
+            assert!(error.to_string().contains(expected), "{error}");
+        }
+        Ok(())
     }
 
     #[test]

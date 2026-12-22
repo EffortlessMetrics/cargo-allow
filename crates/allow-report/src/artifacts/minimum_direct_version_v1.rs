@@ -20,11 +20,11 @@
 //! - source/manifest/lock movement stales the receipt (control 8);
 //! - a present `execution_provenance` section binds the receipt to the
 //!   actually executed source subject (executed commit/tree plus a
-//!   non-circular selected-source projection digest, #4214); receipts
-//!   predating the section stay decodable historical evidence that is
-//!   graded on the fields it carries, and the executable-identity
-//!   fields (path/digest, toolchain identity, profile) are named for
-//!   #4225's executable-provenance fill;
+//!   non-circular selected-source digest, #4214). Receipts from
+//!   before that change still decode for historical evaluation.
+//!   They cannot establish live source identity. The collector records
+//!   the compiler and build profile. Issue #4225 tracks the executable
+//!   path and digest.
 //! - zero selected rows is never `Proven` (control 9);
 //! - unavailable/yanked and compile-incompatible dispositions stay
 //!   distinct (control 6);
@@ -228,15 +228,12 @@ pub struct MinimumVersionProofReceiptV1 {
     /// Digest of the changed lock/override artifact the proof produced.
     #[serde(default)]
     pub floor_lock_digest: String,
-    /// Additive execution provenance (#4214/#4225): binds the receipt
-    /// to the actually executed source subject — the executed source
-    /// commit/tree and the non-circular selected-source projection
-    /// digest — with the executable-identity fields named for #4225's
-    /// fill. Absent on receipts that predate the section; those stay
-    /// decodable historical evidence valid for their recorded subject
-    /// and are graded on the fields they carry. A present section is
-    /// enforced: a selected-source projection mismatch stales the
-    /// receipt, and a present-but-invalid row is a named failure.
+    /// The executed commit and tree, source digest, toolchain and
+    /// optional executable identity (#4214, #4225).
+    /// Older receipts can omit this section and still decode.
+    /// The drift guard needs it to establish current source identity.
+    /// A missing section leaves the source unproven. A malformed section
+    /// is incomplete. A changed selected-source digest is stale.
     #[serde(default)]
     pub execution_provenance: Option<MinimumVersionExecutionProvenanceV1>,
     #[serde(default)]
