@@ -272,11 +272,17 @@ runs must all come from a pull request. The earlier wide PR plan must
 list every lane once and mark only `queue-qualification` as
 `not_applicable`. GitHub must show that job as skipped.
 
-The review publisher and the `review-readiness` check on the earlier
-commit must both succeed. CI runs the full checks if the review is
-neutral, a platform is missing or skipped, or the earlier plan expected
-the queue job to run. In a chain of review updates, each plan must
-identify the same base and source paths.
+The review publisher must succeed. There must be exactly one
+`review-readiness` check on the earlier commit, published by GitHub
+Actions with a successful result. CI runs the full checks if the review
+is neutral, a platform is missing or skipped, or the earlier plan
+expected the queue job to run.
+
+Each workflow must supply its jobs from one run attempt on that commit.
+The plan archive must match the CI run, commit and GitHub artifact
+digest. A partial rerun that mixes attempts keeps the full checks.
+In a chain of review updates, each plan must identify the same base and
+source paths.
 
 The [merge queue](ci/merge-queue-cutover.md) always qualifies its own commit.
 

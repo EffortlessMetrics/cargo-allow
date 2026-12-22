@@ -7,7 +7,9 @@ four required contexts are never path-filtered. Stdlib only.
 
 from __future__ import annotations
 
+import hashlib
 import importlib.util
+import io
 import json
 import os
 import re
@@ -15,6 +17,7 @@ import subprocess
 import sys
 import tempfile
 import tomllib
+import zipfile
 from pathlib import Path
 from unittest.mock import patch
 
@@ -1672,6 +1675,90 @@ def api_job_rows(changes: dict[str, tuple[str, str]] | None = None, drop: set[st
     return rows
 
 
+def check_predecessor_lookup() -> None:
+    """Exercise the GitHub evidence join, replacing only the network reads."""
+    route = load_router()
+    ok = {"status": "completed", "conclusion": "success"}
+    runs = [
+        dict(ok, id=i, run_attempt=1, head_sha=PROVEN, path=path, event="pull_request")
+        for i, path in enumerate(
+            (route.CI_WORKFLOW, route.REVIEW_WORKFLOW, route.FROZEN_WORKFLOW), start=10
+        )
+    ]
+    jobs = {
+        10: api_job_rows(),
+        11: [dict(ok, name="review-readiness-publisher")],
+        12: [dict(ok, name="frozen-subject-lock")],
+    }
+    for run_id, cells in jobs.items():
+        for cell in cells:
+            cell.update(run_id=run_id, run_attempt=1, head_sha=PROVEN)
+    check = dict(ok, id=20, name="review-readiness", head_sha=PROVEN, app={"slug": "github-actions"})
+    plan = route.build_plan("pull_request", "source_bearing", False, PROVEN, BASE, "", [], SOURCE_PATHS)
+    data = io.BytesIO()
+    with zipfile.ZipFile(data, "w") as archive:
+        archive.writestr("proof-plan.json", json.dumps(plan))
+    payload = data.getvalue()
+    artifact = {
+        "id": 30,
+        "name": "ci-proof-plan",
+        "expired": False,
+        "workflow_run": {"id": 10, "head_sha": PROVEN},
+        "digest": "sha256:" + hashlib.sha256(payload).hexdigest(),
+    }
+
+    def observe(reason: str, checks: list[dict]) -> None:
+        def pages(path: str, query: dict, key: str) -> list[dict]:
+            if key == "workflow_runs":
+                return runs
+            if key == "check_runs":
+                # The default latest-only view could hide a duplicate.
+                return checks if query.get("filter") == "all" else checks[-1:]
+            if key == "jobs":
+                return jobs[int(path.split("/")[-2])]
+            if key == "artifacts":
+                return [artifact]
+            fail(f"unexpected lookup: {key}")
+
+        with (
+            patch.dict(os.environ, GITHUB_REPOSITORY="owner/repo"),
+            patch.object(route, "paged_items", side_effect=pages),
+            patch.object(route, "github_bytes", return_value=payload),
+        ):
+            try:
+                evidence, actual = route._lookup_predecessor(PROVEN, BASE, SOURCE_PATHS, BEFORE)
+            except route._LookupStop as stop:
+                evidence, actual = None, stop.reason
+        if actual != reason or (evidence is not None) != (reason == "success"):
+            fail(f"expected predecessor {reason}, got {actual} with {evidence}")
+
+    observe("success", [check])
+    for other in (BEFORE, None):
+        observe("absent", [dict(check, head_sha=other)])
+    for app in (None, {}, {"slug": "unrelated"}):
+        observe("malformed", [dict(check, app=app)])
+    observe("ambiguous", [dict(check, id=19), check])
+    observe("malformed", [dict(check, id=None)])
+    with patch.dict(runs[0], run_attempt=True):
+        observe("malformed", [check])
+    with patch.dict(runs[0], run_attempt=2):
+        observe("malformed", [check])
+    for cells in jobs.values():
+        for key, value in (("run_id", 90), ("head_sha", BEFORE), ("run_attempt", 2), ("run_attempt", None)):
+            with patch.dict(cells[0], {key: value}):
+                observe("malformed", [check])
+    for fields in (
+        {"expired": True},
+        {"workflow_run": None},
+        {"workflow_run": {"id": 11, "head_sha": PROVEN}},
+        {"workflow_run": {"id": 10, "head_sha": BEFORE}},
+        {"digest": None},
+        {"digest": "sha256:" + "a" * 64},
+    ):
+        with patch.dict(artifact, fields):
+            observe("absent", [check])
+
+
 def check_matrix_job_names() -> None:
     route = load_router()
     keys = frozenset(route.proof_job_rules())
@@ -1682,38 +1769,6 @@ def check_matrix_job_names() -> None:
             fail(f"matrix display names did not prove {job}: {indexed.get(job)}")
     if any("(" in key for key in indexed):
         fail(f"display names leaked into job keys: {sorted(indexed)}")
-    admitted = wide_observation(PROVEN)
-    raw_run = {
-        "id": 10,
-        "event": "pull_request",
-        "path": ".github/workflows/ci.yml",
-        "head_sha": PROVEN,
-        "status": "completed",
-        "conclusion": "success",
-    }
-    plan = route.build_plan("pull_request", "source_bearing", False, PROVEN, BASE, "", [], SOURCE_PATHS)
-    with patch.object(route, "paged_items", return_value=api_job_rows()), \
-            patch.object(route, "download_plan", return_value=plan):
-        admitted["runs"][0] = route.summarize_action_run("owner/repo", raw_run)
-    result = reduce_observation(admitted)
-    if not result.get("admitted"):
-        fail(f"API-shaped successful matrix jobs were not proof: {result}")
-
-    # Check the lookup boundary as well as the pure reducer. An API row
-    # must name the requested commit before it can supply review evidence.
-    workflow_rows = [dict(row, path=row["workflow"]) for row in admitted["runs"][:-1]]
-    check = dict(admitted["runs"][-1], name="review-readiness")
-    for observed, expected in [(PROVEN, True), (BEFORE, False), (None, False)]:
-        rows = [dict(check, head_sha=observed)]
-        with (
-            patch.dict(os.environ, GITHUB_REPOSITORY="owner/repo"),
-            patch.object(route, "paged_items", side_effect=[workflow_rows, rows]),
-            patch.object(route, "summarize_action_run", side_effect=lambda repo, run: run),
-        ):
-            evidence, reason = route.lookup_predecessor(PROVEN, BASE, SOURCE_PATHS, BEFORE)
-        if (evidence is not None) != expected or reason != ("success" if expected else "absent"):
-            fail(f"review check for {observed!r} returned {reason}")
-
     for job, names in MATRIX_DISPLAY.items():
         for gap in names:
             subset = [row for row in api_job_rows() if row["name"] != gap]
@@ -3190,6 +3245,7 @@ def main() -> None:
         if outside_index.exists():
             fail("a Git fixture wrote to the caller's index")
     check_predecessor_policy()
+    check_predecessor_lookup()
     check_matrix_job_names()
     print("ci-proof-route controls passed")
 

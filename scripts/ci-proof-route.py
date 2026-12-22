@@ -100,6 +100,7 @@ only from that decision. A skip is not a green execution.
 
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import os
@@ -1882,31 +1883,61 @@ def conclusions_from_job_rows(rows: list[object], keys: frozenset[str]) -> dict[
     return conclusions
 
 
-def list_job_conclusions(repo: str, run_id: str) -> dict[str, str]:
+def positive_int(value: object) -> int:
+    if type(value) is not int or value < 1:
+        raise _LookupStop("malformed")
+    return value
+
+
+def list_job_conclusions(
+    repo: str, run_id: int, attempt: int, sha: str
+) -> dict[str, str]:
     rows = paged_items(f"/repos/{repo}/actions/runs/{run_id}/jobs", {}, "jobs")
+    # A partial rerun can mix jobs from different attempts. The names
+    # alone cannot establish that one attempt supplied the whole matrix.
+    for row in rows:
+        if (
+            not isinstance(row, dict)
+            or positive_int(row.get("run_id")) != run_id
+            or positive_int(row.get("run_attempt")) != attempt
+            or row.get("head_sha") != sha
+        ):
+            raise _LookupStop("malformed")
     return conclusions_from_job_rows(rows, frozenset(proof_job_rules()))
 
 
-def download_plan(repo: str, run_id: str) -> dict[str, object] | None:
+def download_plan(repo: str, run_id: int, sha: str) -> dict[str, object] | None:
     rows = paged_items(f"/repos/{repo}/actions/runs/{run_id}/artifacts", {}, "artifacts")
     matches = [
         item
         for item in rows
-        if isinstance(item, dict) and item.get("name") == "ci-proof-plan" and not item.get("expired")
+        if isinstance(item, dict)
+        and item.get("name") == "ci-proof-plan"
+        and item.get("expired") is False
     ]
     if len(matches) != 1:
         return None
-    artifact_id = matches[0].get("id")
+    artifact = matches[0]
+    owner = artifact.get("workflow_run")
+    if (
+        not isinstance(owner, dict)
+        or type(owner.get("id")) is not int
+        or owner["id"] != run_id
+        or owner.get("head_sha") != sha
+    ):
+        return None
+    artifact_id = positive_int(artifact.get("id"))
     blob = github_bytes(f"/repos/{repo}/actions/artifacts/{artifact_id}/zip", None)
+    if artifact.get("digest") != "sha256:" + hashlib.sha256(blob).hexdigest():
+        return None
     try:
         with zipfile.ZipFile(io.BytesIO(blob)) as archive:
-            names = [name for name in archive.namelist() if name.endswith("proof-plan.json")]
-            if len(names) != 1:
+            if archive.namelist() != ["proof-plan.json"]:
                 return None
-            info = archive.getinfo(names[0])
+            info = archive.getinfo("proof-plan.json")
             if info.file_size > MAX_BODY:
                 return None
-            plan = json.loads(archive.read(names[0]))
+            plan = json.loads(archive.read(info))
     except (zipfile.BadZipFile, json.JSONDecodeError, KeyError, OSError):
         return None
     return plan if isinstance(plan, dict) else None
@@ -1931,9 +1962,12 @@ def summarize_action_run(repo: str, run: dict[str, object]) -> dict[str, object]
         return record
     if path not in {CI_WORKFLOW, REVIEW_WORKFLOW, FROZEN_WORKFLOW}:
         return record
-    record["jobs"] = list_job_conclusions(repo, record["run_id"])
+    run_id = positive_int(run.get("id"))
+    attempt = positive_int(run.get("run_attempt"))
+    sha = str(record["head_sha"])
+    record["jobs"] = list_job_conclusions(repo, run_id, attempt, sha)
     if path == CI_WORKFLOW:
-        record["plan"] = download_plan(repo, record["run_id"])
+        record["plan"] = download_plan(repo, run_id, sha)
     return record
 
 
@@ -1976,7 +2010,7 @@ def _lookup_predecessor(
         )
         checks = paged_items(
             f"/repos/{repo}/commits/{sha}/check-runs",
-            {},
+            {"check_name": "review-readiness", "filter": "all"},
             "check_runs",
         )
         for check in checks:
@@ -1984,13 +2018,16 @@ def _lookup_predecessor(
                 continue
             if str(check.get("head_sha") or "").lower() != sha:
                 continue
+            app = check.get("app")
+            if not isinstance(app, dict) or app.get("slug") != "github-actions":
+                raise _LookupStop("malformed")
             collected.append(
                 {
                     "workflow": REVIEW_CHECK,
                     "head_sha": sha,
                     "status": str(check.get("status") or ""),
                     "conclusion": str(check.get("conclusion") or ""),
-                    "run_id": str(check.get("id", "")),
+                    "run_id": str(positive_int(check.get("id"))),
                     "run_url": str(check.get("html_url") or ""),
                 }
             )
