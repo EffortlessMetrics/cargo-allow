@@ -1,0 +1,82 @@
+{
+  "schema_id": "cargo-allow.review-disposition.v1",
+  "schema_version": 1,
+  "repository": "EffortlessMetrics/cargo-allow",
+  "pr_number": 4870,
+  "base_ref": "main",
+  "base_sha": "ce53cc56ed37170ab65f5bfa325e33ca8f3b50ed",
+  "head_ref": "fix/4864-release-script-verification",
+  "head_sha": "a5fdca4de42f448a3a059becd88c64c48a9108d2",
+  "merge_base": "0afc13b63a5d199693162856d1335399f13b9fb4",
+  "reviewed_diff_digest": "sha256:v2:ba64d7b1e8bf5f26ebc29a014450cad97b8395b939ff78cb0c587dafcc22a35f",
+  "review_protocol": "review-current-head-gen1",
+  "actor_class": "same_maintainer",
+  "reviewer_identity": "Same-maintainer author-side review aided by independent read-only model review passes on ef62a6d2, 58b4172b, and a5fdca4d. I authored all repair commits, so this is not independent-of-author evidence; the reviewers did not author or mutate any reviewed head. Base moved to ce53cc56 when #4855 landed; merge-tree with the branch is clean and the effective branch diff is unchanged.",
+  "independent_review": {
+    "proven": {
+      "reference": "Initial review bound to base 0afc13b6 / head ef62a6d2 found two blocking stale workflow-test findings and a mixed line-ending issue; 58b4172b restored current-main workflow assertions, removed #4864-only workflow/handoff assertions, and normalized endings. Delta review on 58b4172b found no blocking findings. CI on f358a2c0 then exposed three mainline Rust failures because the salvaged final-registry-observation.py required a crate name that current-main fixtures omit; a5fdca4d now rejects only a present mismatched crate while accepting legacy payloads and adds a positive legacy-payload test. Delta review on a5fdca4d found no blocking findings and confirmed compatibility with current-main OBSERVER_FIXTURE: test-final-registry-observation passes, py_compile and diff --check clean, no-new passes enforcing, and targeted WSL/Linux cargo tests for delivered_public_observer_cannot_supply_missing_freeze_authority, compose_retains_rehearsal_denials_through_graph_readiness_and_replay, and existing_freeze_fixtures_ignore_repository_environment all pass. Prior clean Linux suites remained: test-linux-gnu-candidate 14 tests, topology publisher default and --manifest-handoff 44 scenarios, package identity 8 tests, source-candidate smoke gate 22 tests, escaped defect corpus 7/7, registry-version shell controls. Correlated-failure limit: shared model family and repository instructions; hosted CI and repository gates are non-correlated controls."
+    }
+  },
+  "claimed_verdict": "review_clean",
+  "findings": [
+    {
+      "id": "4870-stale-workflow-tests",
+      "severity": "advisory",
+      "owned_seam": "release script slice workflow tests",
+      "source_path": "scripts/test-release-topology-publisher.py",
+      "source_line": 1578,
+      "repair_route": "landed in 58b4172b; restored main exercise_workflow_dispatch and test-linux-gnu-candidate assertions, removed #4864-only authorization/workflow-receipt/tree-lookup/attestation tests and handoff verify_step/manifest_sha256 blocks, retaining publisher lock/yank tests and generate-release-manifest wrapper authorization test",
+      "claim_boundary": "Closed by delta re-review on 58b4172b; the slice remains self-contained on current main without #4864's CLI/workflow/docs rewrite."
+    },
+    {
+      "id": "4870-mixed-line-endings",
+      "severity": "advisory",
+      "owned_seam": "publisher test file hygiene",
+      "source_path": "scripts/test-release-topology-publisher.py",
+      "source_line": 2037,
+      "repair_route": "landed in 58b4172b; normalized mixed CRLF lines to LF so git diff --check is clean",
+      "claim_boundary": "Closed; no behavioral change."
+    },
+    {
+      "id": "4870-gemini-curl-disable",
+      "severity": "advisory",
+      "owned_seam": "registry verification script curl flags",
+      "source_path": "scripts/verify-crate-registry-version.sh",
+      "source_line": 24,
+      "repair_route": "refuted false positive; curl 8.23.0 accepts --disable as the long form of -q, verified directly, so no change",
+      "claim_boundary": "No behavioral change; reviewer verified real curl accepts the flag."
+    },
+    {
+      "id": "4870-tomli-fallback-optional",
+      "severity": "advisory",
+      "owned_seam": "Python version compatibility in tests",
+      "source_path": "scripts/exact_candidate_package_identity.py",
+      "source_line": 6,
+      "repair_route": "bounded follow-up; tomllib is already used directly elsewhere and CI pins Python 3.12; fallback to tomli for Python<3.11 is optional and out of scope for this slice",
+      "claim_boundary": "Non-blocking test/helper compatibility note; no runtime behavior change on supported Python 3.11+."
+    },
+    {
+      "id": "4870-observer-fixture-compatibility",
+      "severity": "advisory",
+      "owned_seam": "final registry observer script compatibility",
+      "source_path": "scripts/final-registry-observation.py",
+      "source_line": 187,
+      "repair_route": "landed in a5fdca4d; reject a present mismatched crate name while accepting current-main fixture payloads that omit the crate field; test updated with a positive legacy-payload check",
+      "claim_boundary": "Closed by delta review and targeted Rust tests; the name check applies whenever the field is present."
+    }
+  ],
+  "threads_inspected": [
+    "Initial independent read-only review on ef62a6d2 (two blocking findings, minor line-ending note)",
+    "Delta independent read-only re-review on 58b4172b (no blocking findings; Linux suites and handoff pass)",
+    "Gemini Code Assist inline comments: curl --disable high comment refuted by direct curl 8.23 check; tomli fallback suggestions optional/non-blocking",
+    "CodeRabbit rate-limit notice: explicitly not counted as a clean review",
+    "Delta review on a5fdca4d fixing current-main Rust fixture incompatibility (three targeted cargo tests pass under WSL/Linux; observer test passes)"
+  ],
+  "required_ci": {
+    "owner": "Delivery owner verifies terminal required checks (pregate, test, review-readiness, frozen-subject-lock) for the exact published head before merge.",
+    "observation_ref": ""
+  },
+  "evidence_class": "current_observation",
+  "scope_claim_boundary": "pull-request:4870",
+  "reviewed_at_utc": "2026-12-14T18:30:00Z"
+}

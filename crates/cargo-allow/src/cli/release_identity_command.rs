@@ -49,7 +49,7 @@ pub(super) fn cmd_release_identity(args: &ReleaseIdentityArgs) -> CargoAllowResu
             format!("failed to render release identity projection: {error}"),
         )
     })?;
-    println!("{rendered}");
+    crate::emit_text(None, &rendered)?;
     Ok(())
 }
 

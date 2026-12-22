@@ -194,28 +194,27 @@ fn cmd_check(root: &std::path::Path, args: &FrozenSubjectLockCheckArgs) -> Cargo
     let lock = evaluate_frozen_subject_lock(&input);
 
     if args.format_json {
-        println!(
-            "{}",
-            serde_json::to_string_pretty(&lock)
-                .map_err(|error| instrument(format!("lock serialization: {error}")))?
-        );
+        crate::emit_text(
+            None,
+            &serde_json::to_string_pretty(&lock)
+                .map_err(|error| instrument(format!("lock serialization: {error}")))?,
+        )?;
     } else {
-        println!(
-            "frozen-subject-lock: state={:?} verdict={:?}",
-            lock.state, lock.verdict
-        );
-        println!(
-            "frozen-subject-lock: frozen at {} ({} paths changed since)",
+        let mut text = format!(
+            "frozen-subject-lock: state={:?} verdict={:?}\nfrozen-subject-lock: frozen at {} ({} paths changed since)",
+            lock.state,
+            lock.verdict,
             lock.frozen_commit.as_deref().unwrap_or("unknown"),
             lock.classified_paths.len()
         );
         for path in &lock.load_bearing_moved {
-            println!("frozen-subject-lock: load-bearing: {path}");
+            text.push_str(&format!("\nfrozen-subject-lock: load-bearing: {path}"));
         }
         for row in &lock.blocking_rows {
-            println!("frozen-subject-lock: blocking: {row}");
+            text.push_str(&format!("\nfrozen-subject-lock: blocking: {row}"));
         }
-        println!("frozen-subject-lock: {}", lock.claim_boundary);
+        text.push_str(&format!("\nfrozen-subject-lock: {}", lock.claim_boundary));
+        crate::emit_text(None, &text)?;
     }
 
     match lock.verdict {

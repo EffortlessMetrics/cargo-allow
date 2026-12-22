@@ -96,18 +96,18 @@ pub(super) fn cmd_review_disposition(args: &ReviewDispositionArgs) -> CargoAllow
     let outcome = evaluate_review_disposition(&disposition, &live, &request);
     match check.format {
         ReviewDispositionOutputFormat::Json => {
-            println!(
-                "{}",
-                render_review_disposition_json(&outcome).map_err(|error| {
+            crate::emit_text(
+                None,
+                &render_review_disposition_json(&outcome).map_err(|error| {
                     CargoAllowError::with_kind(
                         CargoAllowErrorKind::InstrumentFailure,
                         format!("result serialization: {error}"),
                     )
-                })?
-            );
+                })?,
+            )?;
         }
         ReviewDispositionOutputFormat::Human => {
-            println!("{}", render_review_disposition_human(&outcome));
+            crate::emit_text(None, &render_review_disposition_human(&outcome))?;
         }
     }
 

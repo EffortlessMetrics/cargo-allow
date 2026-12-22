@@ -1264,6 +1264,7 @@
       "enum": [
         "local_file_present",
         "local_file_missing",
+        "local_file_not_inventoried",
         "invalid_local_path",
         "traceability_only",
         "unstructured"
@@ -1274,6 +1275,7 @@
       "enum": [
         "present",
         "missing",
+        "outside_inventory",
         "invalid_local_path",
         "not_local",
         "unknown_prefix",
@@ -1959,6 +1961,22 @@
           "type": "array",
           "items": {
             "$ref": "#/$defs/finding_posture_change"
+          }
+        },
+        "missing_change_notes": {
+          "description": "Present only when --require-change-note ran. Each row names an uncovered transition. A missing side has a null fingerprint.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["allow_id", "change_kind", "severity", "before_fingerprint", "after_fingerprint"],
+            "properties": {
+              "allow_id": { "type": "string", "minLength": 1 },
+              "change_kind": { "type": "string", "minLength": 1 },
+              "severity": { "enum": ["review", "fail"] },
+              "before_fingerprint": { "type": ["string", "null"], "pattern": "^sha256:v1:[0-9a-f]{64}$" },
+              "after_fingerprint": { "type": ["string", "null"], "pattern": "^sha256:v1:[0-9a-f]{64}$" }
+            }
           }
         },
         "policy_changes": {

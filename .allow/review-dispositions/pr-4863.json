@@ -1,0 +1,45 @@
+{
+  "schema_id": "cargo-allow.review-disposition.v1",
+  "schema_version": 1,
+  "repository": "EffortlessMetrics/cargo-allow",
+  "pr_number": 4863,
+  "base_ref": "main",
+  "base_sha": "a1f2fe5b1dd6e314ab7b3670152116d55e54637d",
+  "head_ref": "review/serde-audit-lock",
+  "head_sha": "0d1982b5f3dcc015758550f9c3ab4ce271ac3227",
+  "merge_base": "a1f2fe5b1dd6e314ab7b3670152116d55e54637d",
+  "review_protocol": "review-current-head-gen1",
+  "scope_claim_boundary": "pull-request:4863",
+  "reviewed_diff_digest": "sha256:v2:ec7ad467b69d0cfebb3771c1273d48ccb12b6fbf19912dd04e402eda38545751",
+  "actor_class": "independent_model",
+  "reviewer_identity": "OpenAI Codex, delegated independent model. I authored the prior disposition at 1e7a2ebf and this review record. I did not author the implementation, fixtures, or floor receipts.",
+  "independent_review": {
+    "proven": {
+      "reference": "Independent source and execution review against main a1f2fe5b1dd6e314ab7b3670152116d55e54637d. Prior reviews by this reviewer: ba6f335bd453bc9e5be68646745d4a07f897d16e, Cargo.lock (four Serde version/checksum pairs and pinned offline cargo-deny); 2512d0e5b3657646edbca079e94b3c74ec86a67a, the unchanged lock and the eight docs/ci/receipts/direct-floor-proof-{cargo-allow,cargo-intent,cargo-proof,shared}-v1.{json,selection.md} files (selected source, lock, manifest and companion evidence). 2119319c4ca235513ff661d76f383d8c40817a80, docs/performance-budgets.md, scripts/perf-budget-smoke.sh and scripts/test-perf-budget-smoke.sh (matched target, full fallback, budgets and fixture isolation). 5df3202addc2e690da752ab3e6b8e61405c46fd2 added only the lock digest correction in docs/dogfood/receipts/package-candidate-v2.example.json. 1e7a2ebf86b98b72bfe24982c447bf4986fadf2d retained that model review at .allow/review-dispositions/pr-4863.json. At 3df2601e6027e55984bd9e0242cddf7a95989360 I re-reviewed the same three benchmark paths and withheld a clean disposition: the timed CLI lost its loader search path and explicit redaction setting. At 0d1982b5f3dcc015758550f9c3ab4ce271ac3227 I reconstructed the raw Git object and tree 44ea10b195d11951e94ea87212bd82acc343a395. The same three benchmark paths comprise the entire implementation delta since the public draft. On Linux the original loader-dependent delegating launcher passed the previously failing why stage, then the unchanged hooks check refused its differing executable identity. A copy of the retained debug CLI with a private DT_NEEDED name for the same system libgcc, loaded via LD_LIBRARY_PATH, passed the unmodified bash scripts/perf-budget-smoke.sh entry point, 22/22, including hooks. Test binary SHA-256 0e76b9593e28fd1af73853fde29fcb87a3c4326059272d15d70e6b8a575bc72d; it fails to load without the private library path. The timed sample matched line 1 of scripts/perf-why-release-probe.sh, with full_fallback and allow_id perf-why-probe. The harness characterization passed, including explicit redaction and quiet flags, caller executable/library lookup, staged script, unstaged policy edit, identical caller config/index bytes, and Git selector isolation at setup and timed dispatch. With real product redaction enabled the extracted target stage also matched. The full redacted entry point refuses at the earlier warm_check on both revisions with E0010_UNSUPPORTED (1154 ledger selectors); this is a separate product constraint. I rechecked all 175 lock rows, all four floor product verdicts, six floor-source controls, all 13 example rows and the LF-normalized lock digest, package baseline and five reader tests. Full floor collection and the earlier release-profile benchmark are producer evidence. Native macOS, Windows/MSYS, release-profile and hosted execution were not exercised in this review."
+    }
+  },
+  "claimed_verdict": "review_clean",
+  "findings": [
+    {
+      "id": "4863-shell-compatibility",
+      "severity": "advisory",
+      "owned_seam": "Local benchmark shell requirements",
+      "source_path": "scripts/perf-budget-smoke.sh",
+      "source_line": 992,
+      "repair_route": "State the Bash version needed by the local harness or use a portable variable-presence test when documenting older shell support.",
+      "claim_boundary": "The presence test uses Bash 4.2+ [[ -v ]]. The harness already uses Bash 4 lowercase expansion. Linux debug execution is covered; native platform shell and loader behavior remain unexecuted."
+    }
+  ],
+  "threads_inspected": [
+    "https://github.com/EffortlessMetrics/cargo-allow/pull/4863#discussion_r4895804755 - Valid provenance finding on the published disposition. This replacement identifies the exact reviewed commits, file paths, reviewer and fresh checks. Prior reviews were delegated local reviews.",
+    "https://github.com/EffortlessMetrics/cargo-allow/pull/4863#discussion_r4895804760 - Addressed in the reviewed docs and characterization. Only the probe is staged, and the tracked policy edit remains unstaged in the disposable clone.",
+    "https://github.com/EffortlessMetrics/cargo-allow/pull/4863#discussion_r4895804764 - Addressed in the fixture boundary. The allowlisted child environment omits GIT_COMMON_DIR and other caller selectors for clone, add and timed CLI. Benign controls checked the caller repository. All three conversations were still open on the public parent at review.",
+    "https://github.com/EffortlessMetrics/cargo-allow/pull/4863#pullrequestreview-6308227822 - Gemini reviewed the lock-only ancestor. CodeRabbit review 6309041449 on public head 1e7a2ebf reports the three threads above. Issue comments 7638500539 and 7640183645 are bot status/coverage reports. The public PR description had already been updated to cover the expanded changes."
+  ],
+  "required_ci": {
+    "owner": "Delivery owner verifies all required GitHub checks for the exact published head.",
+    "observation_ref": "Public draft #4863 pointed at 1e7a2ebf86b98b72bfe24982c447bf4986fadf2d at readback. No hosted result for the locally reconstructed candidate or the disposition-only child is claimed. The auxiliary GitHub REST check-run read returned HTTP 403 rate limit."
+  },
+  "evidence_class": "current_observation",
+  "reviewed_at_utc": "2026-12-12T04:53:57Z"
+}

@@ -9,7 +9,7 @@ pub(crate) use audit_args::ReportArgs;
 use crate::{
     EvidenceReportSummary, EvidenceValidationMode, ProfileArg, ReportRenderArgs,
     evidence_inventory::current_evidence_source_tree_files, load_compat_world,
-    load_read_only_world, policy_baseline_debt_entries, print_report,
+    load_read_only_world_with_selected_policy, policy_baseline_debt_entries, print_report,
     reject_compat_only_kind_filter, report_config, reporting::SourceTreeReportContext, spec_system,
 };
 
@@ -43,31 +43,30 @@ pub(crate) fn cmd_audit(args: &ReportArgs) -> CargoAllowResult<()> {
 
     crate::emit_scan_status("audit", args.format, args.output.as_deref(), None);
 
-    let world = if args.compat {
-        load_compat_world(
+    let (world, legacy_compatibility, selected_policy) = if args.compat {
+        let (world, legacy) = load_compat_world(
             args.root.root.as_deref(),
             args.config.as_deref(),
             args.kind.as_deref(),
             args.include_untracked,
-        )
-        .map(
-            |(root, cfg, findings, inventory_facts)| crate::world::CoreWorldContext {
-                root,
-                cfg,
-                findings,
-                inventory_facts,
-                federation: crate::world::default_federation_evaluation(),
-            },
         )?
+        .into_report_parts();
+        let policy = crate::compat::compat_selected_policy_path(
+            args.config.as_deref(),
+            &world.root,
+            args.kind.as_deref(),
+        );
+        (world, legacy, policy)
     } else {
-        load_read_only_world(
+        let (world, policy) = load_read_only_world_with_selected_policy(
             args.root.root.as_deref(),
             args.config.as_deref(),
             false,
             args.kind.as_deref(),
             args.include_untracked,
             EvidenceValidationMode::ReportOnly,
-        )?
+        )?;
+        (world, None, policy)
     };
     let crate::world::CoreWorldContext {
         root,
@@ -76,22 +75,12 @@ pub(crate) fn cmd_audit(args: &ReportArgs) -> CargoAllowResult<()> {
         mut inventory_facts,
         federation: _federation,
     } = world;
-    // #4576 review: under --compat the run loads a legacy policy file, not
-    // the canonically discovered one; protect the file actually selected
-    // for this invocation.
-    let protected_policy = if args.compat {
-        crate::compat::compat_selected_policy_path(
-            args.config.as_deref(),
-            &root,
-            args.kind.as_deref(),
-        )
-    } else {
-        crate::policy_config::config_path(&root, args.config.as_deref())
-    };
-    // #4565-class: the compat world's inventory facts carry no policy
-    // digest; bind the exact legacy policy bytes this run evaluated before
-    // any output is written (#4590/#4593).
-    if let Some(legacy_policy) = protected_policy.as_deref() {
+    // Keep the path selected during evaluation. Non-Rust compat also carries
+    // the digest from its diagnostic read. Only older adapters need a fallback.
+    if args.compat
+        && inventory_facts.policy_digest.is_none()
+        && let Some(legacy_policy) = selected_policy.as_deref()
+    {
         let digest = std::fs::read_to_string(legacy_policy)
             .ok()
             .map(|text| allow_core::sha256_v1_bytes(text.as_bytes()));
@@ -101,7 +90,7 @@ pub(crate) fn cmd_audit(args: &ReportArgs) -> CargoAllowResult<()> {
     // policy BEFORE any report/receipt output is written, so a refusal
     // never leaves success-shaped evidence on disk.
     if let (Some(artifact_dir), Some(_)) = (&args.artifact_dir, &args.emit) {
-        artifact_emit::ensure_artifact_dir_separate(artifact_dir, protected_policy.as_deref())
+        artifact_emit::ensure_artifact_dir_separate(artifact_dir, selected_policy.as_deref())
             .map_err(|error| {
                 CargoAllowError::with_kind(allow_core::CargoAllowErrorKind::Usage, error)
             })?;
@@ -127,8 +116,13 @@ pub(crate) fn cmd_audit(args: &ReportArgs) -> CargoAllowResult<()> {
         outcomes: &projected_outcomes,
         failed: false,
         output: args.output.as_deref(),
-        root: &root,
+        scope: crate::core_command_summary::CommandScope {
+            root: &root,
+            config: args.config.as_deref(),
+            include_untracked: args.include_untracked,
+        },
         inventory_facts,
+        legacy_compatibility: legacy_compatibility.as_ref(),
         inventory_source_identity: None,
         // `audit` never fails a run; its pass is advisory by definition.
         enforcement: Some(allow_report::RECEIPT_ENFORCEMENT_ADVISORY),
@@ -152,6 +146,8 @@ pub(crate) fn cmd_audit(args: &ReportArgs) -> CargoAllowResult<()> {
         let mut artifact_context =
             source_ctx.report(Some(policy_baseline_debt_entries(&report_cfg)));
         evidence.apply_to(&mut artifact_context);
+        artifact_context.legacy_compatibility = legacy_compatibility.as_ref();
+        artifact_context.enforcement = Some(allow_report::RECEIPT_ENFORCEMENT_ADVISORY);
         artifact_context.tool_version = Some(env!("CARGO_PKG_VERSION"));
         let emit_ctx = artifact_emit::ArtifactEmitContext {
             command: "audit",

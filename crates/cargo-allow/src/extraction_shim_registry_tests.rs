@@ -83,35 +83,41 @@ fn repo_edit_command_shims_match_live_apply_forwards() -> Result<(), String> {
             "shim-cargo-allow-init-apply",
             "cargo-allow::init",
             "crates/cargo-allow/src/init.rs",
+            "apply_single_target_with_target(",
         ),
         (
             "shim-cargo-allow-refresh-apply",
             "cargo-allow::refresh",
             "crates/cargo-allow/src/refresh.rs",
+            "apply_single_target_with_target_and_expected_digest(",
         ),
         (
             "shim-cargo-allow-prune-apply",
             "cargo-allow::prune",
             "crates/cargo-allow/src/prune.rs",
+            "apply_single_target_with_target_and_expected_digest(",
         ),
         (
             "shim-cargo-allow-add-apply",
             "cargo-allow::add",
             "crates/cargo-allow/src/add.rs",
+            "apply_single_target_preserving_backups(",
         ),
         (
             "shim-cargo-allow-migrate-apply",
             "cargo-allow::migrate",
             "crates/cargo-allow/src/migrate.rs",
+            "apply_single_target_preserving_backups(",
         ),
         (
             "shim-cargo-allow-propose-apply",
             "cargo-allow::propose",
             "crates/cargo-allow/src/propose.rs",
+            "apply_single_target_preserving_backups(",
         ),
     ];
 
-    for (id, old_identity, source_path) in expected {
+    for (id, old_identity, source_path, forward) in expected {
         let shim = registry
             .shim
             .iter()
@@ -131,12 +137,11 @@ fn repo_edit_command_shims_match_live_apply_forwards() -> Result<(), String> {
         let source = std::fs::read_to_string(root.join(source_path))
             .map_err(|err| format!("read {source_path}: {err}"))?;
         if !source.contains("SingleTargetApplyMode")
-            || !(source.contains("apply_single_target(SingleTargetApplyRequest")
-                || (source.contains("apply_single_target_with_target")
-                    && source.contains("SingleTargetApplyRequest")))
+            || !source.contains("SingleTargetApplyRequest")
+            || !source.contains(forward)
         {
             return Err(format!(
-                "repo-edit command shim {id} is missing live apply forwarding in {source_path}"
+                "repo-edit command shim {id} is missing live apply forwarding through {forward} in {source_path}"
             ));
         }
     }

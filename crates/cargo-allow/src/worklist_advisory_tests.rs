@@ -54,7 +54,7 @@ fn worklist_items_report_broad_scope_advisories() {
         score: 100,
     }];
 
-    let items = work_items_from_policy_advisories(&cfg, &[], &outcomes, 1);
+    let items = work_items_from_policy_advisories(Default::default(), &cfg, &[], &outcomes, 1);
     let json = render_worklist_json_with_context(&items, WorklistContext::default());
     let human = render_worklist_human_with_context(&items, WorklistContext::default());
 
@@ -110,7 +110,7 @@ fn worklist_broad_scope_advisories_use_exception_risk() {
         score: 100,
     }];
 
-    let items = work_items_from_policy_advisories(&cfg, &[], &outcomes, 1);
+    let items = work_items_from_policy_advisories(Default::default(), &cfg, &[], &outcomes, 1);
 
     let item = items
         .first()
@@ -145,7 +145,8 @@ fn worklist_items_report_matched_baseline_debt_advisories() {
         score: 100,
     }];
 
-    let items = work_items_from_policy_advisories(&cfg, &[finding], &outcomes, 1);
+    let items =
+        work_items_from_policy_advisories(Default::default(), &cfg, &[finding], &outcomes, 1);
     let json = render_worklist_json_with_context(&items, WorklistContext::default());
     let human = render_worklist_human_with_context(&items, WorklistContext::default());
 
@@ -201,7 +202,7 @@ fn worklist_policy_advisories_ignore_exact_selector_globs() {
         score: 100,
     }];
 
-    let items = work_items_from_policy_advisories(&cfg, &[], &outcomes, 1);
+    let items = work_items_from_policy_advisories(Default::default(), &cfg, &[], &outcomes, 1);
 
     assert!(items.is_empty());
 }
@@ -229,7 +230,8 @@ fn worklist_policy_advisories_report_missing_evidence_by_default() {
         score: 100,
     }];
 
-    let items = work_items_from_policy_advisories(&cfg, &[finding], &outcomes, 1);
+    let items =
+        work_items_from_policy_advisories(Default::default(), &cfg, &[finding], &outcomes, 1);
 
     let item = items
         .first()
@@ -272,7 +274,8 @@ fn worklist_policy_advisories_specialize_high_risk_policy_missing_evidence_actio
         score: 100,
     }];
 
-    let items = work_items_from_policy_advisories(&cfg, &[finding], &outcomes, 1);
+    let items =
+        work_items_from_policy_advisories(Default::default(), &cfg, &[finding], &outcomes, 1);
 
     let item = items
         .first()
@@ -325,7 +328,8 @@ fn worklist_policy_advisories_report_unsafe_missing_evidence_when_requested() {
         score: 100,
     }];
 
-    let items = work_items_from_policy_advisories(&cfg, &[finding], &outcomes, 1);
+    let items =
+        work_items_from_policy_advisories(Default::default(), &cfg, &[finding], &outcomes, 1);
 
     let item = items
         .first()
@@ -373,7 +377,7 @@ fn worklist_policy_advisories_ignore_unmatched_broad_scopes() {
         score: 0,
     }];
 
-    let items = work_items_from_policy_advisories(&cfg, &[], &outcomes, 1);
+    let items = work_items_from_policy_advisories(Default::default(), &cfg, &[], &outcomes, 1);
 
     assert!(items.is_empty());
 }

@@ -1,8 +1,8 @@
 use allow_core::{CargoAllowError, CargoAllowErrorKind, CargoAllowResult};
-use clap::{CommandFactory, Parser, Subcommand, ValueEnum};
+use clap::{CommandFactory, FromArgMatches, Parser, Subcommand, ValueEnum};
 use std::env;
 use std::ffi::OsStr;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use crate::{
     add, adoption, audit, cadence, capabilities, changie, check, completions, diff, doctor,
@@ -16,6 +16,7 @@ mod ci_pregate_command;
 mod core_command_migration_command;
 mod dependency_graph_delta_command;
 mod dependency_graph_evidence_command;
+pub(crate) mod discovery;
 mod frozen_subject_lock_command;
 mod minimum_version_selection_command;
 mod reconcile_package_publication_command;
@@ -46,41 +47,30 @@ pub(crate) const COMMAND_SUMMARY_SUPPORTED_COMMANDS: &str = "adopt, doctor, audi
     name = "cargo-allow",
     about = "Source-tree exception ledger and policy scanner for Rust repositories",
     version,
-    propagate_version = true
+    propagate_version = true,
+    help_template = discovery::root_help_template(),
+    mut_subcommands = discovery::describe_command
 )]
 pub(crate) struct CargoAllowCli {
-    /// Control terminal styling of human output.
+    /// Style human reports on stdout.
     ///
-    /// `auto` styles only an interactive terminal. `always` forces styling
-    /// on stdout; `never` disables it. Machine formats (JSON, SARIF,
-    /// receipts) and `--output` files are never styled.
+    /// `auto` detects a terminal, `always` forces color and `never` disables it.
+    /// Machine formats, output files, `cadence` and `capabilities` stay plain.
     ///
-    /// Currently honored by `init`, `adopt`, `check`, `audit`, `list`, `explain`, `diff`,
-    /// `why`, `doctor`, `propose`, `worklist`, `refresh`, `prune`, `add`,
-    /// `migrate`, `tool`, and `vocabulary` human reports. Completion scripts
-    /// and other machine-oriented output remain plain.
-    ///
-    /// Precedence: explicit flag > NO_COLOR > CLICOLOR_FORCE >
-    /// CARGO_TERM_COLOR=never > terminal capability. CARGO_TERM_COLOR can
-    /// only disable styling, never enable it: CI sets it for cargo's own
-    /// logs, not for this tool's reports.
+    /// An explicit `always` or `never` takes priority over NO_COLOR, then CLICOLOR_FORCE,
+    /// then CARGO_TERM_COLOR=never and finally terminal detection.
     #[arg(long, value_enum, default_value_t = ColorChoice::Auto, global = true)]
     pub(crate) color: ColorChoice,
-    /// Suppress non-essential output (claim boundary, matched inventory,
-    /// non-matched advisory outcomes). Show only result + counts.
+    /// Shorten human reports. Keep the summary, result and counts while
+    /// hiding the matched file list and advisory details.
     #[arg(short = 'q', long, global = true)]
     pub(crate) quiet: bool,
-    /// Write the versioned common command summary to a separate JSON file.
+    /// Save a separate JSON command summary.
     ///
-    /// Supports the source-exception `adopt`, `doctor`, `audit`, `check`, `diff`,
-    /// `init`, `propose`, `add`, `refresh`, `prune`, `migrate`, `explain`,
-    /// `why`, and `worklist` commands — the same set the router accepts and the
-    /// rejection message names. Existing detailed human, JSON, Markdown, HTML,
-    /// SARIF, and receipt artifacts remain unchanged.
-    ///
-    /// Deliberately *not* named `--summary-output`: `add`, `propose`, and
-    /// `migrate` each own a per-command `--summary-output` with different
-    /// semantics, and a global flag of that name shadows them.
+    /// Available for `adopt`, `doctor`, `audit`, `check`, `diff`, `init`, `propose`,
+    /// `add`, `refresh`, `prune`, `migrate`, `explain`, `why`, and `worklist`.
+    /// Use `--summary-output` on `add`, `propose` or `migrate` for their
+    /// command-specific summaries.
     #[arg(long, global = true, value_name = "PATH")]
     pub(crate) command_summary_output: Option<PathBuf>,
     #[command(subcommand)]
@@ -96,9 +86,9 @@ pub(crate) enum ColorChoice {
 
 #[derive(Debug, Subcommand)]
 pub(crate) enum CargoAllowCommand {
-    /// Create policy/allow.toml.
+    /// Create policy/allow.toml by default. Preview with --dry-run.
     Init(init::InitArgs),
-    /// Recommend one bounded, read-only adoption step.
+    /// Recommend one next step without changing policy. Scans may cache results.
     Adopt(adoption::AdoptionArgs),
     /// Inventory exceptions and policy health.
     Audit(audit::ReportArgs),
@@ -114,19 +104,19 @@ pub(crate) enum CargoAllowCommand {
     Explain(explain::ExplainArgs),
     /// Explain why a finding at a path/line is unreceipted.
     Why(why::WhyArgs),
-    /// Generate an allow entry from a current finding.
+    /// Preview one entry. Use --update to edit policy or --write to save a file.
     Add(add::AddArgs),
-    /// Generate temporary baseline_debt entries.
+    /// Preview temporary baseline_debt entries. Save a draft with --write.
     Propose(propose::ProposeArgs),
     /// Emit actionable work items for humans or agents.
     Worklist(worklist::WorklistArgs),
     /// Classify policy lifecycle cadence at an explicit as-of date.
     Cadence(cadence::CadenceArgs),
-    /// Convert compatible legacy policy files and xtask/ripr bespoke ledgers.
+    /// Convert legacy policy and write policy/allow.toml or the --output file.
     Migrate(migrate::MigrateArgs),
-    /// Record operator-approved advisory drift refresh for one allow entry.
+    /// Preview a location refresh for one entry. Apply with --write.
     Refresh(refresh::RefreshArgs),
-    /// Preview or remove stale allow entries.
+    /// Preview stale entries. Remove them with --write.
     Prune(prune::PruneArgs),
     /// Validate local setup.
     Doctor(doctor::DoctorArgs),
@@ -140,7 +130,8 @@ pub(crate) enum CargoAllowCommand {
     Reference(reference::ReferenceArgs),
     /// Plan, inspect, apply, or remove checked local hooks.
     Hooks(hooks::HooksArgs),
-    /// Emit runtime parity evidence for extraction stages.
+    /// Emit development-only runtime parity evidence for extraction stages.
+    #[command(hide = true)]
     ExtractionParity(extraction_parity_command::ParityArgs),
     /// Run the Rust-native Changie static sensor over one exact source subject.
     Changie(changie::ChangieArgs),
@@ -241,7 +232,22 @@ pub(crate) fn run() -> CargoAllowResult<()> {
     // when any argument is not valid UTF-8, which rejected otherwise supported
     // Unix repository roots before staged delegation could pass the path to
     // `Command::arg` as an `OsStr` (#2883).
-    let cli = CargoAllowCli::parse_from(normalized_args(env::args_os()));
+    let mut parser = CargoAllowCli::command();
+    let matches = parser
+        .try_get_matches_from_mut(normalized_args(env::args_os()))
+        .unwrap_or_else(|error| error.exit());
+    let mut cli = CargoAllowCli::from_arg_matches(&matches).unwrap_or_else(|error| error.exit());
+    // Preserve the distinction between an omitted format and explicit human
+    // output, even when a caller chose an extension such as .json (#3210).
+    if let Some(CargoAllowCommand::Check(args)) = cli.command.as_mut()
+        && !args.staged
+        && !args.staged_identity_only
+        && args.profile.is_none()
+        && let Some((_, check)) = matches.subcommand()
+        && check.value_source("format") == Some(clap::parser::ValueSource::DefaultValue)
+    {
+        args.format = check::infer_format_from_output(args.format, args.output.as_deref());
+    }
     // One shared style decision for the whole process (#2572). Renderers do
     // not read the environment themselves; `print_report` applies this only to
     // human output going to stdout.
@@ -270,10 +276,29 @@ pub(crate) fn run() -> CargoAllowResult<()> {
                 format!("failed to print help: {e}"),
             )
         })?;
-        println!();
+        // Help already rendered through clap; the trailing blank line is prose
+        // output, so route it through the shared emitter like any other report
+        // text (an exited `--help | head` consumer must not panic).
+        crate::emit_text(None, "")?;
         return Ok(());
     };
     configure_summary_output(cli.command_summary_output, &command)?;
+    // A descriptor cannot select a repository. Reject conflicting options
+    // before output preflight attempts to access that repository.
+    if let CargoAllowCommand::Capabilities(args) = &command {
+        capabilities::validate_provider_options(args)?;
+    }
+    if let Some(cmd) = matches
+        .subcommand_name()
+        .and_then(|name| parser.find_subcommand(name))
+        && (!cmd.is_hide_set() || matches!(command, CargoAllowCommand::ExtractionParity(_)))
+    {
+        crate::report_outputs::configure(
+            &matches,
+            cmd.get_arguments().any(|arg| arg.get_id() == "root")
+                && !matches!(&command, CargoAllowCommand::Capabilities(args) if args.provider_contract),
+        )?;
+    }
     let mut error_summary = crate::core_command_router::ErrorSummaryDisposition::Required;
     let result: CargoAllowResult<()> = match &command {
         CargoAllowCommand::Init(args) => init::cmd_init(args),
@@ -378,22 +403,32 @@ pub(crate) fn run() -> CargoAllowResult<()> {
 ///
 /// This mirrors the supported-set arms in [`configure_summary_output`]; a
 /// command outside the set has no sidecar to write, so the context is `None`.
-fn summary_error_context(command: &CargoAllowCommand) -> Option<(&'static str, Option<&Path>)> {
+fn summary_error_context(command: &CargoAllowCommand) -> Option<(&'static str, Option<PathBuf>)> {
     match command {
-        CargoAllowCommand::Adopt(args) => Some(("adopt", args.root.root.as_deref())),
-        CargoAllowCommand::Doctor(args) => Some(("doctor", args.root.root.as_deref())),
-        CargoAllowCommand::Audit(args) => Some(("audit", args.root.root.as_deref())),
-        CargoAllowCommand::Check(args) => Some(("check", args.root.root.as_deref())),
-        CargoAllowCommand::Diff(args) => Some(("diff", args.root.root.as_deref())),
-        CargoAllowCommand::Init(args) => Some(("init", args.root.root.as_deref())),
-        CargoAllowCommand::Propose(args) => Some(("propose", args.root.root.as_deref())),
-        CargoAllowCommand::Add(args) => Some(("add", args.root.root.as_deref())),
-        CargoAllowCommand::Refresh(args) => Some(("refresh", args.root.root.as_deref())),
-        CargoAllowCommand::Prune(args) => Some(("prune", args.root.root.as_deref())),
-        CargoAllowCommand::Migrate(args) => Some(("migrate", args.root.root.as_deref())),
-        CargoAllowCommand::Explain(args) => Some(("explain", args.root.root.as_deref())),
-        CargoAllowCommand::Why(args) => Some(("why", args.root.root.as_deref())),
-        CargoAllowCommand::Worklist(args) => Some(("worklist", args.root.root.as_deref())),
+        CargoAllowCommand::Adopt(args) => Some(("adopt", args.root.root.clone())),
+        CargoAllowCommand::Doctor(args) => Some(("doctor", args.root.root.clone())),
+        CargoAllowCommand::Audit(args) => Some(("audit", args.root.root.clone())),
+        CargoAllowCommand::Check(args) => Some(("check", args.root.root.clone())),
+        CargoAllowCommand::Diff(args) => Some(("diff", args.root.root.clone())),
+        CargoAllowCommand::Init(args) => Some(("init", args.root.root.clone())),
+        CargoAllowCommand::Propose(args) => Some(("propose", args.root.root.clone())),
+        CargoAllowCommand::Add(args) => Some(("add", args.root.root.clone())),
+        CargoAllowCommand::Refresh(args) => Some(("refresh", args.root.root.clone())),
+        CargoAllowCommand::Prune(args) => Some(("prune", args.root.root.clone())),
+        CargoAllowCommand::Migrate(args) => {
+            // Use the same tree as the output hold and mutation even when the
+            // import selected a different checkout without an explicit --root.
+            let root = migrate::migration_root(
+                args.root.root.as_deref(),
+                args.from.as_deref(),
+                args.repo_policy.as_deref(),
+            )
+            .ok()?;
+            Some(("migrate", Some(root)))
+        }
+        CargoAllowCommand::Explain(args) => Some(("explain", args.root.root.clone())),
+        CargoAllowCommand::Why(args) => Some(("why", args.root.root.clone())),
+        CargoAllowCommand::Worklist(args) => Some(("worklist", args.root.root.clone())),
         _ => None,
     }
 }
@@ -483,7 +518,7 @@ fn configure_summary_output(
             (SourceTreeRoot, args.config.clone()),
         ],
         CargoAllowCommand::Migrate(args) => vec![
-            (SourceTreeRoot, args.out.clone()),
+            (WorkingDirectory, args.out.clone()),
             (WorkingDirectory, args.summary_output.clone()),
         ],
         _ => {
@@ -529,107 +564,35 @@ fn leading_cargo_allow_shim_index<S>(args: &[S]) -> Option<usize>
 where
     S: AsRef<OsStr>,
 {
-    for (index, arg) in args.iter().enumerate().skip(1) {
+    let mut tokens = args.iter().enumerate().skip(1);
+    let mut shim = None;
+    while let Some((index, arg)) = tokens.next() {
         let arg = arg.as_ref();
-        if arg == OsStr::new("allow") {
-            return if should_strip_cargo_allow_shim(args, index + 1) {
-                Some(index)
-            } else {
-                None
-            };
-        }
-        if is_known_subcommand(arg) {
-            return None;
+        match arg.to_str() {
+            // Never reinterpret an option value (even "allow" or a command
+            // name) as syntax. Leave option validation to Clap.
+            Some("--color" | "--command-summary-output") => {
+                tokens.next();
+            }
+            // A terminator ends option parsing. Keep any prefix we already
+            // saw, but never look for a shim among the remaining operands.
+            Some("--") => return shim,
+            Some("allow") if shim.is_none() && tokens.len() > 0 => shim = Some(index),
+            // Clap generates "help" when it builds the command. Its derive
+            // already knows every declared subcommand, including hidden ones.
+            Some("help") => return shim,
+            Some(name) if CargoAllowCommand::has_subcommand(name) => return shim,
+            _ if arg.as_encoded_bytes().starts_with(b"-") => {}
+            _ => return None,
         }
     }
-    None
-}
-
-fn should_strip_cargo_allow_shim<S>(args: &[S], start: usize) -> bool
-where
-    S: AsRef<OsStr>,
-{
-    let mut saw_token = false;
-    for arg in args.iter().skip(start) {
-        let arg = arg.as_ref();
-        saw_token = true;
-        if is_known_subcommand(arg) {
-            return true;
-        }
-        if arg.as_encoded_bytes().first() == Some(&b'-') {
-            continue;
-        }
-        // A non-flag token that is not a known subcommand means `allow` is
-        // itself the command (or an unknown command), not a cargo shim.
-        return false;
-    }
-    // Only flags after `allow` (for example `--version`) are cargo-plugin root
-    // options. Empty tail keeps bare `allow` free for a future subcommand.
-    saw_token
-}
-
-fn is_known_subcommand(arg: &OsStr) -> bool {
-    arg.to_str()
-        .is_some_and(|arg| CargoAllowCommand::SUBCOMMANDS.contains(&arg))
-}
-
-impl CargoAllowCommand {
-    /// Installed subcommand names. Do not add `"allow"` here: that token is the
-    /// cargo-plugin shim stripped by [`normalized_args`] when a real subcommand
-    /// follows. A future `Allow` command can use the bare `allow` name because
-    /// the shim no longer steals it without a following known subcommand.
-    pub(crate) const SUBCOMMANDS: &[&str] = &[
-        "init",
-        "adopt",
-        "audit",
-        "check",
-        "capabilities",
-        "diff",
-        "list",
-        "explain",
-        "why",
-        "add",
-        "propose",
-        "worklist",
-        "cadence",
-        "migrate",
-        "refresh",
-        "prune",
-        "doctor",
-        "vocabulary",
-        "tool",
-        "completions",
-        "reference",
-        "hooks",
-        "extraction-parity",
-        "changie",
-        "release-identity",
-        "release-authorization",
-        "release-manifest",
-        "reconcile-package-publication",
-        "prep-candidate",
-        "release-freeze",
-        "release-final-tag-bridge",
-        "frozen-subject-lock",
-        "campaign-closeout",
-        "review-disposition",
-        "review-readiness",
-        "ci-pregate",
-        "min-version-drift",
-        "workflow-syntax",
-        "workflow-security",
-        "workflow-construction",
-        "dependency-graph-evidence",
-        "dependency-graph-delta",
-        "command-migration-evidence",
-        "release-impact",
-    ];
+    shim
 }
 
 #[cfg(test)]
 mod command_summary_supported_set_tests {
     use super::{COMMAND_SUMMARY_SUPPORTED_COMMANDS, CargoAllowCli, CargoAllowCommand};
-    use clap::CommandFactory;
+    use clap::{CommandFactory, Subcommand};
 
     /// #4393: the supported set must be one list on every surface. The runtime
     /// messages interpolate [`COMMAND_SUMMARY_SUPPORTED_COMMANDS`] directly, so
@@ -678,7 +641,7 @@ mod command_summary_supported_set_tests {
     fn supported_summary_set_names_only_real_subcommands() {
         for name in supported_summary_command_names() {
             assert!(
-                CargoAllowCommand::SUBCOMMANDS.contains(&name),
+                CargoAllowCommand::has_subcommand(name),
                 "supported summary set names `{name}`, which is not a subcommand"
             );
         }

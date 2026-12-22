@@ -16,9 +16,15 @@ cleanup() {
 }
 trap cleanup EXIT
 
+unset EXECUTION_WITNESS CHANGE_INPUT
 fixture_bin="${work}/fixture-cargo-allow"
 cat >"${fixture_bin}" <<'EOF'
 #!/usr/bin/env bash
+if [[ -n "${EXECUTION_WITNESS:-}" ]]; then
+  [[ -z "${GIT_DIR:-}${GIT_WORK_TREE:-}" ]] || exit 91
+  printf '%s\n' "$1" >>"${EXECUTION_WITNESS}"
+fi
+if [[ -n "${CHANGE_INPUT:-}" && "$1" == doctor ]]; then printf 'changed\n' >>"${CHANGE_INPUT}"; fi
 case "${1:-}" in
   --version) printf 'cargo-allow 9.9.9\n' ;;
   doctor|audit|--help) ;;
@@ -61,6 +67,91 @@ expect_failure() {
   fi
 }
 
+# A wrong executable digest used to be detected only *after* --version.
+# Check a positive witness first to rule out a broken test fixture.
+witness="${work}/executed"
+GIT_DIR="${work}/foreign.git" GIT_WORK_TREE="${work}/foreign" EXECUTION_WITNESS="${witness}" \
+  bash scripts/verify-release-binary.sh --version 9.9.9 "${archive}" >/dev/null
+[[ ! -e "${work}/foreign.git" && ! -e "${work}/foreign" ]]
+[[ "$(cat "${witness}")" == $'--version\ndoctor\naudit\ninit\ncheck\n--help' ]]
+rm "${witness}"
+reject_before_execution() {
+  expect_failure env EXECUTION_WITNESS="${witness}" bash scripts/verify-release-binary.sh --version 9.9.9 "$@"
+  [[ ! -e "${witness}" ]] || { printf 'unverified binary was run\n' >&2; exit 1; }
+}
+
+mkdir "${work}/invalid"
+invalid="${work}/invalid/${archive##*/}"
+cp "${archive}" "${archive}.sha256" "${archive}.executable.sha256" "${work}/invalid/"
+printf '%064d  cargo-allow\n' 0 >"${invalid}.executable.sha256"
+reject_before_execution "${invalid}"
+cat "${archive}.executable.sha256" "${archive}.executable.sha256" >"${invalid}.executable.sha256"
+reject_before_execution "${invalid}"
+sed 's/cargo-allow$/cargo-other/' "${archive}.executable.sha256" >"${invalid}.executable.sha256"
+reject_before_execution "${invalid}"
+cp "${archive}.executable.sha256" "${invalid}.executable.sha256"
+printf 'trailing\n' >>"${invalid}.sha256"
+reject_before_execution "${invalid}"
+cp "${archive}.sha256" "${invalid}.sha256"
+for input in "${invalid}" "${invalid}.sha256" "${invalid}.executable.sha256"; do
+  reject_before_execution --receipt "${input}" "${invalid}"
+  reject_before_execution --receipt "${work}/invalid/missing/../${input##*/}" "${invalid}"
+  [[ ! -e "${work}/invalid/missing" ]]
+  cmp "${input}" "${output}/${input##*/}"
+done
+ln -s "${archive}.sha256" "${work}/linked-receipt"
+reject_before_execution --receipt "${work}/linked-receipt" "${invalid}"
+ln "${invalid}.sha256" "${work}/hardlinked-receipt"
+reject_before_execution --receipt "${work}/hardlinked-receipt" "${invalid}"
+rm "${work}/hardlinked-receipt"
+mv "${invalid}.sha256" "${invalid}.original"
+ln -s "${invalid}.original" "${invalid}.sha256"
+reject_before_execution "${invalid}"
+rm "${invalid}.sha256"
+mv "${invalid}.original" "${invalid}.sha256"
+
+for defect in symlink hardlink fifo nonexecutable; do
+  python3 -I - "${archive}" "${invalid}" "${defect}" <<'PY'
+import sys
+import tarfile
+
+source, destination, defect = sys.argv[1:]
+with tarfile.open(source, "r:gz") as src, tarfile.open(destination, "w:gz") as dst:
+    for member in src:
+        data = src.extractfile(member) if member.isfile() else None
+        if member.name.endswith("/README.md") and defect != "nonexecutable":
+            member.type = {"symlink": tarfile.SYMTYPE, "hardlink": tarfile.LNKTYPE,
+                           "fifo": tarfile.FIFOTYPE}[defect]
+            if defect == "symlink":
+                member.linkname = "LICENSE-MIT"
+            elif defect == "hardlink":
+                member.linkname = member.name.replace("README.md", "LICENSE-MIT")
+            member.size, data = 0, None
+        if member.name.endswith("/cargo-allow") and defect == "nonexecutable":
+            member.mode = 0o644
+        dst.addfile(member, data)
+PY
+  printf '%s  %s\n' "$(sha256sum <"${invalid}" | awk '{print $1}')" "${invalid##*/}" >"${invalid}.sha256"
+  reject_before_execution "${invalid}"
+done
+
+# Even an otherwise valid archive must not produce a passing receipt if its
+# inputs change during the clean-install commands.
+cp "${archive}" "${archive}.sha256" "${work}/invalid/"
+expect_failure env CHANGE_INPUT="${invalid}" bash scripts/verify-release-binary.sh \
+  --version 9.9.9 --receipt "${work}/changed.json" "${invalid}"
+[[ ! -e "${work}/changed.json" ]]
+mkdir "${work}/linked-output"
+ln -s "${fixture_bin}" "${work}/linked-output/${archive##*/}"
+expect_failure env CARGO_ALLOW_BIN="${fixture_bin}" bash scripts/package-release-binary.sh \
+  --version 9.9.9 --output-dir "${work}/linked-output"
+cp "${fixture_bin}" "${work}/linked-output/release-binary.receipt.json"
+rm "${work}/linked-output/${archive##*/}"
+expect_failure env CARGO_ALLOW_BIN="${work}/linked-output/release-binary.receipt.json" \
+  bash scripts/package-release-binary.sh --version 9.9.9 --output-dir "${work}/linked-output"
+cmp "${fixture_bin}" "${work}/linked-output/release-binary.receipt.json"
+printf 'ok archive and executable checks precede execution and protect inputs\n'
+
 # Candidate archives keep the envelope, require installed bytes and carry
 # instructions that do not request a nonexistent release attestation.
 mkdir -p "${work}/no-cargo"
@@ -71,7 +162,7 @@ exit 97
 EOF
 chmod 0755 "${work}/no-cargo/cargo"
 for attempt in 1 2; do
-  PATH="${work}/no-cargo:${PATH}" CARGO_ALLOW_BIN="${fixture_bin}" VERSION=9.9.9 RELEASE_TAG= \
+  PATH="${work}/no-cargo:${PATH}" CARGO_ALLOW_BIN="${fixture_bin}" VERSION=9.9.9 RELEASE_TAG='' \
     bash scripts/package-release-binary.sh --candidate --output-dir "${work}/candidate-${attempt}" >/dev/null
 done
 candidate_archive="${work}/candidate-1/$(basename "${archive}")"
@@ -97,6 +188,56 @@ expect_failure env CARGO_ALLOW_BIN="${fixture_bin}" RELEASE_TAG=v9.9.9 \
 expect_failure env PATH="${work}/no-cargo:${PATH}" CARGO_ALLOW_BIN= RELEASE_TAG= \
   bash scripts/package-release-binary.sh --candidate --version 9.9.9 --output-dir "${work}/missing-installed"
 [[ ! -e "${work}/unexpected-cargo-call" ]] || { printf 'missing candidate invoked Cargo\n' >&2; exit 1; }
+
+# A failed crate reader must stop both callers before Cargo runs. A
+# process substitution routed through mapfile used to hide the failure.
+selection="${work}/selection"
+fixture="docs/dogfood/fixtures/release/candidate-crate-set.toml"
+mkdir -p "${selection}/scripts" "${selection}/policy" "${selection}/$(dirname "${fixture}")"
+cp Cargo.toml "${selection}/"
+cp policy/product-package-topology-v2.toml "${selection}/policy/"
+cp scripts/{check-crate-docs.sh,package-candidate-smoke.sh} \
+  scripts/{exact_candidate_package_identity.py,release-topology-publisher.py} "${selection}/scripts/"
+printf 'crates = [\n' >"${selection}/${fixture}"
+for script in check-crate-docs.sh package-candidate-smoke.sh; do
+  if PATH="${work}/no-cargo:${PATH}" GIT_DIR="$(git rev-parse --absolute-git-dir)" \
+    PACKAGE_DIR="${selection}/target/stage-a" CRATE_DOCS_RECEIPT="${selection}/target/docs.json" \
+    bash "${selection}/scripts/${script}" >"${work}/selection.log" 2>&1; then
+    printf '%s accepted malformed crate selection\n' "${script}" >&2
+    exit 1
+  fi
+  grep -Fq 'candidate-crate-set.toml:' "${work}/selection.log"
+  [[ ! -e "${work}/unexpected-cargo-call" && ! -e "${selection}/target" ]]
+done
+
+# The valid fixture must exercise every package even when one build fails.
+cp "${fixture}" "${selection}/${fixture}"
+cat >"${selection}/cargo" <<'EOF'
+#!/usr/bin/env bash
+[[ "$*" == "doc --no-deps --locked -p $5" ]] || exit 90
+[[ "$RUSTDOCFLAGS" == "-D warnings" && -z "${CARGO_ENCODED_RUSTDOCFLAGS:-}" ]] || exit 90
+if [[ "$5" == allow-core ]]; then echo 'fixture rustdoc error' >&2; exit 101; fi
+EOF
+chmod 0755 "${selection}/cargo"
+if PATH="${selection}:${PATH}" GIT_DIR="$(git rev-parse --absolute-git-dir)" \
+  CRATE_DOCS_RECEIPT="${selection}/docs.json" CARGO_ENCODED_RUSTDOCFLAGS="-Awarnings" \
+  bash "${selection}/scripts/check-crate-docs.sh" >"${work}/docs.log" 2>&1; then
+  printf 'check-crate-docs accepted a failed cargo doc\n' >&2
+  exit 1
+fi
+grep -Fq 'fixture rustdoc error' "${work}/docs.log"
+python3 - "${selection}/docs.json" "${fixture}" <<'PYTEST'
+import json, sys, tomllib
+from pathlib import Path
+
+receipt = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+names = tomllib.loads(Path(sys.argv[2]).read_text(encoding="utf-8"))["crates"]
+assert receipt["result"] == "doc_warnings" and receipt["doc_warnings_count"] == 1
+assert receipt["rows"] == [
+    {"name": name, "result": "doc_warnings" if name == "allow-core" else "warning_clean"}
+    for name in names
+]
+PYTEST
 
 python3 scripts/test-release-topology-publisher.py
 python3 scripts/test-release-topology-publisher.py --manifest-handoff
@@ -518,6 +659,13 @@ receipt["negative_controls"] = [
     "candidate_requires_installed_binary_without_cargo_fallback",
     "missing_archive_checksum",
     "missing_executable_checksum",
+    "executable_digest_before_first_command",
+    "ambiguous_or_wrong_checksum_records",
+    "receipt_or_package_path_alias",
+    "linked_checksum",
+    "linked_or_special_member",
+    "nonexecutable_member",
+    "verification_inputs_changed",
     "missing_version_input",
     "wrong_version",
     "misnamed_archive",

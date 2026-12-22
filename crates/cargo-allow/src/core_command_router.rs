@@ -9,13 +9,10 @@ use crate::core_command_summary::{
     CoreCommandActionV1, CoreCommandEffectsV1, CoreCommandPostureV1, CoreCommandReasonV1,
     CoreCommandSummaryInputV1, CoreCommandSummaryV1, CoreSourceSubjectKindV1, CoreSourceSubjectV1,
     build_core_command_summary, core_command_summary_from_error, render_core_command_summary_human,
-    render_core_command_summary_json,
+    render_core_command_summary_json, render_enforcing_check_summary_human,
 };
 use crate::reporting::{ReportRenderArgs, SourceTreeReportContext};
 use crate::{OutputFormat, emit_text};
-use effortless_repo_edit::{
-    SingleTargetApplyMode, SingleTargetApplyRequest, apply_single_target_with_target,
-};
 
 /// The base a command resolves one of its own artifact paths against.
 ///
@@ -96,12 +93,20 @@ fn print_report_with_summary_config(
     let summary = build_report_summary(&args)?;
     let detail = render_detail(&args);
     let rendered = if args.format == OutputFormat::Human {
-        format!("{}\n{detail}", render_core_command_summary_human(&summary))
+        let opening = if args.command == "check"
+            && args.output.is_none()
+            && args.enforcement == Some(allow_report::RECEIPT_ENFORCEMENT_ENFORCING)
+        {
+            render_enforcing_check_summary_human(&summary, args.failed)
+        } else {
+            render_core_command_summary_human(&summary)
+        };
+        format!("{opening}\n{detail}")
     } else {
         detail
     };
 
-    write_summary_artifact_with_config(args.root, &summary, summary_config)?;
+    write_summary_artifact_with_config(args.scope.root, &summary, summary_config)?;
 
     emit_text(args.output, &rendered)
 }
@@ -113,7 +118,7 @@ pub(crate) fn write_report_summary_artifact(args: &ReportRenderArgs<'_>) -> Carg
         return Ok(());
     };
     let summary = build_report_summary(args)?;
-    write_summary_artifact_with_config(args.root, &summary, Some(config))
+    write_summary_artifact_with_config(args.scope.root, &summary, Some(config))
 }
 
 /// Write the `--summary-output` artifact for a command that builds its own
@@ -138,7 +143,7 @@ pub(crate) fn write_summary_artifact(
 /// success projection its command wrote or this typed failure classification,
 /// never a missing file for a configured run that failed.
 pub(crate) fn write_error_summary_artifact(
-    context: Option<(&'static str, Option<&Path>)>,
+    context: Option<(&'static str, Option<PathBuf>)>,
     error: &CargoAllowError,
 ) {
     let Some((operation, root_override)) = context else {
@@ -150,7 +155,7 @@ pub(crate) fn write_error_summary_artifact(
     let Ok(cwd) = std::env::current_dir() else {
         return;
     };
-    let Ok(root) = allow_inventory::resolve_source_tree_root(root_override, cwd) else {
+    let Ok(root) = allow_inventory::resolve_source_tree_root(root_override.as_deref(), cwd) else {
         return;
     };
     // The failure path holds no rendered detail artifact, so the subject keeps
@@ -291,30 +296,14 @@ fn write_summary_artifact_with_config(
             format!("failed to render core command summary: {error}"),
         )
     })?;
-    // `write_file` returns `RepoEditError` after the effortless-repo-edit
-    // product-neutrality refactor (#3283); `?` coerces it into the command
-    // error type, matching the other call sites.
-    apply_single_target_with_target(
-        SingleTargetApplyRequest {
-            repository_root: root,
-            target: &validated.requested_path,
-            contents: &format!("{json}\n"),
-            caller_reference: Some("cargo-allow:command-summary-output"),
-            lock_identity: Some(validated.target.target_fingerprint().to_string()),
-            mode: SingleTargetApplyMode::AtomicReplace,
-        },
-        &validated.target,
-    )
-    .into_result()
-    .map_err(crate::extraction_repo_edit_runtime::map_repo_edit_error)?;
-    Ok(())
+    crate::report_outputs::write(&validated.requested_path, &format!("{json}\n"))
 }
 
 /// Already-evaluated facts shared by live report projection and retained readback.
 /// This boundary does not contain findings to rescan or policy to reevaluate.
 pub(crate) struct ReportSummaryFacts<'a> {
     pub(crate) command: &'a str,
-    pub(crate) root: &'a Path,
+    pub(crate) scope: crate::core_command_summary::CommandScope<'a>,
     pub(crate) inventory_facts: crate::InventoryFacts,
     pub(crate) failed: bool,
     pub(crate) advisory_count: usize,
@@ -328,7 +317,7 @@ pub(crate) struct ReportSummaryFacts<'a> {
 fn build_report_summary(args: &ReportRenderArgs<'_>) -> CargoAllowResult<CoreCommandSummaryV1> {
     build_report_summary_from_facts(ReportSummaryFacts {
         command: args.command,
-        root: args.root,
+        scope: args.scope,
         inventory_facts: args.inventory_facts,
         failed: args.failed,
         advisory_count: report_advisory_count(args.outcomes, args.evidence),
@@ -382,17 +371,28 @@ pub(crate) fn build_report_summary_from_facts(
         )
     };
 
-    let root_path = allow_core::normalize_path(facts.root);
-    let primary_action = if completeness != CompletenessV1::Complete {
+    let primary_action = if posture == CoreCommandPostureV1::Satisfied {
+        None
+    } else if facts.subject.kind == CoreSourceSubjectKindV1::Index {
+        // Neither worklist nor doctor can read the staged snapshot.
         Some(
-            CoreCommandActionV1::command(
+            CoreCommandActionV1::decision(
+                "check.inspect_index",
+                "Review the source and policy in the Git index",
+            )
+            .with_contract(
+                "this check evaluated the Git index, which can differ from the working tree",
+                "the staged files and policy are reviewed together",
+                "a worktree scan cannot establish the staged verdict",
+            ),
+        )
+    } else if completeness != CompletenessV1::Complete {
+        Some(
+            facts.scope.action(
                 format!("{}.diagnose_coverage", facts.command),
                 "Diagnose coverage",
                 "cargo-allow",
-                crate::core_command_summary::rooted_command_args(
-                    &root_path,
-                    &["doctor".to_string()],
-                ),
+                vec!["doctor".to_string()],
             )
             .with_contract(
                 "coverage limitations must be diagnosed before a clean result is possible",
@@ -400,50 +400,33 @@ pub(crate) fn build_report_summary_from_facts(
                 "doctor remains read-only and does not repair or authorize exceptions",
             ),
         )
-    } else if advisory_count > 0 || facts.failed {
+    } else {
         Some(
-            CoreCommandActionV1::command(
-                format!("{}.inspect_worklist", facts.command),
-                "Inspect the worklist",
-                "cargo-allow",
-                crate::core_command_summary::rooted_command_args(
-                    &root_path,
-                    &[
+            facts
+                .scope
+                .action(
+                    format!("{}.inspect_worklist", facts.command),
+                    "Inspect the worklist",
+                    "cargo-allow",
+                    vec![
                         "worklist".to_string(),
                         "--format".to_string(),
                         "json".to_string(),
                     ],
+                )
+                .with_contract(
+                    "the report contains one or more exact maintenance or repair outcomes",
+                    "the current typed work items and their detailed actions are emitted",
+                    "the worklist is guidance and does not mutate source or policy",
                 ),
-            )
-            .with_contract(
-                "the report contains one or more exact maintenance or repair outcomes",
-                "the current typed work items and their detailed actions are emitted",
-                "the worklist is guidance and does not mutate source or policy",
-            ),
         )
-    } else {
-        None
     };
 
     let next_proof =
         (facts.command == "audit" && completeness == CompletenessV1::Complete).then(|| {
-            CoreCommandActionV1::command(
-                "audit.full_no_new_check",
-                "Run the enforcing no-new check",
-                "cargo-allow",
-                crate::core_command_summary::rooted_command_args(
-                    &root_path,
-                    &[
-                        "check".to_string(),
-                        "--mode".to_string(),
-                        "no-new".to_string(),
-                    ],
-                ),
-            )
-            .with_contract(
+            facts.scope.no_new_check(
+                "audit",
                 "audit is informational even when its source inputs are complete",
-                "the current repository is evaluated under the no-new gate",
-                "the source-syntax gate does not prove compiled or runtime correctness",
             )
         });
 
@@ -487,7 +470,7 @@ pub(crate) fn build_report_summary_from_facts(
                         .unwrap_or_else(|_| dir.to_path_buf())
                 };
                 let dir_text = crate::policy_config::portable_relative_under_root(
-                    facts.root,
+                    facts.scope.root,
                     &resolved,
                 )
                 .map(|relative| {
@@ -597,6 +580,7 @@ pub(crate) fn canonical_semantic_identity(
             format!("failed to parse report identity input: {error}"),
         )
     })?;
+    scrub_local_guidance(&mut value);
     scrub_non_semantic_fields(&mut value);
     if let Some(root) = redact_root {
         redact_root_text(&mut value, root);
@@ -609,6 +593,38 @@ pub(crate) fn canonical_semantic_identity(
         )
     })?;
     Ok(allow_core::sha256_v1_bytes(&bytes))
+}
+
+/// A checkout name can change a command's quoting or suppress it entirely.
+/// Hash the observations that produced the advice, even when the operator
+/// has to select the repository manually. Only edit the digest input.
+fn scrub_local_guidance(report: &mut Value) {
+    fn remove_actions(section: &mut Value) {
+        if let Some(fields) = section.as_object_mut() {
+            for key in ["suggested_actions", "proof_commands", "proof_plans"] {
+                fields.remove(key);
+            }
+        }
+    }
+
+    match report.get("schema_id").and_then(Value::as_str) {
+        Some(allow_report::WHY_SCHEMA_ID | allow_report::EXPLAIN_SCHEMA_ID) => {
+            if let Some(next) = report.get_mut("next") {
+                remove_actions(next);
+            }
+        }
+        Some(allow_report::WORKLIST_SCHEMA_ID) => {
+            if let Some(items) = report.get_mut("work_items").and_then(Value::as_array_mut) {
+                items.iter_mut().for_each(remove_actions);
+            }
+        }
+        Some(allow_report::DOCTOR_SCHEMA_ID) => {
+            if let Some(config) = report.get_mut("config").and_then(Value::as_object_mut) {
+                config.remove("suggested_init_command");
+            }
+        }
+        _ => {}
+    }
 }
 
 fn scrub_non_semantic_fields(value: &mut Value) {
@@ -676,6 +692,14 @@ fn root_spellings(root: &Path) -> Vec<String> {
             .chars()
             .any(|character| !matches!(character, '/' | '\\'))
     });
+    // A shell display can wrap a path in quotes or escape an apostrophe
+    // inside it. Replace the whole argument, including any quoting, before
+    // replacing a raw root so the checkout name cannot change the digest.
+    let displayed: Vec<_> = spellings
+        .iter()
+        .filter_map(|spelling| allow_report::try_render_argv_for_display(spelling, &[]).ok())
+        .collect();
+    spellings.extend(displayed);
     // Longest first, so a longer spelling is never left half-redacted by a
     // shorter prefix of itself.
     spellings.sort_by(|left, right| right.len().cmp(&left.len()).then_with(|| left.cmp(right)));
@@ -820,12 +844,13 @@ pub(crate) fn partial_coverage_reason(facts: &crate::InventoryFacts) -> String {
 
 fn render_detail(args: &ReportRenderArgs<'_>) -> String {
     let source_context = SourceTreeReportContext::new_with_identity(
-        args.root,
+        args.scope.root,
         args.inventory_facts,
         args.inventory_source_identity,
     );
     let mut context = source_context.report(Some(args.baseline_debt_entries));
     args.evidence.apply_to(&mut context);
+    context.legacy_compatibility = args.legacy_compatibility;
     context.enforcement = args.enforcement;
     context.denied_classes = args.denied_classes;
     // #4677: an enforcing check that fails only through the completeness gate
@@ -886,12 +911,13 @@ fn render_detail(args: &ReportRenderArgs<'_>) -> String {
 
 fn render_detail_json(args: &ReportRenderArgs<'_>) -> String {
     let source_context = SourceTreeReportContext::new_with_identity(
-        args.root,
+        args.scope.root,
         args.inventory_facts,
         args.inventory_source_identity,
     );
     let mut context = source_context.report(Some(args.baseline_debt_entries));
     args.evidence.apply_to(&mut context);
+    context.legacy_compatibility = args.legacy_compatibility;
     context.enforcement = args.enforcement;
     allow_report::render_json_with_context(
         args.command,
@@ -916,8 +942,8 @@ fn validate_summary_output_path(
 /// Resolve the operator-requested summary sidecar path (#4363).
 ///
 /// Relative paths resolve against the process working directory — the same
-/// base as `--output` on the working-directory commands (`adopt --output`
-/// and `migrate --out` resolve against the source-tree root instead) — and
+/// base as `--output` on the working-directory commands and `migrate --out`
+/// (`adopt --output` resolves against the source-tree root) — and
 /// absolute paths are kept verbatim. The caller then
 /// fails closed with the `E0002_INVALID_CONFIG` containment error when the
 /// resolved path falls outside the source-tree root, so a sidecar requested
@@ -942,7 +968,21 @@ fn resolve_summary_output_target(
     path: &Path,
     config: &SummaryOutputConfig,
 ) -> CargoAllowResult<effortless_repo_edit::MutationTarget> {
-    crate::assert_path_within_root(root, path)?;
+    if let Err(error) = crate::assert_path_within_root(root, path) {
+        // A path that is lexically inside the root but resolves outside it
+        // through a symlinked ancestor is the escape the ownership check
+        // below used to report as Usage; keep that kind. A lexically
+        // outside path keeps the E0002 containment error.
+        let lexical_root = effortless_repo_edit::canonicalize_lexically(root);
+        let lexical_path = effortless_repo_edit::canonicalize_lexically(path);
+        if lexical_path.starts_with(&lexical_root) {
+            return Err(CargoAllowError::with_kind(
+                CargoAllowErrorKind::Usage,
+                "--command-summary-output must resolve inside the source-tree root",
+            ));
+        }
+        return Err(error);
+    }
     let summary_target = effortless_repo_edit::resolve_mutation_target(path, root)
         .map_err(crate::extraction_repo_edit_runtime::map_repo_edit_error)?;
     if summary_target.ownership() != effortless_repo_edit::MutationTargetOwnership::SourceTreeOwned

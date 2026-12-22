@@ -41,10 +41,11 @@ cargo-allow check \
   --output target/cargo-allow/check.md
 ```
 
-This establishes the default source-exception posture. A passing no-new check
-means no new unreceipted findings were found in scanned source-tree inventory.
-It does not prove the project is safe, buildable, type-checked, or free of all
-possible exceptions.
+Check each repository's policy. An advisory or shadow lane can report
+new findings even when the check passes. Before reporting zero new
+findings, require a passing check that covered the selected inventory
+and verify `summary.new = 0` in the JSON report (`--format json`).
+See [claim boundaries](../claim-boundaries.md#current-valid-claims).
 
 ## 3. Preview The Spec-System Bootstrap
 

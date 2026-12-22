@@ -21,7 +21,7 @@ and the aggregate owner [#4705](https://github.com/EffortlessMetrics/cargo-allow
   as both candidate and install identity for this lane's records. This is
   usable pilot evidence with incident lineage; it is **not** final
   package-byte proof (`0.2.0-rc.1` package reuse is `NotReusable` per the
-  [rc.1 record](../0.2.0-rc.1.md)), and it is not a release-authorization
+  [rc.1 record](../../0.2.0-rc.1.md)), and it is not a release-authorization
   surface.
 
 ## What was executed

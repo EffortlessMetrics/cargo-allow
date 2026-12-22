@@ -68,11 +68,12 @@ pub(crate) struct ReportRenderArgs<'a> {
     pub(crate) format: OutputFormat,
     pub(crate) baseline_debt_entries: usize,
     pub(crate) evidence: EvidenceReportSummary,
+    pub(crate) legacy_compatibility: Option<&'a allow_report::LegacyCompatibility>,
     pub(crate) findings: &'a [Finding],
     pub(crate) outcomes: &'a [MatchOutcome],
     pub(crate) failed: bool,
     pub(crate) output: Option<&'a Path>,
-    pub(crate) root: &'a Path,
+    pub(crate) scope: crate::core_command_summary::CommandScope<'a>,
     pub(crate) inventory_facts: InventoryFacts,
     pub(crate) inventory_source_identity: Option<&'a str>,
     /// `"enforcing"` or `"advisory"`, so the rendered result line states the
@@ -211,12 +212,13 @@ fn style_for(format: OutputFormat, output: Option<&Path>) -> allow_report::Style
 
 pub(crate) fn print_report(args: ReportRenderArgs<'_>) -> CargoAllowResult<()> {
     let source_context = SourceTreeReportContext::new_with_identity(
-        args.root,
+        args.scope.root,
         args.inventory_facts,
         args.inventory_source_identity,
     );
     let mut context = source_context.report(Some(args.baseline_debt_entries));
     args.evidence.apply_to(&mut context);
+    context.legacy_compatibility = args.legacy_compatibility;
     context.enforcement = args.enforcement;
     context.denied_classes = args.denied_classes;
     context.style = style_for(args.format, args.output);
@@ -462,8 +464,9 @@ mod tests {
                 outcomes: &[],
                 failed: false,
                 output: Some(&output),
-                root: &root,
+                scope: crate::core_command_summary::CommandScope::for_test(&root),
                 inventory_facts: InventoryFacts::scanned(InventorySource::GitTracked, 7),
+                legacy_compatibility: None,
                 inventory_source_identity: None,
                 denied_classes: None,
                 artifact_emission: None,

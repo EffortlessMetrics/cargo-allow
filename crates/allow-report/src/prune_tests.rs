@@ -129,13 +129,13 @@ fn prune_json_renderer_omits_unavailable_family() -> Result<(), String> {
 #[test]
 fn prune_human_renderer_records_mode_and_candidates() {
     let candidates = vec![PruneCandidate {
-        id: "allow|stale",
+        id: "allow|stale\nmode: write",
         kind: "panic",
         family: Some("unwrap"),
         owner: "parser",
         classification: "baseline_debt",
         scope: "crates/parser/src/lib.rs",
-        reason: "old | baseline entry",
+        reason: "old | baseline entry\r\n| forged row",
     }];
 
     let text = render_prune_human(
@@ -151,8 +151,8 @@ fn prune_human_renderer_records_mode_and_candidates() {
     assert!(text.contains("mode: dry-run"));
     assert!(text.contains("requested: --dry-run"));
     assert!(text.contains("stale entries: 1"));
-    assert!(text.contains("allow\\|stale"));
-    assert!(text.contains("old \\| baseline entry"));
+    assert!(text.contains(r"allow\|stale\nmode: write"));
+    assert!(text.contains(r"old \| baseline entry\r\n\| forged row"));
     assert!(text.contains("No files were changed"));
     assert!(text.contains("Claim boundary: scanned source-tree/source syntax only"));
 }

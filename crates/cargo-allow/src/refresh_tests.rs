@@ -159,7 +159,7 @@ fn refresh_index_invariants_are_internal_when_missing() {
 }
 
 #[test]
-fn cmd_refresh_write_reports_missing_policy_config_with_structured_error() {
+fn cmd_refresh_write_reports_missing_policy_config_with_structured_error() -> Result<(), String> {
     let root = unique_fixture_copy();
     fs::remove_file(root.join("policy/allow.toml"))
         .unwrap_or_else(|err| std::panic::panic_any(format!("remove refresh policy: {err}")));
@@ -177,14 +177,24 @@ fn cmd_refresh_write_reports_missing_policy_config_with_structured_error() {
         format: HumanJsonFormat::Human,
         output: None,
     })
-    .expect_err("refresh write without policy config should fail");
+    .err()
+    .ok_or("refresh write without policy config should fail")?;
 
-    assert_eq!(err.kind(), allow_core::CargoAllowErrorKind::InvalidConfig);
-    assert_eq!(err.code(), "E0002_INVALID_CONFIG");
-    assert!(err.to_string().contains("cargo-allow init"));
-
-    fs::remove_dir_all(&root)
-        .unwrap_or_else(|err| std::panic::panic_any(format!("remove refresh fixture: {err}")));
+    let created = root.join("policy/allow.toml").exists();
+    fs::remove_dir_all(&root).map_err(|error| error.to_string())?;
+    let next = err.next_step().ok_or("missing recovery guidance")?;
+    if err.kind() != allow_core::CargoAllowErrorKind::InvalidConfig
+        || err.code() != "E0002_INVALID_CONFIG"
+        || err.message() != "no policy config found"
+        || !next.contains("cargo-allow init --dry-run --root")
+        || !next.contains("cargo-allow-refresh-")
+        || created
+    {
+        return Err(format!(
+            "unexpected refresh recovery: {err}, {next}, created={created}"
+        ));
+    }
+    Ok(())
 }
 
 #[test]

@@ -1101,19 +1101,7 @@ fn require_outcome_composition(
     let selected = subject.package_rows(&shared, &evidence)?;
     let reconciled = super::registry::reconcile(subject, &selected, &evidence, authority);
     require_result(&reconciled, expected.0, expected.1)?;
-    let outcome = if authority.is_some() {
-        super::compose_with_registry_context(root, args, authority)
-    } else {
-        super::cmd_compose(root, args)
-    };
-    let error = outcome
-        .err()
-        .ok_or("negative registry outcome became Complete")?;
-    if !error.to_string().contains("state=Incomplete") {
-        return Err(
-            format!("negative registry fixture failed outside composition: {error}").into(),
-        );
-    }
+    super::compose_fixture_tests::require_incomplete_summary(root, args, subject, authority)?;
     let readiness = diagnostic_registry_readiness(root, args, subject)?;
     let replay: CargoAllowFinalFreezeReplayV1 = serde_json::from_slice(&std::fs::read(
         args.out_dir.join("final-freeze.replay.json"),
@@ -1260,12 +1248,7 @@ pub(super) fn require_noncomplete_composition(
         };
         let bytes = serde_json::to_vec(&value)?;
         std::fs::write(&path, &bytes)?;
-        let error = super::cmd_compose(root, &args)
-            .err()
-            .ok_or("registry denial became Complete")?;
-        if !error.to_string().contains("state=Incomplete") {
-            return Err(format!("registry fixture failed outside composition: {error}").into());
-        }
+        super::compose_fixture_tests::require_incomplete_summary(root, &args, subject, None)?;
         let readiness = diagnostic_registry_readiness(root, &args, subject)?;
         let replay: CargoAllowFinalFreezeReplayV1 = serde_json::from_slice(&std::fs::read(
             args.out_dir.join("final-freeze.replay.json"),

@@ -1,0 +1,35 @@
+{
+  "schema_id": "cargo-allow.review-disposition.v1",
+  "schema_version": 1,
+  "repository": "EffortlessMetrics/cargo-allow",
+  "pr_number": 4885,
+  "base_ref": "main",
+  "base_sha": "d71de5339674af266b37f9bb28551bb2aff38f46",
+  "head_ref": "fix/1785-review-before-write",
+  "head_sha": "2910eb82bf832158def1829e9ab7007e907a76e6",
+  "merge_base": "8163070e2c8aaff9fc3a65e2dcbf989a0763db62",
+  "reviewed_diff_digest": "sha256:v2:a1f17c9a9f3162a7baf7778fc6db818a984968c1dc95dbccb2c543404e30e438",
+  "review_protocol": "review-current-head-gen1",
+  "actor_class": "same_maintainer",
+  "reviewer_identity": "Codex, author-side directed review in this thread. Source edits paused during review.",
+  "independent_review": "not_retained",
+  "claimed_verdict": "review_clean",
+  "findings": [],
+  "threads_inspected": [
+    "Reviewed the three operator guides and the inherited record on 2910eb82 against d71de533. The effective diff starts at 8163070e. An operator should be able to select a single ledger entry, inspect a fresh preview, and preserve the same ID through the write. The guides separate the broad stale scan from a one-entry removal.",
+    "I exercised two panic findings in a disposable Git checkout. A plan for line 45 already occupied the output path when the command for line 42 failed. The prior file and ledger stayed intact. Retrying with a fresh filename produced the correct path and line. Only that new plan went to add --from-plan. The write now has its own copyable block in both planning guides.",
+    "The 58-command exercise covered 18 line and column combinations against last_seen. Moving three lines needed no refresh. A fourth line or a same-line column change could show drift. A due review took priority and refused refresh. Refresh moved the chosen anchor and left the second record intact.",
+    "Two stale entries appeared in the broad preview. A dry run with a single ID selected only one. A live ID produced no removal and an unknown ID returned a usage error. The scoped write preserved the other entry byte for byte. The guide warns that writes rescan and keeps the inventory flags and preview file separate.",
+    "I verified four source files in the checksummed cargo-allow 0.1.11 archive against d6b146b2. That release lacks prune --allow-id and the worklist line field. Its human preview shows the removed TOML. The audit renderer exposes nullable finding lines and why accepts kind, path and line. The guides describe those limits and stop on ambiguous coordinates. I did not run an installed 0.1.11 binary.",
+    "Read the submitted review, the resolved inline discussion and Conversation updates. The earlier stale-plan and worklist concerns are accounted for. The inherited disposition covers an older source and needs replacement. Provider limits convey no review verdict.",
+    "Source run 50807336562 exercised ten selected refresh and prune tests on Linux, Windows and both Mac architectures. The integrated scan covered 17,741 findings with zero new or expired violations. One inventory row entered the comparison, with no current or policy failures, missing change notes or evidence queue entries. All four dependency receipts stayed current.",
+    "No remaining blocking finding on this pair. The patch changes operator guidance and its review record. The reviewed head and merge group still require their own checks."
+  ],
+  "required_ci": {
+    "owner": "The delivery lead checks the admission head and the native queue candidate separately.",
+    "observation_ref": "https://github.com/EffortlessMetrics/cargo-allow/actions/runs/50807336562"
+  },
+  "evidence_class": "current_observation",
+  "scope_claim_boundary": "pull-request:4885",
+  "reviewed_at_utc": "2026-12-21T13:44:14Z"
+}

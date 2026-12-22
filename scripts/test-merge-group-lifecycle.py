@@ -12,6 +12,7 @@ import sys
 import tempfile
 import tomllib
 import unittest
+from unittest.mock import patch
 
 import yaml
 
@@ -61,6 +62,21 @@ def check_queue_root(workflow):
                 assert step.get("with", {}).get("persist-credentials") == "false"
 
 
+def fixture_env() -> dict[str, str]:
+    # A hook can select another checkout even when the child has its own cwd.
+    env = {k: v for k, v in os.environ.items() if not k.upper().startswith("GIT_")}
+    env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
+    return env
+
+
+def fixture_git(root, *args):
+    # Disposable commits and merges need no detached maintenance.
+    return subprocess.check_output(
+        ["git", "-c", "maintenance.auto=false", *args], cwd=root,
+        env=fixture_env(), text=True, stderr=subprocess.PIPE, timeout=30,
+    ).strip()
+
+
 class GitSubjectTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix="queue-subject-")
@@ -87,7 +103,7 @@ class GitSubjectTests(unittest.TestCase):
         self.git("merge", "--no-ff", "--no-edit", "predecessor")
         self.git("merge", "--no-ff", "--no-edit", "candidate")
         self.group = self.git("rev-parse", "HEAD")
-        self.env = dict(os.environ, GITHUB_EVENT_NAME="merge_group",
+        self.env = dict(fixture_env(), GITHUB_EVENT_NAME="merge_group",
                         GITHUB_REPOSITORY="owner/repo", GITHUB_SHA=self.group,
                         GITHUB_REF="refs/heads/gh-readonly-queue/main/pr-2-fixture",
                         GITHUB_RUN_ID="123", GITHUB_RUN_ATTEMPT="1")
@@ -98,8 +114,17 @@ class GitSubjectTests(unittest.TestCase):
         }
 
     def git(self, *args):
-        return subprocess.check_output(["git", *args], cwd=self.root,
-                                       text=True, stderr=subprocess.DEVNULL).strip()
+        return fixture_git(self.root, *args)
+
+    def test_git_fixture_owns_its_index_and_disables_auto_maintenance(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            outside = Path(tmp) / "caller.index"
+            with patch.dict(os.environ, GIT_INDEX_FILE=str(outside)):
+                (self.root / "new.txt").write_text("new\n")
+                self.git("add", "new.txt")
+                self.assertEqual(self.git("config", "--bool", "--get", "maintenance.auto"), "false")
+            self.assertFalse(outside.exists())
+            self.assertEqual(self.git("diff", "--cached", "--name-only"), "new.txt")
 
     def run_subject(self, event=None, env=None, mode="subject"):
         event_file = self.root / "event.json"
@@ -217,6 +242,67 @@ class GitSubjectTests(unittest.TestCase):
         self.assertEqual(receipt["head_sha"], group2)
         self.assertEqual(receipt["base_sha"], base2)
 
+    def test_dependency_delta_for_an_older_pr_head(self):
+        workflow = yaml.load((ROOT / ".github/workflows/ci.yml").read_text(), Loader=yaml.BaseLoader)
+        steps = workflow["jobs"]["dependency-graph-delta"]["steps"]
+        delta = next(s for s in steps if s.get("id") == "delta")
+
+        # The old producer exits successfully on a docs-only change without
+        # setting an output. Only the base has the workflow's current script.
+        path = "scripts/check-dependency-graph-delta.sh"
+        producer = self.root / path
+        producer.parent.mkdir()
+        producer.write_text("exit 0\n")
+        self.git("add", path)
+        self.git("commit", "-m", "old producer")
+        fork = self.git("rev-parse", "HEAD")
+        (self.root / "README.md").write_text("docs only\n")
+        self.git("add", "README.md")
+        self.git("commit", "-m", "older PR")
+        head = self.git("rev-parse", "HEAD")
+        self.git("checkout", "--detach", fork)
+        shutil.copyfile(ROOT / path, producer)
+        self.git("commit", "-am", "current producer")
+        base = self.git("rev-parse", "HEAD")
+        self.git("merge", "--no-ff", "--no-edit", head)
+        merge = self.git("rev-parse", "HEAD")
+
+        output = self.root / "step output"
+        env = dict(self.env, GITHUB_EVENT_NAME="pull_request",
+                   RUNNER_TEMP=str(self.root), GITHUB_OUTPUT=str(output))
+        # A later push to an open PR can keep its original comparison base
+        # even though the checkout integrates a newer tip of main.
+        for event_sha, comparison, submitted, valid in (
+            (merge, base, fork, False),
+            (base, base, head, False),
+            (merge, head, head, False),
+            (merge, "HEAD^1", head, False),
+            (merge, base[:12], head, False),
+            (merge, "0" * len(base), head, False),
+            (merge, "", head, False),
+            (merge, base, head, True),
+            (merge, fork, head, True),
+        ):
+            with self.subTest(event_sha=event_sha, comparison=comparison, submitted=submitted):
+                self.git("checkout", "--detach", merge)
+                output.unlink(missing_ok=True)
+                result = subprocess.run(
+                    ["bash", "-c", delta["run"]], cwd=self.root,
+                    env=dict(env, GITHUB_SHA=event_sha, GITHUB_BASE_SHA=comparison, PR_HEAD=submitted),
+                    text=True, capture_output=True, timeout=30,
+                )
+                if not valid:
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn("Dependency comparison", result.stderr)
+                    self.assertFalse(output.exists())
+                    self.assertEqual(self.git("rev-parse", "HEAD"), merge)
+                else:
+                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                    self.assertEqual(self.git("rev-parse", "HEAD"), head)
+                    self.assertEqual(producer.read_text(), "exit 0\n")
+                    self.assertIn(f"vs {comparison}; not applicable", result.stdout)
+                    self.assertEqual(output.read_text(), "applicable=false\n")
+
 
 class RequiredResultTests(unittest.TestCase):
     def setUp(self):
@@ -257,6 +343,64 @@ class WorkflowWiringTests(unittest.TestCase):
             with self.subTest(workflow=name):
                 check_queue_root(self.workflows[name])
 
+    def test_proof_plan_tracks_workflow_events_and_matrix_cells(self):
+        spec = importlib.util.spec_from_file_location("route", ROOT / "scripts/ci-proof-route.py")
+        route = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(route)
+        ci = self.workflows["ci.yml"]
+        for event in triggers(ci):
+            plan = route.build_plan(event, "full_boundary", False, "head", "base", "", [], [])
+            decisions = {row["id"]: row["decision"] for row in plan["lanes"]}
+            for name in ("review-readiness", "frozen-subject-lock"):
+                runs = event in triggers(self.workflows[name + ".yml"])
+                self.assertEqual(decisions[name], "execute" if runs else "not_applicable", (event, name))
+            self.assertEqual(decisions["queue-qualification"],
+                             "execute" if event == "merge_group" else "not_applicable")
+
+        cells = {}
+        for name, job in ci["jobs"].items():
+            matrix = job.get("strategy", {}).get("matrix")
+            if matrix is None:
+                continue
+            self.assertNotIn("name", job)
+            if set(matrix) == {"include"}:
+                cells[name] = tuple(", ".join(row.values()) for row in matrix["include"])
+            else:
+                self.assertEqual(set(matrix), {"os"})
+                cells[name] = tuple(matrix["os"])
+        self.assertEqual(cells, route.PROOF_MATRIX)
+
+    def assert_supplier_inspection_trigger(self, events):
+        self.assertEqual(events, {"push": {
+            "branches": ["main"],
+            "paths": [
+                "scripts/dev/supplier_qualification.example.json",
+                "scripts/dev/supplier_qualification.py",
+                "scripts/dev/supplier_inspection_run.py",
+                "scripts/dev/test_supplier_source_bytes.py",
+                "scripts/test-package-byte-authority.py",
+                ".github/workflows/supplier-inspection.yml",
+            ],
+        }})
+
+    def test_supplier_inspection_rejects_changed_trigger_branch_or_path(self):
+        actual = triggers(self.workflows["supplier-inspection.yml"])
+        for label in ("extra event", "missing push", "other branch", "wildcard path", "missing path"):
+            with self.subTest(change=label):
+                events = copy.deepcopy(actual)
+                if label == "extra event":
+                    events["workflow_dispatch"] = {}
+                elif label == "missing push":
+                    del events["push"]
+                elif label == "other branch":
+                    events["push"]["branches"].append("topic")
+                elif label == "wildcard path":
+                    events["push"]["paths"][0] = "scripts/dev/**"
+                else:
+                    events["push"]["paths"].pop()
+                with self.assertRaises(AssertionError):
+                    self.assert_supplier_inspection_trigger(events)
+
     def test_no_development_or_periodic_wrapper_survives(self):
         # Step 1 keeps pull_request alongside merge_group for the first queue
         # landing; the queue roots and sentinel are the deliberate exceptions.
@@ -267,12 +411,11 @@ class WorkflowWiringTests(unittest.TestCase):
                 if name not in step_one_roots:
                     self.assertFalse(DEVELOPMENT_EVENTS & set(events))
                 self.assertNotIn("schedule", events)
-                if "push" in events:
+                if name == "supplier-inspection.yml":
+                    self.assert_supplier_inspection_trigger(events)
+                elif "push" in events:
                     if name == "release.yml":
                         self.assertEqual(events["push"], {"tags": ["v*"]})
-                    elif name == "release-authorized.yml":
-                        self.assertEqual(events["push"], {"branches": ["main"],
-                            "paths": ["release/authorize-v0.2.0.json"]})
                     elif name in {"ci.yml", "review-readiness.yml", "sentinel.yml"}:
                         self.assertEqual(events["push"], {"branches": ["main"]})
                     else:
@@ -317,6 +460,19 @@ class WorkflowWiringTests(unittest.TestCase):
         self.assertIn('--base "$QUEUE_BASE_SHA" --head "$QUEUE_HEAD_SHA"', policy["run"])
         self.assertNotIn("origin/", policy["run"])
 
+    def test_dependency_delta_preserves_event_base_and_skips_only_inapplicable_uploads(self):
+        steps = self.workflows["ci.yml"]["jobs"]["dependency-graph-delta"]["steps"]
+        delta = next(s for s in steps if "GITHUB_BASE_SHA" in s.get("env", {}))
+        self.assertEqual(
+            delta["env"]["GITHUB_BASE_SHA"],
+            "${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}",
+        )
+        self.assertEqual(steps[0]["with"]["ref"], "${{ github.event.merge_group.head_sha || github.sha }}")
+        self.assertEqual(delta["env"]["PR_HEAD"], "${{ github.event.pull_request.head.sha }}")
+        upload = next(s for s in steps if s.get("with", {}).get("name") == "dependency-graph-delta")
+        self.assertEqual(upload["if"], f"success() && steps.{delta['id']}.outputs.applicable != 'false'")
+        self.assertEqual(upload["with"]["if-no-files-found"], "error")
+
     def test_feature_configuration_routing_base_falls_back_on_push(self):
         routing = next(
             s for s in self.workflows["ci.yml"]["jobs"]["feature-configuration-proof"]["steps"]
@@ -339,16 +495,16 @@ class WorkflowWiringTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory(prefix="feature-routing-base-") as tmp:
             root = Path(tmp)
-            subprocess.run(["git", "init", "-b", "main"], cwd=root, check=True, capture_output=True)
-            subprocess.run(["git", "config", "user.name", "Fixture"], cwd=root, check=True)
-            subprocess.run(["git", "config", "user.email", "fixture@example.invalid"], cwd=root, check=True)
+            fixture_git(root, "init", "-b", "main")
+            fixture_git(root, "config", "user.name", "Fixture")
+            fixture_git(root, "config", "user.email", "fixture@example.invalid")
             (root / "base.txt").write_text("base\n")
-            subprocess.run(["git", "add", "."], cwd=root, check=True)
-            subprocess.run(["git", "commit", "-m", "base"], cwd=root, check=True, capture_output=True)
-            base = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
+            fixture_git(root, "add", ".")
+            fixture_git(root, "commit", "-m", "base")
+            base = fixture_git(root, "rev-parse", "HEAD")
             (root / "head.txt").write_text("head\n")
-            subprocess.run(["git", "add", "."], cwd=root, check=True)
-            subprocess.run(["git", "commit", "-m", "head"], cwd=root, check=True, capture_output=True)
+            fixture_git(root, "add", ".")
+            fixture_git(root, "commit", "-m", "head")
 
             script = guard + '\ngit rev-parse --verify "${BASE_SHA}^{commit}"\n'
             for label, value in [
@@ -357,7 +513,7 @@ class WorkflowWiringTests(unittest.TestCase):
                 ("empty", ""),
             ]:
                 with self.subTest(case=label):
-                    env = dict(os.environ, BASE_SHA=value)
+                    env = dict(fixture_env(), BASE_SHA=value)
                     completed = subprocess.run(
                         [bash, "-c", script], cwd=root, env=env,
                         capture_output=True, text=True,

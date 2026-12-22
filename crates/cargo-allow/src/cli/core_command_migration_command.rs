@@ -58,7 +58,7 @@ pub(super) fn cmd_command_migration_evidence(
         writeln!(file, "{rendered}")
             .map_err(|error| failure(CargoAllowErrorKind::Artifact, error.to_string()))?;
     } else {
-        println!("{rendered}");
+        crate::emit_text(None, &rendered)?;
     }
     if result.semantic_validity == crate::core_command_migration::SemanticValidity::Invalid {
         return Err(failure(

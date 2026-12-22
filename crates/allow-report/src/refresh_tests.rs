@@ -122,6 +122,34 @@ fn refresh_json_records_operator_approved_drift_refresh_metadata() {
 }
 
 #[test]
+fn refresh_summary_keeps_drift_and_paths_on_one_line() -> Result<(), String> {
+    let mut entry = sample_entry();
+    entry.id = "example\nmode: write".into();
+    let mut finding = sample_finding();
+    finding.path = "src/a\nb.rs".into();
+    let text = render_refresh_human(RefreshReport::new(
+        InventoryContext::unknown_source_syntax(),
+        &entry,
+        &finding,
+        None,
+        "moved\rmode: write",
+        RefreshModeContext {
+            explicit_dry_run: true,
+            write_requested: false,
+            written_path: None,
+        },
+        sample_mutation_receipt(),
+    ));
+    if !text.contains(r"allow id: example\nmode: write")
+        || !text.contains(r"drift: moved\rmode: write")
+        || !text.contains(r"matched finding: src/a\nb.rs")
+    {
+        return Err(format!("unexpected refresh fields: {text:?}"));
+    }
+    Ok(())
+}
+
+#[test]
 fn refresh_human_mentions_lifecycle_preservation() {
     let text = render_refresh_human(RefreshReport::new(
         InventoryContext::source_syntax("unknown", None, None),

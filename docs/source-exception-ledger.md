@@ -551,12 +551,13 @@ instead of silently broadening the exception. Policy load rejects
 (`OCCURRENCE_LIMIT_MAX = 10000`) so typos like `999999999` cannot disable the
 cap.
 
-Diff mode reports occurrence-limit increases or removals as policy weakening
-and occurrence-limit additions or reductions as policy improvements. It also
-reports an existing `baseline_debt` entry being reclassified as reviewed policy,
-or a reviewed entry being reclassified as `baseline_debt`, as policy weakening,
-because generated adoption debt must not be normalized or introduced without an
-explicit retained-exception review.
+Increasing or removing an occurrence limit weakens the policy. Adding a
+limit or reducing it improves posture. Adding a `baseline_debt` entry or
+reclassifying a retained entry as debt produces a failure. Changing an
+existing debt entry to another nonempty classification produces an
+improvement (`baseline_debt_normalized`). Review its owner, rationale,
+scope, lifecycle and evidence before accepting the change. The label
+alone cannot establish that review took place.
 
 `cargo-allow explain <id>` reports this live posture for a single entry. It
 shows the policy metadata, selector, current match status, matched finding
@@ -697,8 +698,10 @@ local evidence-link and weak evidence-reference counts under `config`,
 including typed local-file traceability links, so setup diagnostics can route
 evidence repair before wider scans.
 When no policy config is found, doctor JSON may include
-`config.suggested_init_command` with the root-aware standalone initialization
-command for the diagnosed source tree.
+`config.suggested_init_command`. The source candidate offers a dry-run
+preview rooted at the diagnosed source tree when the path can be quoted
+safely. Earlier versions may suggest a write. Treat this field as display
+text and use `init --dry-run` to preview a starter.
 Absent optional `config` metadata is omitted rather than emitted as JSON null;
 `config.found` remains the required discriminator, and `config.valid` and
 `config.diagnostic` appear only when a policy was evaluated. Federation fields
@@ -806,8 +809,8 @@ broad unsafe selector is routed ahead of a broad low-risk documentation scope.
 
 `cargo-allow diff --base <rev>` compares the selected policy ledger between
 the base revision and the current checkout or explicit `--head` revision, then
-reports policy weakening and review-required policy changes in human and
-Markdown output. The default policy path is discovered from standard
+reports failures, review items and improvements in human and Markdown
+output. The default policy path is discovered from standard
 source-tree locations, and `--config` can select a specific ledger path.
 Current detection covers scope broadening, selector precision loss,
 expiry/review extension, evidence removal with local-file removals named
@@ -833,13 +836,46 @@ The same command also compares source finding posture between the base git tree
 and the current checkout, or the optional `--head` git tree when provided. It
 uses source-syntax finding keys built from kind, family, path, AST kind,
 language, module/container/callee/macro/lint fields, symbols, fingerprints, and
-normalized snippet hash. Line and column remain hints, not identity: moving a
-finding without changing its structural source surface should not appear as a
-new exception. The diff reports new and removed syntax-visible exception
-findings, including count changes for repeated matching finding keys; it still
-does not claim macro expansion, macro token-tree expression parsing, type
-information, build awareness, proof adequacy, control-flow analysis, or
-data-flow analysis.
+normalized snippet hash. Line and column are navigation hints. Moving a
+finding without changing its structural key leaves the count unchanged.
+
+When the same key occurs several times, `diff` reports the change in count.
+Each added row points into the head and each removed row points into the base.
+For example, if one call on line 5 becomes three identical calls on lines
+2, 5 and 10, the two added rows point to lines 2 and 10. The comparison
+sets aside positions that appear on both sides before choosing hints in
+scan order. If several calls also moved, these hints show where to look.
+They cannot establish which copy moved or when a particular call was added.
+
+On current source builds, the **Inspect introduced findings** section of a
+human or Markdown report suggests `cargo-allow why` for each location it can
+identify. An entry or a counted selector may already cover a new occurrence.
+
+- For a working tree comparison, the command keeps the selected repository,
+  policy and `--include-untracked` setting.
+- With `--head`, run the command from the root of a clean checkout of the
+  compared commit. It uses that commit's policy path. If only the base has
+  the policy, inspect the policy change first. The report omits the
+  working tree remediation roadmap. Any evidence queue examples assume
+  the same checkout and policy as the comparison.
+- The command uses the original source filename. Two spellings can share
+  a comparison key without pointing to the same file. Reports show an
+  embedded newline as `\n` so each filename stays on one line.
+- `why` selects by kind, path and line. If two calls of the same kind
+  share a line, even a precise column in the report cannot select one.
+  This also applies when distinct filenames normalize to the same path.
+  For example, a broad policy can make `why` search both files when it
+  checks a repository-wide limit. The report skips the command for ties,
+  uncertain locations and paths the shell cannot represent. Check the
+  audit JSON in the same checkout before acting.
+
+Check the exact location and status. If `why` reports `matched`, inspect the
+existing entry. For `new`, decide whether to repair the source or review the
+`add` preview before changing the ledger.
+
+The comparison covers syntax-visible findings. It does not claim macro
+expansion, macro token-tree expression parsing, type information, build
+awareness, proof adequacy, control-flow analysis, or data-flow analysis.
 JSON finding rows omit unavailable scanner metadata such as `family` and
 `source_package`; navigation and identity-shape fields such as `line` and
 `container` retain nullable values when those observations are unavailable.
@@ -850,13 +886,95 @@ comparison, and source finding comparison come from the explicit head revision,
 not from the working tree. If no `--config` is supplied, cargo-allow searches
 the standard policy paths in the head revision first, then falls back to the
 base revision. This keeps current posture tied to the head revision when a PR
-moves the policy file, while still making base-only policy removals visible. If
-a relative `--config` is supplied, that source-tree path must exist in the base
-or head revision; missing explicit config paths fail closed instead of silently
-comparing empty policies. Absolute config paths still use the existing
-working-tree path validation. This remains source-tree git-object reading only;
-cargo-allow does not execute repository code or ask Cargo to resolve project
-metadata.
+moves the policy file, while still making base-only policy removals visible.
+
+With `--head`, a relative `--config` must name a file in the base or head
+revision. Use the exact spelling recorded in Git. For example,
+`./policy//team.toml` selects `policy/team.toml`, but a backslash on Unix
+is a literal character. Distinct Unicode spellings stay distinct. A missing
+file, a `..` component or a trailing `/` or `/.` stops the comparison before
+it writes a report. Absolute paths still use working-tree validation.
+The comparison reads Git objects without executing repository code or
+asking Cargo to resolve project metadata.
+
+### Review a policy change with revision notes
+
+Use `--require-change-note` to check the exact allow IDs, change kinds and
+content fingerprints for changes that require review. An added entry has
+only an after fingerprint. A retained entry needs both fingerprints.
+
+```bash
+# While authoring, compare the working tree and its local notes to the base.
+cargo-allow diff --base origin/main --require-change-note
+
+# For a committed review, use the selected head's policy, sources and notes.
+cargo-allow diff --base origin/main --head HEAD --require-change-note
+```
+
+With `--head`, only regular `.toml` files directly inside the selected
+commit's `.allow/revisions` directory count. A local draft cannot satisfy a
+committed comparison. Commit the reviewed note and select that new commit
+to verify it. A custom `--revisions-dir` must point inside the selected
+repository and contain no `..` components. Without `--head`, the same
+option selects a local directory and uncommitted notes count. Local links
+to regular files work. A missing directory means there are no local notes.
+An inaccessible directory, a file in place of the directory or a special
+file such as a named pipe with a `.toml` suffix stops the comparison with
+`E0004_INVENTORY`. The list of changed Git paths still compares committed
+revisions.
+
+If a note cannot be read or parsed, the comparison stops before producing
+an evaluated report. Check stderr or the requested command summary for
+the file error and up to three required policy transitions. They show what
+the comparison needs to verify. Fix the file before deciding which notes
+are missing.
+
+When a note is missing, the human summary names the number of changes
+that still need one. Human and Markdown modes print the exact transitions
+on stderr. The suggested `Next` command repeats the comparison as JSON
+with the same policy, kind, inventory options and note directory. It omits
+output paths and template writes so you can run it again safely.
+
+After a passing comparison, `Then` runs `check --mode no-new` against the
+working tree. The command names the selected policy path explicitly, even
+when another shell sets `CARGO_ALLOW_CONFIG`. This separate check covers
+all kinds and reads the files currently on disk.
+
+For automation, inspect the outstanding transitions in the detailed JSON
+report. In Bash, keep the diff's failing exit status when piping to `jq`.
+
+```bash
+set -o pipefail
+cargo-allow diff --base origin/main --head HEAD --require-change-note \
+  --format json | jq '.diff.missing_change_notes'
+```
+
+An empty list means every required note matched. Other findings can
+still block the gate. Use `--format json --output <path>` to keep the
+detailed report. The receipt and multi-format artifact set only summarize
+the comparison.
+
+To draft a note for the working tree, choose a **new** file relative to the
+repository root.
+
+```bash
+cargo-allow diff --base origin/main --require-change-note \
+  --write-change-note-template .allow/revisions/my-change.toml
+```
+
+Expect exit 1 when this writes a draft. The comparison runs before the
+file is created. Review the proposed fingerprints, record the reason for
+each policy change and rerun the local comparison. Commit the reviewed
+note with the policy change before verifying `--head HEAD`.
+
+Keep reports, receipts and command summaries separate from the notes.
+For example, use `--output target/diff.json` with `--format json`.
+When `--require-change-note` is active, a report cannot create a file
+or directory named `*.toml` directly in the selected notes directory.
+Local comparisons also protect the targets of note links. These checks
+cover drafts that Git does not track.
+
+### Read saved receipts and diff reports
 
 Saved `check` receipts may include a `source_inventory` object with the same
 kind and kind.family breakdown as JSON reports. This keeps the durable CI

@@ -417,6 +417,7 @@ fn propose_summary_reports_generated_baseline_boundary() {
         "2026-08-01",
         Some(Path::new("policy/allow.proposed.toml")),
         ProposeContext {
+            worklists: allow_report::ProposeWorklistCommands::templates(),
             inventory: allow_report::InventoryContext::source_syntax(
                 "git_tracked",
                 Some("H:/Code/Rust/cargo-allow"),

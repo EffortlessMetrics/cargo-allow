@@ -196,7 +196,9 @@ The system must not:
 ## Accepted States
 
 - F0 design artifacts registered and linked in the doc-artifact graph.
-- Active goal shows F0 done and F1 blocked pending F0 merge.
+- F0 design precedes F1 implementation. The
+  [archived goal](../../.allow/goals/archive/CARGO-ALLOW-GOAL-0003-portable-governance-substrate.toml)
+  records both merges (#1755 and #1756).
 - Spec-system audit passes with new artifacts registered.
 
 ## Rejected States
@@ -211,8 +213,12 @@ The system must not:
 | Command | Establishes | Does not establish |
 | --- | --- | --- |
 | `cargo-allow check --profile spec-system --mode audit` | Doc-artifact graph links for federation artifacts | Runtime federation behavior |
-| `cargo-allow check --mode no-new` | No new unreceipted source-tree findings | Federation implementation |
+| `cargo-allow check --mode no-new` | Configured gate result for the selected inventory | Federation implementation |
 | `cargo-allow doctor --profile spec-system` | Profile config provenance surface exists | Multi-ledger runtime resolution |
+
+A shadow gate can pass with new findings. Before claiming zero new
+findings, verify a successful scan, coverage of the intended inputs, and
+`summary.new = 0`. See [claim boundaries](../claim-boundaries.md#current-valid-claims).
 
 ## Linked Artifacts
 
