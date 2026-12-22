@@ -154,23 +154,30 @@ struct LoadedPlan {
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct LoadedRepository {
     identity: String,
     root: String,
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct LoadedPolicy {
     path: String,
     digest: String,
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct LoadedFinding {
     kind: String,
+    // Required keys in v1. Only an explicit null represents no value.
+    #[serde(deserialize_with = "Option::deserialize")]
     family: Option<String>,
     path: String,
+    #[serde(deserialize_with = "Option::deserialize")]
     line: Option<usize>,
+    #[serde(deserialize_with = "Option::deserialize")]
     column: Option<usize>,
     identity: BTreeMap<String, Value>,
     digest: String,
@@ -362,6 +369,7 @@ pub(super) fn cmd_add_from_plan(args: &AddArgs, plan_path: &Path) -> CargoAllowR
     let plan_digest = sha256_v1_bytes(&plan_bytes);
     let plan = parse_plan_strict(&plan_bytes).map_err(plan_input_error)?;
     validate_plan_generation(&plan).map_err(plan_input_error)?;
+    let finding_line = validate_recorded_finding(&plan.finding).map_err(plan_input_error)?;
 
     // Acquire the live-ledger mutation lock before the scan, so the recompute,
     // validate, and atomic replace are serialized against a concurrent writer.
@@ -406,12 +414,6 @@ pub(super) fn cmd_add_from_plan(args: &AddArgs, plan_path: &Path) -> CargoAllowR
     // scan. A uniquely nearest moved finding is selected for diagnosis; exact
     // bindings still reject its stale plan below. Missing or ambiguous findings
     // fail here before any binding comparison.
-    let finding_line = plan
-        .finding
-        .line
-        .and_then(|line| u32::try_from(line).ok())
-        .filter(|line| *line > 0)
-        .ok_or_else(|| plan_input_error(rejected("plan finding has no usable source line")))?;
     let finding_path = Path::new(&plan.finding.path);
     let scope = crate::core_command_summary::CommandScope {
         root: &root,
@@ -748,6 +750,53 @@ fn validate_plan_generation(plan: &LoadedPlan) -> CargoAllowResult<()> {
         ));
     }
     Ok(())
+}
+
+/// Reject unusable bindings before acquiring the policy lock or looking for a
+/// live match. A zero coordinate or missing key cannot establish movement.
+fn validate_recorded_finding(finding: &LoadedFinding) -> CargoAllowResult<u32> {
+    use crate::plan_bindings::{identity_values, selector_values};
+
+    let line = finding
+        .line
+        .and_then(|line| u32::try_from(line).ok())
+        .filter(|line| *line > 0)
+        .ok_or_else(|| rejected("plan finding has no usable source line"))?;
+    if finding
+        .column
+        .is_some_and(|column| column == 0 || u32::try_from(column).is_err())
+    {
+        return Err(rejected("plan finding has no usable source column"));
+    }
+
+    // Both maps have a closed set of required keys, including nullable ones.
+    // Derive those keys from the same writer that creates a plan.
+    let identity = identity_values(&allow_core::StructuralIdentity::new("", ""));
+    let selector = selector_values(&allow_core::Selector::default());
+    for (name, recorded, expected) in [
+        ("identity", &finding.identity, &identity),
+        ("selector", &finding.selector, &selector),
+    ] {
+        if recorded.keys().ne(expected.keys()) {
+            return Err(rejected(format!("unexpected field set in finding.{name}")));
+        }
+        for (key, value) in recorded {
+            let valid = match key.as_str() {
+                "language" => value.is_string(),
+                "line_hint" | "column_hint" => {
+                    value.is_null()
+                        || value
+                            .as_u64()
+                            .is_some_and(|n| n > 0 && u32::try_from(n).is_ok())
+                }
+                _ => value.is_null() || value.is_string(),
+            };
+            if !valid {
+                return Err(rejected(format!("invalid value in finding.{name}.{key}")));
+            }
+        }
+    }
+    Ok(line)
 }
 
 /// Compare every recorded plan binding against the freshly recomputed one. The

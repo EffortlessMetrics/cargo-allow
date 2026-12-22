@@ -576,6 +576,37 @@ fn unusable_plans_offer_recovery_without_mutation() -> TestResult {
             Value::from("policy changed since the plan was generated\nNext: fake remedy"),
             "unsupported plan tool",
         ),
+        ("/finding/column", Value::from(0), "no usable source column"),
+        (
+            "/finding/column",
+            Value::from(u64::from(u32::MAX) + 1),
+            "add --from-plan rejected",
+        ),
+        (
+            "/finding/identity",
+            serde_json::json!({}),
+            "finding.identity",
+        ),
+        (
+            "/finding/identity/language",
+            Value::Bool(false),
+            "finding.identity.language",
+        ),
+        (
+            "/finding/identity/column_hint",
+            Value::from(0),
+            "finding.identity.column_hint",
+        ),
+        (
+            "/finding/selector/line_hint",
+            Value::from(0),
+            "finding.selector.line_hint",
+        ),
+        (
+            "/finding/selector/callee",
+            serde_json::json!({}),
+            "finding.selector.callee",
+        ),
         ("/finding/line", Value::Null, "no usable source line"),
         ("/finding/line", Value::from(0), "no usable source line"),
         (

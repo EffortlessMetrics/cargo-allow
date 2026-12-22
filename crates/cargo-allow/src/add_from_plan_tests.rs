@@ -363,7 +363,26 @@ fn strict_parse_accepts_a_full_plan_and_rejects_malformed_input() -> Result<(), 
     validator
         .validate(&full_plan)
         .map_err(|error| format!("the positive-control plan must be schema-valid: {error}"))?;
-    assert!(parse_plan_strict(full_plan.to_string().as_bytes()).is_ok());
+    let parsed =
+        parse_plan_strict(full_plan.to_string().as_bytes()).map_err(|error| error.to_string())?;
+    validate_recorded_finding(&parsed.finding).map_err(|error| error.to_string())?;
+
+    for nullable in ["family", "line", "column"] {
+        let mut plan = full_plan.clone();
+        let finding = plan
+            .get_mut("finding")
+            .and_then(Value::as_object_mut)
+            .ok_or("finding")?;
+        finding.remove(nullable);
+        if parse_plan_strict(plan.to_string().as_bytes()).is_ok() {
+            return Err(format!("missing finding.{nullable} treated as null"));
+        }
+        plan.get_mut("finding")
+            .and_then(Value::as_object_mut)
+            .ok_or("finding")?
+            .insert(nullable.to_string(), Value::Null);
+        parse_plan_strict(plan.to_string().as_bytes()).map_err(|error| error.to_string())?;
+    }
 
     // Not JSON at all.
     assert!(parse_plan_strict(b"not a plan").is_err());

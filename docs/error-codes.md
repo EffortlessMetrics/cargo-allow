@@ -90,6 +90,12 @@ use an absolute path under `--root`.
 | Invalid JSON, unsupported plan generation, or unusable binding format | `malformed_input` | `not_probed` | Check the plan file and its producer. |
 | A recorded binding differs from the live selection, the target is absent or ambiguous, or the finding is no longer `New` | `stale_input` | `stale` | Check the selected repository, ledger and current findings before planning again. |
 
+The plan must include the v1 identity and selector keys, including keys
+whose values are null. Use one-based coordinates. A missing binding or
+a zero column is malformed. A valid column that differs from the live
+finding is stale. For a new plan, use `why --plan` with the original
+root, policy and inventory settings.
+
 Both summaries keep `reason.code` equal to `E0001_USAGE`. Staleness
 requires a live comparison. It establishes a mismatch without certifying
 the origin of the supplied plan. The summary keeps `completeness` at
