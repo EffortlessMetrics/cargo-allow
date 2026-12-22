@@ -120,11 +120,15 @@ def check(files, read):
                 continue
             links += 1
             target = source
-            if url.path:
-                path = posixpath.join(str(source.parent), unquote(url.path))
+            decoded = unquote(url.path)
+            if decoded:
+                path = posixpath.join(str(source.parent), decoded)
                 target = PurePosixPath(posixpath.normpath(path))
             if target not in files and target not in directories:
                 failures.append(f"{source}: {href} -> missing path {target}")
+            elif target in files and decoded.endswith(("/", "/.", "/..")):
+                # Normalization drops the directory requirement of these suffixes.
+                failures.append(f"{source}: {href} -> {target} is not a directory")
             elif target in files and target.suffix.lower() == ".md" and url.fragment:
                 fragments += 1
                 if unquote(url.fragment) not in page(target).anchors:
@@ -184,6 +188,26 @@ class DocLinks(unittest.TestCase):
             "docs/the guide.md: #two-words-2 -> missing anchor in docs/the guide.md",
             "docs/the guide.md: ../../README.md -> missing path ../README.md",
         ])
+
+    def test_trailing_slash_requires_a_directory(self):
+        docs = {
+            PurePosixPath("README.md"): """
+# Start
+
+![image](docs/image.svg) [directory](docs/) [encoded](docs%2F)
+![bad image](docs/image.svg/) [bad link](docs/image.svg%2F?raw=1)
+[dot](docs/image.svg/.) [directory dot](docs/.)
+[parent](docs/image.svg/child/..) [bad fragment](README.md/#start)
+""",
+            PurePosixPath("docs/image.svg"): "",
+        }
+        self.assertEqual(check(docs, docs.__getitem__), (1, 9, 0, [
+            "README.md: docs/image.svg/ -> docs/image.svg is not a directory",
+            "README.md: docs/image.svg%2F?raw=1 -> docs/image.svg is not a directory",
+            "README.md: docs/image.svg/. -> docs/image.svg is not a directory",
+            "README.md: docs/image.svg/child/.. -> docs/image.svg is not a directory",
+            "README.md: README.md/#start -> README.md is not a directory",
+        ]))
 
     def test_authored_heading_and_combining_marks(self):
         docs = {
