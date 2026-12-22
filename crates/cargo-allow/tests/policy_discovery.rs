@@ -22,18 +22,12 @@ fn assert_status(command: &str, result: &Output, should_succeed: bool) {
     );
 }
 
+#[path = "support/command_root.rs"]
+mod command_root;
+
 fn temp_root(label: &str) -> PathBuf {
-    let unique = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_else(|err| std::panic::panic_any(format!("system clock: {err}")))
-        .as_nanos();
-    let root = std::env::temp_dir().join(format!(
-        "cargo-allow-{label}-{}-{unique}",
-        std::process::id()
-    ));
-    fs::create_dir_all(&root)
-        .unwrap_or_else(|err| std::panic::panic_any(format!("create temp root: {err}")));
-    root
+    command_root::create(label)
+        .unwrap_or_else(|err| std::panic::panic_any(format!("create temp root: {err}")))
 }
 
 fn remove_temp_root(root: PathBuf) {

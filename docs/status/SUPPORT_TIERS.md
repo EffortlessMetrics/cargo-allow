@@ -4,7 +4,7 @@ kind: support_tier
 status: active
 owner: repo-infra
 created: 2026-06-12
-updated: 2026-08-12
+updated: 2026-12-15
 linked_proposal: CARGO-ALLOW-PROP-0010
 linked_spec: CARGO-ALLOW-SPEC-0011
 ---
@@ -63,6 +63,11 @@ User-facing command guides use this table as their maturity source. `Published
 0.1.11` is the frozen command channel described by
 [`published-command-registry.toml`](../dogfood/fixtures/getting-started/published-command-registry.toml).
 `Current main` describes the source candidate and is not a publication claim.
+The candidate's `cargo-allow --help` groups public commands by task.
+`cargo-allow reference --format json` exposes the same groups in
+`command_groups`. The development-only `extraction-parity` command retains
+an explicit invocation for maintainers. It stays out of root help, the public
+reference and shell suggestions.
 
 | Command | Published 0.1.11 | Current main | Primary guide |
 | --- | --- | --- | --- |

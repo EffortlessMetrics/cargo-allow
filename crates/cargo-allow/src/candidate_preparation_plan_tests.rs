@@ -1,7 +1,6 @@
 //! Negative controls and acceptance checks for the candidate-preparation
-//! typed plan (#3831). Model-level controls run on fixtures; CLI-level
-//! controls run `build_preparation_result` against the live repository and
-//! prove the command is read-only and deterministic.
+//! typed plan (#3831). CLI controls project a pinned Git fixture and
+//! check that the projection is read-only and deterministic.
 
 use std::collections::BTreeMap;
 
@@ -420,12 +419,23 @@ fn control_11_semantic_identity_is_root_and_volatile_free() {
 /// registry, or GitHub state.
 #[test]
 fn control_12_projection_is_read_only() -> std::io::Result<()> {
-    let root = workspace_root();
-    let status_before = git_text(&root, &["status", "--porcelain"])?;
-    let head_before = git_text(&root, &["rev-parse", "HEAD"])?;
-    let _ = live_preparation_result("0.2.0");
-    let status_after = git_text(&root, &["status", "--porcelain"])?;
-    let head_after = git_text(&root, &["rev-parse", "HEAD"])?;
+    if crate::fixture_test_support::reran_isolated() {
+        return Ok(());
+    }
+    let checkout = workspace_root();
+    let fixture = shared_fixture();
+    let read = |args: &[&str]| -> std::io::Result<_> {
+        Ok([git_text(&checkout, args)?, git_text(fixture, args)?])
+    };
+    let status_before = read(&["status", "--porcelain"])?;
+    let head_before = read(&["rev-parse", "HEAD"])?;
+    let result = live_preparation_result("0.2.0");
+    assert_eq!(
+        result.readiness,
+        CandidatePreparationReadinessV1::DecisionRequired
+    );
+    let status_after = read(&["status", "--porcelain"])?;
+    let head_after = read(&["rev-parse", "HEAD"])?;
     assert_eq!(status_before, status_after, "projection mutated git state");
     assert_eq!(head_before, head_after, "projection mutated the head");
 
@@ -596,7 +606,15 @@ fn live_preparation_result(version: &str) -> allow_report::CandidatePreparationR
 }
 
 fn git_text(root: &std::path::Path, args: &[&str]) -> std::io::Result<String> {
+    // A hook can select a different index or config even with git -C.
     let output = crate::repository_environment::isolated("git")
+        .args([
+            "--no-optional-locks",
+            "-c",
+            "maintenance.auto=false",
+            "-c",
+            "commit.gpgsign=false",
+        ])
         .arg("-C")
         .arg(root)
         .args(args)
@@ -608,6 +626,33 @@ fn git_text(root: &std::path::Path, args: &[&str]) -> std::io::Result<String> {
         )));
     }
     Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
+}
+
+// Exercise setup itself under the caller's Git environment, separately
+// from the two in-process projections that run in a clean child.
+#[test]
+fn projection_fixture_owns_its_index() -> std::io::Result<()> {
+    let root = shared_fixture();
+    assert_eq!(
+        git_text(root, &["ls-files", "--error-unmatch", "Cargo.toml"])?,
+        "Cargo.toml"
+    );
+    assert!(git_text(root, &["status", "--porcelain"])?.is_empty());
+    Ok(())
+}
+
+#[test]
+fn projection_fixtures_ignore_repository_environment() -> Result<(), String> {
+    for name in [
+        "projection_fixture_owns_its_index",
+        "command_layer_rejects_malformed_targets",
+        "control_12_projection_is_read_only",
+    ] {
+        crate::repository_environment::require_isolated_fixture_test(&format!(
+            "candidate_preparation_plan_tests::{name}"
+        ))?;
+    }
+    Ok(())
 }
 
 /// The hidden command parses through the real clap surface and the
@@ -646,28 +691,29 @@ fn command_dispatch_parses_through_the_real_cli() {
     );
 }
 
-/// A malformed target fails the command layer closed with a structured
-/// invalid-config error.
+/// Test target syntax independently of the contributor's origin remote.
 #[test]
-fn command_layer_rejects_malformed_targets() {
-    let result = crate::cli::candidate_preparation_command::build_preparation_result_for_root(
-        &workspace_root(),
-        "0.2.0-beta.9",
-        None,
-    )
-    .expect("the typed result exists for the unsupported target");
+fn command_layer_rejects_malformed_targets() -> std::io::Result<()> {
+    if crate::fixture_test_support::reran_isolated() {
+        return Ok(());
+    }
+    let result = live_preparation_result("0.2.0-beta.9");
     assert_eq!(
         result.readiness,
         CandidatePreparationReadinessV1::Unsupported
     );
     assert!(result.plan.is_none());
     assert!(result.reasons[0].contains("only supported prerelease form is rc.N"));
+    Ok(())
 }
 
 /// Gather-path error arms: git facts against a non-repository directory
 /// fail with explicit reasons instead of panicking.
 #[test]
 fn gather_error_arms_fail_with_explicit_reasons() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     let temp = std::env::temp_dir().join("cargo-allow-prep-gather-negative");
     let _ = std::fs::remove_dir_all(&temp);
     std::fs::create_dir_all(&temp).expect("temp dir");

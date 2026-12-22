@@ -1,4 +1,5 @@
 use super::*;
+use allow_core::Finding;
 
 #[test]
 fn finding_posture_ignores_line_movement_for_same_identity() {
@@ -43,6 +44,76 @@ fn finding_posture_reports_count_changes_for_same_identity() {
         .unwrap_or_else(|| std::panic::panic_any("expected one posture change"));
     assert_eq!(change.kind, FindingPostureKind::New);
     assert_eq!(change.path, "src/lib.rs");
+}
+
+#[test]
+fn repeated_findings_keep_their_own_navigation_hints_in_both_directions() -> Result<(), String> {
+    let at = |line, column| {
+        let mut row = finding("src/lib.rs", line, "load");
+        row.span = Some(allow_core::Span { line, column });
+        row.identity.line_hint = Some(line);
+        row.identity.column_hint = Some(column);
+        row
+    };
+    let check = |fewer: &[Finding], more: &[Finding], want: &[(u32, u32)]| {
+        for (base, head, direction) in [
+            (fewer, more, FindingPostureKind::New),
+            (more, fewer, FindingPostureKind::Removed),
+        ] {
+            let changes = finding_posture_changes(base, head);
+            let hints: Vec<_> = changes.iter().map(|row| (row.line, row.column)).collect();
+            let expected = want
+                .iter()
+                .map(|&(line, column)| (Some(line), Some(column)));
+            if !hints.iter().copied().eq(expected)
+                || changes.iter().any(|row| {
+                    row.kind != direction
+                        || row.line != row.identity.line_hint
+                        || row.column != row.identity.column_hint
+                })
+            {
+                return Err(format!(
+                    "expected {direction:?} at {want:?}, got {changes:?}"
+                ));
+            }
+        }
+        Ok(())
+    };
+
+    let all = [at(2, 5), at(5, 5), at(5, 21), at(10, 5)];
+    check(&[], &all, &[(2, 5), (5, 5), (5, 21), (10, 5)])?;
+    check(&[at(5, 5), at(2, 5)], &all, &[(5, 21), (10, 5)])?;
+    check(&[at(5, 5)], &[at(5, 5), at(5, 5)], &[(5, 5)])?;
+    // Changes in location alone never create a new or removed finding.
+    check(&[at(2, 5), at(5, 5)], &[at(3, 5), at(6, 5)], &[])
+}
+
+#[test]
+fn count_delta_survives_ambiguous_or_absent_coordinates() -> Result<(), String> {
+    let mut unlocated = finding("src/lib.rs", 1, "load");
+    unlocated.span = None;
+    let base = [unlocated.clone(), finding("src/lib.rs", 30, "load")];
+    let head = [
+        unlocated.clone(),
+        finding("src/lib.rs", 40, "load"),
+        finding("src/lib.rs", 50, "load"),
+    ];
+    let changes = finding_posture_changes(&base, &head);
+    if changes.len() != 1 || changes.first().and_then(|row| row.line) != Some(40) {
+        return Err(format!(
+            "expected one unmatched hint in scan order, got {changes:?}"
+        ));
+    }
+
+    let removed = finding_posture_changes(&[unlocated.clone(), unlocated], &[]);
+    if removed.len() != 2
+        || removed
+            .iter()
+            .any(|row| row.line.is_some() || row.column.is_some())
+    {
+        return Err(format!("missing spans must stay absent, got {removed:?}"));
+    }
+    Ok(())
 }
 
 #[test]

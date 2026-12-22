@@ -662,6 +662,83 @@ fn render_why_json_defaults_missing_inventory_completeness_for_test_helper() {
     );
 }
 
+#[cfg(unix)]
+#[test]
+fn why_requests_manual_selection_when_the_scope_is_not_utf8() -> Result<(), String> {
+    use std::os::unix::ffi::OsStrExt;
+    let invalid = std::path::Path::new(std::ffi::OsStr::from_bytes(b"/repo-\xff"));
+    let ordinary = std::path::Path::new("/repo");
+    let finding = sample_finding_at("src/lib.rs", 7);
+    for (root, config) in [(invalid, None), (ordinary, Some(invalid))] {
+        let scope = crate::core_command_summary::CommandScope {
+            root,
+            config,
+            include_untracked: false,
+        };
+        let inventory = allow_report::InventoryContext::unknown_source_syntax();
+        let evaluation = EvaluationContext {
+            scope: "scoped",
+            locality: "proven",
+            reasons: &[],
+        };
+        let metadata = || WhyRenderMetadata {
+            scope: Some(scope),
+            ..Default::default()
+        };
+        for status in [
+            MatchStatus::New,
+            MatchStatus::Matched,
+            MatchStatus::Ambiguous,
+            MatchStatus::Expired,
+        ] {
+            let outcome = MatchOutcome {
+                status,
+                allow_id: (status != MatchStatus::New).then(|| "allow-0007".into()),
+                candidate_ids: Vec::new(),
+                finding_index: Some(0),
+                message: "test finding".into(),
+                score: 0,
+            };
+            let human = render_why_text_styled_with_evaluation_and_scanner_completeness(
+                inventory,
+                &finding,
+                &outcome,
+                &[],
+                allow_report::Style::PLAIN,
+                evaluation,
+                metadata(),
+            );
+            let json = parse_why_json(&render_why_json_with_evaluation_and_scanner_completeness(
+                inventory,
+                evaluation,
+                &finding,
+                &outcome,
+                &[],
+                metadata(),
+            ));
+            let next = json
+                .pointer("/next/suggested_actions/0")
+                .and_then(Value::as_str)
+                .ok_or("missing manual guidance")?;
+            if !next.contains("repository and policy manually")
+                || !human.contains(next)
+                || human.contains("below")
+                || human.contains("## Proof commands")
+                || ["/next/proof_commands", "/next/proof_plans"]
+                    .iter()
+                    .any(|field| {
+                        json.pointer(field)
+                            .and_then(Value::as_array)
+                            .is_some_and(|values| !values.is_empty())
+                    })
+            {
+                return Err(format!("misleading {status:?} follow-up: {human} {json}"));
+            }
+        }
+    }
+    Ok(())
+}
+
 #[test]
 fn proof_plans_preserve_argument_identity_for_hostile_paths() {
     let fixtures = [
@@ -695,7 +772,8 @@ fn proof_plans_preserve_argument_identity_for_hostile_paths() {
             .iter()
             .position(|arg| arg == "--path")
             .and_then(|index| add.args.get(index + 1))
-            .map(String::as_str);
+            .map(String::as_str)
+            .or_else(|| add.args.iter().find_map(|arg| arg.strip_prefix("--path=")));
         assert_eq!(
             path_arg,
             Some(expected.as_str()),
@@ -890,10 +968,11 @@ fn parse_why_json(json: &str) -> Value {
 fn path_arg_from_plan(value: &Value, plan_index: usize) -> Option<String> {
     let args = value.pointer(&format!("/next/proof_plans/{plan_index}/args"))?;
     let arr = args.as_array()?;
-    let path_index = arr
-        .iter()
-        .position(|item| item.as_str() == Some("--path"))?;
-    arr.get(path_index + 1)?.as_str().map(str::to_string)
+    if let Some(index) = arr.iter().position(|item| item.as_str() == Some("--path")) {
+        return arr.get(index + 1)?.as_str().map(str::to_string);
+    }
+    arr.iter()
+        .find_map(|arg| arg.as_str()?.strip_prefix("--path=").map(str::to_string))
 }
 
 #[test]
@@ -1156,6 +1235,7 @@ fn why_human_text_names_the_requested_line_on_mismatch() {
         allow_report::Style::PLAIN,
         evaluation,
         WhyRenderMetadata {
+            scope: None,
             scanner_completeness: Some("complete"),
             line_targeting: Some(allow_report::WhyLineTargeting {
                 requested: 999,
@@ -1181,6 +1261,7 @@ fn why_human_text_names_the_requested_line_on_mismatch() {
         allow_report::Style::PLAIN,
         evaluation,
         WhyRenderMetadata {
+            scope: None,
             scanner_completeness: Some("complete"),
             line_targeting: None,
         },

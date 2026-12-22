@@ -1042,6 +1042,14 @@ callee = "unwrap"
             .map_err(|error| format!("read ambiguous why detail: {error}"))?,
     )
     .map_err(|error| format!("parse ambiguous why detail: {error}"))?;
+    let proof_root = field(&detailed, &["inventory", "root"])
+        .and_then(Value::as_str)
+        .ok_or("ambiguous why detail lost the selected repository")?;
+    require(
+        fs::canonicalize(proof_root).map_err(|error| error.to_string())?
+            == fs::canonicalize(&root).map_err(|error| error.to_string())?,
+        format!("wrong proof root: {proof_root}"),
+    )?;
     require(
         field(&detailed, &["outcome", "status"]) == Some(&Value::from("ambiguous"))
             && field(&detailed, &["outcome", "allow_id"]) == Some(&Value::Null)
@@ -1052,10 +1060,20 @@ callee = "unwrap"
                 .is_some_and(|plans| {
                     plans.iter().any(|plan| {
                         field(plan, &["args"])
-                            == Some(&Value::from(vec!["explain", "allow-tied-a"]))
+                            == Some(&Value::from(vec![
+                                "explain",
+                                "allow-tied-a",
+                                "--root",
+                                proof_root,
+                            ]))
                     }) && plans.iter().any(|plan| {
                         field(plan, &["args"])
-                            == Some(&Value::from(vec!["explain", "allow-tied-b"]))
+                            == Some(&Value::from(vec![
+                                "explain",
+                                "allow-tied-b",
+                                "--root",
+                                proof_root,
+                            ]))
                     })
                 }),
         format!("ambiguous why detail lost candidates or alternatives: {detailed}"),
@@ -2861,7 +2879,8 @@ fn check_emit_route_control(route: &str, scenario: &str) -> Result<(), String> {
             canary,
         ];
         let emit = match scenario {
-            "usage" => "not-a-renderer",
+            // A rejected token can contain a label without supplying any guidance.
+            "usage" => "Next:not-a-renderer",
             "directory" => {
                 fs::write(&artifacts, b"prior owner of the artifact path\n")
                     .map_err(|error| error.to_string())?;
@@ -3101,15 +3120,25 @@ fn check_emit_route_control(route: &str, scenario: &str) -> Result<(), String> {
             } else {
                 (1, "instrument_failure", "E0007_ARTIFACT")
             };
+            let stderr = String::from_utf8_lossy(&output.stderr);
             require(
-                output.status.code() == Some(exit)
-                    && String::from_utf8_lossy(&output.stderr).contains(code),
+                output.status.code() == Some(exit) && stderr.contains(code),
                 format!(
-                    "late emit failure must return {code}: exit {:?}; stderr {}",
+                    "late emit failure must return {code}: exit {:?}; stderr {stderr}",
                     output.status.code(),
-                    String::from_utf8_lossy(&output.stderr),
                 ),
             )?;
+            if scenario == "usage" {
+                let mut steps = stderr
+                    .lines()
+                    .filter_map(|line| line.strip_prefix("Next: "));
+                require(
+                    stderr.contains(emit)
+                        && steps.next().is_some_and(|step| !step.trim().is_empty())
+                        && steps.next().is_none(),
+                    format!("keep the invalid token and one separate next action: {stderr}"),
+                )?;
+            }
             require(
                 field(&summary, &["result_class"]) == Some(&Value::from(class))
                     && field(&summary, &["completeness"]) == Some(&Value::from("unknown"))
@@ -3426,6 +3455,75 @@ fn staged_receipt_only_refreshes_summary_for_the_same_index_on_both_verdicts() -
             format!("unexpected staged summary {saved} for {evaluation}"),
         )?;
         prior = Some(identity.to_owned());
+    }
+    remove_temp_root(root)
+}
+
+#[test]
+fn staged_failures_keep_guidance_on_the_index_even_with_a_clean_worktree() -> Result<(), String> {
+    let root = temp_root("staged-guidance")?;
+    write_source(&root, "pub fn initial() {}\n")?;
+    fs::write(root.join("team policy.toml"), "policy = \"cargo-allow\"\n")
+        .map_err(|e| e.to_string())?;
+    git_commit_fixture(&root)?;
+    fs::create_dir_all(root.join("target")).map_err(|e| e.to_string())?;
+    let violation = ["pub fn f() { panic", "!(\"test\"); }\n"].concat();
+    for (source, reason) in [
+        (violation.as_str(), "check.blocking_findings"),
+        ("pub fn incomplete(\n", "check.partial_coverage"),
+    ] {
+        write_source(&root, source)?;
+        let stage = fixture_command("git")
+            .current_dir(&root)
+            .args(["add", "src/lib.rs"])
+            .output()
+            .map_err(|e| e.to_string())?;
+        require(stage.status.success(), "git add failed")?;
+        write_source(&root, "pub fn worktree() {}\n")?;
+        let check = [
+            "check",
+            "--config",
+            "team policy.toml",
+            "--kind",
+            "panic",
+            "--mode",
+            "no-new",
+        ];
+        let worktree = run_from(&root, &check)?;
+        require(worktree.status.success(), format!("{worktree:?}"))?;
+        for format in ["human", "markdown"] {
+            let mut args = check.to_vec();
+            args.extend([
+                "--staged",
+                "--phase",
+                "precommit",
+                "--format",
+                format,
+                "--command-summary-output",
+                "target/summary.json",
+            ]);
+            let output = run_from(&root, &args)?;
+            let text = stdout(&output)?;
+            require(
+                output.status.code() == Some(1)
+                    && text.contains("Git index")
+                    && !["worklist", "doctor", "propose", "why", "prune"]
+                        .iter()
+                        .any(|name| text.contains(&format!("cargo-allow {name}"))),
+                format!("{format} suggested a worktree operation for a staged failure: {output:?}"),
+            )?;
+            let saved = read_summary_json(&root.join("target/summary.json"))?;
+            require(
+                field(&saved, &["reason", "code"]) == Some(&Value::from(reason))
+                    && field(&saved, &["subject", "kind"]) == Some(&Value::from("index"))
+                    && field(&saved, &["primary_action", "kind"]) == Some(&Value::from("decision"))
+                    && field(&saved, &["primary_action", "title"])
+                        .and_then(Value::as_str)
+                        .is_some_and(|title| title.contains("Git index"))
+                    && field(&saved, &["primary_action", "program"]).is_none_or(Value::is_null),
+                format!("staged guidance escaped the index: {saved}"),
+            )?;
+        }
     }
     remove_temp_root(root)
 }

@@ -30,7 +30,7 @@ pub(crate) fn scoped_queue_command(report: MigrateReport<'_>, command: &str) -> 
         .skip(1)
         .map(str::to_owned)
         .collect::<Vec<_>>();
-    args.extend(["--config".to_owned(), report.output_path.to_owned()]);
+    crate::push_option_value(&mut args, "--config", report.output_path);
     if let Some(root) = report.inventory.root {
         args.extend(["--root".to_owned(), root.to_owned()]);
     }
@@ -114,7 +114,10 @@ pub fn render_migrate_human_styled(
         report.inventory.files_scanned_suffix()
     ));
     if let Some(root) = report.inventory.root {
-        out.push_str(&format!("source_tree_root: {root}\n"));
+        out.push_str(&format!(
+            "source_tree_root: {}\n",
+            crate::sanitize_terminal_text(root)
+        ));
     }
     out.push_str(report.notes);
     if !report.notes.ends_with('\n') {

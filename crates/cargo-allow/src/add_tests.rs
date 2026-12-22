@@ -118,7 +118,9 @@ fn select_add_finding_picks_nearest_path_and_kind() {
     let kind = parse_kind_filter("panic")
         .unwrap_or_else(|err| std::panic::panic_any(format!("kind should parse: {err}")));
 
-    let (_index, selected) = select_add_finding(&findings, kind, Path::new("src/lib.rs"), 39)
+    let scope = crate::core_command_summary::CommandScope::for_test(Path::new("."));
+    let path = Path::new("src/lib.rs");
+    let (_index, selected) = select_add_finding(&findings, kind, path, 39, scope)
         .unwrap_or_else(|err| std::panic::panic_any(format!("finding should select: {err}")));
 
     assert_eq!(selected.family.as_deref(), Some("expect"));
@@ -148,7 +150,8 @@ fn select_add_finding_fails_closed_on_equal_nearest_findings() {
 
     let path = Path::new("src/lib.rs");
     let line = 41;
-    let err = select_add_finding(&findings, kind, path, line)
+    let scope = crate::core_command_summary::CommandScope::for_test(Path::new("."));
+    let err = select_add_finding(&findings, kind, path, line, scope)
         .expect_err("equally near findings should be ambiguous");
 
     assert_eq!(err.kind(), CargoAllowErrorKind::Usage);
@@ -168,7 +171,8 @@ fn select_add_finding_reports_missing_nearby_findings() {
     let path = Path::new("src/lib.rs");
     let line = 39;
 
-    let err = select_add_finding(&findings, kind, path, line)
+    let scope = crate::core_command_summary::CommandScope::for_test(Path::new("."));
+    let err = select_add_finding(&findings, kind, path, line, scope)
         .expect_err("missing nearby panic finding should fail closed");
 
     assert_eq!(err.kind(), CargoAllowErrorKind::Usage);

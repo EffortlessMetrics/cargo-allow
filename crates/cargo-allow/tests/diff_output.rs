@@ -2,6 +2,12 @@ mod diff_support;
 mod json_assertions;
 mod support;
 
+#[path = "support/repository_environment.rs"]
+mod repository_environment;
+
+#[path = "support/printed_command.rs"]
+mod printed_command;
+
 use std::fs;
 
 use diff_support::{
@@ -12,8 +18,432 @@ use json_assertions::{assert_json_str, assert_json_u64};
 use serde_json::Value;
 use support::{
     assert_saved_json_artifact, assert_status, assert_stderr_empty, assert_stdout_empty,
-    cargo_allow_command, remove_temp_root, temp_root,
+    cargo_allow_command, isolated_command, remove_temp_root, temp_root,
 };
+
+fn inspection_git(root: &std::path::Path, args: &[&str]) -> std::io::Result<()> {
+    let output = printed_command::isolated(std::process::Command::new("git"))
+        .arg("-C")
+        .arg(root)
+        .args(["-c", "user.name=diff fixture"])
+        .args(["-c", "user.email=test@example.invalid"])
+        .args(["-c", "commit.gpgsign=false", "-c", "maintenance.auto=false"])
+        .args(args)
+        .output()?;
+    assert_status("diff fixture", &output, true);
+    Ok(())
+}
+
+#[test]
+fn diff_replays_inspections_with_the_selected_policy() -> Result<(), Box<dyn std::error::Error>> {
+    use printed_command::{isolated, run_printed_command};
+    let root = temp_root("diff inspection");
+    let caller = temp_root("diff caller");
+    let run_git = |args: &[&str]| inspection_git(&root, args);
+    let config = "policy/review ledger.toml";
+    let selected = policy_with_evidence(Some("test:parser_invariant"));
+    let other = "invalid default policy";
+    fs::create_dir_all(root.join("src"))?;
+    fs::create_dir_all(root.join("policy"))?;
+    fs::write(root.join(config), &selected)?;
+    fs::write(root.join("policy/allow.toml"), other)?;
+    fs::write(root.join("src/lib.rs"), "fn clean() {}\n")?;
+    run_git(&["init", "-q"])?;
+    run_git(&["add", "policy", "src"])?;
+    run_git(&["commit", "-qm", "before"])?;
+
+    // Both calls are introduced, but only the second one needs a decision.
+    fs::write(
+        root.join("src/lib.rs"),
+        "fn load(value: Option<u8>) -> u8 { value.unwrap() }\n",
+    )?;
+    fs::write(
+        root.join("src/next & last.rs"),
+        "fn other(v: Option<u8>) -> u8 { v.unwrap() }\n",
+    )?;
+    for revision in [false, true] {
+        if revision {
+            run_git(&["add", "src"])?;
+            run_git(&["commit", "-qm", "after"])?;
+        }
+        for format in ["human", "markdown"] {
+            let mut diff = isolated(cargo_allow_command());
+            diff.current_dir(&caller)
+                .args(["diff", "--root"])
+                .arg(&root)
+                .args(["--config", config, "--kind", "panic"])
+                .args(["--format", format]);
+            if revision {
+                diff.args(["--base", "HEAD~1", "--head", "HEAD"]);
+            } else {
+                diff.args(["--base", "HEAD", "--include-untracked"]);
+            }
+            let output = diff.output()?;
+            let report = String::from_utf8(output.stdout)?;
+            let diagnostic = String::from_utf8_lossy(&output.stderr);
+            let commands: Vec<_> = report
+                .lines()
+                .filter_map(|line| line.strip_prefix("    "))
+                .filter(|line| line.starts_with("cargo-allow why "))
+                .collect();
+            if output.status.code() != Some(1)
+                || commands.len() != 2
+                || report.contains("cargo-allow add --kind")
+                || report.contains("--owner <owner>")
+                || report.contains("why --kind <kind>")
+                || report.contains("pass its --kind, --path and --line to cargo-allow why")
+                    == revision
+                || report.contains("cargo-allow worklist --status new") == revision
+                || report.contains("cargo-allow propose")
+            {
+                return Err(format!("unexpected diff: {report}\n{diagnostic}").into());
+            }
+            let mut matched = 0;
+            let mut new = 0;
+            for command in commands {
+                if !diagnostic.contains(command)
+                    || command.contains("--root") == revision
+                    || command.contains("--include-untracked") == revision
+                    || !command.contains("--config")
+                {
+                    return Err(format!("wrong scope: {command}").into());
+                }
+                let cwd = if revision { &root } else { &caller };
+                let replay = run_printed_command(cwd, command)?;
+                assert_status("why from diff", &replay, true);
+                let text = String::from_utf8(replay.stdout)?;
+                if command.replace('\\', "/").contains("src/lib.rs")
+                    && text.contains("status: matched")
+                    && text.contains("allow-unwrap")
+                    && !text.contains("cargo-allow add")
+                {
+                    matched += 1;
+                } else if command.contains("next & last.rs")
+                    && text.contains("status: new")
+                    && text.contains("cargo-allow add")
+                    && text.contains("--dry-run")
+                {
+                    new += 1;
+                } else {
+                    return Err(format!("wrong inspection for {command}: {text}").into());
+                }
+            }
+            if (matched, new) != (1, 1) {
+                return Err("expected one existing entry and one new finding".into());
+            }
+        }
+    }
+    if fs::read_to_string(root.join(config))? != selected
+        || fs::read_to_string(root.join("policy/allow.toml"))? != other
+    {
+        return Err("inspection changed a policy".into());
+    }
+    remove_temp_root(caller);
+    remove_temp_root(root);
+    Ok(())
+}
+
+#[test]
+fn diff_requires_the_exact_config_at_a_revision() -> Result<(), Box<dyn std::error::Error>> {
+    let root = temp_root("diff-exact-config");
+    fs::create_dir_all(root.join("policy"))?;
+    fs::write(root.join("policy/team.toml"), "policy = \"cargo-allow\"\n")?;
+    inspection_git(&root, &["init", "-q"])?;
+    inspection_git(&root, &["add", "policy"])?;
+    inspection_git(&root, &["commit", "-qm", "policy"])?;
+    let report = root.join("report.json");
+    let diff = |name: &str| {
+        printed_command::isolated(cargo_allow_command())
+            .args(["diff", "--root"])
+            .arg(&root)
+            .args(["--base", "HEAD", "--head", "HEAD", "--kind", "panic"])
+            .args(["--config", name, "--format", "json", "--output"])
+            .arg(&report)
+            .output()
+    };
+    for (name, code) in [
+        ("policy/team.toml/", "E0001_USAGE"),
+        ("policy/team.toml/.", "E0001_USAGE"),
+        ("policy/../policy/team.toml", "E0001_USAGE"),
+        #[cfg(unix)]
+        (r"policy\team.toml", "E0002_INVALID_CONFIG"),
+        #[cfg(unix)]
+        ("policy/team\nbreak.toml", "E0002_INVALID_CONFIG"),
+    ] {
+        let result = diff(name)?;
+        if result.status.success()
+            || !String::from_utf8_lossy(&result.stderr).contains(code)
+            || String::from_utf8_lossy(&result.stderr).contains("team\nbreak")
+            || !result.stdout.is_empty()
+            || report.exists()
+        {
+            return Err(format!("used another policy for {name:?}: {result:?}").into());
+        }
+    }
+    let result = diff("./policy//team.toml")?;
+    assert_status("exact configuration", &result, true);
+    let _: Value = serde_json::from_slice(&fs::read(&report)?)?;
+    remove_temp_root(root);
+    Ok(())
+}
+
+#[test]
+fn diff_inspections_require_a_unique_native_target() -> Result<(), Box<dyn std::error::Error>> {
+    use printed_command::{isolated, run_printed_command};
+
+    let root = temp_root("diff-native-target");
+    fs::create_dir_all(root.join("src"))?;
+    fs::create_dir_all(root.join("policy"))?;
+    fs::write(root.join("policy/allow.toml"), "policy = \"cargo-allow\"\n")?;
+    // The other call shares a comparison key on Unix but is on a different line.
+    let selected = if cfg!(unix) {
+        r"src\call.rs"
+    } else {
+        "src/selected.rs"
+    };
+    fs::write(root.join(selected), "fn clean() {}\n")?;
+    fs::write(
+        root.join("src/call.rs"),
+        "\nfn other_subject(x: Option<u8>) -> u8 { x.unwrap() }\n",
+    )?;
+    let pair = root.join("src/pair.rs");
+    fs::write(&pair, "fn pair(x: Option<u8>) { x.unwrap(); }\n")?;
+    inspection_git(&root, &["init", "-q"])?;
+    inspection_git(&root, &["add", "--all"])?;
+    inspection_git(&root, &["commit", "-qm", "before"])?;
+    fs::write(
+        root.join(selected),
+        "fn real_subject(x: Option<u8>) -> u8 { x.unwrap() }\n",
+    )?;
+    // The original call is still present. A line alone cannot select the new one.
+    fs::write(
+        &pair,
+        "fn pair(x: Option<u8>) { x.unwrap(); x.unwrap(); }\n",
+    )?;
+    for revision in [false, true] {
+        if revision {
+            inspection_git(&root, &["commit", "-am", "after"])?;
+        }
+        let mut diff = isolated(cargo_allow_command());
+        diff.current_dir(&root).args(["diff", "--kind", "panic"]);
+        if revision {
+            diff.args(["--base", "HEAD~1", "--head", "HEAD", "--format", "markdown"]);
+        } else {
+            diff.args(["--base", "HEAD", "--format", "human"]);
+        }
+        let output = diff.output()?;
+        let report = String::from_utf8(output.stdout)?;
+        let commands: Vec<_> = report
+            .lines()
+            .filter_map(|line| line.strip_prefix("    "))
+            .filter(|line| line.starts_with("cargo-allow why "))
+            .collect();
+        let [command] = commands.as_slice() else {
+            return Err(format!("expected a single inspection command: {report}").into());
+        };
+        if output.status.code() != Some(1)
+            || !report.contains("pair.rs")
+            || !report.contains("audit JSON")
+        {
+            return Err(format!("expected one command and one manual inspection: {report}").into());
+        }
+        let replay = run_printed_command(&root, command)?;
+        assert_status("native finding inspection", &replay, true);
+        let text = String::from_utf8(replay.stdout)?;
+        if !text.contains("real_subject") || text.contains("other_subject") {
+            return Err(format!("wrong finding: {text}").into());
+        }
+    }
+    remove_temp_root(root);
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn diff_skips_normalized_path_ties_with_a_broad_policy() -> Result<(), Box<dyn std::error::Error>> {
+    let root = temp_root("diff-broad-policy-alias");
+    fs::create_dir_all(root.join("src"))?;
+    fs::create_dir_all(root.join("policy"))?;
+    let policy = policy_with_evidence(Some("test:parser_invariant"))
+        .replace(r#"path = "src/lib.rs""#, r#"glob = "src/**""#);
+    fs::write(root.join("policy/allow.toml"), policy)?;
+    let selected = r"src\call.rs";
+    fs::write(root.join(selected), "fn clean() {}\n")?;
+    fs::write(
+        root.join("src/call.rs"),
+        "fn other_subject(v: Option<u8>) -> u8 { v.unwrap() }\n",
+    )?;
+    inspection_git(&root, &["init", "-q"])?;
+    inspection_git(&root, &["add", "--all"])?;
+    inspection_git(&root, &["commit", "-qm", "before"])?;
+    fs::write(
+        root.join(selected),
+        "fn load(v: Option<u8>) -> u8 { v.unwrap() }\n",
+    )?;
+    // The broad entry forces why to repeat selection with the full inventory.
+    let why = printed_command::isolated(cargo_allow_command())
+        .current_dir(&root)
+        .args(["why", "--kind", "panic", "--path", selected, "--line", "1"])
+        .output()?;
+    if why.status.success()
+        || !String::from_utf8_lossy(&why.stderr).contains("ambiguous finding location")
+    {
+        return Err(format!("fixture did not trigger an ambiguous lookup: {why:?}").into());
+    }
+    for revision in [false, true] {
+        if revision {
+            inspection_git(&root, &["commit", "-am", "after"])?;
+        }
+        for format in ["human", "markdown"] {
+            let mut diff = printed_command::isolated(cargo_allow_command());
+            diff.current_dir(&root)
+                .args(["diff", "--kind", "panic", "--format", format]);
+            if revision {
+                diff.args(["--base", "HEAD~1", "--head", "HEAD"]);
+            } else {
+                diff.args(["--base", "HEAD"]);
+            }
+            let output = diff.output()?;
+            let report = String::from_utf8(output.stdout)?;
+            if output.status.code() != Some(1)
+                || !report.contains("Inspect introduced findings")
+                || !report.contains("audit JSON")
+                || report.contains("cargo-allow why --kind")
+                || String::from_utf8_lossy(&output.stderr).contains("cargo-allow why --kind")
+            {
+                return Err(format!(
+                    "expected manual inspection for a normalized path tie: {report}"
+                )
+                .into());
+            }
+        }
+    }
+    remove_temp_root(root);
+    Ok(())
+}
+
+#[test]
+fn diff_removed_policy_never_suggests_worktree_repairs() -> Result<(), Box<dyn std::error::Error>> {
+    let root = temp_root("diff-removed-policy-guidance");
+    fs::create_dir_all(root.join("src"))?;
+    fs::create_dir_all(root.join("policy"))?;
+    let policy = root.join("policy/allow.toml");
+    fs::write(&policy, "policy = \"cargo-allow\"\n")?;
+    let name = if cfg!(unix) {
+        "team\npart.rs"
+    } else {
+        "team part.rs"
+    };
+    let src = root.join("src").join(name);
+    fs::write(&src, "fn clean() {}\n")?;
+    inspection_git(&root, &["init", "-q"])?;
+    inspection_git(&root, &["add", "--all"])?;
+    inspection_git(&root, &["commit", "-qm", "base"])?;
+    fs::remove_file(&policy)?;
+    fs::write(&src, "fn read(v: Option<u8>) { v.unwrap(); }\n")?;
+    inspection_git(&root, &["commit", "-am", "remove policy"])?;
+    let unrelated = "unrelated and invalid working tree policy";
+    fs::write(&policy, unrelated)?;
+    for format in ["human", "markdown"] {
+        let output = printed_command::isolated(cargo_allow_command())
+            .current_dir(&root)
+            .args([
+                "diff", "--base", "HEAD~1", "--head", "HEAD", "--kind", "panic",
+            ])
+            .args(["--format", format])
+            .output()?;
+        let report = String::from_utf8(output.stdout)?;
+        let forbidden = [
+            "cargo-allow why",
+            "cargo-allow worklist",
+            "cargo-allow propose",
+            "--write",
+            "team\npart",
+        ];
+        if output.status.code() != Some(1)
+            || !report.contains("Review the policy change first.")
+            || !report.contains("unreceipted panic.unwrap")
+            || !report.contains(&name.replace('\n', "\\n"))
+            || forbidden.iter().any(|hint| report.contains(hint))
+            || fs::read_to_string(&policy)? != unrelated
+        {
+            return Err(format!("misleading guidance or path in {format}: {report}").into());
+        }
+    }
+    remove_temp_root(root);
+    Ok(())
+}
+
+#[test]
+fn diff_inspection_fixture_ignores_repository_environment() -> Result<(), String> {
+    for test in [
+        "diff_replays_inspections_with_the_selected_policy",
+        "diff_requires_the_exact_config_at_a_revision",
+        "diff_inspections_require_a_unique_native_target",
+        #[cfg(unix)]
+        "diff_skips_normalized_path_ties_with_a_broad_policy",
+        "diff_removed_policy_never_suggests_worktree_repairs",
+        "repeated_removals_link_to_each_base_location",
+    ] {
+        repository_environment::require_isolated_fixture_test(test)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn repeated_removals_link_to_each_base_location() -> Result<(), Box<dyn std::error::Error>> {
+    let root = temp_root("diff-repeated-removals");
+    let policy = "policy = \"cargo-allow\"\n[workspace]\nignored = [\"policy/**\"]\n";
+    fs::create_dir_all(root.join("policy"))?;
+    fs::create_dir_all(root.join("src"))?;
+    fs::write(root.join("policy/allow.toml"), policy)?;
+    let source = root.join("src/lib.rs");
+    fs::write(&source, "fn check() {}\n")?;
+    inspection_git(&root, &["init", "-q"])?;
+    inspection_git(&root, &["add", "policy", "src"])?;
+    inspection_git(&root, &["commit", "-qm", "clean"])?;
+    fs::write(
+        &source,
+        "fn check() {\n    assert_eq!(1, 1);\n    assert_eq!(1, 1);\n    assert_eq!(1, 1);\n}\n",
+    )?;
+    inspection_git(&root, &["commit", "-am", "three identical calls"])?;
+    fs::write(&source, "fn unrelated() {}\n")?;
+
+    for format in ["json", "human", "markdown"] {
+        let output = printed_command::isolated(cargo_allow_command())
+            .args(["diff", "--root"])
+            .arg(&root)
+            .args(["--base", "HEAD", "--head", "HEAD~1", "--format", format])
+            .output()?;
+        assert_status("diff repeated removals", &output, true);
+        let text = String::from_utf8(output.stdout)?;
+        if format == "json" {
+            let report: Value = serde_json::from_str(&text)?;
+            let changes = report
+                .pointer("/diff/finding_changes")
+                .and_then(Value::as_array)
+                .ok_or("missing finding changes")?;
+            if changes.len() != 3 {
+                return Err(format!("expected three removals, got {}", changes.len()).into());
+            }
+            for (row, line) in changes.iter().zip(2..=4) {
+                assert_json_str(row, "/change", "removed", "change direction");
+                assert_json_str(row, "/path", "src/lib.rs", "source path");
+                assert_json_u64(row, "/line", line, "base line");
+                assert_json_u64(row, "/column", 5, "base column");
+                assert_json_u64(row, "/identity/line_hint", line, "identity hint");
+            }
+        } else {
+            for line in 2..=4 {
+                if !text.contains(&format!("src/lib.rs:{line}:5")) {
+                    return Err(format!("{format} lost removed call on line {line}").into());
+                }
+            }
+        }
+    }
+    remove_temp_root(root);
+    Ok(())
+}
 
 #[test]
 fn core_command_summary_installed_diff_projection() {

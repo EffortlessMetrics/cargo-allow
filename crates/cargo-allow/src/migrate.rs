@@ -299,7 +299,8 @@ pub(crate) fn cmd_migrate(args: &MigrateArgs) -> CargoAllowResult<()> {
         backup.checked_digest()?;
     }
     let output_target = portable_relative_under_root(&repository_root, &output_absolute);
-    let portable_output = output_target.as_ref().ok().map(|path| {
+    let command_target = output_target.as_ref().ok().cloned();
+    let portable_output = command_target.as_ref().map(|path| {
         path.to_string_lossy()
             .replace(std::path::MAIN_SEPARATOR, "/")
     });
@@ -357,9 +358,12 @@ pub(crate) fn cmd_migrate(args: &MigrateArgs) -> CargoAllowResult<()> {
         crate::core_command_summary::MigrateSummaryFactsV1 {
             repository_identity: format!("local-repository:{}", migration.repository_identity),
             portable_identity: format!("worktree:migrate:{output_path}"),
-            root_path: allow_report::source_tree_path_text(&repository_root),
+            selection: crate::core_command_summary::CommandScope {
+                root: &repository_root,
+                config: command_target.as_deref(),
+                include_untracked: false,
+            },
             output_path,
-            portable_output: portable_output.is_some(),
             input_path: migration.context.input_path.clone(),
             entry_count: cfg.allow.len(),
             update: args.update,

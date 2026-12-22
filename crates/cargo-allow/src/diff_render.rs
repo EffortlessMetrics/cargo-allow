@@ -1,5 +1,9 @@
 use allow_core::{AllowConfig, Finding, MatchOutcome};
 use allow_match::CheckMode;
+use allow_report::{
+    DiffInspectionScope, render_diff_finding_changes_human_scoped,
+    render_diff_finding_changes_markdown_scoped,
+};
 
 pub(crate) use super::diff_row::DiffLedgerContext;
 use super::diff_row::{
@@ -106,6 +110,7 @@ pub(super) fn append_finding_posture_changes(
         changes,
         head_cfg,
         allow_report::Style::PLAIN,
+        DiffInspectionScope::Unspecified,
     );
 }
 
@@ -115,15 +120,18 @@ pub(super) fn append_finding_posture_changes_styled(
     changes: &[allow_diff::FindingPostureChange],
     head_cfg: &AllowConfig,
     style: allow_report::Style,
+    scope: DiffInspectionScope<'_>,
 ) {
     let bundles = finding_row_bundles(changes, head_cfg);
     let rows = finding_change_rows(&bundles);
     match format {
-        OutputFormat::Human => text.push_str(
-            &allow_report::render_diff_finding_changes_human_styled(&rows, style),
-        ),
+        OutputFormat::Human => {
+            let report = render_diff_finding_changes_human_scoped(&rows, style, scope);
+            text.push_str(&report);
+        }
         OutputFormat::Markdown => {
-            text.push_str(&allow_report::render_diff_finding_changes_markdown(&rows));
+            let report = render_diff_finding_changes_markdown_scoped(&rows, scope);
+            text.push_str(&report);
         }
         OutputFormat::Html | OutputFormat::Json | OutputFormat::Sarif => {}
     }
@@ -241,10 +249,11 @@ pub(super) fn render_policy_changes_human(
 pub(super) fn render_finding_posture_changes_human(
     changes: &[allow_diff::FindingPostureChange],
     head_cfg: &AllowConfig,
+    scope: DiffInspectionScope<'_>,
 ) -> String {
     let bundles = finding_row_bundles(changes, head_cfg);
     let rows = finding_change_rows(&bundles);
-    allow_report::render_diff_finding_changes_human(&rows)
+    render_diff_finding_changes_human_scoped(&rows, allow_report::Style::PLAIN, scope)
 }
 
 fn current_no_new_failures(outcomes: &[MatchOutcome]) -> usize {
@@ -571,7 +580,11 @@ mod tests {
         )];
         let head_cfg = AllowConfig::empty();
 
-        let finding_text = render_finding_posture_changes_human(&finding_changes, &head_cfg);
+        let finding_text = render_finding_posture_changes_human(
+            &finding_changes,
+            &head_cfg,
+            DiffInspectionScope::Unspecified,
+        );
         assert!(finding_text.contains("Finding improvements"));
         assert!(finding_text.contains("movement=removed"));
         assert!(finding_text.contains("panic.unwrap"));

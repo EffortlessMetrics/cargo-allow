@@ -532,10 +532,11 @@ fn load_world_with_evidence_mode_and_cache_internal(
                 },
             );
         }
-        Err(err) => return Err(err),
+        Err(err) => return Err(crate::policy_config::with_policy_hint(&root, err)),
     };
     let (cfg, policy_digest) = crate::policy_config::load_policy_at_path_with_digest(
-        policy_path.clone(),
+        &root,
+        &policy_path,
         evidence_validation,
     )?;
     let opts = inventory_options_with_tool_cache_ignore(InventoryOptions {
@@ -758,11 +759,12 @@ pub(crate) fn load_world_for_path(
                 None,
             ));
         }
-        Err(err) => return Err(err),
+        Err(err) => return Err(crate::policy_config::with_policy_hint(&root, err)),
     };
     let selected_policy_identity = canonical_policy_identity(&root, &policy_path);
     let (cfg, policy_digest) = crate::policy_config::load_policy_at_path_with_digest(
-        policy_path,
+        &root,
+        &policy_path,
         EvidenceValidationMode::ReportOnly,
     )?;
     let inventory_options = inventory_options_with_tool_cache_ignore(InventoryOptions {

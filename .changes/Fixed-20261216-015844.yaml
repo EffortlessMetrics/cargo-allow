@@ -1,0 +1,3 @@
+kind: Fixed
+body: Show a separate location for each repeated finding in `cargo-allow diff`. Two identical calls added around an existing call now point reviewers to both additions.
+time: 2026-12-16T01:58:44.58869122-05:00

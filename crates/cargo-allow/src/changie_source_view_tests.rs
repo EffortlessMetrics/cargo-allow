@@ -6,7 +6,6 @@ use crate::changie_source_view::*;
 use effortless_repo_snapshot::RepositorySourceView;
 use std::fs;
 use std::path::PathBuf;
-use std::process::Output;
 
 struct FixtureRepo {
     root: PathBuf,
@@ -25,7 +24,9 @@ impl FixtureRepo {
         ));
         fs::create_dir_all(&dir)
             .unwrap_or_else(|err| std::panic::panic_any(format!("mkdir: {err}")));
-        Self { root: dir }
+        let repo = Self { root: dir };
+        repo.git(&["init"]);
+        repo
     }
 
     fn write(&self, relative: &str, contents: &str) {
@@ -36,13 +37,19 @@ impl FixtureRepo {
             .unwrap_or_else(|err| std::panic::panic_any(format!("write {relative}: {err}")));
     }
 
-    fn git(&self, args: &[&str]) -> Output {
-        crate::repository_environment::isolated("git")
+    fn git(&self, args: &[&str]) {
+        let output = crate::repository_environment::isolated("git")
+            .args(["-c", "commit.gpgsign=false", "-c", "maintenance.auto=false"])
             .arg("-C")
             .arg(&self.root)
             .args(args)
             .output()
-            .unwrap_or_else(|err| std::panic::panic_any(format!("git {args:?}: {err}")))
+            .unwrap_or_else(|err| std::panic::panic_any(format!("git {args:?}: {err}")));
+        assert!(
+            output.status.success(),
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
     }
 }
 
@@ -56,7 +63,6 @@ fn committed(label: &str, config: &str, fragment: &str) -> FixtureRepo {
     let repo = FixtureRepo::new(label);
     repo.write(".changie.yaml", config);
     repo.write(".changes/Fixture.yaml", fragment);
-    repo.git(&["init"]);
     repo.git(&["config", "user.email", "changie-adapter@example.invalid"]);
     repo.git(&["config", "user.name", "changie-adapter test"]);
     repo.git(&["add", "--all"]);
@@ -233,7 +239,6 @@ fn missing_config_fails_closed_not_empty_clean() {
     // Falsifier 4 (config direction): no config in the view is an
     // error, never an empty clean population.
     let repo = FixtureRepo::new("no-config");
-    repo.git(&["init"]);
     let view = RepositorySourceView::filesystem(&repo.root)
         .unwrap_or_else(|err| std::panic::panic_any(format!("filesystem view: {err}")));
     let result = analyze_source_view(&view, &ChangieConfigSelectionV1::DefaultNames);
@@ -281,6 +286,88 @@ fn deleted_fragment_stays_typed_in_the_population() {
 }
 
 #[test]
+fn staged_moves_keep_the_old_path_and_lint_the_new_bytes() -> Result<(), String> {
+    use effortless_repo_snapshot::StagedPathStatus::{Copied, Renamed};
+    const OLD: &str = ".changes/Before.yaml";
+    const NEW: &str = ".changes/After.yaml";
+    const BAD: &str = "kind: Fixed\nbody: staged note\ntime: yesterday\n";
+
+    for (source, destination, status, lost) in [
+        (OLD, "archive.yaml", Renamed, true),
+        (OLD, NEW, Renamed, true),
+        ("draft.yaml", NEW, Renamed, false),
+        (".changes/draft.md", NEW, Renamed, false),
+        (OLD, NEW, Copied, false),
+    ] {
+        let repo = committed("move", CONFIG, FRAGMENT);
+        repo.write(source, BAD);
+        repo.git(&["add", "--all"]);
+        repo.git(&["commit", "-m", "add unique note"]);
+        if status == Copied {
+            repo.write(destination, BAD);
+        } else {
+            repo.git(&["mv", source, destination]);
+        }
+        repo.git(&["add", "--all"]);
+        // The staged bytes must win even if the worktree already has a fix.
+        repo.write(destination, FRAGMENT);
+        let view = RepositorySourceView::staged(&repo.root).map_err(|e| e.to_string())?;
+        let RepositorySourceView::StagedIndex { snapshot, .. } = &view else {
+            return Err("expected staged index".into());
+        };
+        let [change] = snapshot.changes.as_slice() else {
+            return Err(format!("expected one change: {:?}", snapshot.changes));
+        };
+        assert_eq!(change.status, status);
+        assert_eq!(change.previous_raw_path.as_deref(), Some(source.as_bytes()));
+        assert_eq!(change.raw_path, destination.as_bytes());
+
+        let result = analyze_source_view(&view, &ChangieConfigSelectionV1::DefaultNames)
+            .map_err(|e| e.to_string())?;
+        let rows = &result.population.inspected;
+        let issues = &result.report.diagnostics;
+        let has_destination = destination == NEW;
+        let has_source = source == OLD;
+        assert_eq!(
+            rows.len(),
+            1 + usize::from(has_source) + usize::from(has_destination)
+        );
+        assert_eq!(
+            issues.len(),
+            usize::from(has_source) + usize::from(has_destination)
+        );
+        for (path, missing) in [(source, lost), (destination, false)] {
+            if !matches!(path, OLD | NEW) {
+                continue;
+            }
+            let state = if missing {
+                ChangieEntryState::RenamedAway
+            } else {
+                ChangieEntryState::File
+            };
+            let rule = if missing {
+                "changie.fragment.entry_unsupported"
+            } else {
+                "changie.fragment.time_invalid"
+            };
+            assert!(
+                rows.iter().any(|row| row.repo_path == path
+                    && row.state == state
+                    && row.content_identity.is_some() != missing),
+                "{path}: {rows:?}"
+            );
+            assert!(
+                issues
+                    .iter()
+                    .any(|issue| issue.repo_path == path && issue.rule.as_str() == rule),
+                "{path}: {issues:?}"
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn explicit_config_selection_is_exact() {
     let repo = committed("explicit-config", CONFIG, FRAGMENT);
     let view = RepositorySourceView::filesystem(&repo.root)
@@ -301,6 +388,47 @@ fn explicit_config_selection_is_exact() {
         missing,
         Err(ChangieSourceViewError::ConfigNotFound { .. })
     ));
+}
+
+#[test]
+fn missing_directory_values_reach_lint_without_guessing_a_population() -> Result<(), String> {
+    let repo = FixtureRepo::new("missing-directory");
+    repo.write(".changes/draft.yaml", "time: yesterday\n");
+    repo.write("draft.yaml", "time: yesterday\n");
+    for (field, other) in [
+        ("changesDir", "unreleasedDir: ."),
+        ("unreleasedDir", "changesDir: .changes"),
+    ] {
+        for value in [None, Some(""), Some("null"), Some("''"), Some("[]")] {
+            let mut config = format!("{other}\n");
+            if let Some(raw) = value {
+                config.push_str(&format!("{field}: {raw}\n"));
+            }
+            repo.write(".changie.yaml", &config);
+            repo.git(&["add", "--all"]);
+            let view = RepositorySourceView::staged(&repo.root).map_err(|e| e.to_string())?;
+            let result = analyze_source_view(&view, &ChangieConfigSelectionV1::DefaultNames)
+                .map_err(|e| format!("{config:?}: {e}"))?;
+            let issues = &result.report.diagnostics;
+            if result.completeness != ChangieAcquisitionCompleteness::Partial
+                || !result.population.inspected.is_empty()
+                || !result.population.root.is_empty()
+                || !issues.iter().any(|issue| {
+                    issue.rule.as_str() == "changie.config.path_invalid"
+                        && issue.repo_path == ".changie.yaml"
+                        && issue
+                            .field_path
+                            .as_ref()
+                            .is_some_and(|p| p.to_string() == field)
+                })
+            {
+                return Err(format!(
+                    "expected a partial report for {config:?}: {issues:?}"
+                ));
+            }
+        }
+    }
+    Ok(())
 }
 
 #[test]

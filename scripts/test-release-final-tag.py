@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import argparse
 import copy
-from contextlib import redirect_stdout
+from contextlib import ExitStack, redirect_stdout
 from datetime import datetime, timezone
 from email.utils import formatdate
 import importlib.util
@@ -321,6 +321,19 @@ class CollectionEnvironmentContracts(unittest.TestCase):
                 self.assertEqual(production, before)
 
 
+def pipe_echo_child(*, hold_open: bool) -> list[str]:
+    # Flush overflow replies while the writer is still alive. If it exits
+    # during killpg, a cleanup error can mask the verdict under test on macOS.
+    code = ("import sys, time\n"
+            "sys.stdout.buffer.write(sys.stdin.buffer.read())\n"
+            "sys.stdout.buffer.flush()\n")
+    if hold_open:
+        # The driver kills the child on overflow. Bound its lifetime even
+        # if cleanup breaks, beyond the driver's five-second deadline.
+        code += "time.sleep(10)\n"
+    return [sys.executable, "-I", "-S", "-c", code]
+
+
 class IoContracts(unittest.TestCase):
     def setUp(self):
         self.provider = DriverProvider()
@@ -618,12 +631,9 @@ class IoContracts(unittest.TestCase):
                 input_bytes=b"exact child bytes", cwd=Path(directory), environment=DRIVER._child_environment(), output_limit=1000)
             self.assertEqual(result.stdout, b"exact child bytes")
             self.assertNotIn("private", repr(result))
-            # Keep the writer in its session until the reader rejects the
-            # bound. Exercise failed cleanup separately from this verdict.
-            overflow = [sys.executable, "-I", "-S", "-c",
-                        "import os,signal; os.write(1,b'x'*10000); signal.pause()"]
             with self.assertRaisesRegex(STORE.StoreError, "instrument_failure: child output exceeded"):
-                DRIVER.bounded_run(overflow, cwd=Path(directory),
+                DRIVER.bounded_run(pipe_echo_child(hold_open=True), input_bytes=b"x" * 10000,
+                                   cwd=Path(directory),
                                    environment=DRIVER._child_environment(), output_limit=100, timeout=5)
             self.expect_error(lambda: DRIVER.bounded_run([sys.executable, "-c", "import time;time.sleep(1)"],
                 cwd=Path(directory), environment=DRIVER._child_environment(), timeout=0.05), "uncertain")
@@ -643,19 +653,19 @@ class IoContracts(unittest.TestCase):
             return attempt
 
         with tempfile.TemporaryDirectory(prefix="final-tag-pipes-") as directory:
+            payload = b"0123456789"
             for limit, delays in ((9, {"read"}), (10, {"read", "write"})):
                 blocked.clear()
 
                 def exchange():
                     return DRIVER.bounded_run(
-                        [sys.executable, "-I", "-S", "-c",
-                         "import sys; sys.stdout.buffer.write(sys.stdin.buffer.read())"],
-                        input_bytes=b"0123456789", cwd=Path(directory), timeout=5,
+                        pipe_echo_child(hold_open=limit < len(payload)),
+                        input_bytes=payload, cwd=Path(directory), timeout=5,
                         environment=DRIVER._child_environment(), output_limit=limit)
                 with mock.patch.object(DRIVER.os, "read", transient("read", read)), \
                         mock.patch.object(DRIVER.os, "write", transient("write", write)):
-                    if limit == 10:
-                        self.assertEqual(exchange().stdout, b"0123456789")
+                    if limit == len(payload):
+                        self.assertEqual(exchange().stdout, payload)
                     else:
                         with self.assertRaisesRegex(STORE.StoreError, "instrument_failure: child output exceeded"):
                             exchange()
@@ -672,9 +682,29 @@ class IoContracts(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="final-tag-wait-") as directory, \
                 mock.patch.object(subprocess.Popen, "wait", failed_cleanup), \
                 self.assertRaisesRegex(STORE.StoreError, "uncertain: owned child cleanup did not settle"):
-            DRIVER.bounded_run([sys.executable, "-I", "-S", "-c", "print('ab')"],
+            DRIVER.bounded_run(pipe_echo_child(hold_open=True), input_bytes=b"ab",
                                cwd=Path(directory), environment=DRIVER._child_environment(),
                                timeout=5, output_limit=1)
+
+    def test_group_signal_denial_keeps_an_oversized_reply_uncertain(self):
+        popen = subprocess.Popen
+        denied = PermissionError("fixture")
+        with tempfile.TemporaryDirectory(prefix="final-tag-signal-") as directory, ExitStack() as cleanup:
+            def owned_child(*args, **kwargs):
+                # The refused signal leaves this single writer alive. Kill it
+                # by PID and let Popen's context manager reap it on every exit.
+                child = cleanup.enter_context(popen(*args, **kwargs))
+                cleanup.callback(child.kill)
+                return child
+
+            with mock.patch.object(subprocess, "Popen", owned_child), \
+                    mock.patch.object(os, "killpg", side_effect=denied), \
+                    self.assertRaisesRegex(STORE.StoreError, "uncertain: owned child group cleanup failed"):
+                DRIVER.bounded_run(pipe_echo_child(hold_open=True), input_bytes=b"ab",
+                                   cwd=Path(directory), environment=DRIVER._child_environment(),
+                                   timeout=5, output_limit=1)
+            self.assertIsInstance(denied.__context__, STORE.StoreError)
+            self.assertIn("instrument_failure: child output exceeded", str(denied.__context__))
 
     def test_deadline_kills_pipe_holder_after_its_session_leader_exited(self):
         # The FIFO writer is held only by this owned descendant. EOF proves it

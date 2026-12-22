@@ -971,8 +971,13 @@ fn render_list_rows_json_projects_rows_filters_and_dash_lifecycle_fields() {
 fn list_core_summary_distinguishes_empty_filtered_and_single_entry_routes() {
     let inventory = allow_report::InventoryContext::source_syntax("git_tracked", None, Some(2))
         .with_completeness("complete");
-    let empty = build_list_summary(&[], &ListFilters::default(), inventory, None, None, false)
-        .unwrap_or_else(|error| std::panic::panic_any(format!("empty list summary: {error}")));
+    let empty = build_list_summary(
+        &[],
+        &ListFilters::default(),
+        inventory,
+        crate::core_command_summary::CommandScope::for_test(Path::new("repo")),
+    )
+    .unwrap_or_else(|error| std::panic::panic_any(format!("empty list summary: {error}")));
     assert_eq!(empty.reason.code, "list.no_entries");
     assert_eq!(empty.posture, CoreCommandPostureV1::NotApplicable);
     assert_eq!(
@@ -997,9 +1002,7 @@ fn list_core_summary_distinguishes_empty_filtered_and_single_entry_routes() {
         )],
         &filtered,
         inventory,
-        None,
-        None,
-        false,
+        crate::core_command_summary::CommandScope::for_test(Path::new("repo")),
     )
     .unwrap_or_else(|error| std::panic::panic_any(format!("filtered list summary: {error}")));
     assert_eq!(no_match.reason.code, "list.no_filter_matches");
@@ -1021,9 +1024,7 @@ fn list_core_summary_distinguishes_empty_filtered_and_single_entry_routes() {
         )],
         &ListFilters::default(),
         inventory,
-        None,
-        None,
-        false,
+        crate::core_command_summary::CommandScope::for_test(Path::new("repo")),
     )
     .unwrap_or_else(|error| std::panic::panic_any(format!("single-entry list summary: {error}")));
     assert_eq!(one.reason.code, "list.entries_available");
@@ -1045,9 +1046,11 @@ fn list_core_summary_distinguishes_empty_filtered_and_single_entry_routes() {
         )],
         &ListFilters::default(),
         inventory,
-        Some(Path::new("repo")),
-        Some(Path::new("policy/allow.toml")),
-        true,
+        crate::core_command_summary::CommandScope {
+            root: Path::new("repo"),
+            config: Some(Path::new("policy/allow.toml")),
+            include_untracked: true,
+        },
     )
     .unwrap_or_else(|error| std::panic::panic_any(format!("unhealthy list summary: {error}")));
     assert_eq!(
@@ -1063,11 +1066,11 @@ fn list_core_summary_distinguishes_empty_filtered_and_single_entry_routes() {
         Some(vec![
             "explain".to_string(),
             "allow-due".to_string(),
-            "--root".to_string(),
-            "repo".to_string(),
             "--config".to_string(),
             "policy/allow.toml".to_string(),
             "--include-untracked".to_string(),
+            "--root".to_string(),
+            "repo".to_string(),
         ])
     );
 }
@@ -1076,8 +1079,13 @@ fn list_core_summary_distinguishes_empty_filtered_and_single_entry_routes() {
 fn list_core_summary_refuses_safe_green_claim_for_partial_inventory() {
     let inventory = allow_report::InventoryContext::source_syntax("git_tracked", None, Some(1))
         .with_completeness("partial");
-    let summary = build_list_summary(&[], &ListFilters::default(), inventory, None, None, false)
-        .unwrap_or_else(|error| std::panic::panic_any(format!("partial list summary: {error}")));
+    let summary = build_list_summary(
+        &[],
+        &ListFilters::default(),
+        inventory,
+        crate::core_command_summary::CommandScope::for_test(Path::new("repo")),
+    )
+    .unwrap_or_else(|error| std::panic::panic_any(format!("partial list summary: {error}")));
     assert_eq!(
         summary.result_class,
         effortless_repo_protocol::ResultClassV1::PartialData
@@ -1116,8 +1124,13 @@ fn list_pagination_keeps_filtered_rows_before_offset_and_limit() {
 fn list_json_adds_core_summary_without_removing_existing_artifact_fields() -> Result<(), String> {
     let inventory = allow_report::InventoryContext::source_syntax("git_tracked", None, Some(1))
         .with_completeness("complete");
-    let summary = build_list_summary(&[], &ListFilters::default(), inventory, None, None, false)
-        .unwrap_or_else(|error| std::panic::panic_any(format!("list summary: {error}")));
+    let summary = build_list_summary(
+        &[],
+        &ListFilters::default(),
+        inventory,
+        crate::core_command_summary::CommandScope::for_test(Path::new("repo")),
+    )
+    .unwrap_or_else(|error| std::panic::panic_any(format!("list summary: {error}")));
     let detail = render_list_rows_json(
         &[],
         &ListFilters::default(),
