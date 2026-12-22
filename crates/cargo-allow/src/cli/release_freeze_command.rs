@@ -461,7 +461,7 @@ struct PreparedInputs {
 }
 
 fn cmd_compose(root: &Path, args: &ReleaseFreezeComposeArgs) -> CargoAllowResult<()> {
-    compose_with_registry_context(root, args, None)
+    compose_with_registry_context(root, args, None, |text| crate::emit_text(None, text))
 }
 
 /// Reuse the composition pipeline with the existing registry authority port.
@@ -471,6 +471,7 @@ fn compose_with_registry_context(
     root: &Path,
     args: &ReleaseFreezeComposeArgs,
     registry_expected: Option<(&allow_report::FinalRegistryContextV1, u64, u64)>,
+    emit_summary: impl FnOnce(&str) -> CargoAllowResult<()>,
 ) -> CargoAllowResult<()> {
     let PreparedInputs {
         subject,
@@ -585,7 +586,7 @@ fn compose_with_registry_context(
     };
     let rendered = serde_json::to_string_pretty(&summary)
         .map_err(|error| instrument(format!("summary serialization: {error}")))?;
-    crate::emit_text(None, &rendered)?;
+    emit_summary(&rendered)?;
 
     if complete && replayed.retained_bytes_verified {
         Ok(())
@@ -3163,6 +3164,44 @@ mod compose_fixture_tests {
     };
     use std::path::{Path, PathBuf};
     use std::process::Command;
+
+    /// Exercise the serializer and check the denial against the retained receipt.
+    /// Writing directly to stdout would interleave these reports with libtest.
+    pub(super) fn require_incomplete_summary(
+        root: &Path,
+        args: &ReleaseFreezeComposeArgs,
+        subject: &super::SubjectIdentity,
+        authority: Option<(&allow_report::FinalRegistryContextV1, u64, u64)>,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let mut rendered = String::new();
+        let result = super::compose_with_registry_context(root, args, authority, |text| {
+            rendered.push_str(text);
+            Ok(())
+        });
+        let error = result.err().ok_or("denied freeze became Complete")?;
+        if error.kind() != allow_core::CargoAllowErrorKind::InstrumentFailure
+            || !error.to_string().contains("state=Incomplete")
+        {
+            return Err(format!("denial missed the freeze verdict: {error}").into());
+        }
+
+        let summary: serde_json::Value = serde_json::from_str(&rendered)?;
+        let receipt = std::fs::read(args.out_dir.join("final-freeze.receipt.json"))?;
+        let digest = allow_core::sha256_v1_bytes(&receipt);
+        for (key, expected) in [
+            ("schema_id", "cargo-allow.release-freeze-composition.v1"),
+            ("freeze_state", "Incomplete"),
+            ("commit", subject.commit.as_str()),
+            ("tree", subject.tree.as_str()),
+            ("freeze_receipt_sha256", digest.as_str()),
+        ] {
+            let actual = summary.get(key).and_then(serde_json::Value::as_str);
+            if actual != Some(expected) {
+                return Err(format!("summary {key} expected {expected}, got {actual:?}").into());
+            }
+        }
+        Ok(())
+    }
 
     /// Setup and expected identities must not depend on the production Git helper.
     pub(super) fn fixture_git(

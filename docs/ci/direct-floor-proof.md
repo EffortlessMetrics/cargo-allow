@@ -173,17 +173,26 @@ plus-lock changes, projection-only derivations, attached checkouts, and rejected
 source/index changes. The producer simulation separately rejects derivation
 failure before any class runs. It records the commit passed to each Cargo
 invocation, then simulates a changed checkout or identity between classes.
-To run only the collector tests on a Linux checkout, use
+
+To run only the collector tests on Linux, use
 `python3 scripts/test_floor_protocol.py --bash "$(command -v bash)"`.
-The default suite also runs the rehearsal's strict checkout admission
-against the derived-source fixture and all 36
-`TestRehearsalSubjectBinding` controls. The focused derived-source/admission check
-can be run separately:
 
-`python scripts/test_floor_source_identity.py --rehearsal-script scripts/release-rehearsal.py`.
+The full protocol suite also checks which checkout the rehearsal accepts
+and where it can write receipts. Run either group from the repository root
+to investigate a failure.
 
-This reproduces the original scratch files plus the projected root manifest and
-floor lock, requires their rejection, and then admits only the bounded derived subject.
+```bash
+# Check the collector's derived checkout against the rehearsal.
+python3 scripts/test_floor_source_identity.py --rehearsal-script scripts/release-rehearsal.py
+
+# Check source identity and receipt output handling.
+python3 scripts/test-release-rehearsal.py TestRehearsalSubjectBinding TestReceiptOutput
+```
+
+The first command recreates the scratch files, projected root manifest and
+floor lock. It verifies that the rehearsal rejects the dirty checkout and
+accepts the clean derived commit.
+
 Selecting an older rehearsal script without strict admission fails explicitly.
 The subject-binding controls reject foreign commits and staged, hidden, ignored,
 or untracked source, including changes observed after mocked phases. Admission
@@ -291,17 +300,49 @@ self-invalidates the proof; the manifests and `Cargo.lock`, already bound by
 Uncommitted working-tree Rust sources move the digest exactly like committed
 ones, matching the producer's clean-source admission.
 
-The drift evaluator enforces a present section: with equal manifest and lock
-digests, a selected-source mismatch still grades the receipt `stale`, so a
-Rust-source-only edit cannot inherit the earlier proof, and restoring the
-exact source (or regenerating on it) requalifies. A present-but-invalid row —
-empty identity fields, a non-canonical selected-source digest, or an
-executable path recorded without its canonical `sha256:v1:` digest — is a
-named `incomplete` failure, never a silent pass. Receipts predating the
-section stay decodable historical evidence valid for their recorded subject:
-they are graded on the fields they carry, no source movement is invented for
-them, and the missing section cannot manufacture missing current-source
-proof.
+### Reading the source check
+
+Run `cargo run -p cargo-allow --locked -- min-version-drift check --format human`.
+Read each product’s verdict and reason. Only a non-current
+`cargo-allow` row blocks the check. The other three products are advisory.
+An unreadable file or invalid JSON stops the command before it can grade
+the evidence, even for an advisory product.
+
+To inspect one file, run this from the repository root. You can replace
+the path with a downloaded receipt before copying it into the checkout.
+
+```sh
+cargo run -p cargo-allow --locked -- min-version-drift evaluate \
+  --product cargo-allow \
+  --receipt docs/ci/receipts/direct-floor-proof-cargo-allow-v1.json \
+  --format human
+```
+
+`evaluate` reads only the file you name. Without `--receipt` or if the
+file is missing, the verdict is `unproven`. A relative receipt path starts
+in the current directory, even when `--root` selects a different source
+checkout. Use `check` to read all four receipts under that root.
+
+Once the MSRV, manifests, lockfile and recorded package roots match,
+the drift guard compares the source evidence.
+
+| Source evidence | Verdict and next step |
+| --- | --- |
+| Missing receipt provenance | `unproven`. Older receipts still decode for historical use. [Regenerate](#local-environment-limitation-and-runner-based-regeneration) to check the live tree. |
+| Missing live digest | `unproven`. The CLI computes this value. Library callers should derive it from the same checkout as the manifest and lock inputs. |
+| Invalid source identity, malformed digest or unpaired executable details | `incomplete`. Inspect the named field and collect fresh evidence. |
+| Different valid source digests | `stale`. Restore the exact sources or regenerate on the new commit. A Rust-only change can cause this. |
+| Matching valid source digests | The guard continues checking toolchain, target, coverage and row results. All checks must pass for `current`. |
+
+The commit and tree must both be full Git object IDs in the same format
+(40 or 64 lowercase hexadecimal digits). A branch name, abbreviated ID
+or all-zero placeholder cannot identify the build. Each receipt must
+also describe its source scope and exclusions with at least one nonblank
+entry in each list. Blank entries make the evidence incomplete.
+
+The guard checks these fields offline. It does not need the temporary
+Git objects in your checkout and cannot verify their contents from the
+IDs alone. Use the collector and its original run to verify what ran.
 
 ### Which commit does the build use?
 
