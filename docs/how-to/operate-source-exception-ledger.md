@@ -179,7 +179,19 @@ reason and evidence. Track the evidence file in Git before planning.
 ```bash
 cargo-allow why --kind panic --path src/lib.rs --line 42 \
   --plan target/cargo-allow/add-plan.json
+```
 
+If the plan command failed, stop. An older file may still exist at that
+path. Use a fresh path for `--plan` when you retry.
+
+Open the file written by the successful `why --plan` command. Check the
+repository, policy, path and line against the finding. Pass that exact
+file to `--from-plan` below, replacing the example path if it changed.
+
+After review, supply your own owner, reason and evidence. This step
+updates the ledger.
+
+```bash
 cargo-allow add --from-plan target/cargo-allow/add-plan.json --update \
   --owner core \
   --reason "bounded fixture exception" \
@@ -200,16 +212,29 @@ then run the full `check` against the changed head.
 ## 5. Repair one location drift
 
 `refresh` is only for an existing entry whose status is `location_drift`. Find
-the ID first, preview the proposed `last_seen` update, then write that same
-subject after review:
+the entry first.
 
 ```bash
 cargo-allow worklist --status location_drift --format json
-cargo-allow refresh --allow-id <allow-id> --dry-run \
-  --format json --output target/cargo-allow/refresh-preview.json
-cargo-allow refresh --allow-id <allow-id> --write \
-  --format json --output target/cargo-allow/refresh.json
 ```
+
+**Why is a moved finding missing?** Current source builds tolerate a shift
+of up to three lines in either direction from `last_seen`. A move from line
+42 to 45 needs no refresh. A move to line 46 or a column change on line 42
+can trigger drift. A scheduled review takes precedence over drift when
+`review_after` is due.
+
+Replace `allow-0042` with the entry's ID. Check its status with
+`cargo-allow explain -- allow-0042` before previewing the refresh.
+
+```bash
+cargo-allow refresh --allow-id=allow-0042 --dry-run \
+  --format json --output target/cargo-allow/refresh-preview.json
+```
+
+Check the ID and the proposed location in `refresh-preview.json`. To apply
+the change, repeat the command with the same ID. Replace `--dry-run` with
+`--write` and save the result to `target/cargo-allow/refresh.json`.
 
 Refresh updates the selected entry's source coordinates; it does not change its
 owner, reason, evidence, lifecycle, or accepted scope. It rejects matched,

@@ -303,28 +303,57 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-          # The complete B..G composition governs queue proof.
-          # Pin the review head: on pull_request events the default
-          # checkout is GitHub's synthetic merge commit, and the
-          # receipt must bind the submitted head instead.
-          ref: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.sha }}
+          # The workflow and its producer need the same step-output contract.
+          # A PR head can predate that contract. Start on the event checkout.
+          ref: ${{ github.event.merge_group.head_sha || github.sha }}
       - uses: dtolnay/rust-toolchain@1.95.0
       - uses: ./.github/actions/rust-cache
         with:
           lane: dependency-graph-delta
+      - name: Test dependency input selection and artifact handling
+        run: python3 -B scripts/test-dependency-delta-inputs.py
+      - name: Check dependency checkout and upload on older branches
+        run: |
+          python3 -B scripts/test-merge-group-lifecycle.py \
+            GitSubjectTests.test_dependency_delta_for_an_older_pr_head \
+            WorkflowWiringTests.test_dependency_delta_preserves_event_base_and_skips_only_inapplicable_uploads
       - name: Compile and enrich the base/head delta
+        id: delta
         env:
-          GITHUB_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
-        run: bash scripts/check-dependency-graph-delta.sh
+          # On a push, origin/main can already equal the checked-out head.
+          GITHUB_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          producer=scripts/check-dependency-graph-delta.sh
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            # The merge can include a newer main than the PR event's comparison base.
+            tip="$(git rev-parse --verify HEAD^1)"
+            if [[ "$(git rev-list -1 --parents HEAD)" != "$GITHUB_SHA $tip $PR_HEAD" ]]; then
+              echo "Dependency comparison requires the event merge and submitted PR head." >&2
+              exit 1
+            fi
+            if [[ ! "$GITHUB_BASE_SHA" =~ ^[0-9a-f]+$ || ${#GITHUB_BASE_SHA} -ne ${#tip} ]] ||
+               ! git merge-base --is-ancestor "$GITHUB_BASE_SHA" "$tip"; then
+              echo "Dependency comparison requires a full base SHA reachable from the merge's first parent." >&2
+              exit 1
+            fi
+            # Keep the tested producer, then compile and read inputs at the submitted head.
+            producer="$(mktemp "$RUNNER_TEMP/dependency-delta.XXXXXXXX")"
+            trap 'rm -f -- "$producer"' EXIT
+            cp scripts/check-dependency-graph-delta.sh "$producer"
+            git switch --detach "$PR_HEAD"
+          fi
+          bash "$producer"
       - name: Retain the delta and evidence artifacts
-        if: always()
+        if: success() && steps.delta.outputs.applicable != 'false'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dependency-graph-delta
           path: |
             dependency-graph-delta.json
             dependency-graph-evidence-summary.md
-          if-no-files-found: warn
+          if-no-files-found: error
 
   msrv:
     needs: [pregate, proof-route, queue-subject]
@@ -1169,8 +1198,8 @@ jobs:
     # class docs_only. Their if keeps success(), so an earlier failure in
     # this job stops the later heavy steps. Any other proof-route result
     # keeps them. This job is not skipped.
-    # Inventory, fmt, audit, no-new, the change-note gate, and if: always()
-    # uploads stay unconditional.
+    # The schema catalog, inventory, fmt, audit, no-new and change-note
+    # gates run on every route. Uploads keep if: always().
     if: ${{ !cancelled() && needs.pregate.result == 'success' && (needs.package-smoke.result == 'success' || needs.package-smoke.result == 'skipped') }}
     runs-on: ubuntu-latest
     env:
@@ -1204,10 +1233,14 @@ jobs:
         with:
           lane: release-set
           toolchain: ${{ env.LINT_TOOLCHAIN }}
+      - name: Check schema catalog links and identifiers (#4341)
+        run: python3 -B scripts/test-schema-catalog.py
       - name: Evidence-surface inventory guard (#3810)
         run: |
           python3 scripts/test-verify-evidence-surface-inventory.py
           python3 scripts/verify-evidence-surface-inventory.py
+      - name: Documentation links (#1785)
+        run: python3 -B scripts/test-doc-links.py
       # #4222: pin the repository-owned rustfmt config; see the pregate
       # Formatting step for the merged-ancestor-discovery rationale.
       - run: cargo fmt --all --check -- --config-path rustfmt.toml

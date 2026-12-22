@@ -22,7 +22,10 @@ pub fn render_refresh_human_styled(report: RefreshReport<'_>, style: Style) -> S
         report.inventory.files_scanned_suffix()
     ));
     if let Some(root) = report.inventory.root {
-        out.push_str(&format!("Source tree root: {root}\n"));
+        out.push_str(&format!(
+            "Source tree root: {}\n",
+            crate::sanitize_terminal_text(root)
+        ));
     }
     if report.mode.write_requested {
         out.push_str("mode: write\n");
@@ -32,11 +35,17 @@ pub fn render_refresh_human_styled(report: RefreshReport<'_>, style: Style) -> S
     if report.mode.explicit_dry_run {
         out.push_str("requested: --dry-run\n");
     }
-    out.push_str(&format!("allow id: {}\n", report.entry.id));
-    out.push_str(&format!("drift: {}\n", report.drift_message));
+    out.push_str(&format!(
+        "allow id: {}\n",
+        crate::sanitize_terminal_text(&report.entry.id)
+    ));
+    out.push_str(&format!(
+        "drift: {}\n",
+        crate::sanitize_terminal_text(report.drift_message)
+    ));
     out.push_str(&format!(
         "matched finding: {}\n",
-        finding_location_text(report.finding)
+        crate::sanitize_terminal_text(&finding_location_text(report.finding))
     ));
     if let Some(previous) = &report.previous_last_seen {
         out.push_str(&format!(
@@ -54,7 +63,10 @@ pub fn render_refresh_human_styled(report: RefreshReport<'_>, style: Style) -> S
     out.push_str(&style.status("preserved", "preserved"));
     out.push_str(" (expires and review_after unchanged)\n");
     if let Some(path) = report.mode.written_path {
-        out.push_str(&format!("\nUpdated policy at `{path}`.\n"));
+        out.push_str(&format!(
+            "\nUpdated policy at `{}`.\n",
+            crate::sanitize_terminal_text(path)
+        ));
     } else {
         out.push_str(
             "\nNo files were changed. Pass --write to record the operator-approved refresh.\n",

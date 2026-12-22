@@ -570,7 +570,7 @@ fn the_observation_round_trips_through_json() -> Result<(), Box<dyn Error>> {
     let impact = live_classify(&["Cargo.lock"])?;
     let harness: serde_json::Value =
         serde_json::from_str(&harness_receipt(HEAD, "Incomplete", &FULL_PHASES))?;
-    let observation = observe_release_rehearsal_v1(
+    let executed = observe_release_rehearsal_v1(
         &impact,
         "sha256:v1:fixture",
         ReleaseRehearsalObservationOutcomeV1::Executed,
@@ -578,9 +578,35 @@ fn the_observation_round_trips_through_json() -> Result<(), Box<dyn Error>> {
         Some(&harness),
     )
     .map_err(|error| fail(&error))?;
-    let rendered = allow_report::render_release_rehearsal_observation_json(&observation)?;
-    let parsed: allow_report::ReleaseRehearsalObservationV1 = serde_json::from_str(&rendered)?;
-    require(parsed == observation, "the observation round-trips")?;
+    let unrelated = live_classify(&["docs/how-to/troubleshoot-cargo-allow.md"])?;
+    let skipped = observe_release_rehearsal_v1(
+        &unrelated,
+        "sha256:v1:fixture",
+        ReleaseRehearsalObservationOutcomeV1::NotApplicable,
+        None,
+        None,
+    )
+    .map_err(|error| fail(&error))?;
+
+    let expected = format!("Subject: base {BASE} head {HEAD} merge-base {MERGE_BASE}");
+    for observation in [executed, skipped] {
+        let rendered = allow_report::render_release_rehearsal_observation_json(&observation)?;
+        let parsed: allow_report::ReleaseRehearsalObservationV1 = serde_json::from_str(&rendered)?;
+        require(parsed == observation, "the observation round-trips")?;
+        require(
+            parsed.base_sha == BASE
+                && parsed.head_sha == HEAD
+                && parsed.merge_base_sha == MERGE_BASE,
+            "the saved observation binds the original base, head and merge base",
+        )?;
+
+        let human = allow_report::render_release_rehearsal_observation_human(&observation);
+        let subjects = human.lines().filter(|line| line.starts_with("Subject:"));
+        require(
+            subjects.eq([expected.as_str()]),
+            &format!("expected exactly one '{expected}' in {human}"),
+        )?;
+    }
     Ok(())
 }
 

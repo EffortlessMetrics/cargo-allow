@@ -75,7 +75,11 @@ The lane must not:
 | --- | --- | --- |
 | `cargo-allow check --compat --kind <kind>` | Side-by-side findings for one compat lane | Full xtask retirement for all lanes |
 | `cargo-allow migrate ...` | Saved migration summary and closeout queues | Semantic correctness of migrated policy |
-| `cargo-allow check --mode no-new` | No new unreceipted source-tree findings | Migration parity itself |
+| `cargo-allow check --mode no-new` | Configured gate result for the selected inventory | Migration parity itself |
+
+A shadow gate can pass with new findings. Before claiming zero new
+findings, verify a successful scan, coverage of the intended inputs, and
+`summary.new = 0`. See [claim boundaries](../claim-boundaries.md#current-valid-claims).
 
 ## Linked Artifacts
 
@@ -83,7 +87,7 @@ The lane must not:
   [CARGO-ALLOW-PROP-0002](../proposals/CARGO-ALLOW-PROP-0002-migration-parity.md)
 - Implementation plan:
   [plans/migration-parity/implementation-plan.md](../../plans/migration-parity/implementation-plan.md)
-- Active goal:
-  [CARGO-ALLOW-GOAL-0002](../../.allow/goals/active.toml)
+- Archived migration goal:
+  [CARGO-ALLOW-GOAL-0002](../../.allow/goals/archive/CARGO-ALLOW-GOAL-0002-migration-evidence-parity.toml)
 - Migration guide:
   [docs/migration-from-xtask.md](../migration-from-xtask.md)

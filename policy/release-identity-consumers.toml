@@ -37,6 +37,17 @@ sites = ['^test result: ok\. [1-9][0-9]* passed']
 claim_boundary = "The pattern checks a positive test count in libtest output. It reads no version, tag, release channel or package identity."
 
 [[consumers]]
+id = "schema-catalog-document-suffix"
+path = "scripts/test-schema-catalog.py"
+role = "recognize a versioned local schema filename when checking its document URI"
+disposition = "non-semantic-formatting"
+owner = "#4341"
+marker_classes = ["version-regex"]
+exact_counts = [{ class = "version-regex", count = 1 }]
+sites = ['re.search(r"\.v\d+\.schema\.json$", name)']
+claim_boundary = "Matches a document suffix such as .v2.schema.json. It reads no Cargo version, tag or release channel."
+
+[[consumers]]
 id = "linux-gnu-candidate-abi-version"
 path = "scripts/linux-gnu-candidate.py"
 role = "numeric GNU libc ABI requirement comparison for the unpublished installed candidate"

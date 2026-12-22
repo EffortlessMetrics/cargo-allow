@@ -236,6 +236,43 @@ follow the [release incident and recovery runbook](incident-recovery.md). It
 preserves the original identity and evidence and separates containment from a
 new verified recovery version.
 
+### Inspect the three prospective supplier archives
+
+The [read-only supplier inspection](../../.github/workflows/supplier-inspection.yml)
+runs on relevant pushes to main. The workflow pins the SHA-256 of the
+[reviewed selection](../../scripts/dev/supplier_qualification.example.json).
+Its name ends in `.example.json`, but it is the actual selection. The workflow
+checks out the controller and supplier source separately, verifies the
+supplier's single parent and exact changed paths, and packages protocol,
+snapshot and edit with Cargo 1.95.0.
+
+To reproduce the archive inspection from the controller checkout, set
+`SUPPLIER_REPO` to a clean checkout of the selected supplier commit and
+`PIN_SHA256` to the digest from the reviewed workflow. Compare the checkout
+with the pinned commit, tree and base before building anything.
+
+```bash
+target=$(mktemp -d)
+(cd "$SUPPLIER_REPO" && cargo +1.95.0 package --locked --no-verify \
+  --target-dir "$target" -p effortless-repo-protocol \
+  -p effortless-repo-snapshot -p effortless-repo-edit)
+python3 -I scripts/dev/test_supplier_source_bytes.py --repo "$SUPPLIER_REPO" \
+  --archives "$target/package" --expectations scripts/dev/supplier_qualification.example.json \
+  --expected-sha256 "$PIN_SHA256"
+python3 -I scripts/dev/supplier_qualification.py --repo "$SUPPLIER_REPO" \
+  --archives "$target/package" --expectations scripts/dev/supplier_qualification.example.json \
+  --expected-sha256 "$PIN_SHA256"
+```
+
+Inspect every archive digest, original manifest, license, Git source file
+and the protocol checksum in the snapshot lockfile. The test also attempts
+to pass off altered and missing source bytes with recalculated checksums.
+For the hosted run, retain both `inspection.json` and `inspection-run.json`
+from the same successful `supplier-inspection-<run>-<attempt>` artifact.
+The companion hashes compact, sorted ASCII JSON without the trailing newline.
+The pair records the inspected inputs. Publication still requires explicit
+authority and independent registry readback.
+
 ## Pre-publication package candidate smoke
 
 Before freezing a version/changelog candidate, prove the exact source tree
