@@ -388,6 +388,13 @@ pub(super) fn cmd_add_from_plan(args: &AddArgs, plan_path: &Path) -> CargoAllowR
     let mutation_root = resolve_source_tree_root(args.root.root.as_deref(), &cwd)?;
     let kind_filter = parse_kind_filter(&plan.finding.kind)
         .map_err(|error| error.with_next_step(PLAN_INPUT_RECOVERY))?;
+    // The CLI accepts aliases. The v1 writer always records the canonical kind.
+    if plan.finding.kind != kind_filter.kind.as_str() {
+        return Err(plan_input_error(rejected(format!(
+            "plan is malformed: finding.kind must use the canonical name `{}`",
+            kind_filter.kind
+        ))));
+    }
     let (policy_path, federation) = select_mutation_policy(&mutation_root, args.config.as_deref())?;
     crate::command_support::reject_legacy_summary_output_collision(
         &mutation_root,

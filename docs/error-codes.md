@@ -98,6 +98,12 @@ replace the plan, repository, policy, finding or outcome. Include each
 identity and selector key exactly once, even when its value is null.
 Repeated keys make a plan ambiguous even when both values agree.
 
+Use the canonical name in `finding.kind`. For example, `why --kind indexing`
+writes `panic` in the saved plan. Putting the alias `indexing` in that file
+makes the plan malformed. A kind the CLI cannot recognize still returns
+`E0009_UNKNOWN` and exit status `1`. Check the producer and CLI versions
+before retrying.
+
 Use one-based coordinates. A missing binding or a zero column is
 malformed. A valid column that differs from the live finding is stale.
 To regenerate the plan, use `why --plan` with the original root, policy

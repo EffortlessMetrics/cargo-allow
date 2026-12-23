@@ -586,7 +586,7 @@ fn positional_arrays_cannot_apply_a_current_plan() -> TestResult {
 }
 
 #[test]
-fn malformed_metadata_cannot_apply_a_current_plan() -> TestResult {
+fn malformed_fields_cannot_apply_a_current_plan() -> TestResult {
     let fixture = RecoveryFixture::new(false, Path::new("src/lib.rs"))?;
     let valid = fixture.caller.join("current.json");
     let plan = fixture.generate_plan(3, &valid)?;
@@ -611,6 +611,10 @@ fn malformed_metadata_cannot_apply_a_current_plan() -> TestResult {
         ),
         ("/outcome/message", Value::Null),
         ("/outcome/allow_id", Value::Bool(true)),
+        // These are CLI spellings, never canonical v1 plan bindings.
+        ("/finding/kind", Value::from("indexing")),
+        ("/finding/kind", Value::from("PANIC")),
+        ("/finding/kind", Value::from("panic ")),
     ] {
         let mut supplied = plan.clone();
         *supplied.pointer_mut(pointer).ok_or("missing plan field")? = value;
