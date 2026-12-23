@@ -11,6 +11,7 @@ import os
 import shlex
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -360,6 +361,36 @@ class ReceiptTests(unittest.TestCase):
         with mock.patch.dict(os.environ, {}, clear=True), self.assertRaises(SystemExit):
             WRAPPER.run(repo)
         self.assertEqual(sentinel.read_bytes(), b"preserve")
+
+    def test_prune_recovery_requires_the_selected_consumer_and_policy(self):
+        script = (ROOT / "scripts/source-candidate-smoke.sh").read_text(encoding="utf-8")
+        rollback = script.split('log "step policy rollback after prune (git restore from baseline)"', 1)[1]
+        validator = rollback.split("<<'PY'\n", 1)[1].split("\nPY\n", 1)[0]
+        consumer = self.root / "team's work tree"
+        consumer.mkdir()
+        root = consumer.resolve().as_posix()
+        policy = Path("policy/allow.toml")
+        quote = subprocess.list2cmdline if os.name == "nt" else shlex.join
+        diff = ["git", "-C", root, "--literal-pathspecs", "diff", "--", policy.as_posix()]
+        check = ["cargo-allow", "check", "--mode", "no-new", "--config", str(policy), "--root", root]
+        report = self.root / "prune.json"
+        for git_args, check_args, valid in (
+            (diff, check, True),
+            (["git", "diff", "--", policy.as_posix()], check, False),
+            (diff[:3] + diff[4:], check, False),
+            (diff[:-1] + ["other.toml"], check, False),
+            (diff, check[:-1] + [self.root.as_posix()], False),
+            (diff, check[:4], False),
+            (diff, check + ["--help"], False),
+        ):
+            commands = [quote(git_args), quote(check_args)]
+            with self.subTest(commands=commands):
+                report.write_text(json.dumps({"mutation_receipt": {"next_commands": commands}}), encoding="utf-8")
+                result = subprocess.run(
+                    [sys.executable, "-c", validator, report, consumer, policy],
+                    capture_output=True, text=True, check=False,
+                )
+                self.assertEqual(result.returncode == 0, valid, result.stderr)
 
     def test_actual_source_cleanup_propagates_refusal_without_fallback(self):
         bash = shutil.which("bash")

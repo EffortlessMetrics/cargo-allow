@@ -46,6 +46,16 @@ pub struct ChangieRepoPath(String);
 impl ChangieRepoPath {
     pub fn from_repo_relative(path: impl Into<String>) -> Result<Self, String> {
         let raw = path.into();
+        let normalized = Self::normalize_directory(&raw)?;
+        if normalized.is_empty() {
+            return Err(format!("path {raw:?} has no effective segments"));
+        }
+        Ok(Self(normalized))
+    }
+
+    /// A directory setting may resolve to the repository root (`.`).
+    /// In a Git view, resolve parents lexically without consulting disk.
+    pub(crate) fn normalize_directory(raw: &str) -> Result<String, String> {
         if raw.is_empty() {
             return Err("repository-relative path must be non-empty".into());
         }
@@ -55,7 +65,7 @@ impl ChangieRepoPath {
             ));
         }
         let mut parts = Vec::new();
-        for segment in raw.replace('\\', "/").split('/') {
+        for segment in raw.split(['/', '\\']) {
             match segment {
                 "" | "." => {}
                 ".." => {
@@ -64,13 +74,10 @@ impl ChangieRepoPath {
                     }
                     parts.pop();
                 }
-                other => parts.push(other.to_string()),
+                other => parts.push(other),
             }
         }
-        if parts.is_empty() {
-            return Err(format!("path {raw:?} has no effective segments"));
-        }
-        Ok(Self(parts.join("/")))
+        Ok(parts.join("/"))
     }
 
     pub fn as_str(&self) -> &str {
@@ -283,14 +290,27 @@ pub struct ChangieParseDiagnostic {
 
 /// Caller-supplied source document. The sensor never reads the
 /// filesystem; the caller owns discovery.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub struct ChangieSourceDocument {
     repo_path: ChangieRepoPath,
     bytes: Vec<u8>,
     /// Subject token the caller uses to correlate this document with its
     /// own scan subjects (opaque to the sensor).
     subject: Option<String>,
+    // Sparse parse metadata, keyed by the same byte offsets as node ranges.
+    // Keep tags off the public node shape and out of source identity.
+    scalar_tags: Vec<(usize, String)>,
 }
+
+impl PartialEq for ChangieSourceDocument {
+    fn eq(&self, other: &Self) -> bool {
+        self.repo_path == other.repo_path
+            && self.bytes == other.bytes
+            && self.subject == other.subject
+    }
+}
+
+impl Eq for ChangieSourceDocument {}
 
 impl ChangieSourceDocument {
     pub fn from_bytes(
@@ -303,7 +323,15 @@ impl ChangieSourceDocument {
             repo_path,
             bytes,
             subject,
+            scalar_tags: Vec::new(),
         })
+    }
+
+    pub(crate) fn scalar_tag(&self, node: &ChangieNode) -> Option<&str> {
+        self.scalar_tags
+            .iter()
+            .find(|(index, _)| *index == node.range.start.index)
+            .map(|(_, tag)| tag.as_str())
     }
 
     pub fn repo_path(&self) -> &str {
@@ -409,8 +437,8 @@ pub const CHANGIE_FRAGMENT_FIELD_SURFACE: &[&str] = &[
     "signoff",
 ];
 
-pub fn parse_config(source: ChangieSourceDocument) -> ChangieConfigDocument {
-    let parsed = parse_source(&source);
+pub fn parse_config(mut source: ChangieSourceDocument) -> ChangieConfigDocument {
+    let parsed = parse_source(&mut source);
     ChangieConfigDocument {
         generation: ChangieCompatibilityGeneration::current(),
         unknown_fields: collect_unknown(&parsed, CHANGIE_CONFIG_FIELD_SURFACE),
@@ -421,8 +449,8 @@ pub fn parse_config(source: ChangieSourceDocument) -> ChangieConfigDocument {
     }
 }
 
-pub fn parse_fragment(source: ChangieSourceDocument) -> ChangieFragmentDocument {
-    let parsed = parse_source(&source);
+pub fn parse_fragment(mut source: ChangieSourceDocument) -> ChangieFragmentDocument {
+    let parsed = parse_source(&mut source);
     ChangieFragmentDocument {
         generation: ChangieCompatibilityGeneration::current(),
         unknown_fields: collect_unknown(&parsed, CHANGIE_FRAGMENT_FIELD_SURFACE),
@@ -468,7 +496,8 @@ struct ParsedSource {
     diagnostics: Vec<ChangieParseDiagnostic>,
 }
 
-fn parse_source(source: &ChangieSourceDocument) -> ParsedSource {
+fn parse_source(source: &mut ChangieSourceDocument) -> ParsedSource {
+    source.scalar_tags.clear();
     let mut diagnostics = Vec::new();
     let text = match source.text() {
         Some(text) => text,
@@ -487,8 +516,16 @@ fn parse_source(source: &ChangieSourceDocument) -> ParsedSource {
         }
     };
     let mut events = Vec::new();
+    // yaml-rust2 consumes chars, so the scanner index is a character
+    // offset. Build the byte lookup once and only for non-ASCII sources.
     let mut receiver = CaptureReceiver {
         events: &mut events,
+        byte_offsets: (!text.is_ascii()).then(|| {
+            text.char_indices()
+                .map(|(offset, _)| offset)
+                .chain(std::iter::once(text.len()))
+                .collect()
+        }),
     };
     let mut parser = yaml_rust2::parser::Parser::new(text.chars());
     if let Err(error) = parser.load(&mut receiver, true) {
@@ -506,6 +543,7 @@ fn parse_source(source: &ChangieSourceDocument) -> ParsedSource {
     }
     let mut walker = Walker {
         events: events.as_slice(),
+        scalar_tags: &mut source.scalar_tags,
         cursor: 0,
         path: Vec::new(),
         unsupported_fields: Vec::new(),
@@ -521,36 +559,29 @@ fn parse_source(source: &ChangieSourceDocument) -> ParsedSource {
 }
 
 struct CaptureReceiver<'a> {
-    events: &'a mut Vec<(yaml_rust2::parser::Event, yaml_rust2::scanner::Marker)>,
+    events: &'a mut Vec<(yaml_rust2::parser::Event, ChangieSourcePos)>,
+    byte_offsets: Option<Vec<usize>>,
 }
 
 impl yaml_rust2::parser::MarkedEventReceiver for CaptureReceiver<'_> {
     fn on_event(&mut self, event: yaml_rust2::parser::Event, marker: yaml_rust2::scanner::Marker) {
-        self.events.push((event, marker));
-    }
-}
-
-fn pos(marker: &yaml_rust2::scanner::Marker) -> ChangieSourcePos {
-    // yaml-rust2 markers are 1-indexed on both axes.
-    ChangieSourcePos {
-        line: marker.line() as u32,
-        column: marker.col() as u32,
-        index: marker.index(),
-    }
-}
-
-fn range_for(
-    start: &yaml_rust2::scanner::Marker,
-    end: &yaml_rust2::scanner::Marker,
-) -> ChangieSourceRange {
-    ChangieSourceRange {
-        start: pos(start),
-        end: pos(end),
+        // The scanner resets its column to zero at each line break.
+        let pos = ChangieSourcePos {
+            line: marker.line() as u32,
+            column: (marker.col() as u32).saturating_add(1),
+            index: self
+                .byte_offsets
+                .as_ref()
+                .and_then(|offsets| offsets.get(marker.index()).copied())
+                .unwrap_or(marker.index()),
+        };
+        self.events.push((event, pos));
     }
 }
 
 struct Walker<'a> {
-    events: &'a [(yaml_rust2::parser::Event, yaml_rust2::scanner::Marker)],
+    events: &'a [(yaml_rust2::parser::Event, ChangieSourcePos)],
+    scalar_tags: &'a mut Vec<(usize, String)>,
     cursor: usize,
     path: Vec<String>,
     unsupported_fields: Vec<ChangieUnsupportedField>,
@@ -564,7 +595,15 @@ impl<'a> Walker<'a> {
             (event.clone(), *marker)
         };
         match event {
-            yaml_rust2::parser::Event::Scalar(value, style, _, _) => {
+            yaml_rust2::parser::Event::Scalar(value, style, _, tag) => {
+                if let Some(tag) = tag {
+                    // yaml-rust2 expands shorthand and declared handles.
+                    // A bare ! leaves scalar resolution to the loader.
+                    let name = tag.handle + &tag.suffix;
+                    if name != "!" {
+                        self.scalar_tags.push((start.index, name));
+                    }
+                }
                 self.cursor += 1;
                 let end = self
                     .events
@@ -588,7 +627,7 @@ impl<'a> Walker<'a> {
                 };
                 Some(ChangieNode {
                     value: node_value,
-                    range: range_for(&start, &end),
+                    range: ChangieSourceRange { start, end },
                 })
             }
             yaml_rust2::parser::Event::SequenceStart(..) => {
@@ -601,7 +640,7 @@ impl<'a> Walker<'a> {
                             self.cursor += 1;
                             return Some(ChangieNode {
                                 value: ChangieValue::Sequence(items),
-                                range: range_for(&start, &end),
+                                range: ChangieSourceRange { start, end },
                             });
                         }
                         Some(_) => {
@@ -629,7 +668,7 @@ impl<'a> Walker<'a> {
                         self.cursor += 1;
                         return Some(ChangieNode {
                             value: ChangieValue::Mapping(mapping),
-                            range: range_for(&start, &end),
+                            range: ChangieSourceRange { start, end },
                         });
                     }
                     // Key: the next scalar (non-scalar keys are malformed
@@ -674,18 +713,18 @@ impl<'a> Walker<'a> {
                     .unwrap_or(start);
                 self.unsupported_fields.push(ChangieUnsupportedField {
                     path: ChangieFieldPath(self.path.clone()),
-                    range: range_for(&start, &end),
+                    range: ChangieSourceRange { start, end },
                 });
                 self.diagnostics.push(ChangieParseDiagnostic {
                     kind: ChangieParseDiagnosticKind::UnsupportedConstruct,
                     path: Some(ChangieFieldPath(self.path.clone())),
-                    range: Some(range_for(&start, &end)),
+                    range: Some(ChangieSourceRange { start, end }),
                     message: "YAML alias/anchor: the static sensor does not evaluate aliases"
                         .into(),
                 });
                 Some(ChangieNode {
                     value: ChangieValue::UnsupportedAlias,
-                    range: range_for(&start, &end),
+                    range: ChangieSourceRange { start, end },
                 })
             }
             yaml_rust2::parser::Event::Nothing

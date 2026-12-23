@@ -1,7 +1,7 @@
 # Close Unsafe Migration Evidence
 
-Use this flow after migrating a legacy unsafe allowlist into canonical
-`policy/allow.toml`.
+Use this flow to review a migrated unsafe allowlist before replacing the
+active ledger.
 
 Unsafe migration closeout is stricter than ordinary evidence cleanup. A retained
 unsafe exception should end with a specific owner, reason, classification,
@@ -10,17 +10,31 @@ boundary.
 
 ## Read Unsafe Signals
 
-Start from the saved migration summary:
+Start at the source repository root. Keep `root` and `policy` set in the
+same shell through the final check.
+
+**Reviewing a saved summary** — Skip the migration block. Set
+`root="$(pwd -P)"` and set `policy` to the absolute path of the draft
+that migration actually wrote. Check these paths against `--root` and
+`--config` in the saved follow-up commands. If the path is relative or
+the directory has moved, verify the intended draft before proceeding.
+An older file at the example path could give you different queues.
+
+**Creating a fresh draft** — Use the next block only when both output
+paths are unused.
 
 ```bash
-cargo-allow migrate \
-  --repo-policy policy \
-  --out target/cargo-allow/migrated-allow.toml \
+root="$(pwd -P)"
+policy="$root/target/cargo-allow/migrated-allow.toml"
+cargo-allow migrate --root "$root" \
+  --repo-policy "$root/policy" \
+  --out "$policy" \
   --summary-format json \
-  --summary-output target/cargo-allow/migrate-summary.json
+  --summary-output "$root/target/cargo-allow/migrate-summary.json"
 ```
 
-Inspect these fields first:
+Inspect the following fields. Zero-count broken and weak evidence fields
+can be absent.
 
 - `summary.unsafe_entries`: migrated unsafe receipts.
 - `summary.unsafe_broken_evidence_links`: unsafe entries with local evidence or
@@ -65,31 +79,34 @@ Generated unsafe baseline debt:
 
 ## Run Focused Queues
 
-Use the unsafe-specific queues before removing a legacy unsafe gate:
+Run the focused queues before removing a legacy unsafe gate. The commands
+below use the draft from the migration step. After installing a reviewed
+ledger, substitute its actual path. Default discovery can select a different
+policy or fail if none exists.
 
 ```bash
-cargo-allow worklist --kind unsafe --item-kind broken_evidence_link --format json
-cargo-allow worklist --kind unsafe --item-kind weak_evidence_reference --format json
-cargo-allow worklist --kind unsafe --item-kind baseline_debt --format json
+cargo-allow worklist --root "$root" --config "$policy" --kind unsafe --item-kind broken_evidence_link --format json
+cargo-allow worklist --root "$root" --config "$policy" --kind unsafe --item-kind weak_evidence_reference --format json
+cargo-allow worklist --root "$root" --config "$policy" --kind unsafe --item-kind baseline_debt --format json
 ```
 
 Use the generic queues only when closing the whole migrated policy:
 
 ```bash
-cargo-allow worklist --item-kind broken_evidence_link --format json
-cargo-allow worklist --item-kind weak_evidence_reference --format json
-cargo-allow worklist --item-kind baseline_debt --format json
+cargo-allow worklist --root "$root" --config "$policy" --item-kind broken_evidence_link --format json
+cargo-allow worklist --root "$root" --config "$policy" --item-kind weak_evidence_reference --format json
+cargo-allow worklist --root "$root" --config "$policy" --item-kind baseline_debt --format json
 ```
 
 ## Close One Unsafe Item
 
 For each work item:
 
-1. Inspect the retained entry.
+1. Replace `allow-0042` with an ID from the migrated ledger and inspect it.
 
 ```bash
-cargo-allow explain allow-0042
-cargo-allow list --allow-id allow-0042 --format json
+cargo-allow explain allow-0042 --root "$root" --config "$policy"
+cargo-allow list --root "$root" --config "$policy" --allow-id allow-0042 --format json
 ```
 
 2. Choose the smallest honest repair:
@@ -105,8 +122,8 @@ cargo-allow list --allow-id allow-0042 --format json
 3. Re-run the item queue and the gate.
 
 ```bash
-cargo-allow worklist --allow-id allow-0042 --format json
-cargo-allow check --mode no-new
+cargo-allow worklist --root "$root" --config "$policy" --allow-id allow-0042 --format json
+cargo-allow check --root "$root" --config "$policy" --mode no-new
 ```
 
 ## Claim Boundary

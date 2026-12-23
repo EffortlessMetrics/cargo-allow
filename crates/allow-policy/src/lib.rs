@@ -79,8 +79,8 @@ pub use lifecycle::BASELINE_DEBT_MAX_DAYS;
 pub use prune_text::prune_policy_entries;
 pub use refresh_text::refresh_policy_entry;
 pub use render::{
-    PolicyLineEnding, append_policy_entry, detect_dominant_line_ending, render_policy,
-    transpose_policy_rendering,
+    PolicyLineEnding, append_policy_entries, append_policy_entry, detect_dominant_line_ending,
+    render_policy, transpose_policy_rendering,
 };
 pub use resolved_config::{
     ConfigCandidateDispositionV1, ConfigCandidateObservationV1, ConfigCandidateSourceV1,
@@ -119,6 +119,7 @@ pub use import_roots::{
 pub use discovery::{
     DISCOVERY_REL_PATHS, NATIVE_LEDGER_REL_PATH, SOURCE_CARGO_METADATA, SOURCE_CONVENTIONAL_PATH,
     SOURCE_PACKAGE_METADATA, SOURCE_WORKSPACE_METADATA, SkippedPolicyCandidate, discover_config,
+    missing_policy_config_error, replacement_policy_digest, skipped_policy_summary,
 };
 
 pub fn find_config(start: impl AsRef<Path>) -> Option<PathBuf> {

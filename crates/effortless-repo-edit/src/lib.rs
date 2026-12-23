@@ -8,7 +8,7 @@
 //!
 //! ## Product-neutrality contract (#2969)
 //!
-//! The most neutral shared crate: sha2 is the only runtime dependency. The
+//! The runtime uses sha2 and, on Windows, winapi-util for file identity. The
 //! `allow_core` references in error.rs doc-comments are deliberate
 //! byte-compatibility contracts (stable_hash_hex, json_escape) preserving
 //! lock-key and receipt identity across the shared/product split —
@@ -33,7 +33,7 @@ pub use apply_receipt::{
 };
 pub use atomic_write::{
     write_file, write_file_create_new_atomic, write_file_create_new_atomic_with_permissions,
-    write_file_no_overwrite,
+    write_file_no_overwrite, write_file_with_fresh_backup,
 };
 pub use containment::assert_path_within_root;
 pub use containment::strip_verbatim_prefix;
@@ -49,7 +49,7 @@ pub use mutation_target::{
 pub use parity::parity_contract_paths;
 pub use single_target_apply::{
     SingleTargetApplyMode, SingleTargetApplyRequest, SingleTargetApplyResponse,
-    apply_single_target, apply_single_target_with_target,
+    apply_single_target, apply_single_target_preserving_backups, apply_single_target_with_target,
     apply_single_target_with_target_and_expected_digest,
 };
 pub use target_identity::canonicalize_lexically;

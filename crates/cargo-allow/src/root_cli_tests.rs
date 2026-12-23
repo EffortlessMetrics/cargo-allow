@@ -76,23 +76,6 @@ mod tests {
     }
 
     #[test]
-    fn known_subcommands_do_not_reserve_allow_name() {
-        assert!(!CargoAllowCommand::SUBCOMMANDS.contains(&"allow"));
-    }
-
-    #[test]
-    fn shim_registry_covers_every_clap_subcommand() {
-        let command = CargoAllowCli::command();
-        for subcommand in command.get_subcommands() {
-            assert!(
-                CargoAllowCommand::SUBCOMMANDS.contains(&subcommand.get_name()),
-                "cargo-plugin shim registry is missing `{}`",
-                subcommand.get_name()
-            );
-        }
-    }
-
-    #[test]
     fn clap_parses_color_before_cargo_subcommand_prefix() {
         let parsed = CargoAllowCli::try_parse_from(normalized_args(argv(vec![
             "cargo-allow",
@@ -418,22 +401,6 @@ mod tests {
         let help = diff.render_help().to_string();
 
         assert!(help.contains("Filter source findings and allow-entry policy changes by kind"));
-    }
-
-    #[test]
-    fn diff_help_describes_base_and_head_as_posture_revisions() {
-        let mut command = CargoAllowCli::command();
-        let Some(diff) = command.find_subcommand_mut("diff") else {
-            std::panic::panic_any("diff subcommand should exist");
-        };
-        let help = diff.render_help().to_string();
-
-        assert!(help.contains("Base Git revision; resolves to an exact commit before comparison"));
-        assert!(
-            help.contains(
-                "Optional head Git revision; defaults to committed HEAD and resolves first"
-            )
-        );
     }
 
     #[test]

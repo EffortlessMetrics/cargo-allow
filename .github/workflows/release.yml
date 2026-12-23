@@ -63,7 +63,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_recovery && inputs.recovery_version != '' && format('refs/tags/v{0}', inputs.recovery_version) || github.sha }}
-      - uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772 # stable
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # toolchain selected below
         with:
           toolchain: stable
       - name: Resolve exact release context
@@ -196,7 +196,7 @@ jobs:
         with:
           ref: ${{ github.sha }}
           fetch-tags: true
-      - uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772 # stable
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # toolchain selected below
         with:
           toolchain: stable
       - name: Validate release authorization before token access
@@ -336,7 +336,7 @@ jobs:
           # The smoke journeys run local git only (archive/worktree/rev-parse);
           # the checkout must not retain the runner token.
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772 # stable
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # toolchain selected below
         with:
           # #3737 selects Rust 1.95 for every candidate row.
           toolchain: "1.95.0"
@@ -533,7 +533,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.preflight.outputs.recovery == 'true' && format('refs/tags/{0}', needs.preflight.outputs.tag) || github.sha }}
-      - uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772 # stable
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # toolchain selected below
         with:
           toolchain: stable
       - name: Download original publication incident receipt
@@ -1559,7 +1559,7 @@ jobs:
       RELEASE_VERSION: ${{ needs.publish.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772 # stable
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # toolchain selected below
         with:
           toolchain: stable
       - name: Verify published cargo-allow installs from crates.io
@@ -1778,7 +1778,7 @@ jobs:
       - name: Create GitHub Release (draft until manifest attached)
         # #2497: release creation runs only on the typed Complete result.
         if: success() && steps.release_manifest.outputs.result == 'complete'
-        uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3.0.3
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
         with:
           tag_name: ${{ github.ref_name }}
           name: cargo-allow ${{ github.ref_name }}
@@ -1788,7 +1788,7 @@ jobs:
       - name: Attach release manifest to GitHub Release
         # #2497: attachment runs only on the typed Complete result.
         if: success() && steps.release_manifest.outputs.result == 'complete'
-        uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3.0.3
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
         with:
           tag_name: ${{ github.ref_name }}
           files: |
@@ -1802,7 +1802,7 @@ jobs:
       - name: Publish release after manifest attached
         # #2497: public visibility runs only on the typed Complete result.
         if: success() && steps.release_manifest.outputs.result == 'complete'
-        uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3.0.3
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
         with:
           tag_name: ${{ github.ref_name }}
           draft: false

@@ -20,6 +20,23 @@ const WEAK_EVIDENCE_REFERENCE_COMMAND: &str =
 const UNSAFE_WEAK_EVIDENCE_REFERENCE_COMMAND: &str =
     "cargo-allow worklist --item-kind weak_evidence_reference --kind unsafe --format json";
 
+/// Queue templates contain only static commands and flags. Keep the selected
+/// paths as separate arguments so neither spaces nor shell metacharacters
+/// change the command. Migration writes a candidate that can be outside the
+/// source tree and different from that tree's active policy.
+pub(crate) fn scoped_queue_command(report: MigrateReport<'_>, command: &str) -> String {
+    let mut args = command
+        .split_ascii_whitespace()
+        .skip(1)
+        .map(str::to_owned)
+        .collect::<Vec<_>>();
+    crate::push_option_value(&mut args, "--config", report.output_path);
+    if let Some(root) = report.inventory.root {
+        args.extend(["--root".to_owned(), root.to_owned()]);
+    }
+    crate::render_argv_for_display("cargo-allow", &args)
+}
+
 pub fn render_migrate_human(
     report: MigrateReport<'_>,
     closeout_input: MigrateCloseoutInput<'_>,
@@ -88,7 +105,7 @@ pub fn render_migrate_human_styled(
         closeout_input.baseline_debt_projection,
     );
     append_migrate_evidence_repair_queues_human(report, &mut out);
-    append_migrate_closeout_human(&closeout, &mut out);
+    append_migrate_closeout_human(&closeout, report, &mut out);
     out.push_str(&format!(
         "inventory: {}/{} via {}{}\n",
         report.inventory.scope,
@@ -97,7 +114,10 @@ pub fn render_migrate_human_styled(
         report.inventory.files_scanned_suffix()
     ));
     if let Some(root) = report.inventory.root {
-        out.push_str(&format!("source_tree_root: {root}\n"));
+        out.push_str(&format!(
+            "source_tree_root: {}\n",
+            crate::sanitize_terminal_text(root)
+        ));
     }
     out.push_str(report.notes);
     if !report.notes.ends_with('\n') {
@@ -119,7 +139,10 @@ fn append_migrate_follow_up_queues_human(
     }
     out.push_str("follow_up_queues:\n");
     for queue in queues {
-        out.push_str(&format!("  {}\n", queue.command));
+        out.push_str(&format!(
+            "  {}\n",
+            scoped_queue_command(report, queue.command)
+        ));
     }
 }
 
@@ -130,7 +153,7 @@ fn append_migrate_evidence_repair_queues_human(report: MigrateReport<'_>, out: &
     }
     out.push_str("evidence_repair_queues:\n");
     for command in commands {
-        out.push_str(&format!("  {command}\n"));
+        out.push_str(&format!("  {}\n", scoped_queue_command(report, command)));
     }
 }
 
@@ -232,7 +255,7 @@ pub fn render_migrate_json(
     append_migrate_follow_up_queues_json(report, &mut out, closeout_input.baseline_debt_projection);
     append_migrate_evidence_repair_queues_json(report, &mut out);
     let closeout = migrate_closeout_from_input(closeout_input);
-    append_migrate_closeout_json(&closeout, &mut out);
+    append_migrate_closeout_json(&closeout, report, &mut out);
     out.push_str("  \"mutation_receipt\": ");
     out.push_str(&render_mutation_receipt_json(mutation_receipt, "  "));
     out.push_str(&format!(
@@ -278,7 +301,7 @@ fn append_migrate_follow_up_queues_json(
         out.push_str(&format!("      \"count\": {},\n", queue.count));
         out.push_str(&format!(
             "      \"command\": \"{}\"\n",
-            json_escape(queue.command)
+            json_escape(&scoped_queue_command(report, queue.command))
         ));
         out.push_str("    }");
     }
@@ -320,13 +343,13 @@ fn append_migrate_evidence_repair_queues_json(report: MigrateReport<'_>, out: &m
         ));
         out.push_str(&format!(
             "      \"command\": \"{}\"",
-            json_escape(queue.command)
+            json_escape(&scoped_queue_command(report, queue.command))
         ));
         if let Some(unsafe_command) = queue.unsafe_command {
             out.push_str(",\n");
             out.push_str(&format!(
                 "      \"unsafe_command\": \"{}\"",
-                json_escape(unsafe_command)
+                json_escape(&scoped_queue_command(report, unsafe_command))
             ));
         }
         out.push('\n');

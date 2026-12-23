@@ -1,0 +1,3 @@
+kind: Added
+body: Contributors can run bash scripts/pre-push-meta-gate.sh or just pre-push to catch stale dependency proofs, package drift and policy-note failures locally.
+time: 2026-12-15T15:25:27.590793302-05:00

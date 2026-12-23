@@ -117,6 +117,46 @@ fn staged_snapshot_reads_index_not_worktree() -> Result<(), String> {
 }
 
 #[test]
+fn staged_options_cannot_silently_select_the_worktree() -> Result<(), Box<dyn std::error::Error>> {
+    let repo = FixtureRepo::new("unpaired")?;
+    repo.write(
+        "policy/allow.toml",
+        "schema_version = 1\npolicy = \"cargo-allow\"\n",
+    )?;
+    repo.git(&["add", "--all"])?;
+    repo.git(&["commit", "-qm", "base"])?;
+    let report = repo.root.join("target/not-staged.json");
+    for options in [
+        ["--expect-staged-identity", "stale"].as_slice(),
+        &["--phase", "precommit"],
+        &["--staged"],
+    ] {
+        let out = Command::new(env!("CARGO_BIN_EXE_cargo-allow"))
+            .current_dir(&repo.root)
+            .args(["check", "--mode", "audit", "--format", "json"])
+            .args(options)
+            .arg("--output")
+            .arg(&report)
+            .output()?;
+        let err = String::from_utf8_lossy(&out.stderr);
+        if out.status.code() != Some(2)
+            || report.exists()
+            || !out.stdout.is_empty()
+            || !err.contains("E0001_USAGE")
+            || !err.lines().any(|line| {
+                line.starts_with("Next:") && line.contains("--phase precommit --staged")
+            })
+        {
+            return Err(format!(
+                "{options:?} must refuse before writing a worktree report: {out:?}"
+            )
+            .into());
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn source_exception_staged_check_reads_index_bytes_and_binds_identity() -> Result<(), String> {
     let repo = FixtureRepo::new("source-exception-staged")?;
     repo.write(
@@ -140,6 +180,18 @@ fn source_exception_staged_check_reads_index_bytes_and_binds_identity() -> Resul
 
     let report_path = repo.root.join("target/staged-report.json");
     let receipt_path = repo.root.join("target/staged-receipt.json");
+    let identity = Command::new(env!("CARGO_BIN_EXE_cargo-allow"))
+        .current_dir(&repo.root)
+        .args(["check", "--staged-identity-only", "--format", "json"])
+        .output()
+        .map_err(|error| error.to_string())?;
+    let observed: serde_json::Value =
+        serde_json::from_slice(&identity.stdout).map_err(|error| error.to_string())?;
+    let expected = observed
+        .get("staged_identity")
+        .and_then(serde_json::Value::as_str)
+        .filter(|id| identity.status.success() && !id.is_empty())
+        .ok_or("expected the Git index identity")?;
     let command = Command::new(env!("CARGO_BIN_EXE_cargo-allow"))
         .args([
             "check",
@@ -152,6 +204,8 @@ fn source_exception_staged_check_reads_index_bytes_and_binds_identity() -> Resul
             "--staged",
             "--phase",
             "precommit",
+            "--expect-staged-identity",
+            expected,
             "--mode",
             "audit",
             "--format",
@@ -224,7 +278,13 @@ fn source_exception_staged_check_reads_index_bytes_and_binds_identity() -> Resul
     if mismatch.status.success() {
         return Err("a mismatched staged identity should fail".to_string());
     }
-    if !String::from_utf8_lossy(&mismatch.stderr).contains("staged identity did not match") {
+    let diagnostic = String::from_utf8_lossy(&mismatch.stderr);
+    if !diagnostic.contains("staged identity did not match")
+        || !diagnostic
+            .lines()
+            .any(|line| line.starts_with("Next:") && line.contains("--staged-identity-only"))
+        || diagnostic.contains("writable")
+    {
         return Err(format!(
             "unexpected staged identity diagnostic: {}",
             String::from_utf8_lossy(&mismatch.stderr)

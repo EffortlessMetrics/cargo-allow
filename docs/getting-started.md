@@ -35,9 +35,10 @@ snippets remains [#2278](https://github.com/EffortlessMetrics/cargo-allow/issues
 
 ## 1. Install prerequisites
 
-- For the published `0.1.x` line (`0.1.11`): **Rust 1.85 or newer** (the
-  released `0.1.11` manifest `rust-version`) to install cargo-allow from
-  crates.io.
+- For a fresh locked install of published `0.1.11`, use **Rust 1.88.0 or
+  newer**. The manifest declares 1.85, but the locked version of
+  [allow-policy](https://github.com/EffortlessMetrics/cargo-allow/blob/d6b146b21a73613cc722297f21928bbd1ee54062/crates/allow-policy/src/entry_validation.rs#L115-L119)
+  uses a let chain. Rust 1.85 through 1.87 reject this syntax with `E0658`.
 - For the `0.2.0-rc.1` prerelease and the `0.2.0` source candidate (this
   checkout / current `main`): **Rust 1.95 or newer** (workspace `rust-version`)
   to build, install, or run cargo-allow itself.
@@ -61,9 +62,15 @@ cargo run -p cargo-allow -- doctor
 
 ### 2a. Get one current adoption recommendation (source candidate)
 
-The source-candidate binary can project the bounded adoption plan before the
-first policy decision. It is read-only and does not execute the recommended
-command:
+With the source-candidate binary, run `cargo-allow adopt` in the target
+repository for one recommendation. This experimental command has read-only
+access to policy and never executes the suggested step. Scans may cache
+results under `target/cargo-allow/`. Use `cargo-allow --help` to find the
+commands that preview or write policy and `cargo-allow reference` to see
+the full command groups and options.
+
+From the cargo-allow checkout, the following examples inspect the checkout
+itself. Add `--root /path/to/your/repo` to select a different target.
 
 ```bash
 cargo run -p cargo-allow -- adopt
@@ -73,11 +80,52 @@ cargo run -p cargo-allow -- adopt --format json --output target/cargo-allow/adop
 Human output opens with the summary frame — `Outcome:`, `Why:`, `Subject:`,
 `Coverage:`, `Next:`, `Writes:`, `Then:`, and `Not proven:` — followed by the
 plan body, which carries `Repository state:` (the disposition of the scanned
-tree), exactly one `Recommended next step:`, a copyable `Run:` command, an
-explicit `Writes:` line for the plan's own target, and a rollback statement.
-The JSON artifact is `cargo-allow.core-adoption-plan.v1`; it is derived from
-the same plan and is portable across checkout paths. Published `0.1.11` does
-not expose `adopt` yet, so keep this command on the Source-candidate path.
+tree), exactly one `Recommended next step:`, an explicit `Writes:` line
+for the plan's own target, and a rollback statement.
+
+On the source candidate, `Run:` repeats the executable command from
+`Next:`. It includes the inspected `--root` and any explicit `--config`.
+Use the same binary for the next step. From the cargo-allow checkout,
+replace the leading `cargo-allow` with `cargo run -p cargo-allow --`
+and keep all the arguments. A `propose` preview might look like this.
+
+```bash
+cargo run -p cargo-allow -- propose --root /path/to/your/repo
+```
+
+When the plan needs a choice, read `Input needed:`. Use the read-only
+`Inspect:` command, when shown, to find the entry or location. For a
+new finding, that runs `cargo-allow worklist --status new` against the
+same repository. Choose a location for
+[`why`](#receipt-one-finding-source-candidate-plan-then-apply).
+
+For strict defaults on a clean tree without a policy, run
+`cargo-allow adopt --strict`. On the source candidate, the suggested
+`init --dry-run --strict` previews the starter policy. Review the target
+and defaults, then follow `Next:` to write it. The write keeps `--strict`
+and the selected target. In Git, stage the reviewed file before running
+`check --mode strict` so the scan can see the policy's own receipt.
+If Git tracks a missing `policy/allow.toml`, review the deletion with
+`git status -- policy/allow.toml` before deciding whether to restore it.
+If the default location is occupied or unusable, inspect it with
+`cargo-allow doctor --require-clean` or select an existing policy with
+`--config`. A manual preview that says `would keep` leaves the file unchanged.
+For a custom `--config`, choose a trackable file inside the repository,
+such as `policy/team.toml`. The source candidate uses the scanner's file
+family for a new ledger's own receipt. `init` checks that the rule can
+match before offering or writing the policy. If it rejects a path under
+`target/`, a Rust source path or a name containing a glob pattern, retry
+the preview with a simple path under `policy/`. For a nested checkout, set
+`--root` to that checkout. The outer repository cannot stage its ledger.
+If Git ignores a new policy, review the ignore rule or choose a path Git
+can track before running the gate.
+
+The JSON artifact `cargo-allow.core-adoption-plan.v1` is portable across
+checkout paths. Its action templates can contain placeholders. For local
+execution, use a `command` action in the
+[command summary](schemas/README.md#common-command-summary) and pass its
+argument array directly to the program. The `0.2.0-rc.1`
+prerelease also has `adopt`. With published `0.1.11`, skip to `doctor`.
 
 The `0.2.0-rc.1` prerelease is published on crates.io; you can install it
 directly. Do not copy unreleased source-candidate crate versions into install
@@ -91,16 +139,26 @@ Run from the repository root (or pass `--root`):
 cargo-allow doctor
 ```
 
-Healthy output with **no policy yet** includes markers such as:
+With **no policy yet**, look for these markers across channels.
 
 ```text
-config: not found; run `cargo-allow init --root "…"`
-  tip: `cargo-allow audit` works without a policy to surface source findings before bootstrapping
+config: not found
 inventory: source_tree/source_syntax
 Claim boundary: scanned source-tree/source syntax only
 ```
 
-JSON identity (stable for scripts and the first-hour test):
+On the source candidate, `doctor` and the missing-policy error from
+`check` offer `cargo-allow init --dry-run --root …` when discovery finds
+no ledger. Check the root before copying the preview. An older binary may
+suggest `init` without `--dry-run`, which writes a policy. Use
+`cargo-allow audit` from the repository root to see findings first.
+
+If discovery skips a file in another policy format, leave it in place.
+Pass `--config` with the path to a cargo-allow policy. Relative paths
+start at the selected root. If the selected policy fails to parse,
+inspect the reported file before trying setup again.
+
+Scripts and the first-hour test use the JSON identity below.
 
 ```text
 "schema_id": "cargo-allow.doctor.v1"
@@ -123,10 +181,12 @@ cargo run -p cargo-allow -- capabilities --class not-included
 cargo run -p cargo-allow -- capabilities --root . --config policy/allow.toml --format json
 ```
 
-The first three run anywhere. The fourth reads the policy ledger at
-`policy/allow.toml`, which §4's `init` creates — before that step it fails
-with `error[E0003_INVALID_POLICY]` (exit 1); the remedy is to continue with
-§4 and rerun it after adoption, not to repair a policy entry.
+Run these Cargo commands from the cargo-allow source checkout. The first
+three examples need no policy ledger. The fourth reads this checkout's
+`policy/allow.toml`. To inspect another repository, replace `--root .` with
+`--root /path/to/your/repo`. If that repository has no ledger, the fourth
+command reports `error[E0003_INVALID_POLICY]` (exit 1). Choose a bootstrap
+path in §4 and rerun it after creating the policy.
 
 This is a current source-candidate command; the published `0.1.11` binary
 predates this matrix and does not expose it yet.
@@ -188,12 +248,11 @@ An advisory audit can pass while reporting findings. Choose a bootstrap path
 only after reviewing what the audit found; do not treat `status: "passed"` as
 approval of an unreceipted exception.
 
-On any real Cargo repository the tracked `Cargo.toml` is itself reported as a
-`non_rust_file.package_metadata` finding, so a first audit typically shows at
-least that row rather than the clean zero-finding excerpt above (which occurs
-on trees with no tracked non-Rust files, such as the src-only fixture the
-checked journey test uses). Receipt it as part of adoption — the ledger's own
-bootstrap does exactly that.
+The clean example uses a repository with only a tracked Rust source file.
+With a tracked `Cargo.toml`, the default audit also reports a
+`non_rust_file.package_metadata` finding. A starter ledger from `init`
+leaves that manifest for you to review. A full `propose` preview can
+include it as temporary `baseline_debt`.
 
 ### Choose a report format
 
@@ -207,7 +266,8 @@ bootstrap does exactly that.
 | `html` | A static report for maintainers or auditors. |
 | `sarif` | Code-scanning integrations; it contains source-tree outcomes, not build or proof-tool results. |
 
-Write a non-terminal report to a file with `--output`:
+Save a report with `--output`. The second example requires a policy from
+[step 4](#4-choose-one-bootstrap-path) or an existing ledger.
 
 ```bash
 cargo-allow audit --format html --output target/cargo-allow/audit.html
@@ -222,7 +282,7 @@ CLI alias for interactive use.
 When the audit summary shows no findings (JSON markers including
 `"command": "audit"`, `"findings": 0`, and `"new": 0`), **do not manufacture baseline debt**.
 Wire CI later with `check --mode no-new` only after you deliberately create a
-policy (`init` for a strict empty ledger, or keep scanning advisory until you
+policy (`init` for a starter ledger, or keep scanning advisory until you
 need a gate).
 
 ### Branch B — retained findings
@@ -244,44 +304,57 @@ Choose ONE bootstrap path:
 
 ### `init` — small / strict repository
 
+Preview the starter policy with `cargo-allow init --dry-run`. When you are
+ready to create the ledger, run
+
 ```bash
 cargo-allow init --root .
 ```
 
-Creates `policy/allow.toml` with workspace defaults and no generated debt.
-Useful when the tree is clean or you want to receipt findings one-by-one with
-`add` later.
+This creates `policy/allow.toml` with workspace defaults and no generated
+debt. Use `init --strict` for strict defaults. Choose this path when the
+tree is clean or you want to receipt findings one by one with `add` later.
 
-**Set the first-run expectation before you choose.** On an ordinary existing
-repository, `init` followed by `check --mode no-new` is expected to be red:
-the strict ledger receipts nothing yet, so every retained finding reports as
-`new: unreceipted` and the check fails. That red is the tool working as
-designed, not a broken install — it is the list of decisions still to make.
-If you want the first gate green while you work through that list, choose
-`propose` (reviewed `baseline_debt`) instead; if you stay on `init`, expect
-to receipt findings deliberately until the check turns green.
-
-Both bootstrap paths seed one entry: the ledger's receipt for itself. The
-policy file is a tracked non-Rust file, so once it is committed it appears in
-its own inventory; without that receipt the first `check --mode no-new` after
-adoption would fail on `policy/allow.toml` rather than on your code. It is
-recorded as `classification = "source_exception_policy"` with a `review_after`
-date, not as `baseline_debt` — the ledger is a governance record, not retained
-debt. It is not generated debt and does not expire.
+**Expect a failed first check if the audit found existing exceptions.**
+After `init`, those findings still appear as `new: unreceipted`. Fix or
+review them one by one. To start with a temporary baseline, choose
+`propose` before creating a ledger.
 
 ### `propose` — existing debt (preview, then write)
 
-Preview only (does not write):
+Run `propose` on its own and omit `--write` to preview the proposed ledger.
 
 ```bash
 cargo-allow propose
 ```
 
-Persist a reviewed candidate:
+The default limit is 50 new findings. Compare the preview with your audit.
+On the source candidate, a `truncated` message tells you how many more
+findings remain. Run `cargo-allow propose --max 0` to preview all eligible
+entries. Check for skipped findings too. Removing the limit leaves policy
+exclusions in place.
+
+Review the owner, scope and expiry. Use the same flags when saving the
+baseline that you used for the preview. For the default limit, run
 
 ```bash
 cargo-allow propose --write policy/allow.toml
 ```
+
+If you reviewed all entries with `--max 0`, include `--max 0` on the
+write too. In Git, stage the reviewed ledger before checking it. On the
+source candidate both `init` and `propose --write` require a filename
+they can record exactly. Use UTF-8 and avoid literal backslashes on Unix.
+Give the file's name without a trailing slash. Neither command replaces a
+symbolic link to a file, even with `--force`. For a path through an in-tree
+directory link, `init` shows the real file to stage with Git.
+
+Run the examples from your target repository. If you run the source
+candidate from another directory, `--write` resolves relative to that
+directory. Use an absolute path inside the selected `--root`. After a
+write, review the candidate first. The `Then:` check uses the written
+policy and keeps `--include-untracked` if you supplied it. A kind filter
+limits the proposal only. The gate checks all kinds.
 
 For automation, write the machine-readable summary separately from the policy
 candidate:
@@ -292,9 +365,17 @@ cargo-allow propose \
   --summary-output target/cargo-allow/propose.json
 ```
 
-Omitting `--write` keeps the policy candidate in preview mode. The summary
-output is a report for routing and review; it does not write or approve the
-policy.
+Omitting `--write` keeps the policy in preview mode. The JSON file records
+the result for review. Use separate filenames for preview and write reports,
+especially when `--include-untracked` can pick up the first report.
+
+On the source candidate, the preview reports counts. Save the policy first
+to get worklist commands for its entries. The follow-up commands in the
+terminal and JSON use the file you wrote, even if `--config` selected a
+different input. They keep the inspected root and `--include-untracked` when
+requested. If a path cannot be quoted safely, use the structured arguments
+in [the command summary](schemas/README.md#common-command-summary) when
+available, or select the same paths manually.
 
 Generated entries use `classification = "baseline_debt"`. Treat that as a queue
 for review, narrowing, evidence, or removal. Do not convert generated debt into
@@ -321,18 +402,45 @@ spec-system profile, and federation precedence contract is in
 Prerequisite: `policy/allow.toml` must exist from step 4's `init` or
 `propose --write` path, unless you pass an explicit `--config` path.
 
+If you use Git, review and stage the file with `git add -- policy/allow.toml`.
+The default scan can then see the ledger itself. Check again after staging
+any other files that you plan to commit.
+
+On the **source candidate**, both bootstrap paths include a receipt for the
+new ledger. It has `classification = "source_exception_policy"` and a
+`review_after` date with no expiry. Until Git tracks it, this entry can appear
+stale. Published `0.1.11` does not seed this entry. If the check reports
+the policy file itself, review it like any other tracked file.
+
 ```bash
 cargo-allow check --mode no-new
 ```
 
-Passing baseline (after `propose --write` or an empty `init` ledger with no new
-debt) includes:
+A passing check after `propose --write` or `init` on a clean tree includes
 
 ```text
 Result: passed (enforcing)
 ```
 
 JSON markers: `"command": "check"`, `"status": "passed"`, and summary `"new": 0`.
+
+In the source candidate, the first `Outcome:` line on the terminal gives
+the enforcing check's verdict. `Outcome: passed — advisory findings remain`
+means the gate passed and there is still work to review. Run
+`cargo-allow worklist` to see those items. The `--quiet` flag keeps the
+summary, result and counts while hiding inventory and advisory details.
+If coverage is incomplete, read `Why:` and `Coverage:` before drawing
+conclusions about the rest of the repository.
+
+When you use a custom policy on the source candidate, keep the
+`--config` and `--root` options shown in `Next:` and `Then:`. For example,
+`cargo-allow audit --config policy/team.toml --include-untracked` suggests
+a no-new check that includes the same untracked files. The follow-up
+worklist also uses that policy and inventory. `doctor` checks setup with
+the default inventory and takes no `--include-untracked` flag.
+The detailed report's remediation commands are examples. Run them from
+the selected repository and keep any `--config` and `--include-untracked`
+options from the original check.
 
 Failing after one new in-scope exception includes:
 
@@ -343,9 +451,27 @@ Result: failed
 
 JSON marker: `"status": "failed"`.
 
-A passing no-new check means no new unreceipted findings were found in scanned
-source-tree inventory. It does not mean the project is safe, buildable,
-type-checked, or free of all possible exceptions.
+A passing check means the configured gate passed. Advisory and shadow
+lanes can still report new findings. Before reporting no new unreceipted
+findings, verify the [scan scope](claim-boundaries.md#current-valid-claims)
+and confirm `summary.new = 0` in the JSON report from
+`cargo-allow check --mode no-new --format json`. Keep the same policy and
+inventory. The scan covers source syntax only.
+
+### Check exactly what you staged
+
+The default check reads working-tree edits. In the source candidate, run
+`cargo-allow check --phase precommit --staged --mode no-new` to check
+the Git index, including the staged policy, without later unstaged edits.
+
+If the staged check fails, review the staged source and policy together.
+`worklist` and `doctor` read the working tree, so they can look clean while
+the staged check fails. Stage any fixes and repeat the same staged check.
+
+For a handoff, review `git diff --cached` and record the `staged_identity`
+from `cargo-allow check --staged-identity-only --format json`. Supply
+`--expect-staged-identity <reviewed-identity>` alongside both staged flags.
+If the identity changes, inspect the staged changes again before retrying.
 
 ## 6. Understand and repair
 
@@ -354,40 +480,71 @@ issue-first lifecycle in [Manage an exception](how-to/manage-an-exception.md):
 
 | Intent | Command | Preview vs write |
 | --- | --- | --- |
-| create a strict starter policy | `init` | writes `policy/allow.toml` (use only when chosen in step 4) |
-| generate a reviewed baseline candidate | `propose` | omit `--write` to preview; `--write <path>` to persist |
-| receipt one deliberate finding | `why --plan` then `add --from-plan --update` | see the plan-then-apply route below; `--write <new-path>` emits a candidate policy file for inspection and is not the live-ledger apply path |
-| refresh drift for one selected ID | `refresh --allow-id <id>` | `--dry-run` preview; `--write` apply |
-| refresh every drifted entry in one pass | `refresh --all` | `--dry-run` preview; `--write` apply |
-| remove selected stale entries | `prune` | `--dry-run` preview; `--write` apply |
-| repair the source instead of policy | edit code, then rerun `check` | no policy mutation |
+| Create a starter policy | `init` | Preview with `--dry-run`. Plain `init` writes `policy/allow.toml`. Use `--strict` for strict defaults. |
+| Generate a baseline for review | `propose` | Preview by default. Save with `--write <path>`. |
+| Preview a manually selected entry | `add` | Save a separate policy with `--write <new-path>` or edit the ledger with `--update`. |
+| Receipt one new finding (source candidate) | `why --plan` then `add --from-plan --update` | Review the plan file before applying it. `--from-plan` requires `--update` and conflicts with `--write`. |
+| Refresh one location | `refresh --allow-id=allow-0001 --dry-run` | Use the ID of the entry that moved. Keep that ID and replace `--dry-run` with `--write` after review. |
+| Refresh all drifted locations (source candidate) | `refresh --all` | Preview with `--dry-run`. Apply with `--write`. |
+| Remove stale entries | `prune --stale` | Preview with `--dry-run`. Apply with `--write`. |
+| Repair the source | Edit the code, then rerun `check` | Leaves policy unchanged. |
 
-Published-channel diagnosis:
+Start with `list` or `worklist`. For `explain`, replace the example ID
+with one from `list`. For `why`, use the kind, path and line from your
+actual finding.
 
 ```bash
 cargo-allow list
-cargo-allow explain <allow-id>
+cargo-allow explain allow-0001
 cargo-allow worklist --format json
 ```
 
-Published diagnosis (`why` is included in 0.1.11):
+Keep the option separators in copied commands. For a policy called
+`-team.toml` and an entry called `--help`, run
+`cargo-allow explain --config=-team.toml -- --help`. The final argument
+is the entry ID.
+
+To diagnose a new panic finding, use its path and line. On published
+`0.1.11`, worklist items omit the line. Find the matching entry in
+`findings` from `cargo-allow audit --format json`. Confirm the location
+in the source before running `why`.
 
 ```bash
 cargo-allow why --kind panic --path src/lib.rs --line 1
 ```
 
+On the **source candidate**, a manual `add` without `--write` or `--update`
+prints a candidate to stdout. To save it for review, give `--write` a new
+path. The suggested check uses that file. If you included untracked files,
+keep `--include-untracked` when you inspect, refresh or prune an entry.
+
 ### Receipt one finding: source-candidate plan-then-apply
 
-Source candidate only (current `main`). The plan flags below are not part of
-the Published `0.1.11` surface; do not copy them into a Published install
-path.
+Use the **source candidate** binary in the repository you want to change.
+Published `0.1.11` lacks the plan flags. This example assumes an existing
+ledger and a new panic finding at `src/lib.rs:1`. Use the coordinates you
+confirmed above. Before planning, make sure `docs/design.md` exists, is
+tracked by Git and documents the exception, or choose relevant evidence
+for your finding.
 
 ```bash
-cargo run -p cargo-allow -- why \
+cargo-allow why \
   --kind panic --path src/lib.rs --line 1 \
   --plan target/cargo-allow/add-plan.json
+```
 
-cargo run -p cargo-allow -- add \
+If planning fails, stop. A previous plan may still exist at that path.
+Retry with an unused `--plan` path. Open the file the successful command
+wrote and verify the repository, policy and finding.
+
+The `add` example in the explanation and in `proof_plans` uses `--dry-run`.
+It previews the example values and leaves the ledger unchanged. The next
+command **updates the ledger**. Pass the exact file you reviewed to
+`--from-plan`, replacing the example path if it changed. Supply your own
+owner, reason and evidence.
+
+```bash
+cargo-allow add \
   --from-plan target/cargo-allow/add-plan.json \
   --update \
   --owner core \
@@ -395,34 +552,48 @@ cargo run -p cargo-allow -- add \
   --evidence doc:docs/design.md \
   --summary-format json \
   --summary-output target/cargo-allow/add-application.json
+```
 
-cargo run -p cargo-allow -- why --kind panic --path src/lib.rs --line 1
+Recheck the individual finding and the whole repository.
 
-cargo run -p cargo-allow -- check --mode no-new \
+```bash
+cargo-allow why --kind panic --path src/lib.rs --line 1
+
+cargo-allow check --mode no-new \
   --format markdown \
   --receipt target/cargo-allow/check.receipt.json \
   --output target/cargo-allow/check.md
 ```
 
-The boundary between those four commands is the point:
+**If the plan fails to apply**
 
-- `why --plan` is read-only and `New`-only; it writes a plan, not policy.
-- `add --from-plan --update` revalidates every plan binding against the live
-  tree, then performs one atomic ledger write. If the tree moved since the
-  plan was written it refuses and prints the exact regeneration command.
-- the `--evidence doc:docs/design.md` reference is validated against the
-  default source-tree inventory: **create the evidence file and `git add` it
-  before generating the plan**, or `add` refuses with
-  `error[E0007_ARTIFACT]` (the file is missing, or present but untracked).
-  If tracking the file stales the plan, `add` refuses and prints the exact
-  regeneration command — run it, then apply the regenerated plan. The
-  evidence doc is itself a new source-tree finding: the final
-  `check --mode no-new` reports `docs/design.md` as an unreceipted
-  `non_rust_file.documentation` finding. That is expected — receipt it (or
-  drop the evidence reference) in the same change.
-- the third command is a **targeted recheck** proving that one finding now
-  reports `status: matched`. It is not a repository proof.
-- the final `check --mode no-new` is the CI-grade repository proof.
+- For the ledger, `why --plan` is read-only and `New`-only. It writes a plan file.
+  `add --from-plan --update` checks the plan against the live tree before
+  one atomic ledger write. A stale plan leaves the ledger unchanged.
+- If the same finding moved and the CLI can identify it, review the suggested
+  `why --plan` command. If the finding is gone, ambiguous or replaced, inspect
+  `cargo-allow audit --format json` before choosing a target. Keep the same
+  `--root`, `--config` and `--include-untracked` settings. Review any new
+  plan before applying it.
+- With the default inventory, a missing or untracked `doc:` file causes
+  `error[E0007_ARTIFACT]`. Check the path before creating or tracking a file.
+  For existing ledger entries, use `cargo-allow worklist --broken-evidence`
+  to locate the reference. In the source candidate, `local_file_missing`
+  means the file is absent. `local_file_not_inventoried` means it exists
+  outside the default inventory. Inspect it locally with
+  `cargo-allow explain --include-untracked -- allow-0001` using the ID from
+  `list`. On the source candidate, `doctor --require-clean`
+  exits 1 for a broken local reference and points to the affected entries
+  in the selected policy. After repairing the path or tracking the file,
+  run it again with the same `--root` and `--config`.
+  Tracking a file can invalidate an existing plan.
+
+**After a successful write**
+
+The targeted recheck with `why` should show `status: matched` for that
+finding. Run `check --mode no-new` for the CI-grade repository proof. If it reports
+`docs/design.md` as a new `non_rust_file.documentation` finding, review and
+account for that file in the same change.
 
 Full lifecycle detail, including the expert `add --update` shortcut, is in
 [Manage an exception](how-to/manage-an-exception.md).
@@ -532,7 +703,7 @@ and `crates/cargo-allow/tests/first_hour_adoption.rs` (consumable by #2278):
 | Step ID | Stage |
 | --- | --- |
 | `channel_select` | Choose published vs source-candidate channel |
-| `install_prereqs` | Rust 1.85+ (`0.1.11`) or Rust 1.95+ (`0.2.0-rc.1` / source candidate) / C toolchain for installing cargo-allow |
+| `install_prereqs` | Rust 1.88.0+ (`0.1.11`) or Rust 1.95+ (`0.2.0-rc.1` / source candidate) / C toolchain for installing cargo-allow |
 | `doctor_no_policy` | Healthy doctor with no policy yet |
 | `adoption_plan` | Source-candidate read-only recommendation before `init` or `propose` |
 | `audit_clean` | Clean audit; no manufactured baseline debt |

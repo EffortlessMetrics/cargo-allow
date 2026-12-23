@@ -33,7 +33,11 @@ audit:
 check:
     cargo run -p cargo-allow -- check --mode no-new
 
-# Runs the same checks as the CI workflow.
+# Quick local checks for contributors with a warm Cargo cache.
+pre-push:
+    bash scripts/pre-push-meta-gate.sh
+
+# Broader local workspace checks. Hosted CI also verifies the merge candidate.
 ci: fmt-check clippy test-fast test-contract test doc
     cargo run -p cargo-allow -- audit --format json --output target/cargo-allow/audit.json
     cargo run -p cargo-allow -- check --mode no-new --format markdown --receipt target/cargo-allow/check.receipt.json --output target/cargo-allow/check.md

@@ -53,10 +53,12 @@ pub(crate) fn select_mutation_policy(
 }
 
 pub(crate) fn load_selected_mutation_policy(
+    root: &Path,
     policy_path: &Path,
 ) -> CargoAllowResult<(allow_core::AllowConfig, String)> {
     let (cfg, policy_digest) = crate::policy_config::load_policy_at_path_with_digest(
-        policy_path.to_path_buf(),
+        root,
+        policy_path,
         EvidenceValidationMode::ReportOnly,
     )?;
     Ok((cfg, policy_digest))
@@ -117,8 +119,7 @@ fn should_emit_scan_status(
 
 pub(crate) fn emit_text(output: Option<&Path>, contents: &str) -> CargoAllowResult<()> {
     if let Some(path) = output {
-        write_file(path, contents)
-            .map_err(crate::extraction_repo_edit_runtime::map_repo_edit_error)?;
+        crate::report_outputs::write(path, contents)?;
     } else {
         write_to_stream(&mut std::io::stdout().lock(), contents)?;
     }
@@ -207,8 +208,7 @@ pub(crate) fn reject_output_collision(
 
 pub(crate) fn emit_stderr_text(output: Option<&Path>, contents: &str) -> CargoAllowResult<()> {
     if let Some(path) = output {
-        write_file(path, contents)
-            .map_err(crate::extraction_repo_edit_runtime::map_repo_edit_error)?;
+        crate::report_outputs::write(path, contents)?;
     } else {
         write_to_stream(&mut std::io::stderr().lock(), contents)?;
     }

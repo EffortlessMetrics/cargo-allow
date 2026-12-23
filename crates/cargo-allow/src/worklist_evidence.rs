@@ -3,15 +3,12 @@ use super::worklist_item_kind::{BROKEN_EVIDENCE_LINK, WEAK_EVIDENCE_REFERENCE};
 use super::worklist_priority::DIFFICULTY_SMALL;
 use super::worklist_scoring::work_item_risk;
 use super::worklist_types::WorkItemLedger;
-use super::{WorkItem, WorkItemEvidenceReference, proof_commands};
-use crate::evidence_inventory::{
-    DEFAULT_SOURCE_TREE_INVENTORY_EVIDENCE_MESSAGE, ReferenceSource,
-    policy_reference_diagnostics_for_source_tree,
-};
+use super::{ProofCommands, WorkItem, WorkItemEvidenceReference};
+use crate::evidence_inventory::{ReferenceSource, policy_reference_diagnostics_for_source_tree};
 use crate::evidence_render::evidence_reference_target_text;
 use allow_core::{AllowConfig, AllowEntry, MatchStatus};
 use allow_diff::selector_precision_score;
-use allow_policy::EvidenceReferenceDiagnostic;
+use allow_policy::{EvidenceReferenceDiagnostic, EvidenceReferenceStatus};
 use std::collections::BTreeSet;
 use std::path::Path;
 
@@ -21,10 +18,17 @@ pub(super) fn work_items_from_evidence_diagnostics(
     cfg: &AllowConfig,
     start_index: usize,
 ) -> Vec<WorkItem> {
-    work_items_from_evidence_diagnostics_with_source_tree_files(root, cfg, start_index, None)
+    work_items_from_evidence_diagnostics_with_source_tree_files(
+        Default::default(),
+        root,
+        cfg,
+        start_index,
+        None,
+    )
 }
 
 pub(super) fn work_items_from_evidence_diagnostics_with_source_tree_files(
+    proofs: ProofCommands<'_>,
     root: &Path,
     cfg: &AllowConfig,
     start_index: usize,
@@ -44,6 +48,7 @@ pub(super) fn work_items_from_evidence_diagnostics_with_source_tree_files(
             diagnostic.message = reference.source.message(&diagnostic.message);
             let item_index = start_index + items.len();
             items.push(work_item_from_evidence_diagnostic(
+                proofs,
                 entry,
                 diagnostic,
                 item_index,
@@ -55,6 +60,7 @@ pub(super) fn work_items_from_evidence_diagnostics_with_source_tree_files(
 }
 
 fn work_item_from_evidence_diagnostic(
+    proofs: ProofCommands<'_>,
     entry: &AllowEntry,
     diagnostic: EvidenceReferenceDiagnostic,
     item_index: usize,
@@ -66,7 +72,11 @@ fn work_item_from_evidence_diagnostic(
         debug_assert!(diagnostic.status.is_broken_local_link());
         BROKEN_EVIDENCE_LINK
     };
-    let proof_commands = evidence_proof_commands(kind, entry, &diagnostic);
+    let proof_commands = if diagnostic.status == EvidenceReferenceStatus::LocalFileNotInventoried {
+        proofs.outside_inventory(entry, None, kind)
+    } else {
+        proofs.for_item(kind, None, Some(entry))
+    };
     let target = evidence_reference_target_text(&diagnostic);
     let path = if kind == BROKEN_EVIDENCE_LINK {
         target.clone()
@@ -124,7 +134,7 @@ fn evidence_suggested_actions(
     diagnostic: &EvidenceReferenceDiagnostic,
     source: ReferenceSource,
 ) -> Vec<String> {
-    if evidence_exists_outside_default_inventory(diagnostic) {
+    if diagnostic.status == EvidenceReferenceStatus::LocalFileNotInventoried {
         return outside_inventory_actions(source);
     }
     if source == ReferenceSource::Link {
@@ -135,35 +145,6 @@ fn evidence_suggested_actions(
         );
     }
     suggested_actions_for_context(kind, None, Some(entry))
-}
-
-fn evidence_proof_commands(
-    kind: &str,
-    entry: &AllowEntry,
-    diagnostic: &EvidenceReferenceDiagnostic,
-) -> Vec<String> {
-    if !evidence_exists_outside_default_inventory(diagnostic) {
-        return proof_commands(kind, None, Some(entry));
-    }
-
-    let mut commands = vec![
-        format!("cargo-allow explain {}", entry.id),
-        format!("cargo-allow explain {} --include-untracked", entry.id),
-        format!("cargo-allow worklist --allow-id {} --format json", entry.id),
-        "cargo-allow check --include-untracked --mode no-new".to_string(),
-    ];
-    for command in proof_commands(kind, None, Some(entry)) {
-        if !commands.iter().any(|existing| existing == &command) {
-            commands.push(command);
-        }
-    }
-    commands
-}
-
-fn evidence_exists_outside_default_inventory(diagnostic: &EvidenceReferenceDiagnostic) -> bool {
-    diagnostic.message == DEFAULT_SOURCE_TREE_INVENTORY_EVIDENCE_MESSAGE
-        || diagnostic.message
-            == ReferenceSource::Link.message(DEFAULT_SOURCE_TREE_INVENTORY_EVIDENCE_MESSAGE)
 }
 
 fn outside_inventory_actions(source: ReferenceSource) -> Vec<String> {
@@ -187,7 +168,7 @@ fn outside_inventory_actions(source: ReferenceSource) -> Vec<String> {
 mod tests {
     use super::*;
     use allow_core::{FindingKind, Lifecycle, Selector};
-    use allow_policy::{EvidenceReferenceCategory, EvidenceReferenceStatus};
+    use allow_policy::EvidenceReferenceCategory;
     use std::path::PathBuf;
 
     fn entry(id: &str, kind: FindingKind) -> AllowEntry {
@@ -246,8 +227,13 @@ mod tests {
             "local evidence file is missing",
         );
 
-        let item =
-            work_item_from_evidence_diagnostic(&entry, diagnostic, 7, ReferenceSource::Evidence);
+        let item = work_item_from_evidence_diagnostic(
+            Default::default(),
+            &entry,
+            diagnostic,
+            7,
+            ReferenceSource::Evidence,
+        );
 
         assert_eq!(item.id, "work-broken-evidence-link-0007");
         assert_eq!(item.kind, "broken_evidence_link");
@@ -315,8 +301,13 @@ mod tests {
             "local link file is missing",
         );
 
-        let link_item =
-            work_item_from_evidence_diagnostic(&entry, broken_link, 3, ReferenceSource::Link);
+        let link_item = work_item_from_evidence_diagnostic(
+            Default::default(),
+            &entry,
+            broken_link,
+            3,
+            ReferenceSource::Link,
+        );
 
         assert_eq!(link_item.id, "work-broken-evidence-link-0003");
         assert_eq!(link_item.kind, "broken_evidence_link");
@@ -347,8 +338,13 @@ mod tests {
             "unrecognized evidence prefix",
         );
 
-        let weak_item =
-            work_item_from_evidence_diagnostic(&entry, weak_evidence, 4, ReferenceSource::Evidence);
+        let weak_item = work_item_from_evidence_diagnostic(
+            Default::default(),
+            &entry,
+            weak_evidence,
+            4,
+            ReferenceSource::Evidence,
+        );
 
         assert_eq!(weak_item.id, "work-weak-evidence-reference-0004");
         assert_eq!(weak_item.kind, "weak_evidence_reference");
@@ -383,13 +379,18 @@ mod tests {
             "doc:docs/untracked.md",
             Some("doc"),
             Some("docs/untracked.md"),
-            EvidenceReferenceStatus::LocalFileMissing,
-            EvidenceReferenceCategory::Missing,
-            DEFAULT_SOURCE_TREE_INVENTORY_EVIDENCE_MESSAGE,
+            EvidenceReferenceStatus::LocalFileNotInventoried,
+            EvidenceReferenceCategory::OutsideInventory,
+            "custom wording must not change the repair route",
         );
 
-        let item =
-            work_item_from_evidence_diagnostic(&entry, diagnostic, 5, ReferenceSource::Evidence);
+        let item = work_item_from_evidence_diagnostic(
+            Default::default(),
+            &entry,
+            diagnostic,
+            5,
+            ReferenceSource::Evidence,
+        );
 
         assert_eq!(item.kind, "broken_evidence_link");
         assert_eq!(item.path.as_deref(), Some("docs/untracked.md"));

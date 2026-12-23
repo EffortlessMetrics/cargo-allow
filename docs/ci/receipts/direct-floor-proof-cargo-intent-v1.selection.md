@@ -7,18 +7,18 @@ they are local activation witnesses, not a complete cross-crate feature graph.
 - Product: cargo-intent
 - Package roots: cargo-intent
 - Selected closure: cargo-intent, effortless-repo-protocol, effortless-repo-snapshot, effortless-rust-source-index, intent-compiler, intent-model, intent-protocol
-- Starting source commit: 94f8ce4b56e4d766319f57f45660220d8e19c013
+- Starting source commit: 6c883d206d31d834d2ebfd67532442036ba49af4
 - Workspace projection: cargo-allow.direct-floor-product-workspace.v1
-- Projected manifest digest: sha256:v1:a49e484f401abb31a0fb66c602225c488a5969cfd5e7d16df5eb37329aa6e6db
+- Projected manifest digest: sha256:v1:cf2d9c6c7f39c4321a8a27ef98eac7c4f4aa3e60909686f5e82e4214aa6e1977
 - Certified member paths: crates/effortless-repo-protocol, crates/effortless-repo-snapshot, crates/effortless-rust-source-index, crates/intent-model, crates/intent-protocol, crates/intent-engine, crates/cargo-intent
 - Execution member paths: crates/effortless-repo-protocol, crates/effortless-repo-snapshot, crates/effortless-rust-source-index, crates/intent-model, crates/intent-protocol, crates/intent-engine, crates/cargo-intent
-- Executed floor commit: cfe835444d3dbe1d487a425cfdd2cc53f6232b90
-- Executed floor tree: 41aaa62204ec9547acaf20a2978925b2c99cca70
+- Executed floor commit: 03b1abf5ae499d9d25e3582d44e4e8846016a1e6
+- Executed floor tree: 7b59799a0d214a07db36f047ef6989a661b877c5
 - Receipt: direct-floor-proof-cargo-intent-v1.json
-- Receipt SHA-256: sha256:v1:eec604e6c9cfe51b0b0454eae3ed7bec3d39601cadf5b6b32c8fc92a97d7c585
-- Manifest-set digest: 18db841f212518f4d9575251c764300c2962c7bbba0d96f72a68745a0698f8db
-- Starting lock digest: dc3ac229ab8277b7328ed82d72a67cebb926e3f07781cab1e799b11e15b3896a
-- Executed floor-lock digest: sha256:v1:86e69daf51a62d7e016be5174596deca1a76ff6c245c73b6d69e8ed407c3cfff
+- Receipt SHA-256: sha256:v1:0c7baae9a3bb0ffb57a898d04dc14b5f65da5ae4af87c1211c10a2d34f13a49f
+- Manifest-set digest: 3e5ed7aee25f676112eb2ab78a9c214e06b67bb6ac5d2feb3d65565acf583d8c
+- Starting lock digest: b5d0627af7c416f0427ec18650ee1660b22db4095fe1dfe7d9735db1ac029dba
+- Executed floor-lock digest: sha256:v1:6c1d7a517c5e27b870e82b8ab750d061bab9de3c5d3c865411f8e93b789731d7
 
 | Owner | Table | Optional dependency | Disposition | Reason | Activation witnesses |
 | --- | --- | --- | --- | --- | --- |

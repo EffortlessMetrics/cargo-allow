@@ -1,6 +1,6 @@
 use allow_core::{
     AllowEntry, CargoAllowError, CargoAllowErrorKind, CargoAllowResult, Finding, FindingKind,
-    MatchOutcome, SimpleDate, normalize_path,
+    MatchOutcome, SimpleDate,
 };
 use allow_match::{CheckMode, evaluate};
 use allow_policy::{render_policy, validate_policy};
@@ -40,7 +40,7 @@ use crate::{
     resolve_source_tree_root,
 };
 use effortless_repo_edit::{
-    SingleTargetApplyMode, SingleTargetApplyRequest, apply_single_target_with_target,
+    SingleTargetApplyMode, SingleTargetApplyRequest, apply_single_target_preserving_backups,
     apply_single_target_with_target_and_expected_digest,
 };
 
@@ -119,8 +119,9 @@ pub(crate) fn cmd_add(args: &AddArgs) -> CargoAllowResult<()> {
         {
             return Err(CargoAllowError::with_kind(
                 CargoAllowErrorKind::InvalidConfig,
-                "no policy config found to update; run `cargo-allow init` or pass --config",
-            ));
+                "no policy config found to update",
+            )
+            .with_next_step("select the existing policy to update with --config and retry."));
         }
         Err(error) => return Err(error),
     };
@@ -158,12 +159,8 @@ pub(crate) fn cmd_add(args: &AddArgs) -> CargoAllowResult<()> {
     // aliases share one lock file.
     let resolved_mutation_target = mutation_target
         .as_ref()
-        .map(|target| {
-            let resolved = effortless_repo_edit::resolve_mutation_target(target, &mutation_root)?;
-            Ok::<_, effortless_repo_edit::RepoEditError>(resolved)
-        })
-        .transpose()
-        .map_err(crate::extraction_repo_edit_runtime::map_repo_edit_error)?;
+        .map(|target| crate::policy_config::policy_mutation_target(target, &mutation_root))
+        .transpose()?;
     let _mutation_lock = resolved_mutation_target
         .as_ref()
         .map(MutationLock::acquire_for_target)
@@ -171,9 +168,20 @@ pub(crate) fn cmd_add(args: &AddArgs) -> CargoAllowResult<()> {
         .map_err(crate::extraction_repo_edit_runtime::map_repo_edit_error)?;
     let (selected_cfg, selected_policy_digest) =
         crate::policy_config::load_policy_at_path_with_digest(
-            selected_policy_path.clone(),
+            &mutation_root,
+            &selected_policy_path,
             crate::EvidenceValidationMode::Abort,
         )?;
+    if args.update
+        && selected_cfg.allow.is_empty()
+        && let Some(held) = &resolved_mutation_target
+    {
+        crate::report_outputs::verify_tracked_ledger(
+            &mutation_root,
+            held,
+            Some(&selected_policy_digest),
+        )?;
+    }
     let (root, mut cfg, findings, inventory_facts, _federation) =
         crate::load_world_from_resolved_policy_with_options(
             &mutation_root,
@@ -187,7 +195,29 @@ pub(crate) fn cmd_add(args: &AddArgs) -> CargoAllowResult<()> {
     let id = args.id.clone().unwrap_or_else(|| next_allow_id(&cfg));
     ensure_unique_allow_id(cfg.allow.iter().map(|entry| entry.id.as_str()), &id)?;
     let source_context = SourceTreeReportContext::new(&root, inventory_facts);
+    // A separate --write path is relative to the caller's working directory.
+    // Follow the candidate itself, not the policy it was drafted from.
+    let relative_target = mutation_target
+        .as_deref()
+        .map(|path| portable_relative_under_root(&root, path))
+        .transpose()?;
+    // A failed lookup inspects the input, even when --write would save
+    // a different file on success.
+    let input_scope = crate::core_command_summary::CommandScope {
+        root: &root,
+        config: args.config.as_deref(),
+        include_untracked: args.include_untracked,
+    };
+    let selection = if args.write.is_some() {
+        crate::core_command_summary::CommandScope {
+            config: relative_target.as_deref(),
+            ..input_scope
+        }
+    } else {
+        input_scope
+    };
     let context = AddContext {
+        selection,
         inventory: source_context.inventory(),
         repo_root: Some(allow_report::source_tree_path_text(&root)),
         config_source: Some(allow_report::source_tree_path_text(&selected_policy_path)),
@@ -452,7 +482,8 @@ pub(crate) fn cmd_add(args: &AddArgs) -> CargoAllowResult<()> {
                 }
             }
         };
-        let (finding_index, finding) = select_add_finding(&findings, effective_kind, path, line)?;
+        let (finding_index, finding) =
+            select_add_finding(&findings, effective_kind, path, line, input_scope)?;
         let selected_outcome = selected_add_outcome(&outcomes, finding_index)?;
         ensure_addable_outcome(selected_outcome.status)?;
         require_add_evidence(finding, &args.evidence)?;
@@ -518,15 +549,10 @@ pub(crate) fn cmd_add(args: &AddArgs) -> CargoAllowResult<()> {
         render_policy(&cfg)
     };
     let live_policy_target = args.update.then_some(selected_policy_path.clone());
-    let common_write_path = live_policy_target
-        .as_deref()
-        .or(mutation_target.as_deref())
-        .map(|path| portable_relative_under_root(&root, path))
-        .transpose()?
-        .map(|path| {
-            path.to_string_lossy()
-                .replace(std::path::MAIN_SEPARATOR, "/")
-        });
+    let common_write_path = relative_target.as_deref().map(|path| {
+        path.to_string_lossy()
+            .replace(std::path::MAIN_SEPARATOR, "/")
+    });
     if args.dry_run {
         // --dry-run: compute and validate the entry, print it, but skip the
         // write/replace (#3189). The candidate goes to stdout; --summary-output
@@ -572,7 +598,22 @@ pub(crate) fn cmd_add(args: &AddArgs) -> CargoAllowResult<()> {
     } else if args.write.is_some() {
         let absolute_target = write_target_after_containment(mutation_target.as_deref())?;
         let target = portable_relative_under_root(&mutation_root, absolute_target)?;
-        let mode = if args.force {
+        let held = resolved_mutation_target.as_ref().ok_or_else(|| {
+            CargoAllowError::with_kind(
+                CargoAllowErrorKind::Internal,
+                "internal error: add mutation target was not resolved",
+            )
+        })?;
+        let expected = crate::report_outputs::tracked_ledger_digest(
+            &mutation_root,
+            held.normalized_absolute(),
+        )?;
+        let backup_lock = if args.force {
+            crate::policy_config::reserve_fresh_backup(&mutation_root, absolute_target, held)?
+        } else {
+            None
+        };
+        let mode = if backup_lock.is_some() {
             SingleTargetApplyMode::ReplaceWithBackup
         } else {
             SingleTargetApplyMode::CreateNewOnly
@@ -584,7 +625,7 @@ pub(crate) fn cmd_add(args: &AddArgs) -> CargoAllowResult<()> {
         } else {
             rendered
         };
-        apply_single_target_with_target(
+        apply_single_target_preserving_backups(
             SingleTargetApplyRequest {
                 repository_root: &mutation_root,
                 target: &target,
@@ -597,12 +638,8 @@ pub(crate) fn cmd_add(args: &AddArgs) -> CargoAllowResult<()> {
                 ),
                 mode,
             },
-            resolved_mutation_target.as_ref().ok_or_else(|| {
-                CargoAllowError::with_kind(
-                    CargoAllowErrorKind::Internal,
-                    "internal error: add mutation target was not resolved",
-                )
-            })?,
+            held,
+            expected.as_deref(),
         )
         .into_result()
         .map_err(crate::extraction_repo_edit_runtime::map_repo_edit_error)?;
@@ -626,7 +663,7 @@ pub(crate) fn cmd_add(args: &AddArgs) -> CargoAllowResult<()> {
                 "worktree:add:{}",
                 common_write_path.as_deref().unwrap_or("stdout")
             ),
-            root_path: normalize_path(&root),
+            selection,
             write_path: common_write_path,
             live_update: args.update,
             candidate_write: args.write.is_some(),
@@ -869,6 +906,11 @@ pub(crate) fn sample_add_json_for_contract_test() -> String {
         false,
         false,
         AddContext {
+            selection: crate::core_command_summary::CommandScope {
+                root: std::path::Path::new("H:/Code/Rust/cargo-allow"),
+                config: Some(std::path::Path::new("policy/allow.proposed.toml")),
+                include_untracked: false,
+            },
             inventory: allow_report::InventoryContext::source_syntax(
                 "git_tracked",
                 Some("H:/Code/Rust/cargo-allow"),

@@ -86,10 +86,9 @@ mapfile -t ROOTS < <(product_roots "$PRODUCT")
 # control 10).
 IFS=',' read -r -a CLASS_LIST <<< "$CLASSES"
 
-# The build profile the check/test classes compile under (dev); a
-# package-only selection compiles its single archive sample under
-# release. Recorded in the receipt's execution provenance and exported
-# for self-built binaries' compile-time identity.
+# Record the configured profile in the receipt and expose it to builds.
+# A package-only run retains the release label for compatibility. Its
+# --no-verify archive sample does not prove an executable was built.
 BUILD_PROFILE="release"
 if [[ " ${CLASS_LIST[*]} " == *" check "* || " ${CLASS_LIST[*]} " == *" test "* ]]; then
   BUILD_PROFILE="dev"
@@ -151,14 +150,7 @@ python3 scripts/floor_execution_identity.py "$MSRV" > target/floor-proof/executi
 host_target="$(jq -r '.host' target/floor-proof/execution-identity.json)"
 cat target/floor-proof/execution-identity.json
 
-# #4214/#4225: bind self-built binaries' compile-time identity to the
-# executed floor subject. CARGO_ALLOW_BUILD_COMMIT is the detached
-# worktree's derived HEAD — the actual executed source — so the
-# tool-identity contract's option_env! reads stop being always-None for
-# binaries built by these proof classes. The compiler identity and
-# build profile complete the compile-time provenance and are recorded
-# verbatim in the receipt's execution provenance.
-export CARGO_ALLOW_BUILD_COMMIT="$(git rev-parse HEAD)"
+# Both the original-workspace and floor builds use the selected compiler.
 export CARGO_ALLOW_BUILD_PROFILE="$BUILD_PROFILE"
 # Single-line compiler identity parsed from the collector's own single
 # rustc -vV observation (floor_execution_identity.py's output) — no
@@ -364,8 +356,9 @@ mapfile -t CLOSURE < <(jq -r '.closure[]' target/floor-proof/floors-selection.js
 # before adding their exact observed names to the projected test exclusions.
 WORKSPACE_TEST_SKIPS=()
 if [[ "$PRODUCT" == "cargo-allow" && " ${CLASS_LIST[*]} " == *" test "* ]]; then
-  python3 scripts/floor_workspace_contract.py "$SOURCE_COMMIT" "$host_target" \
-    target/floor-proof/source-workspace-contract.json
+  CARGO_ALLOW_BUILD_COMMIT="$SOURCE_COMMIT" \
+    python3 scripts/floor_workspace_contract.py "$SOURCE_COMMIT" "$host_target" \
+      target/floor-proof/source-workspace-contract.json
   mapfile -t WORKSPACE_TESTS < <(jq -r '.tests[]' target/floor-proof/source-workspace-contract.json)
   for name in "${WORKSPACE_TESTS[@]}"; do
     WORKSPACE_TEST_SKIPS+=(--skip "$name")
@@ -426,6 +419,24 @@ python3 scripts/floor_source_identity.py "$SOURCE_COMMIT" \
   target/floor-proof/product-workspace-identity.json \
   > target/floor-proof/source-identity.json
 
+# #4214: Bind the build to the same derived commit the receipt reports.
+# Check it before the first class and after each one, including failures.
+CARGO_ALLOW_BUILD_COMMIT="$(jq -er '.derived_commit' target/floor-proof/source-identity.json)"
+export CARGO_ALLOW_BUILD_COMMIT
+require_floor_commit() {
+  local head tree
+  head="$(git rev-parse HEAD)"
+  tree="$(git rev-parse 'HEAD^{tree}')"
+  if [[ "$head" != "$CARGO_ALLOW_BUILD_COMMIT" || "$head" == "$SOURCE_COMMIT" ]] ||
+    ! jq -e --arg source "$SOURCE_COMMIT" --arg head "$head" --arg tree "$tree" \
+      '.source_commit == $source and .derived_commit == $head and .derived_tree == $tree' \
+      target/floor-proof/source-identity.json >/dev/null; then
+    echo "proof-direct-floors: checkout or receipt identity differs from the derived floor commit" >&2
+    exit 1
+  fi
+}
+require_floor_commit
+
 # 3. Bounded proof classes, run against the product's own package
 #    closure — never the whole workspace — so the receipt's commands
 #    cover exactly the packages the product names.
@@ -464,14 +475,17 @@ test_status=0
 package_status=0
 if [[ -n "$check_cmd" ]]; then
   cargo check --locked --target "$host_target" "${check_args[@]}" || check_status=$?
+  require_floor_commit
 fi
 if [[ -n "$test_cmd" ]]; then
   cargo test --locked --target "$host_target" "${check_args[@]}" \
     -- "${DRIFT_TEST_SKIPS[@]}" "${WORKSPACE_TEST_SKIPS[@]}" || test_status=$?
+  require_floor_commit
 fi
 if [[ -n "$package_cmd" ]]; then
   cargo package -p "${CLOSURE[0]}" --locked --target "$host_target" --no-verify --allow-dirty \
     --target-dir target/package-proof || package_status=$?
+  require_floor_commit
 fi
 
 # 4. Emit the typed receipt: resolved versions from the floor lock; pin

@@ -35,10 +35,10 @@ use allow_report::{
 use serde::Deserialize;
 use serde_json::Value;
 
+use super::add_entry::{FindingMiss, nearest_finding};
 use super::{
     AddArgs, AddEntryRequest, allow_entry_from_finding, default_add_review_after,
     ensure_addable_outcome, ensure_unique_allow_id, next_allow_id, require_add_evidence,
-    select_add_finding,
 };
 use crate::command_support::select_mutation_policy;
 use crate::core_command_summary::render_argv_for_display;
@@ -193,12 +193,15 @@ fn stale(message: impl Into<String>) -> CargoAllowError {
     )
 }
 
+const PLAN_INPUT_RECOVERY: &str = "check the --from-plan path. For a current New finding, \
+    regenerate the plan at an unused --plan path with the same --root, --config and \
+    --include-untracked settings. See `cargo-allow why --help`. \
+    Review the new file before passing it to `--from-plan`.";
+
 fn plan_input_error(error: CargoAllowError) -> CargoAllowError {
     error
         .with_kind_preserving_metadata(CargoAllowErrorKind::Usage)
-        .with_next_step(
-            "regenerate the plan with `cargo-allow why --kind <kind> --path <path> --line <n> --plan <file>` or repair the plan file, then retry.",
-        )
+        .with_next_step(PLAN_INPUT_RECOVERY)
 }
 
 struct RegenHintContext<'a> {
@@ -230,7 +233,8 @@ fn enrich_with_regen_hint(
     context: RegenHintContext<'_>,
 ) -> CargoAllowError {
     let message = error.to_string();
-    if !message.contains("(policy unchanged)")
+    if error.next_step().is_some()
+        || !message.contains("(policy unchanged)")
         || message.contains("; regenerate with ")
         || message.contains("; regenerate manually: ")
         || !same_semantic_finding(recorded_finding, bindings)
@@ -285,7 +289,8 @@ fn enrich_with_regen_hint(
     let recorded = allow_report::sanitize_terminal_text(&plan_path.display().to_string());
     error
         .with_next_step(
-            "regenerate the plan with the printed `cargo-allow why --plan` command, then rerun this `add --from-plan` with the regenerated plan.",
+            "regenerate the plan with the printed `cargo-allow why --plan` command. \
+             Review the new file before passing it to `--from-plan`.",
         )
         .with_message_suffix(format!(
             "; regenerate with {command}\n\
@@ -296,7 +301,8 @@ fn enrich_with_regen_hint(
 fn manual_regen_hint(error: CargoAllowError, reason: &str) -> CargoAllowError {
     error
         .with_next_step(
-            "regenerate the plan manually as printed with an unused `why --plan` output path, then rerun this `add --from-plan`.",
+            "regenerate the plan manually with an unused `why --plan` output path. \
+             Review the new file before passing it to `--from-plan`.",
         )
         .with_message_suffix(format!(
             "; regenerate manually: {reason}. Run why --plan with an unused output path, \
@@ -351,14 +357,15 @@ pub(super) fn cmd_add_from_plan(args: &AddArgs, plan_path: &Path) -> CargoAllowR
 
     let plan_bytes = read_bound_file(plan_path, "add-finding plan").map_err(plan_input_error)?;
     let plan_digest = sha256_v1_bytes(&plan_bytes);
-    let plan = parse_plan_strict(&plan_bytes)?;
-    validate_plan_generation(&plan)?;
+    let plan = parse_plan_strict(&plan_bytes).map_err(plan_input_error)?;
+    validate_plan_generation(&plan).map_err(plan_input_error)?;
 
     // Acquire the live-ledger mutation lock before the scan, so the recompute,
     // validate, and atomic replace are serialized against a concurrent writer.
     let cwd = current_dir()?;
     let mutation_root = resolve_source_tree_root(args.root.root.as_deref(), &cwd)?;
-    let kind_filter = parse_kind_filter(&plan.finding.kind)?;
+    let kind_filter = parse_kind_filter(&plan.finding.kind)
+        .map_err(|error| error.with_next_step(PLAN_INPUT_RECOVERY))?;
     let (policy_path, federation) = select_mutation_policy(&mutation_root, args.config.as_deref())?;
     crate::command_support::reject_legacy_summary_output_collision(
         &mutation_root,
@@ -366,12 +373,21 @@ pub(super) fn cmd_add_from_plan(args: &AddArgs, plan_path: &Path) -> CargoAllowR
         &[&policy_path],
     )?;
     let resolved_mutation_target =
-        effortless_repo_edit::resolve_mutation_target(&policy_path, &mutation_root)
-            .map_err(crate::extraction_repo_edit_runtime::map_repo_edit_error)?;
+        crate::policy_config::policy_mutation_target(&policy_path, &mutation_root)?;
     let _mutation_lock = MutationLock::acquire_for_target(&resolved_mutation_target)
         .map_err(crate::extraction_repo_edit_runtime::map_repo_edit_error)?;
-    let (mut cfg, policy_before_digest) =
-        load_policy_at_path_with_digest(policy_path.clone(), EvidenceValidationMode::Abort)?;
+    let (mut cfg, policy_before_digest) = load_policy_at_path_with_digest(
+        &mutation_root,
+        &policy_path,
+        EvidenceValidationMode::Abort,
+    )?;
+    if cfg.allow.is_empty() {
+        crate::report_outputs::verify_tracked_ledger(
+            &mutation_root,
+            &resolved_mutation_target,
+            Some(&policy_before_digest),
+        )?;
+    }
     let (root, _loaded_cfg, findings, inventory_facts, _federation) =
         load_world_from_resolved_policy_with_options(
             &mutation_root,
@@ -390,11 +406,42 @@ pub(super) fn cmd_add_from_plan(args: &AddArgs, plan_path: &Path) -> CargoAllowR
     let finding_line = plan
         .finding
         .line
-        .ok_or_else(|| stale("plan finding has no source line to locate"))?;
-    let finding_path = PathBuf::from(&plan.finding.path);
-    let (finding_index, finding) =
-        select_add_finding(&findings, kind_filter, &finding_path, finding_line as u32)
-            .map_err(|error| stale(error.to_string()))?;
+        .and_then(|line| u32::try_from(line).ok())
+        .filter(|line| *line > 0)
+        .ok_or_else(|| plan_input_error(stale("plan finding has no usable source line")))?;
+    let finding_path = Path::new(&plan.finding.path);
+    let scope = crate::core_command_summary::CommandScope {
+        root: &root,
+        config: args.config.as_deref(),
+        include_untracked: args.include_untracked,
+    };
+    // The plan supplies every selector. Inspect the current inventory without
+    // suggesting conflicting add flags or silently choosing another finding.
+    let inspect = || {
+        let command = scope.display_command(vec![
+            "audit".to_string(),
+            "--format".to_string(),
+            "json".to_string(),
+        ]);
+        match command {
+            Some(command) => format!("run `{command}` to inspect current findings."),
+            None => "audit the same root, policy and inventory manually.".to_string(),
+        }
+    };
+    let lookup = nearest_finding(&findings, kind_filter, finding_path, finding_line);
+    let (finding_index, finding) = lookup.map_err(|miss| {
+        let path = allow_report::sanitize_terminal_text(&plan.finding.path);
+        let reason = match miss {
+            FindingMiss::Missing => format!(
+                "no current {} finding found near {path}:{finding_line}",
+                kind_filter.kind
+            ),
+            FindingMiss::Ambiguous(tied) => format!(
+                "ambiguous finding location: {tied} findings equally near {path}:{finding_line}"
+            ),
+        };
+        stale(reason).with_next_step(inspect())
+    })?;
 
     // The finding must still be uniquely `New`; a receipted, blocked, or
     // otherwise non-New posture (including replay after a prior successful
@@ -405,16 +452,15 @@ pub(super) fn cmd_add_from_plan(args: &AddArgs, plan_path: &Path) -> CargoAllowR
         .iter()
         .find(|outcome| outcome.finding_index == Some(finding_index))
         .ok_or_else(|| stale("selected finding produced no evaluation outcome"))?;
-    // No regeneration hint here: for a non-New posture the suggested `why
-    // --plan` regen can never succeed (#4364). The message below already
-    // directs the operator to `list` / `explain`, which do run.
+    // An existing match cannot be planned again (#4364, #4501).
     ensure_addable_outcome(selected.status).map_err(|error| {
-        // #4364: regeneration can never succeed for a non-New posture, so the
-        // typed next step points at the posture readers instead of a `why
-        // --plan` command that would fail verbatim (#4501).
-        stale(error.to_string()).with_next_step(
-            "run `cargo-allow list` or `cargo-allow explain <id>` to see the finding's current posture, then address that posture before replaying this plan.",
-        )
+        let next = match scope.display_command(vec!["list".to_string()]) {
+            Some(command) => {
+                format!("run `{command}` to inspect the selected ledger before retrying.")
+            }
+            None => "inspect the selected root, policy and inventory manually.".to_string(),
+        };
+        stale(error.to_string()).with_next_step(next)
     })?;
 
     // Recompute every binding from the live scan and require an exact match.
@@ -428,7 +474,7 @@ pub(super) fn cmd_add_from_plan(args: &AddArgs, plan_path: &Path) -> CargoAllowR
         finding,
     )?;
     verify_bindings(&plan, &bindings, source_context.source_tree_root()).map_err(|error| {
-        enrich_with_regen_hint(
+        let error = enrich_with_regen_hint(
             error,
             &cwd.join(plan_path),
             &plan.finding,
@@ -439,7 +485,11 @@ pub(super) fn cmd_add_from_plan(args: &AddArgs, plan_path: &Path) -> CargoAllowR
                 finding_path: &finding.path,
                 include_untracked: args.include_untracked,
             },
-        )
+        );
+        match error.next_step() {
+            Some(_) => error,
+            None => error.with_next_step(inspect()),
+        }
     })?;
 
     // Construct the entry canonically from the live finding plus operator
@@ -676,14 +726,19 @@ fn verify_bindings(
     bindings: &PlanFindingBindings,
     live_root: &str,
 ) -> CargoAllowResult<()> {
+    let wrong_target = |message: String| {
+        stale(message).with_next_step(
+            "check --root and --config. Use a plan made for the intended checkout and policy.",
+        )
+    };
     if plan.repository.root != live_root {
-        return Err(stale(format!(
+        return Err(wrong_target(format!(
             "plan targets repository root `{}` but the live root is `{live_root}`",
             plan.repository.root
         )));
     }
     if plan.policy.path != bindings.policy_path {
-        return Err(stale(format!(
+        return Err(wrong_target(format!(
             "plan targets policy `{}` but the live policy path is `{}`",
             plan.policy.path, bindings.policy_path
         )));
@@ -742,9 +797,8 @@ fn full_check_argv(root: &str, policy_path: &str, include_untracked: bool) -> Ve
         "no-new".to_string(),
         "--root".to_string(),
         root.to_string(),
-        "--config".to_string(),
-        policy_path.to_string(),
     ];
+    allow_report::push_option_value(&mut argv, "--config", policy_path);
     if include_untracked {
         argv.push("--include-untracked".to_string());
     }
