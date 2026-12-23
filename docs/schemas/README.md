@@ -299,9 +299,20 @@ Federation drift is intentionally split by enforcement posture:
   `advisory.mirror_divergence`. The
   [`worklist.schema.json`](worklist.schema.json) routing signal preserves the
   same advisory vocabulary when that command path emits it.
-- `drain_expired` is blocking. Receipts expose it through the non-zero
-  `advisory.blocking_divergence` count, and `check --deny mirror_divergence`
-  can escalate advisory mirror drift to a failed check.
+- `drain_expired` is blocking. The CLI writes `counts.blocking_divergence`
+  when non-zero and excludes it from `advisory.review_items`. The schema
+  still accepts the previously documented `advisory.blocking_divergence`
+  for compatibility. Do not sum the two fields.
+- `check --deny mirror_divergence` can escalate advisory mirror drift to
+  a failed check. Choose a field present in the receipt's `advisory`
+  object for the same inputs. Optional fields such as
+  `advisory.mirror_divergence` and `advisory.occurrence_headroom` appear
+  only when non-zero. The latter counts entries with unused capacity,
+  distinct from a finding that exceeds its limit.
+
+Each `doctor` divergence names its contributors in `ledger_ids`. A receipt's
+`canonical_fingerprint` and `mirror_fingerprint` can be null when no content
+comparison was made, for example after a drain window expired.
 
 Consumers should preserve the ledger contributor identity and recommended
 action from `divergence_summary` rather than inferring federation posture from

@@ -985,6 +985,45 @@ fn policy_change_projections_agree_across_human_markdown_and_json() {
     remove_temp_root(improvement_root);
 }
 
+fn validate_receipt_count(
+    receipt: &Value,
+    pointer: &str,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let schema: Value =
+        serde_json::from_str(include_str!("../../../docs/schemas/receipt.schema.json"))?;
+    let validator = jsonschema::validator_for(&schema)?;
+    validator
+        .validate(receipt)
+        .map_err(|error| error.to_string())?;
+    let mut invalid = receipt.clone();
+    let count = invalid
+        .pointer_mut(pointer)
+        .ok_or_else(|| format!("receipt lacks {pointer}"))?;
+    if count.as_u64() != Some(1) {
+        return Err(format!("expected one {pointer}, got {count}").into());
+    }
+    *count = json!(-1);
+    if validator.is_valid(&invalid) {
+        return Err(format!("schema accepted a negative count at {pointer}").into());
+    }
+    Ok(())
+}
+
+#[test]
+fn occurrence_headroom_receipt_matches_the_published_schema()
+-> Result<(), Box<dyn std::error::Error>> {
+    let root = create_fixture("headroom-receipt", true);
+    let output = root.join("target/check.json");
+    let receipt = root.join("target/check.receipt.json");
+    let check = run_command_with_receipt(&root, CHECK_NO_NEW_ARGS, &output, &receipt);
+    // Other findings in this fixture block the gate. Headroom is advisory.
+    assert_status("headroom receipt", &check, false);
+    let data: Value = serde_json::from_slice(&fs::read(receipt)?)?;
+    validate_receipt_count(&data, "/advisory/occurrence_headroom")?;
+    remove_temp_root(root);
+    Ok(())
+}
+
 #[test]
 fn lifecycle_statuses_converge_across_read_artifacts() {
     let root = create_fixture("lifecycle-corpus", true);
@@ -2165,6 +2204,7 @@ fn mirror_divergence_projects_across_check_worklist_and_doctor()
         Some(1),
         "check receipt should report mirror divergence as advisory"
     );
+    validate_receipt_count(&check_receipt, "/advisory/mirror_divergence")?;
 
     let (worklist_path, worklist_result) = run_report(&root, "mirror-worklist", &["worklist"]);
     assert_status("mirror divergence worklist", &worklist_result, true);
@@ -2212,14 +2252,37 @@ fn mirror_divergence_projects_across_check_worklist_and_doctor()
             .any(|id| id.as_str() == Some(MIRROR_LEDGER_ID)),
         "doctor should retain mirror ledger provenance: {doctor}"
     );
+    let schema: Value =
+        serde_json::from_str(include_str!("../../../docs/schemas/doctor.schema.json"))?;
+    let validator = jsonschema::validator_for(&schema)?;
+    validator
+        .validate(&doctor)
+        .map_err(|error| error.to_string())?;
+    let mut invalid = doctor;
+    *invalid
+        .pointer_mut("/federation/divergences/0/ledger_ids")
+        .ok_or("missing doctor ledger IDs")? = json!([42]);
+    if validator.is_valid(&invalid) {
+        return Err("doctor schema accepted a numeric ledger ID".into());
+    }
 
     for (name, expected) in [("active", "advisory"), ("expired", "blocking")] {
         if name == "expired" {
             fs::write(&config, deadline(-30))?;
-            let (_, _, result) =
-                run_report_with_common_summary(&root, "drain-check", CHECK_NO_NEW_ARGS);
+            let receipt = root.join("target/drain.receipt.json");
+            let result = run_command_with_receipt(
+                &root,
+                CHECK_NO_NEW_ARGS,
+                &root.join("target/drain.json"),
+                &receipt,
+            );
             if result.status.code() != Some(1) {
                 return Err(format!("expired drain did not fail no-new: {result:?}").into());
+            }
+            let data: Value = serde_json::from_slice(&fs::read(receipt)?)?;
+            validate_receipt_count(&data, "/counts/blocking_divergence")?;
+            if data.pointer("/advisory/blocking_divergence").is_some() {
+                return Err("blocking divergence appeared in the advisory tally".into());
             }
         }
         let (_, sidecar, result) = run_report_with_common_summary(

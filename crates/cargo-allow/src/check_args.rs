@@ -66,12 +66,14 @@ pub(crate) struct CheckArgs {
     /// Advisory escalation is driven by --deny, even in audit.
     #[arg(long, verbatim_doc_comment, value_parser = allow_match::ACCEPTED_MODE_STRINGS, env = "CARGO_ALLOW_MODE")]
     pub(crate) mode: Option<String>,
-    /// Promote one receipt `advisory` count class to a blocking failure.
-    /// Repeatable. Common supported classes: expired, review_due, stale,
-    /// baseline_debt, location_drift, broad_scope, occurrence_headroom,
-    /// broken_evidence, weak_evidence, missing_evidence, mirror_divergence.
-    /// Run with an invalid value to see the full list for your repository.
-    #[arg(long = "deny", value_name = "STATUS")]
+    /// Fail on a nonzero receipt advisory count. Repeat for multiple fields.
+    #[arg(long = "deny", value_name = "STATUS", long_help = format!(
+        "Fail on a nonzero receipt advisory count. Repeat --deny for multiple fields.\n\n\
+         Use a field present in this run's advisory object, such as review_due or stale. \
+         Some fields appear only when nonzero. An absent field is a usage error.\n\n\
+         Possible fields include {}.",
+        allow_report::ADVISORY_DENY_FIELD_NAMES.join(", ")
+    ))]
     pub(crate) deny: Vec<String>,
     /// Use --phase precommit --staged together to check the Git index.
     #[arg(long, value_enum)]
