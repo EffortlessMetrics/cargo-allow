@@ -7,6 +7,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 #[test]
 fn cmd_diff_with_explicit_head_reports_missing_default_policy_config_with_exact_error() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     let root = diff_fixture_dir();
     init_git_repo_without_policy(&root);
 
@@ -40,6 +43,9 @@ fn cmd_diff_with_explicit_head_reports_missing_default_policy_config_with_exact_
 
 #[test]
 fn cmd_diff_with_explicit_head_rejects_missing_explicit_config_path_with_exact_error() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     let root = diff_fixture_dir();
     init_git_repo_with_policy(&root);
 
@@ -73,6 +79,9 @@ fn cmd_diff_with_explicit_head_rejects_missing_explicit_config_path_with_exact_e
 
 #[test]
 fn cmd_diff_writes_receipt_for_clean_in_process_run() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     let root = diff_fixture_dir();
     init_git_repo_with_policy(&root);
     let receipt = root.join("target/cargo-allow/diff.receipt.json");

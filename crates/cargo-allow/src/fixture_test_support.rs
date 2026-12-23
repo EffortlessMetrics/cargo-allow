@@ -30,6 +30,8 @@ fn inventory_readers_use_the_index_populated_by_fixture_setup() -> Result<(), St
         "why::why_tests::why_correct_case_target_still_loads_the_scoped_context",
         "world::tests::scoped_and_full_scans_agree_on_in_package_finding_identity",
         "world::tests::staged_world_rejects_worktree_derived_companion_families",
+        // A redirected clean diff can exit the entire libtest process on a false regression.
+        "diff::config_tests::cmd_diff_writes_receipt_for_clean_in_process_run",
         "changie_source_view::changie_source_view_tests::staged_view_reads_staged_bytes_not_worktree",
         "changie_source_view::changie_source_view_tests::committed_view_ignores_dirty_worktree_bytes",
     ] {
