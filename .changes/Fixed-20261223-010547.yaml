@@ -1,3 +1,3 @@
 kind: Fixed
-body: Show which entry to inspect when a finding loses coverage. `worklist`, `why` and `explain` distinguish an expired broad entry from an exceeded occurrence limit and help trace a failure on an unchanged line. Their summaries respect advisory and shadow lanes.
+body: Show which entry to inspect when a finding loses coverage. `worklist`, `why` and `explain` distinguish an expired broad entry from an exceeded occurrence limit and help trace a failure on an unchanged line. Their summaries respect advisory and shadow lanes. Audit and check report active mirror drift even when every source finding matches. The JSON schemas and `check --deny` help now describe the counts the CLI emits.
 time: 2026-12-23T01:05:47Z

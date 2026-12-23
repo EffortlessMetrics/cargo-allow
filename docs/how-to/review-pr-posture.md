@@ -198,6 +198,25 @@ any `--deny` flags.
 A failing comparison can exit with status 1 and still produce a complete
 report. Check `diff.diff_analysis.result_class` before relying on the rows.
 
+### Inspect a review item when every finding matches
+
+Compare the report's `trend` with the check receipt's `advisory` object.
+Both include review items that have no source location to fix.
+
+- `occurrence_headroom` means a matched entry has unused capacity. Run
+  `cargo-allow worklist --item-kind occurrence_headroom --format json`
+  to review whether the limit can be lowered.
+- `mirror_divergence` means a mirror differs from its canonical ledger
+  or could not be read during an active drain window. Run
+  `cargo-allow worklist --item-kind mirror_divergence --format json`
+  to identify the ledgers and the repair. After the window expires,
+  `counts.blocking_divergence` in the check receipt explains the failure.
+
+Keep the same repository and policy selection for these commands.
+`check --deny` uses fields present in `advisory` for that run. The two
+fields above are omitted at zero. Passing an absent field to `--deny`
+is a usage error. Use `check --help` for the field names.
+
 ## Close the Review
 
 Use a clean checkout of the selected PR commit. Check that

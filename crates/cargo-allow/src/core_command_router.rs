@@ -1,4 +1,4 @@
-use allow_core::{CargoAllowError, CargoAllowErrorKind, CargoAllowResult, MatchStatus};
+use allow_core::{CargoAllowError, CargoAllowErrorKind, CargoAllowResult};
 use allow_inventory::InventoryCompleteness;
 use effortless_repo_protocol::{ClaimBoundaryV1, CompletenessV1, CurrentnessV1, ResultClassV1};
 use serde_json::Value;
@@ -323,14 +323,29 @@ pub(crate) struct ReportSummaryFacts<'a> {
 }
 
 fn build_report_summary(args: &ReportRenderArgs<'_>) -> CargoAllowResult<CoreCommandSummaryV1> {
+    let source = report_source_context(args);
+    let context = report_context(args, &source);
+    let detail = allow_report::render_json_with_context(
+        args.command,
+        args.findings,
+        args.outcomes,
+        args.failed,
+        context,
+    );
+    let identity = canonical_semantic_identity(&detail, None)?;
     build_report_summary_from_facts(ReportSummaryFacts {
         command: args.command,
         scope: args.scope,
         selection: args.selection,
         inventory_facts: args.inventory_facts,
         failed: args.failed,
-        advisory_count: report_advisory_count(args.outcomes, args.evidence),
-        subject: report_subject(args)?,
+        advisory_count: allow_report::Summary::from_outcomes(args.outcomes)
+            .review_item_count(context),
+        subject: report_subject_from_identity(
+            &identity,
+            args.inventory_facts,
+            args.inventory_source_identity,
+        ),
         artifact_emission: args.artifact_emission,
     })
 }
@@ -637,14 +652,6 @@ fn report_follow_ups(
     (primary_action, next_proof)
 }
 
-fn report_subject(args: &ReportRenderArgs<'_>) -> CargoAllowResult<CoreSourceSubjectV1> {
-    Ok(report_subject_from_identity(
-        &canonical_report_identity(args)?,
-        args.inventory_facts,
-        args.inventory_source_identity,
-    ))
-}
-
 pub(crate) fn report_subject_from_identity(
     semantic_identity: &str,
     inventory_facts: crate::InventoryFacts,
@@ -677,10 +684,6 @@ pub(crate) fn report_subject_from_identity(
         paths: Vec::new(),
         limitations,
     }
-}
-
-fn canonical_report_identity(args: &ReportRenderArgs<'_>) -> CargoAllowResult<String> {
-    canonical_semantic_identity(&render_detail_json(args), None)
 }
 
 /// Derive a relocation-stable semantic identity from a command's own JSON
@@ -900,21 +903,6 @@ pub(crate) fn summary_completeness(facts: &crate::InventoryFacts) -> Completenes
     }
 }
 
-pub(crate) fn report_advisory_count(
-    outcomes: &[allow_core::MatchOutcome],
-    evidence: crate::EvidenceReportSummary,
-) -> usize {
-    let outcomes = outcomes
-        .iter()
-        .filter(|outcome| outcome.status != MatchStatus::Matched)
-        .count();
-    outcomes
-        + evidence.policy_missing_evidence_entries
-        + evidence.broken_evidence_links
-        + evidence.weak_evidence_references
-        + evidence.occurrence_headroom_entries
-}
-
 /// Explain, in the operator's own vocabulary, why coverage was not complete.
 pub(crate) fn partial_coverage_reason(facts: &crate::InventoryFacts) -> String {
     let mut reasons = Vec::new();
@@ -1001,17 +989,32 @@ fn selected_step(args: &ReportRenderArgs<'_>, summary: &CoreCommandSummaryV1) ->
         .map(|step| allow_report::sanitize_terminal_text(&step))
 }
 
-fn render_detail(args: &ReportRenderArgs<'_>, step: Option<&str>) -> String {
-    let source_context = SourceTreeReportContext::new_with_identity(
+fn report_source_context(args: &ReportRenderArgs<'_>) -> SourceTreeReportContext {
+    SourceTreeReportContext::new_with_identity(
         args.scope.root,
         args.inventory_facts,
         args.inventory_source_identity,
-    );
-    let mut context = source_context.report(Some(args.baseline_debt_entries));
+    )
+}
+
+// Use the same signals for the displayed trend, summary and semantic identity.
+// Mirror drift can be the only review item in an otherwise clean inventory.
+fn report_context<'a>(
+    args: &ReportRenderArgs<'a>,
+    source: &'a SourceTreeReportContext,
+) -> allow_report::ReportContext<'a> {
+    let mut context = source.report(Some(args.baseline_debt_entries));
     args.evidence.apply_to(&mut context);
+    args.selection.federation.apply_to(&mut context);
     context.legacy_compatibility = args.legacy_compatibility;
     context.enforcement = args.enforcement;
     context.denied_classes = args.denied_classes;
+    context
+}
+
+fn render_detail(args: &ReportRenderArgs<'_>, step: Option<&str>) -> String {
+    let source = report_source_context(args);
+    let mut context = report_context(args, &source);
     // #4677: an enforcing check that fails only through the completeness gate
     // has zero blocking outcomes to name. Compose the partial-coverage
     // explanation from the same facts the gate read so the human and markdown
@@ -1029,12 +1032,6 @@ fn render_detail(args: &ReportRenderArgs<'_>, step: Option<&str>) -> String {
     } else {
         allow_report::Style::PLAIN
     };
-    if matches!(
-        args.format,
-        OutputFormat::Human | OutputFormat::Markdown | OutputFormat::Html
-    ) {
-        args.selection.federation.apply_to(&mut context);
-    }
     let guidance = allow_report::ReportGuidance {
         next_step: step,
         outcome_failures: args.outcome_failures,
@@ -1079,25 +1076,6 @@ fn render_detail(args: &ReportRenderArgs<'_>, step: Option<&str>) -> String {
             guidance,
         ),
     }
-}
-
-fn render_detail_json(args: &ReportRenderArgs<'_>) -> String {
-    let source_context = SourceTreeReportContext::new_with_identity(
-        args.scope.root,
-        args.inventory_facts,
-        args.inventory_source_identity,
-    );
-    let mut context = source_context.report(Some(args.baseline_debt_entries));
-    args.evidence.apply_to(&mut context);
-    context.legacy_compatibility = args.legacy_compatibility;
-    context.enforcement = args.enforcement;
-    allow_report::render_json_with_context(
-        args.command,
-        args.findings,
-        args.outcomes,
-        args.failed,
-        context,
-    )
 }
 
 fn validate_summary_output_path(

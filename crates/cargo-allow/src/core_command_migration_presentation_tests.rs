@@ -635,7 +635,8 @@ fn human_receipt_artifacts(
             },
             inventory_facts: facts,
             failed: false,
-            advisory_count: crate::core_command_router::report_advisory_count(&outcomes, evidence),
+            advisory_count: allow_report::Summary::from_outcomes(&outcomes)
+                .review_item_count(report_context),
             artifact_emission: None,
             subject,
         },

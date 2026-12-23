@@ -1,6 +1,4 @@
-use allow_policy::federation::{
-    FederationDivergenceKind, FederationEvaluation, FederationRegistryValidity, PrecedenceTier,
-};
+use allow_policy::federation::{FederationEvaluation, FederationRegistryValidity, PrecedenceTier};
 use allow_report::{
     FederationDivergenceKindCount, FederationDivergenceRecordSummary, FederationDivergenceSummary,
     FederationReportContext, LedgerContributorSummary,
@@ -13,6 +11,7 @@ use std::collections::BTreeMap;
 pub(crate) struct FederationGate {
     pub(crate) registry_invalid: bool,
     pub(crate) blocking_divergences: usize,
+    advisory_divergences: usize,
 }
 
 impl FederationGate {
@@ -23,13 +22,16 @@ impl FederationGate {
             blocking_divergences: evaluation
                 .divergences
                 .iter()
-                .filter(|record| record.kind == FederationDivergenceKind::DrainExpired)
+                .filter(|record| record.kind.is_blocking())
                 .count(),
+            advisory_divergences: allow_policy::mirror_divergence_advisory_count(evaluation),
         }
     }
 
     pub(crate) fn apply_to(&self, context: &mut allow_report::ReportContext<'_>) {
         context.federation_registry_invalid = self.registry_invalid;
+        context.mirror_divergence_entries =
+            (self.advisory_divergences > 0).then_some(self.advisory_divergences);
         context.blocking_divergence_entries =
             (self.blocking_divergences > 0).then_some(self.blocking_divergences);
     }
@@ -134,22 +136,11 @@ impl FederationReportBundle {
         bundle
     }
 
-    pub(crate) fn mirror_divergence_advisory_count(&self) -> usize {
-        self.divergence_kinds
-            .iter()
-            .filter(|kind| matches!(kind.as_str(), "mirror_divergence" | "mirror_stale"))
-            .count()
-    }
-
     /// Count of blocking divergences (`drain_expired`). These fail the run, so
     /// the receipt records them separately from the advisory mirror count
     /// rather than leaving the operator to read a zero while CI fails (#1945).
-    pub(crate) fn blocking_divergence_count(&self) -> usize {
-        self.gate.blocking_divergences
-    }
-
     pub(crate) fn has_blocking_divergence(&self) -> bool {
-        self.blocking_divergence_count() > 0
+        self.gate.blocking_divergences > 0
     }
 
     /// True when a parsed `.allow/config.toml` registry failed validation and
