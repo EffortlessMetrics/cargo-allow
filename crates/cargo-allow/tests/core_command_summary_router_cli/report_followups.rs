@@ -166,7 +166,10 @@ fn audit_follow_up_pins_the_discovered_policy_against_a_check_override() -> Resu
 fn report_follow_ups_replay_the_selected_policy_and_inventory() -> Result<(), String> {
     let root = temp_root("selected policy")?;
     let scratch = temp_root("follow-up-cwd")?;
-    let policy = "review/custom policy.toml";
+    // Joining to a verbatim Windows root uses native separators. Check
+    // the exact argument we passed on each host, including the space.
+    let relative = std::path::Path::new("review").join("custom policy.toml");
+    let policy = relative.to_str().ok_or("invalid fixture path")?;
     write_source(&root, "pub fn clean() {}\n")?;
     fs::create_dir_all(root.join("review")).map_err(|error| error.to_string())?;
     fs::write(
@@ -219,7 +222,7 @@ fn report_follow_ups_replay_the_selected_policy_and_inventory() -> Result<(), St
                         && line.contains("--include-untracked")
                         && line.contains("--kind")
                 }),
-                format!("lost the selected worklist in {path:?}"),
+                format!("lost the selected worklist for {policy:?} in {path:?}: {saved}"),
             )?;
         }
         let summary = read_summary_json(&sidecar)?;
