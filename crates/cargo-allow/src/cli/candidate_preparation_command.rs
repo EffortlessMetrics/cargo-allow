@@ -1478,6 +1478,9 @@ extraction_destination = \"cargo-allow\"
 
     #[test]
     fn text_summary_renders_reasons_decisions_and_digest_from_one_plan() {
+        if crate::fixture_test_support::reran_isolated() {
+            return;
+        }
         let failure = instrument_failure_result(vec!["repository identity: missing".to_string()]);
         let rendered = render_text_summary(&failure);
         assert!(rendered.contains("inputs could not be trusted"));
@@ -1497,6 +1500,9 @@ extraction_destination = \"cargo-allow\"
 
     #[test]
     fn command_layer_renders_and_fails_closed_by_readiness() {
+        if crate::fixture_test_support::reran_isolated() {
+            return;
+        }
         let ready = PrepCandidatePlanArgs {
             version: "0.2.0".to_string(),
             format: PrepOutputFormat::Text,

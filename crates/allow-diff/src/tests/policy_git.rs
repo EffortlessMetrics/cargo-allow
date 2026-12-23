@@ -1,7 +1,7 @@
 use super::*;
 use allow_policy::render_policy;
 
-fn init_git_repo(root: &PathBuf) {
+fn init_git_repo(root: &Path) {
     git(root, &["init"]);
     git(
         root,
@@ -10,7 +10,7 @@ fn init_git_repo(root: &PathBuf) {
     git(root, &["config", "user.name", "cargo-allow test"]);
 }
 
-fn commit_all(root: &PathBuf, message: &str) {
+fn commit_all(root: &Path, message: &str) {
     git(root, &["add", "."]);
     git(root, &["commit", "--allow-empty", "-m", message]);
 }

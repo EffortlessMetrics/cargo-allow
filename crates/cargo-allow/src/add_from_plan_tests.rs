@@ -900,7 +900,7 @@ fn from_plan_fixture_dir() -> std::path::PathBuf {
 }
 
 fn git(root: &std::path::Path, args: &[&str]) {
-    let mut cmd = std::process::Command::new("git");
+    let mut cmd = crate::repository_environment::isolated("git");
     cmd.arg("-C").arg(root);
     if args == ["init"] {
         cmd.args(["init", "--template="]);
@@ -976,6 +976,9 @@ fn from_plan_replay_args(root: &std::path::Path, plan_path: std::path::PathBuf) 
 
 #[test]
 fn replayed_from_plan_rejection_does_not_advise_a_doomed_regen() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     // The #4364 loop: plan -> apply -> replay the same `add --from-plan`. The
     // replay is rejected because the finding is already receipted, and the
     // rejection must not suggest a `why --plan` regeneration that can never

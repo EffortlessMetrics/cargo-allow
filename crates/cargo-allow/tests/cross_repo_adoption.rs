@@ -6,12 +6,15 @@
 //! exit code and key output as concrete evidence that cargo-allow can bootstrap
 //! and enforce no-new-debt on external repositories.
 
+#[path = "support/isolated_command.rs"]
+mod isolated_command;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn cargo_allow() -> Command {
-    Command::new(env!("CARGO_BIN_EXE_cargo-allow"))
+    isolated_command::isolated(env!("CARGO_BIN_EXE_cargo-allow"))
 }
 
 fn temp_root(label: &str) -> PathBuf {
@@ -37,7 +40,7 @@ fn drop_root(root: PathBuf) {
 }
 
 fn git(root: &Path, args: &[&str]) {
-    let _ = Command::new("git")
+    let _ = isolated_command::isolated("git")
         .arg("-C")
         .arg(root)
         .args(args)

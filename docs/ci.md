@@ -68,6 +68,15 @@ so the tracked inventory sees them. Edits to tracked files are read from
 the **working tree**, including unstaged edits. Check `git status` before
 pushing to ensure the changes you tested will be in the commit.
 
+The gate clears Git's repository-local settings before resolving the base,
+including inherited worktree, index, object-store and configuration overrides.
+It also clears cargo-allow root, config,
+mode and quiet overrides. This keeps a hook or another checkout from selecting
+the wrong files. The calling shell keeps its settings. For a focused test in
+the same situation or a broader `just ci` run, see
+[Choosing a local check](../CONTRIBUTING.md#choosing-a-local-check).
+Standalone `just audit` and `just check` keep the caller's settings.
+
 | Hosted step | Local coverage |
 | --- | --- |
 | `pregate` | Merge-group checkout refs, formatting, the no-new guard and the four retained dependency-floor receipts |
@@ -476,6 +485,53 @@ The Markdown output starts with a PR Summary section. That section reports:
 This is reviewer guidance for source-syntax and policy-ledger posture. It does
 not claim macro expansion, type information, build awareness, proof adequacy, or
 coverage.
+
+### Why review readiness can change after a push
+
+A push to `main` rechecks every open PR. The job can start or retry after
+you have reviewed a newer head. For each PR, the
+[review publisher](../scripts/project-review-readiness.sh) reads the live
+base and head and checks the merge base and diff digest again. It reads
+the review records from the fetched **PR head**. The push checkout supplies
+the publisher and projector. The job never checks out the PR to read its
+records.
+
+Keep the disposition in a regular JSON file directly under
+`.allow/review-dispositions/`. Use one JSON object per file and a full
+commit ID in `head_sha`. A branch name such as `main` can move and cannot
+identify the reviewed source. The push reader rejects links and checks
+the entire list before copying files. Each record can be at most 8 MiB.
+The per-PR limits are 4,096 records, 32 MiB of record contents and 4 MiB
+of tree listing. Two names for one blob count twice. For large failures,
+the check shows counts and up to two example paths per group. Projected
+reasons longer than 8,192 characters carry a shortening notice. The pair
+and verdict stay visible.
+
+An over-limit ledger or a missing, stale, malformed or ambiguous review
+fails the PR check. Run `git ls-tree -l <head-sha> -- .allow/review-dispositions/`
+to check sizes and find the path for a temporary name like
+`record-2-<object-id>.json`. Compare the base, merge base and digest in the check summary
+with the reviewed pair. If the source or base moved, review the new pair
+and retain the updated decision. A fresh record alone cannot make a stale
+review current.
+
+A green push job means the publisher completed its work. Check the
+`review-readiness` result on the exact PR head before enqueue. If the
+publisher could not read the inputs or observed the PR changing, it can
+leave an older check in place. An incomplete tree listing or a blob whose
+length differs from its tree entry also stops publication for that PR.
+Verify the current head and the most recent publisher run before relying
+on the result.
+
+To check both parts locally without writing a GitHub check, run the
+adapter tests and the digest test. The first uses stubbed services. The
+second makes commits in a temporary repository, with Git's repository
+settings cleared so that a hook cannot redirect writes into your checkout.
+
+```bash
+bash scripts/test-project-review-readiness.sh
+bash scripts/test-review-readiness-digest-stability.sh
+```
 
 ## Mainline
 
