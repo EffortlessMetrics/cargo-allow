@@ -179,10 +179,52 @@ struct LoadedFinding {
     line: Option<usize>,
     #[serde(deserialize_with = "Option::deserialize")]
     column: Option<usize>,
+    #[serde(deserialize_with = "unique_bindings")]
     identity: BTreeMap<String, Value>,
     digest: String,
     source_file_digest: String,
+    #[serde(deserialize_with = "unique_bindings")]
     selector: BTreeMap<String, Value>,
+}
+
+// Serde already rejects duplicate struct fields. A plain map would
+// silently discard an earlier binding before we compare it with the scan.
+fn unique_bindings<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<BTreeMap<String, Value>, D::Error> {
+    struct Bindings;
+
+    impl<'de> serde::de::Visitor<'de> for Bindings {
+        type Value = BTreeMap<String, Value>;
+
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("finding bindings with unique keys")
+        }
+
+        fn visit_map<A: serde::de::MapAccess<'de>>(
+            self,
+            mut map: A,
+        ) -> Result<Self::Value, A::Error> {
+            use std::collections::btree_map::Entry;
+            let mut bindings = BTreeMap::new();
+            while let Some(key) = map.next_key::<String>()? {
+                match bindings.entry(key) {
+                    Entry::Vacant(slot) => {
+                        slot.insert(map.next_value()?);
+                    }
+                    Entry::Occupied(slot) => {
+                        return Err(serde::de::Error::custom(format_args!(
+                            "duplicate finding binding {:?}",
+                            slot.key()
+                        )));
+                    }
+                }
+            }
+            Ok(bindings)
+        }
+    }
+
+    deserializer.deserialize_map(Bindings)
 }
 
 #[derive(Deserialize)]

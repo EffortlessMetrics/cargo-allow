@@ -539,6 +539,43 @@ fn require_plan_guidance(text: &str, reason: &str) -> TestResult {
 }
 
 #[test]
+fn duplicate_bindings_cannot_apply_a_current_plan() -> TestResult {
+    let fixture = RecoveryFixture::new(false, Path::new("src/lib.rs"))?;
+    let valid = fixture.caller.join("current.json");
+    let plan = fixture.generate_plan(3, &valid)?;
+    let json = serde_json::to_string(&plan)?;
+    let start = json.find(r#""finding":{"#).ok_or("missing finding")?;
+    let path = fixture.caller.join("repeated.json");
+
+    // A Value round trip would discard each extra key, leaving the valid
+    // binding last. Insert the duplicate into the actual bytes instead.
+    for (object, extra) in [
+        ("identity", r#""language":"other","#),
+        ("identity", r#""language":"rust","#),
+        ("selector", r#""line_hint":999,"#),
+        ("selector", r#""line_\u0068int":null,"#),
+    ] {
+        let prefix = format!(r#""{object}":{{"#);
+        let offset = json[start..]
+            .find(&prefix)
+            .ok_or("missing binding object")?;
+        let mut repeated = json.clone();
+        repeated.insert_str(start + offset + prefix.len(), extra);
+        require(
+            serde_json::from_str::<Value>(&repeated)? == plan,
+            "the last value must still match the live finding",
+        )?;
+        fs::write(&path, &repeated)?;
+        let text = fixture.refusal("repeated.json", Refusal::Malformed)?;
+        require_plan_guidance(&text, "duplicate")?;
+        require(fs::read(&path)? == repeated.as_bytes(), "plan changed")?;
+    }
+    fixture.apply_and_replay(&valid)?;
+    remove_temp_root(fixture.container);
+    Ok(())
+}
+
+#[test]
 fn unusable_plans_offer_recovery_without_mutation() -> TestResult {
     let fixture = RecoveryFixture::new(true, Path::new("src/lib.rs"))?;
     let recorded = fs::read(fixture.caller.join(RECORDED_PLAN))?;
