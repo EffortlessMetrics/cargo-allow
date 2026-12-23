@@ -395,6 +395,82 @@ fn compare_cache_modes(root: &Path, stage: &str, exit: i32) -> Result<Value, Str
 }
 
 #[test]
+fn skipped_rust_keeps_its_reason_across_cache_modes() -> Result<(), Box<dyn std::error::Error>> {
+    let cleanup = cache_fixture()?;
+    let root = &cleanup.0;
+    let path = root.join("src/lib.rs");
+    let original = fs::read(&path)?;
+    let run = |args: &[&str], expected| -> Result<(Value, String), String> {
+        let output = isolated_command::isolated(env!("CARGO_BIN_EXE_cargo-allow"))
+            .current_dir(root)
+            .args(args)
+            .args([
+                "--config",
+                "policy/allow.toml",
+                "--kind",
+                "panic",
+                "--format",
+                "json",
+            ])
+            .output()
+            .map_err(|err| err.to_string())?;
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        if output.status.code() != Some(expected) {
+            return Err(format!(
+                "{args:?}: expected exit {expected}, got {}: {stderr}",
+                output.status
+            ));
+        }
+        let report = serde_json::from_slice(&output.stdout)
+            .map_err(|err| format!("{args:?}: {err}: {stderr}"))?;
+        Ok((report, stderr.into_owned()))
+    };
+
+    // Start with reusable facts. A read failure must never resurrect them.
+    if !has_expected_finding(&compare_cache_modes(root, "before skip", 1)?) {
+        return Err("missing initial finding".into());
+    }
+    let oversize = allow_core::SOURCE_FILE_READ_MAX_BYTES + 1;
+    for (len, detail) in [(1, "UTF-8".to_string()), (oversize, oversize.to_string())] {
+        fs::write(&path, [0xff])?;
+        fs::File::options().write(true).open(&path)?.set_len(len)?;
+        let (explanation, _) = run(&["why", "--path", "src/lib.rs", "--line", "1"], 0)?;
+        let reason = explanation
+            .pointer("/target/reason")
+            .and_then(Value::as_str)
+            .ok_or("why omitted the skip reason")?;
+        if explanation
+            .pointer("/target/status")
+            .and_then(Value::as_str)
+            != Some("skipped")
+            || !reason.contains(&detail)
+        {
+            return Err(format!("unexpected skip explanation: {explanation}").into());
+        }
+        for mode in ["on", "off"] {
+            let (report, warning) = run(
+                &["check", "--mode", "no-new", "--persistent-cache", mode],
+                1,
+            )?;
+            if !warning.contains(reason)
+                || report
+                    .pointer("/rust_scanner/files_skipped")
+                    .and_then(Value::as_u64)
+                    != Some(1)
+                || has_expected_finding(&report)
+            {
+                return Err(format!("cache {mode}, expected {reason}: {warning}\n{report}").into());
+            }
+        }
+    }
+    fs::write(path, original)?;
+    if !has_expected_finding(&compare_cache_modes(root, "after repair", 1)?) {
+        return Err("repaired source must be scanned again".into());
+    }
+    Ok(())
+}
+
+#[test]
 fn warm_facts_use_the_current_occurrence_limit() -> Result<(), String> {
     let cleanup = cache_fixture()?;
     let root = &cleanup.0;

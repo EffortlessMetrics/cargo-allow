@@ -419,6 +419,21 @@ over the size limit reports its byte count and the cap. Invalid UTF-8 reports
 the decoding error. Disabling persistent caching keeps the same diagnostic.
 In a partial scan, a skipped file can still contain findings.
 
+For example, if the warning names a tracked `src/lib.rs`, run this from
+the repository root. If the check selected a policy with `--config`, pass
+that same option and path to `why` as well.
+
+```sh
+cargo-allow why --kind panic --path src/lib.rs --line 1 --format json
+```
+
+Read `target.status` and `target.reason` when the status is `skipped`.
+A successful `why` means the inspection completed. In this case it could
+not evaluate the requested line. The enforcing `check --mode no-new`
+fails on incomplete coverage even if no findings are listed. Correct the
+encoding or split an oversized source, then rerun the original check.
+Its JSON report counts skipped Rust files in `rust_scanner.files_skipped`.
+
 **Changing the scanner.** The author of a change to findings, identity or
 parse status must bump the semantic epoch in
 [`scan_cache_generation`](../crates/allow-rust/src/lib.rs), even between
@@ -434,6 +449,7 @@ previous-epoch fixture in `scanner_generation_change_invalidates_every_entry`.
 | Was parsing actually skipped? | `persistent_store_round_trips_findings_across_instances` | Test counters distinguish a parse, a reopened-store hit and a memory hit. They do not measure elapsed time. |
 | Can a timestamp hide an edit? | `memory_scans_revalidate_equal_length_edits_even_after_a_durable_scan`, `preserved_mtime_cannot_mask_changed_content`, `mtime_churn_without_content_change_keeps_facts_valid` | Equal-size edit, timestamp-only change and unreadable replacement. |
 | Do skipped files keep their reasons? | `cached_scan_exposes_typed_status_for_each_rust_file` | Compare findings, statuses and read errors for a mix of readable, missing, oversized, non-UTF-8 and malformed sources. |
+| Does the gate explain a skipped source? | `skipped_rust_keeps_its_reason_across_cache_modes` | Replace a warm source with invalid UTF-8 and then an oversized file. Compare the warning with the reason in `why` and check for the original finding after repair. |
 | Can stale identities leak? | `redaction_cache_cli`, `scanner_generation_change_invalidates_every_entry` | Both redaction directions and a changed epoch at the same crate version. |
 | Does the gate agree across processes? | `persistent_cache_cli` | Compare exit status, ordered findings, inventory, outcomes and receipt fields except run ID and start time across cold, warm, removed and off runs. Tighten and restore an occurrence limit. |
 | Can a cached fact outlive its path or evidence? | `persistent_cache_cli` | Rename, untrack and re-add the source. Separately, leave Rust and policy bytes alone and change only whether the referenced document is in Git. The matched finding stays matched while the evidence gate blocks, passes and blocks again. |
