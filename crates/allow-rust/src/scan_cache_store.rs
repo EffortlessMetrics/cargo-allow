@@ -1454,7 +1454,9 @@ mod tests {
         let mut store = ScanCacheStore::open(&root, "generation");
         let persisted = store.flush();
         std::fs::remove_dir_all(&root).map_err(|e| e.to_string())?;
-        assert!(!persisted, "a non-file cannot be a usable cache store");
+        if persisted {
+            return Err("the store accepted a directory as a cache file".to_string());
+        }
         Ok(())
     }
 
@@ -1491,8 +1493,14 @@ mod tests {
         );
         assert!(store.flush());
         assert!(!stale.exists());
-        assert!(marker.is_file());
-        assert_eq!(std::fs::read(&saved).map_err(|e| e.to_string())?, header);
+        if !marker.is_file() {
+            return Err("stale-file cleanup removed an unrelated marker".to_string());
+        }
+        let retained = std::fs::read(&saved)
+            .map_err(|error| format!("read the saved snapshot after cleanup: {error}"))?;
+        if retained != header {
+            return Err("stale-file cleanup changed the saved snapshot".to_string());
+        }
         assert!(root.join("scan-cache.v2.bin").exists());
         std::fs::remove_dir_all(&root).map_err(|error| error.to_string())?;
         Ok(())
