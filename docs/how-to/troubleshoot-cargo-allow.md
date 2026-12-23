@@ -21,7 +21,7 @@ Channel note: `why` shipped in Published `0.1.11`. Use it freely alongside
 | Expired or review-due | Lifecycle threshold crossed | `cargo-allow list --expired` / `--review-due`; `cargo-allow worklist --format json` |
 | Missing / broken / weak evidence | Evidence reference fails presence or policy rules | `cargo-allow list`; [Fix broken evidence](fix-broken-evidence.md); `cargo-allow explain <id>` |
 | Malformed policy / unsupported schema | Ledger parse or validation failure (often exit `1`, code `E0003`) | `cargo-allow doctor`; fix TOML; see [Error codes](../error-codes.md) |
-| Exit `2` | Rejected invocation (`E0001_USAGE` or Clap) | Check the arguments. For unreleased `add --from-plan`, [distinguish a stale plan from malformed input](../error-codes.md#rejected-add-plans) before retrying. Keep policy unchanged. |
+| Exit `2` | Usage / invocation error (`E0001` or Clap) | Fix flags/args; do not change policy ([Error codes](../error-codes.md)) |
 | Exit `1` with policy Result: failed | Gate rejected posture | Inspect Markdown/JSON artifact under `target/cargo-allow/`; follow the matching row above |
 | Package / runtime asset missing after install | Installed binary cannot run or help is incomplete | Re-run install pin; `cargo-allow --version`; `cargo-allow doctor`; see #2278 / package-smoke diagnostics |
 
