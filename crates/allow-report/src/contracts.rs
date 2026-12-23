@@ -698,19 +698,6 @@ impl Default for DiffAnalysisContext<'static> {
 }
 
 impl<'a> ReportContext<'a> {
-    // Audit has its own queues. Staged checks and commit-to-commit diffs
-    // can describe a different tree or policy than the one a repair would read.
-    pub(crate) fn uses_worktree_roadmap(&self, command: &str) -> bool {
-        !self.inventory.is_staged()
-            && match command {
-                "audit" => false,
-                "diff" => self
-                    .diff_analysis
-                    .is_none_or(|diff| diff.head_revision.is_none()),
-                _ => true,
-            }
-    }
-
     /// Only check and audit can evaluate a legacy policy. A reused
     /// context must still produce a schema-valid diff report.
     pub(crate) fn legacy_compatibility_for(
@@ -795,6 +782,19 @@ impl<'a> ReportContext<'a> {
     pub fn with_inventory_skipped_paths(mut self, count: usize) -> Self {
         self.inventory = self.inventory.with_inventory_skipped_paths(count);
         self
+    }
+
+    // Audit has its own queues. Staged checks and commit-to-commit diffs
+    // can describe a different tree or policy than the one a repair would read.
+    pub(crate) fn uses_worktree_roadmap(&self, command: &str) -> bool {
+        !self.inventory.is_staged()
+            && match command {
+                REPORT_COMMAND_AUDIT => false,
+                REPORT_COMMAND_DIFF => self
+                    .diff_analysis
+                    .is_none_or(|diff| diff.head_revision.is_none()),
+                _ => true,
+            }
     }
 }
 

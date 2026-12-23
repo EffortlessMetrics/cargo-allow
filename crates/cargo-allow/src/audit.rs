@@ -167,8 +167,8 @@ pub(crate) fn cmd_audit(args: &ReportArgs) -> CargoAllowResult<()> {
         let source_ctx = SourceTreeReportContext::new(&root, inventory_facts);
         let mut artifact_context =
             source_ctx.report(Some(policy_baseline_debt_entries(&report_cfg)));
-        evidence.apply_to(&mut artifact_context);
         gate.apply_to(&mut artifact_context);
+        evidence.apply_to(&mut artifact_context);
         artifact_context.legacy_compatibility = legacy_compatibility.as_ref();
         artifact_context.enforcement = Some(allow_report::RECEIPT_ENFORCEMENT_ADVISORY);
         artifact_context.tool_version = Some(env!("CARGO_PKG_VERSION"));
