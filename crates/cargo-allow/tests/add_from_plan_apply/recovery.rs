@@ -544,7 +544,8 @@ fn duplicate_bindings_cannot_apply_a_current_plan() -> TestResult {
     let valid = fixture.caller.join("current.json");
     let plan = fixture.generate_plan(3, &valid)?;
     let json = serde_json::to_string(&plan)?;
-    let start = json.find(r#""finding":{"#).ok_or("missing finding")?;
+    let field = r#""finding":"#;
+    let (before, finding) = json.split_once(field).ok_or("missing finding")?;
     let path = fixture.caller.join("repeated.json");
 
     // A Value round trip would discard each extra key, leaving the valid
@@ -556,11 +557,10 @@ fn duplicate_bindings_cannot_apply_a_current_plan() -> TestResult {
         ("selector", r#""line_\u0068int":null,"#),
     ] {
         let prefix = format!(r#""{object}":{{"#);
-        let offset = json[start..]
-            .find(&prefix)
+        let (left, right) = finding
+            .split_once(&prefix)
             .ok_or("missing binding object")?;
-        let mut repeated = json.clone();
-        repeated.insert_str(start + offset + prefix.len(), extra);
+        let repeated = [before, field, left, &prefix, extra, right].concat();
         require(
             serde_json::from_str::<Value>(&repeated)? == plan,
             "the last value must still match the live finding",
