@@ -5,9 +5,13 @@
 //! interpretation. This proves the identity is consumable from the cargo-allow
 //! crate and is deterministic for the same inputs across checkout roots.
 
+#[path = "support/isolated_command.rs"]
+mod isolated_command;
+#[path = "support/repository_environment.rs"]
+mod repository_environment;
+
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use effortless_repo_snapshot::{
     RepositoryDirtyState, RepositorySnapshotKind, RepositorySnapshotRequest, repository_snapshot,
@@ -28,7 +32,7 @@ fn temp_root(label: &str) -> PathBuf {
 }
 
 fn git(root: &Path, args: &[&str]) {
-    let output = Command::new("git")
+    let output = isolated_command::isolated("git")
         .arg("-C")
         .arg(root)
         .args(args)
@@ -42,7 +46,17 @@ fn git(root: &Path, args: &[&str]) {
 }
 
 #[test]
-fn spec_snapshot_consumer_parity_reads_one_shared_identity() {
+fn spec_snapshot_consumer_parity_reads_one_shared_identity() -> Result<(), String> {
+    // The snapshot library reads Git configuration in this process.
+    if isolated_command::REPOSITORY_ENV
+        .iter()
+        .any(|key| std::env::var_os(key).is_some())
+    {
+        return repository_environment::run_fixture_test(
+            "spec_snapshot_consumer_parity_reads_one_shared_identity",
+            |_| {},
+        );
+    }
     let root = temp_root("parity");
     git(&root, &["init", "-q"]);
     git(
@@ -78,7 +92,7 @@ fn spec_snapshot_consumer_parity_reads_one_shared_identity() {
     // The same repository at a second checkout root yields the same identity.
     let clone_root = temp_root("parity-clone");
     let _ = fs::remove_dir_all(&clone_root);
-    let cloned = Command::new("git")
+    let cloned = isolated_command::isolated("git")
         .args(["clone", "-q"])
         .arg(&root)
         .arg(&clone_root)
@@ -94,4 +108,12 @@ fn spec_snapshot_consumer_parity_reads_one_shared_identity() {
 
     let _ = fs::remove_dir_all(&root);
     let _ = fs::remove_dir_all(&clone_root);
+    Ok(())
+}
+
+#[test]
+fn snapshot_consumer_uses_its_own_index() -> Result<(), String> {
+    repository_environment::require_isolated_fixture_test(
+        "spec_snapshot_consumer_parity_reads_one_shared_identity",
+    )
 }

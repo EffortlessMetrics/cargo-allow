@@ -88,6 +88,9 @@ fn tracked_rust_sources(
 
 #[test]
 fn config_authority_denominator_is_current_and_blocks_new_shadow_resolvers() -> Result<(), String> {
+    if crate::fixture_test_support::reran_isolated() {
+        return Ok(());
+    }
     let root = repo_root();
     let denominator = parse_denominator(&root)?;
     if denominator.schema != "cargo-allow.config-authority-consumers.v1"

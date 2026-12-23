@@ -280,6 +280,9 @@ mod tests {
 
     #[test]
     fn load_single_file_migration_config_call_presence_observer() {
+        if crate::fixture_test_support::reran_isolated() {
+            return;
+        }
         let root = unique_test_dir("migrate-load-single");
         let canonical_root = root
             .canonicalize()
@@ -318,6 +321,9 @@ mod tests {
 
     #[test]
     fn load_repo_policy_migration_config_call_presence_observer() {
+        if crate::fixture_test_support::reran_isolated() {
+            return;
+        }
         let root = unique_test_dir("migrate-load-repo-policy");
         let canonical_root = root
             .canonicalize()

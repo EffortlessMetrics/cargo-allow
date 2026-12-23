@@ -4,14 +4,13 @@ mod support;
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::Output;
 
 use allow_core::allow_entry_content_fingerprint;
-use repository_environment::isolate_repository;
 use serde_json::{Value, json};
 use support::{
     assert_saved_json_artifact, assert_status, assert_stderr_empty, assert_stdout_empty,
-    remove_temp_root, temp_root,
+    cargo_allow_command, isolated, isolated_command, remove_temp_root, temp_root,
 };
 
 const EXPIRED_ID: &str = "allow-expired";
@@ -30,12 +29,6 @@ const AUDIT_ARGS: &[&str] = &["audit"];
 const CHECK_NO_NEW_ARGS: &[&str] = &["check", "--mode", "no-new"];
 const DIFF_ARGS: &[&str] = &["diff", "--base", "HEAD"];
 
-fn cargo_allow_command() -> Command {
-    let mut command = support::cargo_allow_command();
-    isolate_repository(&mut command);
-    command
-}
-
 #[test]
 fn revision_note_fixtures_leave_the_callers_index_untouched() -> Result<(), String> {
     repository_environment::require_isolated_fixture_test(
@@ -51,7 +44,7 @@ fn explicit_head_uses_only_its_own_revision_notes() -> Result<(), Box<dyn std::e
     let commit = |label: &str| -> Result<String, Box<dyn std::error::Error>> {
         git(&root, &["add", "."]);
         git(&root, &["commit", "--no-gpg-sign", "-m", label]);
-        let oid = isolate_repository(&mut Command::new("git"))
+        let oid = isolated("git")
             .current_dir(&root)
             .args(["rev-parse", "--verify", "HEAD"])
             .output()?;
@@ -2865,7 +2858,7 @@ fn assert_report_summary_count(value: &Value, field: &str, count: u64) {
 }
 
 fn git(root: &Path, args: &[&str]) {
-    let output = isolate_repository(&mut Command::new("git"))
+    let output = isolated("git")
         .arg("-C")
         .arg(root)
         .args(args)

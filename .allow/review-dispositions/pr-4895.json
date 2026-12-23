@@ -1,0 +1,34 @@
+{
+  "schema_id": "cargo-allow.review-disposition.v1",
+  "schema_version": 1,
+  "repository": "EffortlessMetrics/cargo-allow",
+  "pr_number": 4895,
+  "base_ref": "main",
+  "base_sha": "8bc920d7f66c64c00ff98ad3b0675636cf81c5c5",
+  "head_ref": "codex/current-review-input",
+  "head_sha": "ed46b1d57046c66c91304e0d9309bc314ce2de74",
+  "merge_base": "8bc920d7f66c64c00ff98ad3b0675636cf81c5c5",
+  "review_protocol": "review-current-head-gen1",
+  "scope_claim_boundary": "pull-request:4895",
+  "reviewed_diff_digest": "sha256:v2:f103b8f2a909ba0f063d4ea2cee8bc521465f74da0f81be538c09b1f4f16865b",
+  "actor_class": "same_maintainer",
+  "reviewer_identity": "Codex, directed author review in the same thread. I wrote this change and paused editing to review the live diff, consumers and negative controls. No separate independent review was sought or claimed.",
+  "independent_review": "not_retained",
+  "claimed_verdict": "review_clean",
+  "findings": [],
+  "threads_inspected": [
+    "Intent. A reviewer should find the check for the PR's fetched head even when a delayed main push runs from an older checkout. The docs/ci.md test commands passed. The base adapter missed the record at #4894 f6d65ba2. This adapter accepted it on 8bc920d7 and rejected the unreviewed 95a14328 parent.",
+    "Counterexample. The old reader missed the record that existed only on the PR head. Across 168 checks a conflicting checkout did not change a good result, six non-object inputs replaced success with failure on both events and incomplete Git reads produced no check. The duplicate case also worked with 1,600 filenames and both oversized ASCII and Unicode diagnostics kept the pair and conclusion.",
+    "Consumers. Followed the same workflow, typed projector, pair fence and publication path. Replayed all 17 present PR heads with intercepted writes. Only #4894 and #4895 passed on 8bc920d7. All 17 failed with ed46b1d5 as the simulated base. Both batches finished and removed their scratch inputs.",
+    "Risk. Only direct regular JSON blobs can supply evidence. Four names for the same 8 MiB blob yielded four copies. A fifth name or one extra byte yielded zero. The reader verifies object IDs and lengths and never checks out the PR. Foreign index, config, local Git environment and template controls left the caller untouched. This does not serialize concurrent publishers or solve #4815.",
+    "Scope. Rechecked all five paths. The only change since 901a02b8 is this PR's review file. Recomputed the effective diff, compared the synthetic merge 37feb120 to tree 0c7dc7ee and confirmed no changes to workflows, publication mechanics, policy or release controls. Both change-note checks and the enforcing scan passed.",
+    "Feedback. Checked the four conversation comments, five submissions and both resolved threads again, including the outdated one. Replayed the aggregate-size and non-object fixes. A quota skip supplied no review evidence. This remains my directed review of my own work.",
+    "Decision. Clean on this pair. CI 51210952637 completed 32 applicable jobs. GitHub Checks reported all four requirements successful, including review-readiness 158179146512 and the refreshed 158206148614. The native queue still reported that context as expected and admitted nothing. This is an admission blocker. Requalify the new review-only delta through normal PR checks and the native queue. Reopen review for a lost verdict, accepted incomplete input, stale source or new material finding."
+  ],
+  "evidence_class": "current_observation",
+  "required_ci": {
+    "owner": "Delivery lead verifies the review-only delta and all four required checks on the final PR head and the actual native merge group. Source review alone cannot qualify a merge or release.",
+    "observation_ref": "https://github.com/EffortlessMetrics/cargo-allow/actions/runs/51210952637"
+  },
+  "reviewed_at_utc": "2026-12-23T01:35:32Z"
+}

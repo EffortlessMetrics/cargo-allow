@@ -1,3 +1,6 @@
+pub(crate) mod isolated_command;
+
+pub use isolated_command::isolated;
 use std::fs;
 use std::path::PathBuf;
 use std::process::{Command, Output};
@@ -5,7 +8,7 @@ use std::process::{Command, Output};
 use serde_json::Value;
 
 pub fn cargo_allow_command() -> Command {
-    Command::new(env!("CARGO_BIN_EXE_cargo-allow"))
+    isolated(env!("CARGO_BIN_EXE_cargo-allow"))
 }
 
 pub fn assert_status(command: &str, result: &Output, should_succeed: bool) {

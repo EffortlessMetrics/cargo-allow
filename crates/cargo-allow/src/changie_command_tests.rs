@@ -8,7 +8,7 @@ use crate::changie_source_view::analyze_source_view;
 use effortless_repo_snapshot::RepositorySourceView;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::Output;
 
 struct FixtureRepo {
     root: PathBuf,
@@ -39,7 +39,7 @@ impl FixtureRepo {
     }
 
     fn git(&self, args: &[&str]) -> Output {
-        Command::new("git")
+        crate::repository_environment::isolated("git")
             .arg("-C")
             .arg(&self.root)
             .args(args)
@@ -411,6 +411,9 @@ replacements: []
 
 #[test]
 fn editor_reports_parse_and_preserve_the_source_location() -> Result<(), String> {
+    if crate::fixture_test_support::reran_isolated() {
+        return Ok(());
+    }
     use serde_json::{Value, json};
     let repo = repo_with(
         "editor-reports",
@@ -452,6 +455,9 @@ fn editor_reports_parse_and_preserve_the_source_location() -> Result<(), String>
 
 #[test]
 fn editor_diagnostics_keep_one_verdict_and_the_original_machine_values() -> Result<(), String> {
+    if crate::fixture_test_support::reran_isolated() {
+        return Ok(());
+    }
     use serde_json::{Value, json};
     let repo = repo_with(
         "editor-lines",
@@ -508,6 +514,9 @@ fn editor_diagnostics_keep_one_verdict_and_the_original_machine_values() -> Resu
 
 #[test]
 fn editor_sarif_never_reports_a_pass_for_incomplete_input() -> Result<(), String> {
+    if crate::fixture_test_support::reran_isolated() {
+        return Ok(());
+    }
     use crate::changie_source_view::ChangieAcquisitionCompleteness::{
         Complete, NotProven, Partial,
     };
@@ -531,6 +540,9 @@ fn editor_sarif_never_reports_a_pass_for_incomplete_input() -> Result<(), String
 
 #[test]
 fn projections_agree_on_rule_and_result_identity() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     // Falsifier 2: human, JSON, and SARIF must not disagree on rule or
     // result identity for the same canonical analysis.
     let repo = repo_with("parity", CONFIG, INVALID);
@@ -560,6 +572,9 @@ fn projections_agree_on_rule_and_result_identity() {
 
 #[test]
 fn clean_complete_result_exits_zero_and_partial_never_mimics_clean() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     let repo = repo_with("exit-clean", CONFIG, VALID);
     let result = analyze(&repo.root);
     assert!(!should_fail(&result));
@@ -570,6 +585,9 @@ fn clean_complete_result_exits_zero_and_partial_never_mimics_clean() {
 
 #[test]
 fn findings_fail() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     let repo = repo_with("exit-findings", CONFIG, INVALID);
     let result = analyze(&repo.root);
     assert!(should_fail(&result));
@@ -577,6 +595,9 @@ fn findings_fail() {
 
 #[test]
 fn sarif_has_physical_locations_and_no_render_claim() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     let repo = repo_with("sarif-shape", CONFIG, "kind: Fixed\nbody: \"\"\n");
     let result = analyze(&repo.root);
     let sarif = render_sarif(&result);

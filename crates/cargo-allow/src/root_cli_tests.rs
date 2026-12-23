@@ -103,6 +103,9 @@ mod tests {
 
     #[test]
     fn clap_parses_explicit_persistent_cache_mode() -> Result<(), String> {
+        if crate::fixture_test_support::reran_isolated() {
+            return Ok(());
+        }
         let parsed = CargoAllowCli::try_parse_from(argv(vec![
             "cargo-allow",
             "check",
@@ -210,6 +213,9 @@ mod tests {
 
     #[test]
     fn clap_parses_markdown_alias() {
+        if crate::fixture_test_support::reran_isolated() {
+            return;
+        }
         let parsed =
             CargoAllowCli::try_parse_from(argv(vec!["cargo-allow", "check", "--format", "md"]))
                 .unwrap_or_else(|err| std::panic::panic_any(format!("CLI should parse: {err}")));
@@ -237,6 +243,9 @@ mod tests {
 
     #[test]
     fn clap_parses_source_tree_root_for_check() {
+        if crate::fixture_test_support::reran_isolated() {
+            return;
+        }
         let parsed = CargoAllowCli::try_parse_from(argv(vec![
             "cargo-allow",
             "check",
@@ -258,6 +267,9 @@ mod tests {
 
     #[test]
     fn clap_leaves_check_mode_unset_when_not_provided() {
+        if crate::fixture_test_support::reran_isolated() {
+            return;
+        }
         let parsed = CargoAllowCli::try_parse_from(argv(vec!["cargo-allow", "check"]))
             .unwrap_or_else(|err| std::panic::panic_any(format!("CLI should parse check: {err}")));
 
@@ -293,6 +305,9 @@ mod tests {
 
     #[test]
     fn clap_parses_repeatable_check_deny_statuses() {
+        if crate::fixture_test_support::reran_isolated() {
+            return;
+        }
         let parsed = CargoAllowCli::try_parse_from(argv(vec![
             "cargo-allow",
             "check",

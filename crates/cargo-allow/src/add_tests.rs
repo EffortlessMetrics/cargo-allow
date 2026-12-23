@@ -6,7 +6,6 @@ use allow_policy::render_policy;
 use clap::Parser;
 use std::fs;
 use std::path::Path;
-use std::process::Command;
 
 // Non-lifecycle add fixtures use a fixed future review date so current-day
 // creation cannot become invalid after a calendar rollover. Actual review
@@ -514,6 +513,9 @@ fn cmd_add_rejects_already_matched_finding() {
 
 #[test]
 fn cmd_add_rejects_untracked_local_evidence_by_default() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     let root = add_fixture_dir();
     write_add_fixture_with_untracked_evidence(&root);
     let output = root.join("policy/allow.added.toml");
@@ -562,6 +564,9 @@ fn cmd_add_rejects_untracked_local_evidence_by_default() {
 
 #[test]
 fn cmd_add_include_untracked_accepts_untracked_local_evidence() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     let root = add_fixture_dir();
     write_add_fixture_with_untracked_evidence(&root);
     let output = root.join("policy/allow.added.toml");
@@ -716,6 +721,9 @@ fn cmd_add_validate_policy_rejects_unsupported_schema_version() {
 
 #[test]
 fn cmd_add_rejects_write_to_existing_output_without_force() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     let root = add_fixture_dir();
     write_add_fixture_with_new_panic_finding(&root);
     let output = root.join("policy/allow.added.toml");
@@ -772,6 +780,9 @@ fn cmd_add_rejects_write_to_existing_output_without_force() {
 
 #[test]
 fn cmd_add_update_writes_entry_into_live_policy() -> Result<(), Box<dyn std::error::Error>> {
+    if crate::fixture_test_support::reran_isolated() {
+        return Ok(());
+    }
     let root = add_fixture_dir();
     write_add_fixture_with_new_panic_finding(&root);
     let policy_path = root.join("policy/allow.toml");
@@ -837,6 +848,9 @@ fn cmd_add_update_writes_entry_into_live_policy() -> Result<(), Box<dyn std::err
 
 #[test]
 fn cmd_add_update_preserves_crlf_ledger_byte_form() -> Result<(), Box<dyn std::error::Error>> {
+    if crate::fixture_test_support::reran_isolated() {
+        return Ok(());
+    }
     // #4279: the appended block must carry the ledger's CRLF byte-form instead
     // of planting an LF tail operators had to restore byte-level after every
     // add (#4037/#4050/#4337 recurrences).
@@ -902,6 +916,9 @@ fn cmd_add_update_preserves_crlf_ledger_byte_form() -> Result<(), Box<dyn std::e
 
 #[test]
 fn cmd_add_update_keeps_lf_ledger_byte_form() -> Result<(), Box<dyn std::error::Error>> {
+    if crate::fixture_test_support::reran_isolated() {
+        return Ok(());
+    }
     // The LF mirror of the CRLF guard: an LF ledger must not grow CR bytes.
     let root = add_fixture_dir();
     write_add_fixture_with_new_panic_finding(&root);
@@ -1001,6 +1018,9 @@ fn append_to_bound_policy_reports_the_exact_bounded_changed_region()
 
 #[test]
 fn cmd_add_write_force_keeps_crlf_candidate_envelope() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     // #4337 acceptance: a --force overwrite of a CRLF candidate must not
     // rewrite it LF-only.
     let root = add_fixture_dir();
@@ -1200,6 +1220,9 @@ fn cmd_add_rejects_empty_broad_scope_as_usage() {
 
 #[test]
 fn cmd_add_update_json_summary_reports_discovered_target_and_written() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     // Happy-path --update with `config: None`, exercising the advertised
     // discovered-policy flow (not a caller-supplied config path). Proves the
     // JSON summary reports the discovered target and `result=written` (#2413).
@@ -1493,7 +1516,7 @@ fn count_line_endings(bytes: &[u8]) -> (usize, usize) {
 }
 
 fn git(root: &std::path::Path, args: &[&str]) {
-    let mut cmd = Command::new("git");
+    let mut cmd = crate::repository_environment::isolated("git");
     cmd.arg("-C").arg(root);
     if args == ["init"] {
         cmd.args(["init", "--template="]);
