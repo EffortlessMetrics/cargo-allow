@@ -193,6 +193,10 @@ Consumers should rely on these properties:
   applies when worktree discovery failed or the comparison used two
   revisions without an explicit policy. For a `command`, pass the supplied
   arguments unchanged. Do not turn a fallback path into an override.
+- Human guidance in emitted Markdown and HTML comes from the same
+  evaluation. Each file's content digest covers its displayed text.
+  A change in the wording of a suggested step alone leaves the semantic
+  result digest and machine reports unchanged.
 - `subject.repository_identity` is content-addressed and stable across
   relocated checkouts; it embeds no private absolute paths. Comparability is
   currently per command, not per repository, and is **design-pending**

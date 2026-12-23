@@ -107,7 +107,8 @@ pub(crate) fn cmd_audit(args: &ReportArgs) -> CargoAllowResult<()> {
         &outcomes,
         evidence_source_tree_files.as_ref(),
     );
-    print_report(ReportRenderArgs {
+    let gate = crate::federation_report::FederationGate::from_evaluation(&federation);
+    let step = print_report(ReportRenderArgs {
         command: "audit",
         format: args.format,
         baseline_debt_entries: policy_baseline_debt_entries(&report_cfg),
@@ -139,7 +140,7 @@ pub(crate) fn cmd_audit(args: &ReportArgs) -> CargoAllowResult<()> {
                 crate::reporting::ReportPolicy::Canonical
             },
             kind: args.kind.as_deref(),
-            federation: crate::federation_report::FederationGate::from_evaluation(&federation),
+            federation: gate,
         },
         inventory_facts,
         legacy_compatibility: legacy_compatibility.as_ref(),
@@ -167,6 +168,7 @@ pub(crate) fn cmd_audit(args: &ReportArgs) -> CargoAllowResult<()> {
         let mut artifact_context =
             source_ctx.report(Some(policy_baseline_debt_entries(&report_cfg)));
         evidence.apply_to(&mut artifact_context);
+        gate.apply_to(&mut artifact_context);
         artifact_context.legacy_compatibility = legacy_compatibility.as_ref();
         artifact_context.enforcement = Some(allow_report::RECEIPT_ENFORCEMENT_ADVISORY);
         artifact_context.tool_version = Some(env!("CARGO_PKG_VERSION"));
@@ -175,6 +177,10 @@ pub(crate) fn cmd_audit(args: &ReportArgs) -> CargoAllowResult<()> {
             findings: &findings,
             outcomes: &projected_outcomes,
             failed: false,
+            guidance: allow_report::ReportGuidance {
+                next_step: step.as_deref(),
+                outcome_failures: None,
+            },
             report_context: &artifact_context,
             receipt_context: None,
         };

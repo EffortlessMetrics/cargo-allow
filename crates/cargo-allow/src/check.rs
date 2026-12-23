@@ -392,7 +392,7 @@ fn cmd_check_source_tree(args: &CheckArgs, persistent_cache: bool) -> CargoAllow
         outcome_failures: Some(&outcome_failures),
         artifact_emission: args.artifact_dir.as_deref(),
     };
-    let receipt_only = emit_check_report(report_args, args.receipt.as_deref())?;
+    let (receipt_only, step) = emit_check_report(report_args, args.receipt.as_deref())?;
     // Both receipt routes must cite the same evaluation, run, policy bytes
     // and enforcement posture. The artifact renderer never re-runs discovery.
     if args.receipt.is_some() || args.emit.is_some() {
@@ -446,6 +446,7 @@ fn cmd_check_source_tree(args: &CheckArgs, persistent_cache: bool) -> CargoAllow
             })?;
             let mut artifact_context = source_context.report(Some(baseline_debt_entries));
             evidence.apply_to(&mut artifact_context);
+            federation_bundle.gate.apply_to(&mut artifact_context);
             artifact_context.legacy_compatibility = legacy_compatibility.as_ref();
             artifact_context.mode = receipt_context.mode;
             artifact_context.policy_config = receipt_context.policy_config;
@@ -461,6 +462,10 @@ fn cmd_check_source_tree(args: &CheckArgs, persistent_cache: bool) -> CargoAllow
                 findings: &findings,
                 outcomes: &projected_outcomes,
                 failed,
+                guidance: allow_report::ReportGuidance {
+                    next_step: step.as_deref(),
+                    outcome_failures: Some(&outcome_failures),
+                },
                 report_context: &artifact_context,
                 receipt_context: Some(&receipt_context),
             };
@@ -870,15 +875,19 @@ fn write_check_error_receipt(
 
 /// Both worktree and index checks keep receipt-only stdout quiet, while
 /// emitting the requested command summary for the actual evaluated subject.
-/// Return whether the receipt replaced the detailed report.
-fn emit_check_report(args: ReportRenderArgs<'_>, receipt: Option<&Path>) -> CargoAllowResult<bool> {
+/// Return whether the receipt replaced the detailed report and the selected
+/// step for any additional reports, including on the quiet receipt route.
+fn emit_check_report(
+    args: ReportRenderArgs<'_>,
+    receipt: Option<&Path>,
+) -> CargoAllowResult<(bool, Option<String>)> {
     let receipt_only = !should_emit_report_stdout(args.output, receipt, args.format);
-    if receipt_only {
-        crate::core_command_router::write_report_summary_artifact(&args)?;
+    let step = if receipt_only {
+        crate::core_command_router::write_report_summary_artifact(&args)?
     } else {
-        print_report(args)?;
-    }
-    Ok(receipt_only)
+        print_report(args)?
+    };
+    Ok((receipt_only, step))
 }
 
 fn should_emit_report_stdout(

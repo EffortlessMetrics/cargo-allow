@@ -9,6 +9,7 @@ fn context<'a>(report: &'a allow_report::ReportContext<'a>) -> ArtifactEmitConte
         outcomes: &OUTCOMES,
         failed: false,
         report_context: report,
+        guidance: Default::default(),
         receipt_context: None,
     }
 }
@@ -47,6 +48,42 @@ fn receipt_render_for_unregistered_command_fails_instead_of_panicking() -> Resul
             Ok(())
         }
     }
+}
+
+#[test]
+fn report_guidance_only_affects_rendered_operator_reports() -> Result<(), String> {
+    let report = allow_report::ReportContext::default();
+    let cfg = config("policy-a", "subject-a");
+    let plain = context(&report);
+    let selected = ArtifactEmitContext {
+        guidance: allow_report::ReportGuidance {
+            next_step: Some("Review fixture & ledger"),
+            outcome_failures: None,
+        },
+        ..context(&report)
+    };
+    if semantic_result_digest(&cfg, &plain) != semantic_result_digest(&cfg, &selected) {
+        return Err("a displayed step changed the semantic result".to_owned());
+    }
+    for format in [
+        RendererFormatV1::Json,
+        RendererFormatV1::Sarif,
+        RendererFormatV1::Receipt,
+    ] {
+        if render_one(format, &plain)? != render_one(format, &selected)? {
+            return Err(format!("a displayed step changed {format:?}"));
+        }
+    }
+    for (format, text) in [
+        (RendererFormatV1::Markdown, "Review fixture & ledger"),
+        (RendererFormatV1::Html, "Review fixture &amp; ledger"),
+    ] {
+        let rendered = render_one(format, &selected)?;
+        if !rendered.contains(text) || rendered == render_one(format, &plain)? {
+            return Err(format!("missing selected step in {format:?}"));
+        }
+    }
+    Ok(())
 }
 
 #[test]
@@ -353,6 +390,7 @@ fn summary_ref_requires_a_component_boundary_under_the_root() -> Result<(), Stri
         outcomes: &[],
         failed: false,
         report_context: &report,
+        guidance: Default::default(),
         receipt_context: None,
     };
     let reference = summary_ref_text(&sidecar, &ctx);

@@ -428,7 +428,9 @@ For a staged failure, review `git diff --cached` in the selected repository.
 The worklist reads the working tree, which can contain different changes.
 Keep the requested policy, kind and inventory together when you investigate.
 Markdown and HTML reports show the selected next step when the usual
-repair commands would use different inputs.
+repair commands would use different inputs. This includes files saved
+with `--emit markdown,html`. A check that writes only a receipt to the
+requested path still keeps stdout quiet when it saves those reports.
 
 ### Find what failed in a long report
 

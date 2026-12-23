@@ -335,6 +335,44 @@ pub(crate) fn cmd_diff(args: &DiffArgs) -> CargoAllowResult<()> {
         &policy_changes,
         diff_analysis,
     );
+    // Replay failures with the original inputs. Pin a successful worktree
+    // selection against CARGO_ALLOW_CONFIG only when discovery succeeded.
+    // A revision pair tells us nothing about the checkout's registry.
+    let follow_up_policy = if failed {
+        args.config.as_deref()
+    } else if args.config.is_some()
+        || current_world
+            .as_ref()
+            .is_some_and(|world| world.federation.failure().is_none())
+    {
+        Some(policy_path.as_path())
+    } else {
+        None
+    };
+    let summary = diff_summary(
+        &root,
+        &base,
+        args.head.as_deref(),
+        result_class,
+        current_failures,
+        failed,
+        crate::core_command_summary::DiffSelection {
+            config: follow_up_policy,
+            kind: args.kind.as_deref(),
+            include_untracked: args.include_untracked,
+            revisions_dir: args.require_change_note.then_some(&args.revisions_dir),
+            missing_change_notes: missing_change_notes.len(),
+        },
+    )?;
+    let proof = summary.next_proof.as_ref().map(|action| {
+        allow_report::sanitize_terminal_text(&crate::core_command_summary::render_action_display(
+            action,
+        ))
+    });
+    let guidance = allow_report::ReportGuidance {
+        next_step: proof.as_deref(),
+        outcome_failures: None,
+    };
     let mut text = match args.format {
         OutputFormat::Json => render_diff_json_report(
             &findings_for_report,
@@ -345,12 +383,13 @@ pub(crate) fn cmd_diff(args: &DiffArgs) -> CargoAllowResult<()> {
             &ledger,
             args.require_change_note.then_some(&missing_change_notes),
         ),
-        OutputFormat::Html => allow_report::render_html_with_context(
+        OutputFormat::Html => allow_report::render_html_with_guidance(
             "diff",
             &findings_for_report,
             &projected_outcomes,
             failed,
             report_context,
+            guidance,
         ),
         OutputFormat::Sarif => allow_report::render_sarif_with_context(
             "diff",
@@ -359,12 +398,13 @@ pub(crate) fn cmd_diff(args: &DiffArgs) -> CargoAllowResult<()> {
             failed,
             report_context,
         ),
-        OutputFormat::Markdown => allow_report::render_markdown_with_context(
+        OutputFormat::Markdown => allow_report::render_markdown_with_guidance(
             "diff",
             &findings_for_report,
             &projected_outcomes,
             failed,
             report_context,
+            guidance,
         ),
         OutputFormat::Human => allow_report::render_human_with_context(
             "diff",
@@ -412,35 +452,6 @@ pub(crate) fn cmd_diff(args: &DiffArgs) -> CargoAllowResult<()> {
         &head_cfg_for_diff,
         style,
     );
-    // Replay failures with the original inputs. Pin a successful worktree
-    // selection against CARGO_ALLOW_CONFIG only when discovery succeeded.
-    // A revision pair tells us nothing about the checkout's registry.
-    let follow_up_policy = if failed {
-        args.config.as_deref()
-    } else if args.config.is_some()
-        || current_world
-            .as_ref()
-            .is_some_and(|world| world.federation.failure().is_none())
-    {
-        Some(policy_path.as_path())
-    } else {
-        None
-    };
-    let summary = diff_summary(
-        &root,
-        &base,
-        args.head.as_deref(),
-        result_class,
-        current_failures,
-        failed,
-        crate::core_command_summary::DiffSelection {
-            config: follow_up_policy,
-            kind: args.kind.as_deref(),
-            include_untracked: args.include_untracked,
-            revisions_dir: args.require_change_note.then_some(&args.revisions_dir),
-            missing_change_notes: missing_change_notes.len(),
-        },
-    )?;
     crate::core_command_router::write_summary_artifact(&root, &summary)?;
     if args.format == OutputFormat::Human {
         text = format!(
@@ -553,6 +564,7 @@ pub(crate) fn cmd_diff(args: &DiffArgs) -> CargoAllowResult<()> {
             findings: &findings_for_report,
             outcomes: &projected_outcomes,
             failed,
+            guidance,
             report_context: &receipt_context,
             receipt_context: Some(&receipt_context),
         };

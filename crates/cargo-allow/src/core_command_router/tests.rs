@@ -509,7 +509,8 @@ fn report_guidance_uses_only_commands_that_read_the_selected_inputs() -> Result<
     let failures = std::collections::BTreeMap::new();
     args.outcome_failures = Some(&failures);
     let divergence = build_report_summary(&args).map_err(|error| error.to_string())?;
-    let detail = super::render_detail(&args, &divergence);
+    let step = super::selected_step(&args, &divergence);
+    let detail = super::render_detail(&args, step.as_deref());
     require(
         divergence.reason.message.contains("blocking divergence")
             && divergence.primary_action.as_ref().is_some_and(|action| {

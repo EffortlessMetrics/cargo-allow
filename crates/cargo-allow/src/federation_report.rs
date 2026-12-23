@@ -28,6 +28,12 @@ impl FederationGate {
         }
     }
 
+    pub(crate) fn apply_to(&self, context: &mut allow_report::ReportContext<'_>) {
+        context.federation_registry_invalid = self.registry_invalid;
+        context.blocking_divergence_entries =
+            (self.blocking_divergences > 0).then_some(self.blocking_divergences);
+    }
+
     pub(crate) fn failure(&self) -> Option<&'static str> {
         if self.registry_invalid {
             Some("federation configuration invalid in .allow/config.toml")

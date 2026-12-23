@@ -2590,11 +2590,28 @@ fn report_follow_ups_replay_the_selected_policy_and_inventory() -> Result<(), St
             cli.arg("--config")
                 .arg(root.canonicalize().map_err(|e| e.to_string())?.join(policy));
         }
+        let artifacts = root.join(format!("target/{command}-artifacts"));
+        cli.args(["--emit", "markdown,html", "--artifact-dir"])
+            .arg(&artifacts);
         let initial = cli.output().map_err(|error| error.to_string())?;
         require(
             initial.status.code() == Some(i32::from(command == "check")),
             format!("unexpected {command} result: {initial:?}"),
         )?;
+        for name in ["markdown.md", "html.html"] {
+            let path = artifacts.join(format!("{command}-{name}"));
+            let saved = fs::read_to_string(&path).map_err(|error| error.to_string())?;
+            require(
+                saved.lines().any(|line| {
+                    line.contains("cargo-allow worklist")
+                        && line.contains("--config")
+                        && line.contains(policy)
+                        && line.contains("--include-untracked")
+                        && line.contains("--kind")
+                }),
+                format!("lost the selected worklist in {path:?}"),
+            )?;
+        }
         let summary = read_summary_json(&sidecar)?;
         let human = stdout(&initial)?;
         for line in human.lines().filter(|line| line.contains("cargo-allow ")) {

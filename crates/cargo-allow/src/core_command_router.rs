@@ -79,9 +79,10 @@ pub(crate) fn configure_summary_output(config: SummaryOutputConfig) -> CargoAllo
     })
 }
 
-pub(crate) fn print_report(args: ReportRenderArgs<'_>) -> CargoAllowResult<()> {
+/// Return the same selected step to the optional Markdown and HTML emitters.
+pub(crate) fn print_report(args: ReportRenderArgs<'_>) -> CargoAllowResult<Option<String>> {
     if !matches!(args.command, "audit" | "check") {
-        return crate::reporting::print_report(args);
+        return crate::reporting::print_report(args).map(|()| None);
     }
     print_report_with_summary_config(args, SUMMARY_OUTPUT.get())
 }
@@ -89,9 +90,10 @@ pub(crate) fn print_report(args: ReportRenderArgs<'_>) -> CargoAllowResult<()> {
 fn print_report_with_summary_config(
     args: ReportRenderArgs<'_>,
     summary_config: Option<&SummaryOutputConfig>,
-) -> CargoAllowResult<()> {
+) -> CargoAllowResult<Option<String>> {
     let summary = build_report_summary(&args)?;
-    let detail = render_detail(&args, &summary);
+    let step = selected_step(&args, &summary);
+    let detail = render_detail(&args, step.as_deref());
     let rendered = if args.format == OutputFormat::Human {
         let opening = if args.command == "check"
             && args.output.is_none()
@@ -108,17 +110,22 @@ fn print_report_with_summary_config(
 
     write_summary_artifact_with_config(args.scope.root, &summary, summary_config)?;
 
-    emit_text(args.output, &rendered)
+    emit_text(args.output, &rendered)?;
+    Ok(step)
 }
 
 /// Emit the same report-derived sidecar when a command intentionally keeps its
 /// detailed report off stdout, such as the human receipt-only check route.
-pub(crate) fn write_report_summary_artifact(args: &ReportRenderArgs<'_>) -> CargoAllowResult<()> {
-    let Some(config) = SUMMARY_OUTPUT.get() else {
-        return Ok(());
-    };
+pub(crate) fn write_report_summary_artifact(
+    args: &ReportRenderArgs<'_>,
+) -> CargoAllowResult<Option<String>> {
+    let config = SUMMARY_OUTPUT.get();
+    if config.is_none() && args.artifact_emission.is_none() {
+        return Ok(None);
+    }
     let summary = build_report_summary(args)?;
-    write_summary_artifact_with_config(args.scope.root, &summary, Some(config))
+    write_summary_artifact_with_config(args.scope.root, &summary, config)?;
+    Ok(selected_step(args, &summary))
 }
 
 /// Write the `--summary-output` artifact for a command that builds its own
@@ -980,7 +987,7 @@ fn selected_step(args: &ReportRenderArgs<'_>, summary: &CoreCommandSummaryV1) ->
         .map(|step| allow_report::sanitize_terminal_text(&step))
 }
 
-fn render_detail(args: &ReportRenderArgs<'_>, summary: &CoreCommandSummaryV1) -> String {
+fn render_detail(args: &ReportRenderArgs<'_>, step: Option<&str>) -> String {
     let source_context = SourceTreeReportContext::new_with_identity(
         args.scope.root,
         args.inventory_facts,
@@ -1008,16 +1015,14 @@ fn render_detail(args: &ReportRenderArgs<'_>, summary: &CoreCommandSummaryV1) ->
     } else {
         allow_report::Style::PLAIN
     };
-    let step = selected_step(args, summary);
     if matches!(
         args.format,
         OutputFormat::Human | OutputFormat::Markdown | OutputFormat::Html
     ) {
-        context.federation_registry_invalid = args.selection.federation.registry_invalid;
-        context.blocking_divergence_entries = Some(args.selection.federation.blocking_divergences);
+        args.selection.federation.apply_to(&mut context);
     }
     let guidance = allow_report::ReportGuidance {
-        next_step: step.as_deref(),
+        next_step: step,
         outcome_failures: args.outcome_failures,
     };
     match args.format {
