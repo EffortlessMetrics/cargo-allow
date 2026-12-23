@@ -288,6 +288,9 @@ pub(crate) fn run() -> CargoAllowResult<()> {
     if let CargoAllowCommand::Capabilities(args) = &command {
         capabilities::validate_provider_options(args)?;
     }
+    if let CargoAllowCommand::ExtractionParity(args) = &command {
+        extraction_parity_command::validate_fixture_environment(args)?;
+    }
     if let Some(cmd) = matches
         .subcommand_name()
         .and_then(|name| parser.find_subcommand(name))

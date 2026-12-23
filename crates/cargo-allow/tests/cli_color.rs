@@ -9,14 +9,17 @@
 //! observe styling here, and that is the point — a CI log must never be
 //! styled by accident.
 
+#[path = "support/isolated_command.rs"]
+mod isolated_command;
+
 use std::fs;
 use std::path::Path;
-use std::process::{Command, Output};
+use std::process::Output;
 
 const ESC: char = '\u{1b}';
 
 fn run(root: &Path, envs: &[(&str, &str)], args: &[&str]) -> Output {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_cargo-allow"));
+    let mut command = isolated_command::isolated(env!("CARGO_BIN_EXE_cargo-allow"));
     command.current_dir(root);
     // Clear inherited colour variables so a developer's shell cannot change
     // the result of these assertions.
@@ -45,7 +48,7 @@ fn has_ansi(text: &str) -> bool {
 }
 
 fn git(root: &Path, args: &[&str]) {
-    let out = Command::new("git")
+    let out = isolated_command::isolated("git")
         .current_dir(root)
         .args(args)
         .output()

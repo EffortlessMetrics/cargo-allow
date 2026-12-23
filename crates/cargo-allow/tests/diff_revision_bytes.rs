@@ -6,6 +6,8 @@ use std::path::PathBuf;
 use std::process::{Command, Output};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+#[path = "support/isolated_command.rs"]
+mod isolated_command;
 #[path = "support/repository_environment.rs"]
 mod repository_environment;
 

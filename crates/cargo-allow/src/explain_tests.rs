@@ -524,6 +524,9 @@ fn rendered_explain_status_accepts_the_vocabulary_and_rejects_unknown_data() -> 
 
 #[test]
 fn explain_entry_text_reports_live_match_status() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     let mut cfg = AllowConfig::empty();
     let entry = test_entry("allow-file", FindingKind::NonRustFile);
     cfg.allow.push(entry.clone());

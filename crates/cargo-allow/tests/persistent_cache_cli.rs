@@ -1,10 +1,12 @@
+#[path = "support/isolated_command.rs"]
+mod isolated_command;
+
 use serde_json::Value;
 use std::fs;
 use std::path::Path;
-use std::process::Command;
 
 fn git(root: &Path, args: &[&str]) -> Result<(), String> {
-    let status = Command::new("git")
+    let status = isolated_command::isolated("git")
         .args(args)
         .current_dir(root)
         .status()
@@ -131,7 +133,7 @@ fn a_cache_filename_does_not_grant_permission_to_replace_a_selected_policy() -> 
             .and_then(|f| f.set_modified(old))
             .map_err(|e| e.to_string())?;
         for _ in 0..2 {
-            let output = Command::new(env!("CARGO_BIN_EXE_cargo-allow"))
+            let output = isolated_command::isolated(env!("CARGO_BIN_EXE_cargo-allow"))
                 .current_dir(root)
                 .args(["check", "--config"])
                 .arg(&policy)
@@ -201,7 +203,7 @@ fn a_nested_scan_must_respect_the_outer_index() -> Result<(), String> {
 
 fn expect_scan_without_creating_cache_files(root: &Path) -> Result<(), String> {
     let cache = allow_rust::ScanCacheStore::default_dir(root);
-    let output = Command::new(env!("CARGO_BIN_EXE_cargo-allow"))
+    let output = isolated_command::isolated(env!("CARGO_BIN_EXE_cargo-allow"))
         .current_dir(root)
         .args([
             "check",
@@ -248,7 +250,7 @@ fn tracked_scan_cache_is_neither_replaced_nor_restored() -> Result<(), String> {
     )?;
 
     let run = |alternate: bool| -> Result<(), String> {
-        let mut cli = Command::new(env!("CARGO_BIN_EXE_cargo-allow"));
+        let mut cli = isolated_command::isolated(env!("CARGO_BIN_EXE_cargo-allow"));
         cli.current_dir(root)
             .args([
                 "check",
@@ -265,7 +267,7 @@ fn tracked_scan_cache_is_neither_replaced_nor_restored() -> Result<(), String> {
             // The selected index has only HEAD's source and policy. The
             // checkout's own index also owns the staged cache fixture.
             let index = root.join(".git/other-index");
-            let status = Command::new("git")
+            let status = isolated_command::isolated("git")
                 .current_dir(root)
                 .env("GIT_INDEX_FILE", &index)
                 .args(["read-tree", "HEAD"])
@@ -315,7 +317,7 @@ fn check_with_receipt(
     options: &[&str],
     exit_code: i32,
 ) -> Result<(Value, Value), String> {
-    let output = Command::new(env!("CARGO_BIN_EXE_cargo-allow"))
+    let output = isolated_command::isolated(env!("CARGO_BIN_EXE_cargo-allow"))
         .current_dir(std::env::temp_dir())
         .args(["check", "--root"])
         .arg(root)
@@ -350,21 +352,9 @@ fn check_with_receipt(
     Ok((report, semantic_receipt(receipt)))
 }
 
-#[test]
-fn warm_facts_use_the_current_occurrence_limit() -> Result<(), String> {
-    let cleanup = cache_fixture()?;
-    let root = &cleanup.0;
-    fs::write(
-        root.join("src/lib.rs"),
-        "fn f(x: Option<u8>, y: Option<u8>) -> u8 { x.unwrap() + y.unwrap() }\n",
-    )
-    .map_err(|e| e.to_string())?;
-    let store = allow_rust::ScanCacheStore::default_dir(root).join("scan-cache.v2.bin");
-    // Only policy changes between invocations. Tighten and then restore the
-    // cap to catch both stale approvals and stale failures.
-    for (limit, exit, last) in [(2, 0, "matched"), (1, 1, "new"), (2, 0, "matched")] {
-        let policy = format!(
-            r#"schema_version = 1
+fn allow_unwrap(root: &Path, limit: u32, evidence: &str) -> Result<(), String> {
+    let policy = format!(
+        r#"schema_version = 1
 [workspace]
 ignored = []
 generated = []
@@ -376,37 +366,66 @@ family = "unwrap"
 glob = "src/*.rs"
 owner = "platform"
 classification = "test"
-reason = "Exercise the occurrence limit on two calls in one file."
+reason = "Exercise policy and evidence changes against the same source."
 occurrence_limit = {limit}
 review_after = "2099-01-01"
-evidence = ["test:warm_facts_use_the_current_occurrence_limit"]
+evidence = ["{evidence}"]
 
 [allow.selector]
 ast_kind = "method_call"
 glob = "src/*.rs"
 callee = "unwrap"
 "#
-        );
-        fs::write(root.join("policy/allow.toml"), policy).map_err(|e| e.to_string())?;
-        let run = |mode: &str| {
-            check_with_receipt(
-                root,
-                mode,
-                &root.join(format!("{mode}.json")),
-                &["--kind", "panic"],
-                exit,
-            )
-        };
-        let on = run("on")?;
-        if !store.is_file() || on != run("off")? {
-            return Err(format!(
-                "cache did not preserve the gate with occurrence_limit = {limit}"
-            ));
-        }
-        let outcomes =
-            on.0.get("outcomes")
-                .and_then(Value::as_array)
-                .ok_or("missing outcomes")?;
+    );
+    fs::write(root.join("policy/allow.toml"), policy).map_err(|e| e.to_string())
+}
+
+fn compare_cache_modes(root: &Path, stage: &str, exit: i32) -> Result<Value, String> {
+    let run = |mode: &str| {
+        check_with_receipt(
+            root,
+            mode,
+            &root.join(format!("{mode}.json")),
+            &["--kind", "panic"],
+            exit,
+        )
+        .map_err(|error| format!("{stage}: {error}"))
+    };
+    let on = run("on")?;
+    let store = allow_rust::ScanCacheStore::default_dir(root).join("scan-cache.v2.bin");
+    if !store.is_file() {
+        return Err(format!("{stage}: no scan cache"));
+    }
+    if on != run("off")? {
+        return Err(format!(
+            "{stage}: reports or semantic receipts differ across cache modes"
+        ));
+    }
+    Ok(on.0)
+}
+
+#[test]
+fn warm_facts_use_the_current_occurrence_limit() -> Result<(), String> {
+    let cleanup = cache_fixture()?;
+    let root = &cleanup.0;
+    fs::write(
+        root.join("src/lib.rs"),
+        "fn f(x: Option<u8>, y: Option<u8>) -> u8 { x.unwrap() + y.unwrap() }\n",
+    )
+    .map_err(|e| e.to_string())?;
+    // Only policy changes between invocations. Tighten and then restore the
+    // cap to catch both stale approvals and stale failures.
+    for (limit, exit, last) in [(2, 0, "matched"), (1, 1, "new"), (2, 0, "matched")] {
+        allow_unwrap(
+            root,
+            limit,
+            "test:warm_facts_use_the_current_occurrence_limit",
+        )?;
+        let report = compare_cache_modes(root, &format!("occurrence_limit = {limit}"), exit)?;
+        let outcomes = report
+            .get("outcomes")
+            .and_then(Value::as_array)
+            .ok_or("missing outcomes")?;
         let statuses: Vec<_> = outcomes
             .iter()
             .filter_map(|row| row.get("status").and_then(Value::as_str))
@@ -418,6 +437,66 @@ callee = "unwrap"
         }
     }
     Ok(())
+}
+
+#[test]
+fn warm_facts_recheck_local_evidence_when_only_the_inventory_changes() -> Result<(), String> {
+    let cleanup = cache_fixture()?;
+    let root = &cleanup.0;
+    allow_unwrap(root, 1, "doc:docs/evidence.md")?;
+    fs::create_dir(root.join("docs")).map_err(|e| e.to_string())?;
+    let doc = root.join("docs/evidence.md");
+    let check = |stage: &str, exit: i32| -> Result<(), String> {
+        let report = compare_cache_modes(root, stage, exit)?;
+        let status = report.pointer("/outcomes/0/status").and_then(Value::as_str);
+        let broken = report
+            .pointer("/evidence_repair_queues/0/signal")
+            .and_then(Value::as_str);
+        if status != Some("matched") || broken != (exit == 1).then_some("broken_evidence_links") {
+            return Err(format!(
+                "{stage}: expected a matched finding, got {status:?} and {broken:?}"
+            ));
+        }
+        Ok(())
+    };
+    check("absent", 1)?;
+    fs::write(doc, "Why this use is safe.").map_err(|e| e.to_string())?;
+    check("outside tracked inventory", 1)?;
+    git(root, &["add", "docs/evidence.md"])?;
+    check("tracked evidence", 0)?;
+    git(root, &["rm", "--cached", "docs/evidence.md"])?;
+    check("removed from index", 1)?;
+    git(root, &["add", "docs/evidence.md"])?;
+    check("restored to index", 0)
+}
+
+#[test]
+fn warm_facts_follow_renamed_and_untracked_sources() -> Result<(), String> {
+    let cleanup = cache_fixture()?;
+    let root = &cleanup.0;
+    let check = |path: Option<&str>| -> Result<(), String> {
+        let report =
+            compare_cache_modes(root, path.unwrap_or("untracked"), i32::from(path.is_some()))?;
+        let rows = report
+            .get("findings")
+            .and_then(Value::as_array)
+            .ok_or("no findings array")?;
+        let actual = rows
+            .first()
+            .and_then(|row| row.get("path"))
+            .and_then(Value::as_str);
+        if rows.len() != usize::from(path.is_some()) || actual != path {
+            return Err(format!("expected {path:?}, got {rows:?}"));
+        }
+        Ok(())
+    };
+    check(Some("src/lib.rs"))?;
+    git(root, &["mv", "src/lib.rs", "src/renamed.rs"])?;
+    check(Some("src/renamed.rs"))?;
+    git(root, &["rm", "--cached", "src/renamed.rs"])?;
+    check(None)?;
+    git(root, &["add", "src/renamed.rs"])?;
+    check(Some("src/renamed.rs"))
 }
 
 #[test]
@@ -485,7 +564,7 @@ fn check_persistent_cache_off_reports_finding_without_cache_io() -> Result<(), S
             "off",
         ],
     ] {
-        let unsupported = Command::new(env!("CARGO_BIN_EXE_cargo-allow"))
+        let unsupported = isolated_command::isolated(env!("CARGO_BIN_EXE_cargo-allow"))
             .args(args)
             .output()
             .map_err(|error| error.to_string())?;

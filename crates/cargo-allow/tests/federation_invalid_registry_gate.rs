@@ -20,7 +20,6 @@ mod json_assertions;
 mod support;
 
 use std::fs;
-use std::process::Command;
 
 use json_assertions::assert_json_str;
 use support::{
@@ -104,7 +103,7 @@ priority = 10
 }
 
 fn git(root: &std::path::Path, args: &[&str]) {
-    let output = Command::new("git")
+    let output = support::isolated("git")
         .arg("-C")
         .arg(root)
         .args(args)

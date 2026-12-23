@@ -239,3 +239,106 @@ fn saved_diff_output_keeps_source_tree_contract() {
         "saved diff artifact should include unchanged PR posture"
     );
 }
+
+#[test]
+fn repo_edit_parity_is_one_json_document_and_keeps_the_callers_config()
+-> Result<(), Box<dyn std::error::Error>> {
+    let fixture = SourceTreeFixture::new("repo-edit-output");
+    let config = fixture.root.join("caller.gitconfig");
+    let original = b"[user]\n\tname = Outside the fixture\n";
+    std::fs::write(&config, original)?;
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .and_then(std::path::Path::parent)
+        .ok_or("expected workspace root")?;
+    let run =
+        |path: Option<&std::path::Path>| -> Result<serde_json::Value, Box<dyn std::error::Error>> {
+            let mut command = support::cargo_allow_command();
+            command
+                .args(["extraction-parity", "--stage", "repo-edit", "--root"])
+                .arg(root)
+                .env("GIT_CONFIG", &config);
+            if let Some(destination) = path {
+                command.arg("--output").arg(destination);
+            }
+            let output = command.output()?;
+            support::assert_status("extraction-parity", &output, true);
+            support::assert_stderr_empty(
+                "extraction-parity",
+                &output,
+                "unexpected fixture messages",
+            );
+            if std::fs::read(&config)? != original {
+                return Err(
+                    format!("RepoEdit changed the caller's config with output {path:?}").into(),
+                );
+            }
+            let bytes = if let Some(destination) = path {
+                support::assert_stdout_empty("extraction-parity", &output, "saved output");
+                std::fs::read(destination)?
+            } else {
+                output.stdout
+            };
+            Ok(serde_json::from_slice(&bytes)?)
+        };
+
+    let report = run(None)?;
+    for (field, expected) in [
+        ("stage", "RepoEdit"),
+        ("result", "Passed"),
+        ("completeness", "Complete"),
+    ] {
+        let actual = report.get(field).and_then(serde_json::Value::as_str);
+        if actual != Some(expected) {
+            return Err(format!("expected {field}={expected}, got {actual:?}").into());
+        }
+    }
+    if report
+        .get("records")
+        .and_then(serde_json::Value::as_array)
+        .is_none_or(Vec::is_empty)
+    {
+        return Err("missing RepoEdit parity records".into());
+    }
+    let destination = fixture.root.join("parity.json");
+    if run(Some(&destination))? != report {
+        return Err("saved RepoEdit evidence differs from stdout".into());
+    }
+    Ok(())
+}
+
+#[test]
+fn repo_edit_rejects_a_redirected_fixture_without_overwriting_the_output()
+-> Result<(), Box<dyn std::error::Error>> {
+    let fixture = SourceTreeFixture::new("repo-edit-redirect");
+    let destination = fixture.root.join("retained.json");
+    let original = b"retain previous proof";
+    std::fs::write(&destination, original)?;
+    for (stage, key) in [
+        ("repo-edit", "GIT_INDEX_FILE"),
+        ("all", "GIT_DIR"),
+        ("repo-edit", "GIT_OBJECT_DIRECTORY"),
+        ("repo-edit", "GIT_COMMON_DIR"),
+        ("repo-edit", "GIT_WORK_TREE"),
+    ] {
+        let redirected = fixture.root.join("caller");
+        let output = support::cargo_allow_command()
+            .args(["extraction-parity", "--stage", stage, "--output"])
+            .arg(&destination)
+            .env(key, &redirected)
+            .output()?;
+        support::assert_stdout_empty("extraction-parity", &output, key);
+        let error = String::from_utf8(output.stderr)?;
+        if output.status.code() != Some(2)
+            || !error.contains("E0001_USAGE")
+            || !error.contains(key)
+            || !error.contains("--stage repo-snapshot")
+        {
+            return Err(format!("{stage} with {key} returned {}: {error}", output.status).into());
+        }
+        if redirected.try_exists()? || std::fs::read(&destination)? != original {
+            return Err(format!("{stage} wrote to the caller or output with {key} set").into());
+        }
+    }
+    Ok(())
+}

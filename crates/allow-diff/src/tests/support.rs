@@ -3,7 +3,7 @@ use allow_core::{
     StructuralIdentity,
 };
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 pub(super) fn config_with(entry: AllowEntry) -> AllowConfig {
@@ -220,10 +220,46 @@ pub(super) fn temp_root(label: &str) -> PathBuf {
     root
 }
 
-pub(super) fn git(root: &PathBuf, args: &[&str]) {
-    let output = Command::new("git")
-        .arg("-C")
-        .arg(root)
+pub(super) fn isolate_fixture_repository(command: &mut Command) {
+    // Keep git config, add and commit in the fixture. A hook can export
+    // any of Git's repository-local settings (git rev-parse --local-env-vars).
+    for name in [
+        "GIT_DIR",
+        "GIT_WORK_TREE",
+        "GIT_INDEX_FILE",
+        "GIT_COMMON_DIR",
+        "GIT_OBJECT_DIRECTORY",
+        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+        "GIT_CONFIG",
+        "GIT_CONFIG_PARAMETERS",
+        "GIT_CONFIG_COUNT",
+        "GIT_IMPLICIT_WORK_TREE",
+        "GIT_GRAFT_FILE",
+        "GIT_NO_REPLACE_OBJECTS",
+        "GIT_REPLACE_REF_BASE",
+        "GIT_PREFIX",
+        "GIT_SHALLOW_FILE",
+    ] {
+        command.env_remove(name);
+    }
+}
+
+pub(super) fn fixture_git_command(root: &Path) -> Command {
+    let mut command = Command::new("git");
+    command.arg("-C").arg(root);
+    isolate_fixture_repository(&mut command);
+    command
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env(
+            "GIT_CONFIG_GLOBAL",
+            if cfg!(windows) { "nul" } else { "/dev/null" },
+        )
+        .env_remove("GIT_TEMPLATE_DIR");
+    command
+}
+
+pub(super) fn git(root: &Path, args: &[&str]) {
+    let output = fixture_git_command(root)
         .args(args)
         .output()
         .unwrap_or_else(|err| std::panic::panic_any(format!("git {args:?}: {err}")));

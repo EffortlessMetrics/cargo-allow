@@ -1141,12 +1141,14 @@ mod tests {
     use allow_core::{AllowEntry, FindingKind, Lifecycle, Selector};
     use allow_policy::render_policy;
     use std::fs;
-    use std::process::Command;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     #[test]
     fn persistent_cache_off_no_policy_preserves_result_without_creating_store() -> Result<(), String>
     {
+        if crate::fixture_test_support::reran_isolated() {
+            return Ok(());
+        }
         let root = fixture_dir();
         fs::create_dir_all(root.join("src")).map_err(|err| format!("src dir: {err}"))?;
         fs::write(root.join("src/lib.rs"), "fn disabled() {}\n")
@@ -1245,6 +1247,9 @@ mod tests {
 
     #[test]
     fn persistent_cache_off_policy_preserves_result_without_creating_store() -> Result<(), String> {
+        if crate::fixture_test_support::reran_isolated() {
+            return Ok(());
+        }
         let root = fixture_dir();
         fs::create_dir_all(root.join("src")).map_err(|err| format!("src dir: {err}"))?;
         fs::create_dir_all(root.join("policy")).map_err(|err| format!("policy dir: {err}"))?;
@@ -1314,6 +1319,9 @@ mod tests {
 
     #[test]
     fn no_policy_world_cache_exclusion_has_cold_warm_parity() -> Result<(), String> {
+        if crate::fixture_test_support::reran_isolated() {
+            return Ok(());
+        }
         let root = fixture_dir();
         fs::create_dir_all(root.join("src")).map_err(|err| format!("src dir: {err}"))?;
         fs::write(root.join("src/lib.rs"), "fn cached() {}\n")
@@ -1405,6 +1413,9 @@ mod tests {
 
     #[test]
     fn load_world_abort_rejects_untracked_local_evidence_by_default() {
+        if crate::fixture_test_support::reran_isolated() {
+            return;
+        }
         let root = fixture_dir();
         write_policy_with_untracked_evidence(&root);
 
@@ -1428,6 +1439,9 @@ mod tests {
 
     #[test]
     fn load_world_abort_include_untracked_accepts_untracked_local_evidence() {
+        if crate::fixture_test_support::reran_isolated() {
+            return;
+        }
         let root = fixture_dir();
         write_policy_with_untracked_evidence(&root);
 
@@ -1450,6 +1464,9 @@ mod tests {
 
     #[test]
     fn load_world_abort_rejects_untracked_local_link_by_default() {
+        if crate::fixture_test_support::reran_isolated() {
+            return;
+        }
         let root = fixture_dir();
         write_policy_with_untracked_link(&root);
 
@@ -1477,6 +1494,9 @@ mod tests {
 
     #[test]
     fn load_world_abort_include_untracked_accepts_untracked_local_link() {
+        if crate::fixture_test_support::reran_isolated() {
+            return;
+        }
         let root = fixture_dir();
         write_policy_with_untracked_link(&root);
 
@@ -1499,6 +1519,9 @@ mod tests {
 
     #[test]
     fn staged_world_rejects_worktree_derived_companion_families() {
+        if crate::fixture_test_support::reran_isolated() {
+            return;
+        }
         let root = fixture_dir();
         let mut cfg = AllowConfig::empty();
         cfg.allow.push(AllowEntry {
@@ -1553,6 +1576,9 @@ mod tests {
 
     #[test]
     fn staged_text_reading_rejects_missing_and_non_utf8_candidates() {
+        if crate::fixture_test_support::reran_isolated() {
+            return;
+        }
         let root = fixture_dir();
         fs::create_dir_all(root.join("policy"))
             .unwrap_or_else(|err| std::panic::panic_any(format!("policy dir: {err}")));
@@ -1700,7 +1726,7 @@ mod tests {
     }
 
     fn git(root: &Path, args: &[&str]) {
-        let output = Command::new("git")
+        let output = crate::repository_environment::isolated("git")
             .arg("-C")
             .arg(root)
             .args(args)
@@ -1746,6 +1772,9 @@ mod tests {
     /// rejects with "finding identity changed" (#3581).
     #[test]
     fn scoped_and_full_scans_agree_on_in_package_finding_identity() {
+        if crate::fixture_test_support::reran_isolated() {
+            return;
+        }
         let root = fixture_dir();
         let cleanup = |dir: &Path| {
             fs::remove_dir_all(dir)
