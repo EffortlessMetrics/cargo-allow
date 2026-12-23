@@ -43,41 +43,27 @@ pub(crate) fn inventory_options_with_tool_cache_ignore(
 /// ownership before opening it, including paths deleted from the worktree.
 /// An ambiguous index can cost a cold scan, never a changed source file.
 fn local_scan_cache_available(root: &Path) -> bool {
-    let dir = allow_rust::ScanCacheStore::default_dir(Path::new(""));
-    if dir
-        .ancestors()
-        .filter(|p| !p.as_os_str().is_empty())
-        .any(|part| root.join(part).join(".git").try_exists().unwrap_or(true))
-    {
-        return false;
-    }
-    // An alternate Git index may omit a path owned by the checkout.
-    if [
-        "GIT_DIR",
-        "GIT_WORK_TREE",
-        "GIT_COMMON_DIR",
-        "GIT_INDEX_FILE",
-        "GIT_OBJECT_DIRECTORY",
-        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
-    ]
-    .iter()
-    .any(|name| std::env::var_os(name).is_some())
-    {
-        return false;
-    }
-    if !allow_inventory::git_worktree_metadata_present(root) {
-        return true;
-    }
-    let Ok(tracked) = allow_inventory::git_ls_files(root) else {
+    use crate::report_outputs::{git_metadata_path, protect_git_metadata, protect_new_paths};
+
+    let Ok(root) = root.canonicalize() else {
         return false;
     };
-    // Reserve both descendants and tracked ancestors (including gitlinks).
-    // Component boundaries keep a sibling such as cache-fixtures independent.
-    !tracked.iter().any(|path| {
-        path.components()
-            .zip(dir.components())
-            .all(|(a, b)| a.as_os_str().eq_ignore_ascii_case(b.as_os_str()))
-    })
+    let cache = allow_rust::ScanCacheStore::default_dir(&root);
+    // Never claim a checkout nested under the build directory or a
+    // redirected object database as disposable storage.
+    if git_metadata_path(&cache)
+        || cache
+            .ancestors()
+            .take_while(|p| *p != root)
+            .any(|p| p.join(".git").try_exists().unwrap_or(true))
+        || std::env::var_os("GIT_ALTERNATE_OBJECT_DIRECTORIES").is_some()
+    {
+        return false;
+    }
+    // These guards include the caller's index, the physical checkout,
+    // enclosing indexes and metadata reached through a gitfile.
+    protect_git_metadata(&root, &cache, "--persistent-cache").is_ok()
+        && protect_new_paths(&root, &[&cache]).is_ok()
 }
 
 fn scan_rust_files_with_cache_mode(
@@ -89,7 +75,7 @@ fn scan_rust_files_with_cache_mode(
         let mut cache = cache.borrow_mut();
         if persistent_cache && !local_scan_cache_available(root) {
             eprintln!(
-                "warning: scanning Rust in memory because target/cargo-allow/cache is tracked or its Git ownership could not be verified"
+                "warning: scanning Rust in memory because target/cargo-allow/cache overlaps Git inputs or its ownership could not be verified"
             );
         } else if persistent_cache {
             match allow_rust::RootBoundScanCacheStore::open(

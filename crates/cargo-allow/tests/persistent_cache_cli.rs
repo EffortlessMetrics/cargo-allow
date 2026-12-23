@@ -154,6 +154,80 @@ fn a_cache_filename_does_not_grant_permission_to_replace_a_selected_policy() -> 
 }
 
 #[test]
+fn a_separate_git_directory_must_not_become_a_scan_cache() -> Result<(), String> {
+    let cleanup = cache_fixture()?;
+    let root = &cleanup.0;
+    let cache = allow_rust::ScanCacheStore::default_dir(root);
+    fs::create_dir_all(root.join("target/cargo-allow")).map_err(|error| error.to_string())?;
+    git(
+        root,
+        &["init", "--separate-git-dir=target/cargo-allow/cache"],
+    )?;
+    if !cache.join("HEAD").is_file() || !root.join(".git").is_file() {
+        return Err("fixture must use a gitfile pointing into the cache".into());
+    }
+    expect_scan_without_creating_cache_files(root)
+}
+
+#[test]
+fn a_nested_scan_must_respect_the_outer_index() -> Result<(), String> {
+    let cleanup = cache_fixture()?;
+    let outer = &cleanup.0;
+    let inner = outer.join("nested");
+    let cache = allow_rust::ScanCacheStore::default_dir(&inner);
+    fs::create_dir_all(&cache).map_err(|error| error.to_string())?;
+    let store = cache.join("scan-cache.v2.bin");
+    fs::write(&store, b"owned by the outer checkout").map_err(|error| error.to_string())?;
+    git(
+        outer,
+        &[
+            "add",
+            "-f",
+            "--",
+            "nested/target/cargo-allow/cache/scan-cache.v2.bin",
+        ],
+    )?;
+    fs::remove_file(&store).map_err(|error| error.to_string())?;
+    for path in ["src/lib.rs", "policy/allow.toml"] {
+        let dest = inner.join(path);
+        fs::create_dir_all(dest.parent().ok_or("missing fixture parent")?)
+            .map_err(|error| error.to_string())?;
+        fs::copy(outer.join(path), dest).map_err(|error| error.to_string())?;
+    }
+    git(&inner, &["init"])?;
+    git(&inner, &["add", "--", "src", "policy"])?;
+    expect_scan_without_creating_cache_files(&inner)
+}
+
+fn expect_scan_without_creating_cache_files(root: &Path) -> Result<(), String> {
+    let cache = allow_rust::ScanCacheStore::default_dir(root);
+    let output = Command::new(env!("CARGO_BIN_EXE_cargo-allow"))
+        .current_dir(root)
+        .args([
+            "check",
+            "--config",
+            "policy/allow.toml",
+            "--kind",
+            "panic",
+            "--format",
+            "json",
+        ])
+        .output()
+        .map_err(|error| error.to_string())?;
+    let report = serde_json::from_slice(&output.stdout).map_err(|error| error.to_string())?;
+    if output.status.code() != Some(1) || !has_expected_finding(&report) {
+        return Err("the in-memory scan must still detect the exception".into());
+    }
+    if cache.join("scan-cache.v2.bin").exists()
+        || cache.join("scan-cache.v2.lock").exists()
+        || !String::from_utf8_lossy(&output.stderr).contains("scanning Rust in memory")
+    {
+        return Err("Git owns this location, so scanning must not create a store or lock".into());
+    }
+    Ok(())
+}
+
+#[test]
 fn tracked_scan_cache_is_neither_replaced_nor_restored() -> Result<(), String> {
     let cleanup = cache_fixture()?;
     let root = &cleanup.0;

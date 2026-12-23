@@ -371,8 +371,10 @@ to skip both reading and writing that store. This option applies to the
 working tree. Staged checks and the spec-system profile reject it.
 
 Keep this directory local, disposable and untracked. The CLI excludes it
-from inventory and falls back to memory if Git owns a path there or the
-checkout's index cannot be verified. The warning goes to stderr. If you see
+from inventory. It scans in memory if the directory overlaps a tracked
+path or Git metadata, or if it cannot verify Git ownership. This includes
+files tracked by an enclosing checkout and deleted locally. A warning goes
+to stderr. If you see
 `unrecognized_cache_file`, inspect the directory for a policy, other user
 file or damaged header. Move your inputs outside the cache before retrying.
 The CLI leaves unrecognized contents in place and proceeds in memory.
@@ -415,6 +417,7 @@ previous-epoch fixture in `scanner_generation_change_invalidates_every_entry`.
 | Can stale identities leak? | `redaction_cache_cli`, `scanner_generation_change_invalidates_every_entry` | Both redaction directions and a changed epoch at the same crate version. |
 | Does the gate agree across processes? | `persistent_cache_cli` | Compare exit status, ordered findings, inventory, outcomes and receipt fields except run ID and start time across cold, warm, removed and off runs. Change only the occurrence limit and verify both gate transitions. |
 | Will the CLI touch a tracked cache? | `tracked_scan_cache_is_neither_replaced_nor_restored` | Staged store, alternate index and a tracked file deleted from the working tree. |
+| Can the cache write inside Git metadata or an outer checkout's tracked paths? | `a_separate_git_directory_must_not_become_a_scan_cache`, `a_nested_scan_must_respect_the_outer_index` | A redirected Git directory and a deleted file owned by an enclosing checkout. Both scans keep the expected finding without creating the store or lock. |
 | What about an untracked policy? | `a_cache_filename_does_not_grant_permission_to_replace_a_selected_policy` | An explicit policy at a store, lock or stale temporary path must survive two scans unchanged. |
 | What happens on failure? | `persistent_scan_cache`, `scan_cache_store`, `world::tests` | Skips, corrupt and oversized stores, stale temporary files, contending writers and admission fallback. Platform-specific alias coverage is tracked in #3915. |
 | Does this improve latency? | `PROFILE=release bash scripts/perf-budget-smoke.sh` | Separate cold, warm, disabled and one-file-edit observations. The host and filesystem cache matter. The two-second aspiration remains under #2514. |
