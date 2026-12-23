@@ -198,8 +198,10 @@ current directory alone can still stage the fixture in the caller's index.
 Use `support::isolated("git")` and `support::cargo_allow_command()`, or import
 [`isolated_command`](crates/cargo-allow/tests/support/isolated_command.rs)
 in a standalone test. The [shared builder](crates/cargo-allow/src/isolated_command.rs)
-also protects the RepoEdit parity fixture. Set intentional overrides on the
-returned command.
+also protects the RepoEdit parity fixture. Its synthetic Git commands
+ignore global and system configuration and the caller's template override.
+A fixture commit can run even if you sign your own commits. Set intentional
+overrides on the returned command or inside the temporary repository.
 
 For a cargo-allow unit test that reads Git or writes hooks in process, call
 [`reran_isolated()`](crates/cargo-allow/src/fixture_test_support.rs) before

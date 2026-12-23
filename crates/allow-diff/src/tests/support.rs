@@ -249,6 +249,13 @@ pub(super) fn fixture_git_command(root: &Path) -> Command {
     command.arg("-C").arg(root);
     isolate_fixture_repository(&mut command);
     command
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env(
+            "GIT_CONFIG_GLOBAL",
+            if cfg!(windows) { "nul" } else { "/dev/null" },
+        )
+        .env_remove("GIT_TEMPLATE_DIR");
+    command
 }
 
 pub(super) fn git(root: &Path, args: &[&str]) {

@@ -29,6 +29,15 @@ fn fixture_command(program: &str) -> Command {
     ] {
         command.env_remove(name);
     }
+    if command.get_program() == "git" {
+        command
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env(
+                "GIT_CONFIG_GLOBAL",
+                if cfg!(windows) { "nul" } else { "/dev/null" },
+            )
+            .env_remove("GIT_TEMPLATE_DIR");
+    }
     command
 }
 

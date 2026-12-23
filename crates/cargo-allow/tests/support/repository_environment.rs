@@ -86,6 +86,11 @@ pub fn require_isolated_fixture_test(test_name: &str) -> Result<(), String> {
     }
     let git_dir = canary.0.join(".git");
     let index = git_dir.join("index");
+    // An invalid boolean makes inherited commit settings fail deterministically
+    // without invoking a contributor's signing tool.
+    let global = canary.0.join("global.gitconfig");
+    let config = b"[commit]\n    gpgSign = invalid-fixture-value\n";
+    fs::write(&global, config).map_err(|error| error.to_string())?;
     let snapshot = || -> Result<_, String> {
         // HEAD is normally symbolic. A commit can move its branch without
         // changing the HEAD file or the final contents of the index.
@@ -113,6 +118,7 @@ pub fn require_isolated_fixture_test(test_name: &str) -> Result<(), String> {
                 "--batch-check=%(objectname)",
             ])?,
             read(git_dir.join("config"))?,
+            read(global.clone())?,
             read(canary.0.join("src/lib.rs"))?,
             read(canary.0.join("src/subject.rs"))?,
             canary
@@ -136,6 +142,7 @@ pub fn require_isolated_fixture_test(test_name: &str) -> Result<(), String> {
                     .env("GIT_WORK_TREE", &canary.0)
                     .env("GIT_COMMON_DIR", &git_dir)
                     .env("GIT_CONFIG", git_dir.join("config"))
+                    .env("GIT_CONFIG_GLOBAL", &global)
                     .env("GIT_OBJECT_DIRECTORY", git_dir.join("objects"))
                     .env("GIT_ALTERNATE_OBJECT_DIRECTORIES", git_dir.join("objects"))
                     .env("CARGO_ALLOW_ROOT", &canary.0)

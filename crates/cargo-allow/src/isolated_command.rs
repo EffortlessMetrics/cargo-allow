@@ -42,5 +42,16 @@ pub fn isolate_repository(command: &mut Command) -> &mut Command {
     for name in selection_variables() {
         command.env_remove(name);
     }
+    // Only the disposable Git processes get these defaults. In particular,
+    // commit fixtures must never request the contributor's signing key.
+    if command.get_program() == "git" {
+        command
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env(
+                "GIT_CONFIG_GLOBAL",
+                if cfg!(windows) { "nul" } else { "/dev/null" },
+            )
+            .env_remove("GIT_TEMPLATE_DIR");
+    }
     command
 }
