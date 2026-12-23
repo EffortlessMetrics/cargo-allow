@@ -464,6 +464,54 @@ fn a_relative_summary_request_from_outside_the_root_fails_closed() -> Result<(),
     fs::remove_dir_all(root).map_err(|error| error.to_string())
 }
 
+// Exercise the reporting boundary even on filesystems that cannot store the
+// selected name. Unix can carry an invalid byte and Windows an unpaired surrogate.
+#[cfg(any(unix, windows))]
+#[test]
+fn clean_audit_requires_a_decision_for_an_unrepresentable_policy() -> Result<(), String> {
+    #[cfg(unix)]
+    let name = {
+        use std::os::unix::ffi::OsStrExt;
+        std::ffi::OsStr::from_bytes(b"team-\xff.toml")
+    };
+    #[cfg(windows)]
+    let name = {
+        use std::os::windows::ffi::OsStringExt;
+        std::ffi::OsString::from_wide(&[0xd800])
+    };
+    let root = std::env::current_dir().map_err(|error| error.to_string())?;
+    let policy = root.join(name);
+    let facts = crate::InventoryFacts::scanned(InventorySource::GitTracked, 1);
+    for format in [
+        OutputFormat::Human,
+        OutputFormat::Markdown,
+        OutputFormat::Html,
+    ] {
+        let mut args = report_args(&root, None, format, &[], &[], facts);
+        args.scope.config = Some(&policy);
+        let summary = build_report_summary(&args).map_err(|error| error.to_string())?;
+        let step = super::selected_step(&args, &summary);
+        let detail = super::render_detail(&args, step.as_deref());
+        let rendered = if args.format == OutputFormat::Human {
+            format!("{}\n{detail}", render_core_command_summary_human(&summary))
+        } else {
+            detail
+        };
+        require(
+            summary.posture == CoreCommandPostureV1::Satisfied
+                && summary
+                    .primary_action
+                    .as_ref()
+                    .is_some_and(|action| action.program.is_none())
+                && summary.next_proof.is_none()
+                && rendered.contains("original root and policy paths")
+                && !rendered.contains("cargo-allow check"),
+            format!("a clean audit lost the selected policy: {rendered}"),
+        )?;
+    }
+    Ok(())
+}
+
 #[test]
 fn report_guidance_uses_only_commands_that_read_the_selected_inputs() -> Result<(), String> {
     let root = std::env::current_dir().map_err(|error| error.to_string())?;

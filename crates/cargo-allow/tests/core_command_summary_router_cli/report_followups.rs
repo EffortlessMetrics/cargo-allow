@@ -79,17 +79,38 @@ fn clean_audit_never_substitutes_a_default_check_for_a_non_utf8_policy() -> Resu
     write_source(root, "pub fn clean() {}\n")?;
     git_commit_fixture(root)?;
     let policy = root.join(std::ffi::OsStr::from_bytes(b"team-\xff.toml"));
-    fs::write(&policy, "schema_version = 1\n").map_err(|err| err.to_string())?;
-    for format in ["human", "markdown", "html"] {
-        let sidecar = root.join(format!("target/{format}.json"));
-        let result = fixture_command(env!("CARGO_BIN_EXE_cargo-allow"))
+    let audit = |format: &str, sidecar: &std::path::Path| {
+        fixture_command(env!("CARGO_BIN_EXE_cargo-allow"))
             .current_dir(root)
             .args(["audit", "--config"])
             .arg(&policy)
             .args(["--format", format, "--command-summary-output"])
-            .arg(&sidecar)
+            .arg(sidecar)
             .output()
-            .map_err(|err| err.to_string())?;
+            .map_err(|err| err.to_string())
+    };
+    let missing = root.join("target/missing.json");
+    let rejected = audit("human", &missing)?;
+    let error_summary = read_summary_json(&missing)?;
+    require(
+        !rejected.status.success()
+            && String::from_utf8_lossy(&rejected.stderr).contains("E0002_INVALID_CONFIG")
+            && error_summary.get("posture").and_then(Value::as_str) == Some("blocking")
+            && error_summary.get("next_proof").is_none()
+            && !stdout(&rejected)?.contains("cargo-allow check"),
+        format!("an unreadable explicit policy must fail the audit: {rejected:?}"),
+    )?;
+    match fs::write(&policy, "schema_version = 1\n") {
+        Ok(()) => {}
+        // Darwin EILSEQ. This volume can only exercise the rejection above.
+        // The router test covers the clean result without a filesystem.
+        #[cfg(target_os = "macos")]
+        Err(err) if err.raw_os_error() == Some(92) => return Ok(()),
+        Err(err) => return Err(format!("create non-UTF-8 policy: {err}")),
+    }
+    for format in ["human", "markdown", "html"] {
+        let sidecar = root.join(format!("target/{format}.json"));
+        let result = audit(format, &sidecar)?;
         let summary = read_summary_json(&sidecar)?;
         let text = stdout(&result)?;
         require(
