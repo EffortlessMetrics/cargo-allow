@@ -121,6 +121,26 @@ Cygwin retain literal `.exe` selection for Windows-native path consumers.
 PROFILE=release CARGO_ALLOW_BIN=target/release/cargo-allow bash scripts/perf-budget-smoke.sh
 ```
 
+To compare builds, run the following from the repository root. Use a
+fresh label for each run, for example `before` and `after`. The explicit
+binary path matters if Cargo uses a custom target directory. The harness
+otherwise looks in the checkout's `target/release` for a release build.
+
+```bash
+label=before
+build_dir="$PWD/target/build-$label"
+cargo build --locked --release -p cargo-allow --bin cargo-allow --target-dir "$build_dir" &&
+  PROFILE=release CARGO_ALLOW_BIN="$build_dir/release/cargo-allow" \
+  OUTPUT_DIR="$PWD/target/perf-$label" bash scripts/perf-budget-smoke.sh
+```
+
+Compare the two receipts' `binary.sha256`, `repository.commit` and
+`samples` fields. Keep the measurements inside the checkout while running.
+An external `OUTPUT_DIR` can pass the first audit and then fail at
+`warm_check`. The check requires its report and receipt to stay inside
+the selected source tree. To archive a successful run elsewhere, copy the
+whole output directory so the receipt's relative artifact paths still work.
+
 Each measured command must remain at or below the conservative 60,000 ms
 catastrophic-regression ceiling. Advisory product targets below are tracked
 separately and are not asserted by this harness. Per-sample payload byte
