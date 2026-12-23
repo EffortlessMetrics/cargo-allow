@@ -10,15 +10,22 @@ use std::fs;
 use std::path::Path;
 
 fn git(root: &Path, args: &[&str]) -> Result<(), String> {
-    let status = isolated_command::isolated("git")
+    // A background maintenance process could outlive the fixture's Git
+    // command and keep its files open during inspection or cleanup.
+    let output = isolated_command::isolated("git")
+        .args(["-c", "maintenance.auto=false"])
         .args(args)
         .current_dir(root)
-        .status()
+        .output()
         .map_err(|error| error.to_string())?;
-    if status.success() {
+    if output.status.success() {
         Ok(())
     } else {
-        Err(format!("git {:?} failed with {status}", args))
+        Err(format!(
+            "git {args:?} failed with {}: {}",
+            output.status,
+            String::from_utf8_lossy(&output.stderr)
+        ))
     }
 }
 
