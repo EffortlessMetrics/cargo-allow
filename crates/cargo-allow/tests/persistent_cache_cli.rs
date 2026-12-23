@@ -1,3 +1,7 @@
+#[path = "support/command_root.rs"]
+mod command_root;
+#[path = "support/fixture_dir.rs"]
+mod fixture_dir;
 #[path = "support/isolated_command.rs"]
 mod isolated_command;
 
@@ -67,25 +71,11 @@ fn has_expected_finding(value: &Value) -> bool {
         })
 }
 
-struct TempGuard(std::path::PathBuf);
-impl Drop for TempGuard {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
-
-fn cache_fixture() -> Result<TempGuard, String> {
-    let stamp = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_err(|error| error.to_string())?
-        .as_nanos();
-    let root = std::env::temp_dir().join(format!(
-        "cargo-allow-persistent-cache-off-cli-{}-{stamp}",
-        std::process::id()
-    ));
-    let cleanup = TempGuard(root);
-    fs::create_dir_all(cleanup.0.join("src")).map_err(|error| error.to_string())?;
-    fs::create_dir_all(cleanup.0.join("policy")).map_err(|error| error.to_string())?;
+fn cache_fixture() -> Result<fixture_dir::FixtureDir, String> {
+    let root = command_root::create("scan-cache").map_err(|error| error.to_string())?;
+    let cleanup = fixture_dir::FixtureDir(root);
+    fs::create_dir(cleanup.0.join("src")).map_err(|error| error.to_string())?;
+    fs::create_dir(cleanup.0.join("policy")).map_err(|error| error.to_string())?;
     fs::write(
         cleanup.0.join("src/lib.rs"),
         "fn known_finding(value: Option<u8>) -> u8 { value.unwrap() }\n",
@@ -318,7 +308,7 @@ fn check_with_receipt(
     exit_code: i32,
 ) -> Result<(Value, Value), String> {
     let output = isolated_command::isolated(env!("CARGO_BIN_EXE_cargo-allow"))
-        .current_dir(std::env::temp_dir())
+        .current_dir(root.parent().ok_or("missing fixture parent")?)
         .args(["check", "--root"])
         .arg(root)
         .args([
