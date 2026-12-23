@@ -732,12 +732,6 @@ fn render_audit_summary_markdown(
     }
 }
 
-fn denied(status: MatchStatus, context: &ReportContext<'_>) -> bool {
-    context
-        .denied_classes
-        .is_some_and(|classes| classes.iter().any(|class| class == status.as_str()))
-}
-
 fn outcome_lines<'a>(
     outcomes: impl Iterator<Item = (usize, &'a MatchOutcome)>,
     command: &str,
@@ -761,22 +755,35 @@ pub(crate) fn ordered_outcome_rows<'a>(
     guidance: crate::ReportGuidance<'_>,
 ) -> impl ExactSizeIterator<Item = (MatchStatus, &'a str)> {
     let mut lines = Vec::new();
+    let denied = |name: &str| {
+        context
+            .denied_classes
+            .is_some_and(|classes| classes.iter().any(|class| class == name))
+    };
+    let reviews_denied = denied(crate::AdvisoryClass::ReviewItems.field_name());
     for (index, outcome) in outcomes {
         let failure = guidance
             .outcome_failures
             .and_then(|rows| rows.get(&index))
             .copied();
         let status = failure.unwrap_or(outcome.status);
-        let denied = denied(outcome.status, context);
-        let blocking =
-            failure.is_some() || (guidance.outcome_failures.is_none() && blocks_check(status));
-        if status == MatchStatus::Matched || (quiet && !blocking && !denied) {
+        let explicitly_denied = denied(outcome.status.as_str());
+        // review_items counts several statuses plus policy-level signals.
+        // Keep its contributing rows in quiet mode without letting an
+        // aggregate denial outrank a specifically requested status.
+        let review_denied = reviews_denied
+            && (crate::summary::REVIEW_ITEM_STATUSES.contains(&outcome.status)
+                || outcome.status == MatchStatus::BaselineDebt);
+        let blocking = failure.is_some()
+            || review_denied
+            || (guidance.outcome_failures.is_none() && blocks_check(status));
+        if status == MatchStatus::Matched || (quiet && !blocking && !explicitly_denied) {
             continue;
         }
         // Do not let a long list of review dates hide new or explicitly
         // denied rows beyond the display cap. Keep first-seen order within
         // each group and never promote an advisory lane to a gate failure.
-        let priority = if denied {
+        let priority = if explicitly_denied {
             0
         } else if blocking && status.is_failure_in_no_new() {
             1

@@ -354,7 +354,7 @@ fn failed_check_prioritizes_denied_and_new_rows_before_truncation() -> Result<()
             ..outcome(status, None)
         });
     }
-    let denied = ["stale".to_string()];
+    let denied = ["review_items".to_string(), "stale".to_string()];
     let mut context = ReportContext::source_syntax("git_tracked", None, None, None);
     context.denied_classes = Some(&denied);
     for (text, omitted) in [

@@ -445,8 +445,10 @@ findings, then routine reminders. That order applies before each display limit.
 
 For a shorter terminal report, add `--quiet`. A stale entry can be advisory
 in `no-new` and still block a strict or release check. Quiet mode keeps
-blocking rows and anything you explicitly deny, such as `--deny stale`.
-The same display limit applies.
+blocking rows and explicitly denied statuses, such as `--deny stale`.
+With `--deny review_items`, it also keeps the rows that contribute to
+the review count. Some policy checks add to that count without a separate
+finding. The same display limit applies.
 
 If all findings match but the check reports an invalid federation
 configuration, review `.allow/config.toml` and the registered ledgers.

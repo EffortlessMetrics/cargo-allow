@@ -208,13 +208,20 @@ fn audit_deny_failure_label_names_the_denied_class() {
 fn quiet_check_keeps_the_stale_row_only_when_it_blocks() -> Result<(), Box<dyn std::error::Error>> {
     let root = temp_root("quiet-stale");
     write_stale_deny_label_fixture(&root);
-    let cases: &[(&[&str], i32, &str)] = &[
-        (&["audit"], 0, "Result: passed"),
-        (&["audit", "--deny", "stale"], 1, "stale, denied"),
-        (&["strict"], 1, "1 stale"),
-        (&["release"], 1, "1 stale"),
+    fs::write(root.join("docs/new.md"), "new file\n")?;
+    let cases: &[(&[&str], i32, &str, bool)] = &[
+        (&["audit"], 0, "Result: passed", false),
+        (&["audit", "--deny", "stale"], 1, "stale, denied", false),
+        (
+            &["audit", "--deny", "review_items"],
+            1,
+            "review_items, denied",
+            true,
+        ),
+        (&["strict"], 1, "1 stale", true),
+        (&["release"], 1, "1 stale", true),
     ];
-    for &(args, status, label) in cases {
+    for &(args, status, label, show_new) in cases {
         let output = cargo_allow_command()
             .args(["check", "--quiet", "--root"])
             .arg(&root)
@@ -225,11 +232,18 @@ fn quiet_check_keeps_the_stale_row_only_when_it_blocks() -> Result<(), Box<dyn s
         let row = text
             .lines()
             .any(|line| line.starts_with("stale: ") && line.contains("allow-removed"));
-        // The fixture includes a new file. It alone cannot block audit.
+        // Denying all review items includes the new file. Denying only
+        // stale entries must leave every new row out of the quiet audit.
+        let mut new_rows = text.lines().filter(|line| line.starts_with("new: "));
+        let expected_rows = if show_new {
+            new_rows.any(|line| line.contains("docs/new.md"))
+        } else {
+            new_rows.next().is_none()
+        };
         if output.status.code() != Some(status)
             || row != (status == 1)
             || !text.contains(label)
-            || (args.first() == Some(&"audit") && text.contains("\nnew: "))
+            || !expected_rows
         {
             return Err(format!("unexpected quiet result for {args:?}: {text}").into());
         }
