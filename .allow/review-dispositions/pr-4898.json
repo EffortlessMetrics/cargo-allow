@@ -1,0 +1,35 @@
+{
+  "schema_id": "cargo-allow.review-disposition.v1",
+  "schema_version": 1,
+  "repository": "EffortlessMetrics/cargo-allow",
+  "pr_number": 4898,
+  "base_ref": "main",
+  "base_sha": "c82c5b3434e71a7adb116a0dbe94d93965dd41e0",
+  "head_ref": "codex/explain-worklist-limits",
+  "head_sha": "67758be3780a032d59cf27b8b0e31061dca00e2a",
+  "merge_base": "c82c5b3434e71a7adb116a0dbe94d93965dd41e0",
+  "review_protocol": "review-current-head-gen1",
+  "scope_claim_boundary": "pull-request:4898",
+  "reviewed_diff_digest": "sha256:v2:fd4eb25f842c0aed6a656658c8b47f17822d3d3cec8f8ee73d73b438f6b3589c",
+  "actor_class": "same_maintainer",
+  "reviewer_identity": "Codex, directed author review in the same thread. I wrote this change and paused editing to review the live diff, consumers and negative controls. No separate independent review was sought or claimed.",
+  "independent_review": "not_retained",
+  "claimed_verdict": "review_clean",
+  "findings": [],
+  "threads_inspected": [
+    "Intent. On six disposable checkouts I gave the default ledger invalid syntax, selected another with spaces and an apostrophe, and replayed 23 worklist and nine why follow-ups from outside the checkout. Every one retained the root and ledger. The documented committed comparisons traced the unchanged z.txt failure to the new a.txt. Inspection succeeded and the gate still failed where expected.",
+    "Counterexample. Ran c82c5b34 locally on six inputs. It called the expired unbounded rule an overrun and put add first on all three linked cases. Checked both places that produce a linked New. The evaluator enforces the cap first. The classifier re-raises a scoped match at expiry only without a limit. Under budget the bounded rule still passes by default. An unlinked finding still has the receipt route.",
+    "Consumers. Traced OutcomeGate through check, three query summaries, policy reminders and the migration command. Compared review signals in the report trend, human output, receipt and emitted bundles across six mirror states. Recomputed 42 artifact digests and byte sizes from 12 manifests. Every bundled JSON trend matched stdout. Each emitted receipt matched the separate receipt. Active drift was advisory. When the drain expired, check returned 1.",
+    "Risk. Compared 150 complete non-federated reports and exits on the merged base and this source. The 24 absent-field and typo checks returned usage exit 2 in quiet and ordinary modes. As required, only the requested receipt replaced its stale result with a diagnostic. The report, index, policy, registry, mirror and source bytes stayed unchanged. Kept explicit plan writes separate from inspection.",
+    "Scope. Reviewed all 51 paths. This reuses the existing no-new decision, receipt review count and typed mirror evaluation. The per-item decision is private. The public report helper lets both CLI paths consume the same count. The catalog copies stay self-contained. Retain the legacy advisory key for readers, emit only the existing counts key, and keep the old gate, ordering and policy.",
+    "Proof. Reproduced the first dependency run's two failures on 00f584ed. The short help and the three shared count fragments now agree. All 1,965 CLI unit tests passed with current receipts. Read all four platform logs for 51324508851 and confirmed 12 behavioral checks on each. The release build passed all 22 operator samples. Verified all 44 artifact references against their retained bytes.",
+    "Feedback. Reviewed the conversation, submitted review and thread list. Codecov flagged three lines across report_text, adapters_query and why_render. Reran the release CLI, including quiet and saved output. Only the three linked cases displayed the linked inspection text. The 96-report matrix exercised both default and explicit guidance. These observations do not establish full line coverage.",
+    "Decision. The source, merge base, preview and review inputs are unchanged. No open thread or material blocker. Source CI passed. The draft readiness check correctly refused the missing record. Revisit if a follow-up changes inputs, the lane and check disagree, or the reviewed pair moves. The retained head and queue still require qualification. No release action."
+  ],
+  "evidence_class": "current_observation",
+  "required_ci": {
+    "owner": "Delivery lead verifies the review-only delta and all four required checks on the final PR head and the actual native merge group. Source review alone cannot qualify a merge or release.",
+    "observation_ref": "https://github.com/EffortlessMetrics/cargo-allow/actions/runs/51324508851"
+  },
+  "reviewed_at_utc": "2026-12-23T12:28:22Z"
+}
