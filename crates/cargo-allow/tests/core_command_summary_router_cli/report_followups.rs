@@ -65,6 +65,42 @@ fn audit_without_a_ledger_suggests_read_only_adoption_before_a_gate() -> Result<
 }
 
 #[test]
+#[cfg(unix)]
+fn clean_audit_never_substitutes_a_default_check_for_a_non_utf8_policy() -> Result<(), String> {
+    use std::os::unix::ffi::OsStrExt;
+
+    let root = temp_root("audit-non-utf8-policy")?;
+    write_source(&root, "pub fn clean() {}\n")?;
+    git_commit_fixture(&root)?;
+    let policy = root.join(std::ffi::OsStr::from_bytes(b"team-\xff.toml"));
+    fs::write(&policy, "schema_version = 1\n").map_err(|err| err.to_string())?;
+    for format in ["human", "markdown", "html"] {
+        let sidecar = root.join(format!("target/{format}.json"));
+        let result = fixture_command(env!("CARGO_BIN_EXE_cargo-allow"))
+            .current_dir(&root)
+            .args(["audit", "--config"])
+            .arg(&policy)
+            .args(["--format", format, "--command-summary-output"])
+            .arg(&sidecar)
+            .output()
+            .map_err(|err| err.to_string())?;
+        let summary = read_summary_json(&sidecar)?;
+        let text = stdout(&result)?;
+        require(
+            result.status.success()
+                && summary.get("posture").and_then(Value::as_str) == Some("satisfied")
+                && field(&summary, &["primary_action", "kind"]).and_then(Value::as_str)
+                    == Some("decision")
+                && summary.get("next_proof").is_none()
+                && text.contains("original root and policy paths")
+                && !text.contains("cargo-allow check"),
+            format!("{format} lost the policy on a clean audit: {text}"),
+        )?;
+    }
+    remove_temp_root(root)
+}
+
+#[test]
 fn audit_follow_up_pins_the_discovered_policy_against_a_check_override() -> Result<(), String> {
     let root = temp_root("audit-discovered")?;
     let scratch = temp_root("follow-up-cwd")?;

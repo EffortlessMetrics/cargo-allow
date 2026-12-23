@@ -413,7 +413,14 @@ commands carry the selected root, policy override and `--include-untracked`,
 so you can run them from another directory. When discovery succeeds,
 the follow-up check names the selected ledger even if your shell sets
 `CARGO_ALLOW_CONFIG`. These commands read the files as they exist when
-you run them.
+you run them. If the root or policy path cannot be represented as UTF-8,
+review the report with the original paths. Even a clean audit leaves the
+choice of command to you in that case.
+
+Before you have a ledger, you can save a single report with
+`cargo-allow audit --format markdown --output target/cargo-allow/first.md`.
+An artifact set requested with `--emit` needs a policy identity. Without one,
+the command fails even if individual reports were written.
 
 If the registry in `.allow/config.toml` is invalid, a fallback ledger can
 match every finding while the normal gate still fails. Repair the registry,

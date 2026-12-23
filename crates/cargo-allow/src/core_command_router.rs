@@ -526,6 +526,10 @@ fn report_follow_ups(
     let needs_review = completeness != CompletenessV1::Complete
         || facts.advisory_count > 0
         || facts.failed
+        // Even a clean audit normally suggests a check or adoption preview.
+        // An unrepresentable path needs a decision in its place. Otherwise
+        // the detailed report could suggest checking a different ledger.
+        || (facts.command == "audit" && !can_replay)
         || selection.federation.failure().is_some();
     // Neither doctor nor worklist can read an index snapshot or a legacy
     // policy. A working-tree command could send the user to a different ledger.

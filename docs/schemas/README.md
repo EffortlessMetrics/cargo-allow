@@ -184,6 +184,8 @@ Consumers should rely on these properties:
   A canonical ledger beneath the selected root can appear as a relative
   `--config` path even when the original invocation used an absolute path.
   Resolve it against the accompanying `--root`.
+  If an audit cannot represent the root or policy path as UTF-8, it returns
+  a `decision` without a proof command, even when `posture` is `satisfied`.
   An invalid federation registry or a blocking divergence requires a
   decision about the registered ledgers. Even if every finding matches,
   the audit summary stays advisory and omits `next_proof`. Check the
