@@ -60,6 +60,9 @@ const GRAMMAR_COMMANDS: [&[&str]; 8] = [
     WORKLIST_ARGV,
 ];
 
+#[path = "core_command_summary_router_cli/report_followups.rs"]
+mod report_followups;
+
 #[test]
 fn core_command_summary_router() -> Result<(), String> {
     let root = temp_root("summary-grammar")?;
@@ -3491,7 +3494,7 @@ fn staged_failures_keep_guidance_on_the_index_even_with_a_clean_worktree() -> Re
         ];
         let worktree = run_from(&root, &check)?;
         require(worktree.status.success(), format!("{worktree:?}"))?;
-        for format in ["human", "markdown"] {
+        for format in ["human", "markdown", "html"] {
             let mut args = check.to_vec();
             args.extend([
                 "--staged",
@@ -3507,10 +3510,11 @@ fn staged_failures_keep_guidance_on_the_index_even_with_a_clean_worktree() -> Re
             require(
                 output.status.code() == Some(1)
                     && text.contains("Git index")
+                    && text.matches("git diff --cached").count() == 1
                     && !["worklist", "doctor", "propose", "why", "prune"]
                         .iter()
                         .any(|name| text.contains(&format!("cargo-allow {name}"))),
-                format!("{format} suggested a worktree operation for a staged failure: {output:?}"),
+                format!("{format} did not direct the staged review to the index: {output:?}"),
             )?;
             let saved = read_summary_json(&root.join("target/summary.json"))?;
             require(

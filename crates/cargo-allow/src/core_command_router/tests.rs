@@ -32,11 +32,13 @@ fn report_args<'a>(
         failed: false,
         output,
         scope: crate::core_command_summary::CommandScope::for_test(root),
+        selection: crate::reporting::ReportSelection::default(),
         inventory_facts,
         legacy_compatibility: None,
         inventory_source_identity: None,
         enforcement: None,
         denied_classes: None,
+        outcome_failures: None,
         artifact_emission: None,
     }
 }
@@ -55,6 +57,7 @@ fn report_summary_declares_absolute_artifact_dir_writes() {
     let facts = crate::core_command_router::ReportSummaryFacts {
         command: "check",
         scope: crate::core_command_summary::CommandScope::for_test(&root),
+        selection: crate::reporting::ReportSelection::default(),
         inventory_facts: crate::InventoryFacts::scanned(
             allow_inventory::InventorySource::GitTracked,
             7,
@@ -459,6 +462,129 @@ fn a_relative_summary_request_from_outside_the_root_fails_closed() -> Result<(),
         "the rejected sidecar must not be written to the working directory either",
     )?;
     fs::remove_dir_all(root).map_err(|error| error.to_string())
+}
+
+// Exercise the reporting boundary even on filesystems that cannot store the
+// selected name. Unix can carry an invalid byte and Windows an unpaired surrogate.
+#[cfg(any(unix, windows))]
+#[test]
+fn clean_audit_requires_a_decision_for_an_unrepresentable_policy() -> Result<(), String> {
+    #[cfg(unix)]
+    let name = {
+        use std::os::unix::ffi::OsStrExt;
+        std::ffi::OsStr::from_bytes(b"team-\xff.toml")
+    };
+    #[cfg(windows)]
+    let name = {
+        use std::os::windows::ffi::OsStringExt;
+        std::ffi::OsString::from_wide(&[0xd800])
+    };
+    let root = std::env::current_dir().map_err(|error| error.to_string())?;
+    let policy = root.join(name);
+    let facts = crate::InventoryFacts::scanned(InventorySource::GitTracked, 1);
+    for format in [
+        OutputFormat::Human,
+        OutputFormat::Markdown,
+        OutputFormat::Html,
+    ] {
+        let mut args = report_args(&root, None, format, &[], &[], facts);
+        args.scope.config = Some(&policy);
+        let summary = build_report_summary(&args).map_err(|error| error.to_string())?;
+        let step = super::selected_step(&args, &summary);
+        let detail = super::render_detail(&args, step.as_deref());
+        let rendered = if args.format == OutputFormat::Human {
+            format!("{}\n{detail}", render_core_command_summary_human(&summary))
+        } else {
+            detail
+        };
+        require(
+            summary.posture == CoreCommandPostureV1::Satisfied
+                && summary
+                    .primary_action
+                    .as_ref()
+                    .is_some_and(|action| action.program.is_none())
+                && summary.next_proof.is_none()
+                && rendered.contains("original root and policy paths")
+                && !rendered.contains("cargo-allow check"),
+            format!("a clean audit lost the selected policy: {rendered}"),
+        )?;
+    }
+    Ok(())
+}
+
+#[test]
+fn report_guidance_uses_only_commands_that_read_the_selected_inputs() -> Result<(), String> {
+    let root = std::env::current_dir().map_err(|error| error.to_string())?;
+    let mut facts = crate::InventoryFacts::scanned(InventorySource::GitTracked, 1);
+    facts.completeness = InventoryCompleteness::Partial;
+    let mut args = report_args(&root, None, OutputFormat::Human, &[], &[], facts);
+    args.scope.config = Some(Path::new("ops/custom policy.toml"));
+    args.scope.include_untracked = true;
+    let primary = |report: &ReportRenderArgs<'_>| {
+        build_report_summary(report)
+            .map_err(|error| error.to_string())?
+            .primary_action
+            .ok_or_else(|| "expected review guidance".to_string())
+    };
+    let doctor = primary(&args)?;
+    require(
+        doctor.args.first().is_some_and(|arg| arg == "doctor")
+            && doctor
+                .args
+                .windows(2)
+                .any(|pair| pair == ["--config", "ops/custom policy.toml"])
+            && !doctor.args.iter().any(|arg| arg == "--include-untracked"),
+        format!("doctor must receive the policy and only supported flags: {doctor:?}"),
+    )?;
+    args.selection.policy = crate::reporting::ReportPolicy::Legacy;
+    let legacy = primary(&args)?;
+    require(
+        legacy.program.is_none() && legacy.title.contains("legacy policy"),
+        "doctor cannot inspect a legacy selection",
+    )?;
+    args.command = "check";
+    args.selection = Default::default();
+    args.inventory_source_identity = Some("index-snapshot");
+    args.inventory_facts = crate::InventoryFacts::scanned(InventorySource::GitTracked, 1);
+    args.failed = true;
+    let staged = primary(&args)?;
+    require(
+        staged.program.is_none() && staged.title.contains("Git index"),
+        "worklist cannot inspect the staged snapshot",
+    )?;
+    args.selection.federation.blocking_divergences = 2;
+    args.evidence.broken_evidence_links = 1;
+    let failures = std::collections::BTreeMap::new();
+    args.outcome_failures = Some(&failures);
+    let divergence = build_report_summary(&args).map_err(|error| error.to_string())?;
+    let step = super::selected_step(&args, &divergence);
+    let detail = super::render_detail(&args, step.as_deref());
+    require(
+        divergence.reason.message.contains("blocking divergence")
+            && divergence.primary_action.as_ref().is_some_and(|action| {
+                action.program.is_none()
+                    && action.title.contains(".allow/config.toml")
+                    && action.title.contains("Git index")
+            })
+            && detail.contains("2 blocking federation divergences")
+            && detail.contains("1 broken evidence link)"),
+        format!("a non-matching failure trigger was lost: {detail}"),
+    )?;
+    args.inventory_facts.completeness = InventoryCompleteness::Partial;
+    args.selection.federation.registry_invalid = true;
+    let partial = build_report_summary(&args).map_err(|error| error.to_string())?;
+    require(
+        partial.result_class == ResultClassV1::PartialData
+            && partial
+                .reason
+                .message
+                .contains("federation configuration invalid")
+            && partial.reason.message.contains("partial"),
+        format!(
+            "incomplete coverage must preserve both causes: {:?}",
+            partial.reason
+        ),
+    )
 }
 
 #[test]

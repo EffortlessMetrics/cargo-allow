@@ -476,15 +476,13 @@ fn passing_diff_names_the_policy_for_the_follow_up_check() -> Result<(), Box<dyn
             "diff",
             "--base",
             "HEAD",
-            "--head",
-            "HEAD",
             "--kind",
             "panic",
             "--command-summary-output",
         ])
         .arg(&sidecar)
         .output()?;
-    assert_status("compare identical revisions", &diff, true);
+    assert_status("compare the unchanged worktree", &diff, true);
     let summary: Value = serde_json::from_slice(&fs::read(sidecar)?)?;
     let argv: Vec<String> = serde_json::from_value(
         summary

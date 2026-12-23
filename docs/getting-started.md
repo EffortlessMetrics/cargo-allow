@@ -397,6 +397,88 @@ metadata or infer workspace membership. The complete source-exception,
 spec-system profile, and federation precedence contract is in
 [Configuration Discovery](source-exception-ledger.md#configuration-discovery).
 
+### Keep a custom policy in follow-up commands
+
+If your ledger lives at `review/team.toml`, pass that path explicitly.
+For example, from the repository root with the source candidate on your path, run
+
+```bash
+cargo-allow audit --config review/team.toml --include-untracked
+```
+
+Read `Next:` for the suggested review step. With complete coverage and
+a usable ledger, `Then:` shows the full no-new check. Without a ledger, a complete
+audit points you to `adopt` for a read-only preview. The worklist and check
+commands carry the selected root, policy override and `--include-untracked`,
+so you can run them from another directory. When discovery succeeds,
+the follow-up check names the selected ledger even if your shell sets
+`CARGO_ALLOW_CONFIG`. These commands read the files as they exist when
+you run them. If the root or policy path cannot be represented as UTF-8,
+review the report with the original paths. Even a clean audit leaves the
+choice of command to you in that case.
+
+Before you have a ledger, you can save a single report with
+`cargo-allow audit --format markdown --output target/cargo-allow/first.md`.
+An artifact set requested with `--emit` needs a policy identity. Without one,
+the command fails even if individual reports were written.
+
+If the registry in `.allow/config.toml` is invalid, a fallback ledger can
+match every finding while the normal gate still fails. Repair the registry,
+clear `CARGO_ALLOW_CONFIG` and run `cargo-allow check --mode no-new` from
+the repository root. Passing `--config` to force the fallback ledger can
+hide the registry error. A comparison between commits (`diff --head`)
+cannot establish which ledger your checkout selects. Confirm the checkout
+before running its gate. If you intentionally compared a specific ledger
+with `--config`, the suggested check keeps that choice.
+
+For a staged failure, review `git diff --cached` in the selected repository.
+The worklist reads the working tree, which can contain different changes.
+Keep the requested policy, kind and inventory together when you investigate.
+Markdown and HTML reports show the selected next step when the usual
+repair commands would use different inputs. This includes files saved
+with `--emit markdown,html`. A check that writes only a receipt to the
+requested path still keeps stdout quiet when it saves those reports.
+
+### Find what failed in a long report
+
+When a check fails, look at the first non-matched rows. The terminal,
+Markdown and HTML reports show explicitly denied rows first, then blocking
+findings, then routine reminders. That order applies before each display limit.
+
+- The terminal shows up to 80 distinct rows and Markdown shows up to 100.
+  Both group identical messages with the same status and give a count.
+- HTML shows up to 100 individual rows, including repeated messages.
+- For the full list, use `--format json` and read the `outcomes` array.
+
+For a shorter terminal report, add `--quiet`. A stale entry can be advisory
+in `no-new` and still block a strict or release check. Quiet mode keeps
+blocking rows and explicitly denied statuses, such as `--deny stale`.
+With `--deny review_items`, it also keeps the rows that contribute to
+the review count. Some policy checks add to that count without a separate
+finding. The same display limit applies.
+
+If all findings match but the check reports an invalid federation
+configuration, review `.allow/config.toml` and the registered ledgers.
+The fallback ledger alone cannot establish that the registry is valid.
+
+### Save the next step for CI
+
+For a working-tree check in the default human format, `--receipt <file>`
+without `--output` keeps stdout empty and sends a short status to stderr.
+Add `--command-summary-output <file>` to save the suggested action. Use
+separate, fresh paths for these files.
+
+```bash
+cargo-allow check --mode no-new --config review/team.toml \
+  --receipt target/cargo-allow/review.receipt.json \
+  --command-summary-output target/cargo-allow/review.summary.json
+```
+
+Use the process exit status for the gate. When the summary contains a
+command in `primary_action`, review its `program` and `args` together.
+Pass each argument separately so spaces in the repository and policy paths
+survive. To also stream the detailed report as JSON, add `--format json`.
+
 ## 5. Run the no-new check
 
 Prerequisite: `policy/allow.toml` must exist from step 4's `init` or
