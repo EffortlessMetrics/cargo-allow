@@ -1,19 +1,25 @@
 //! Replay the guidance from check and audit outside the selected checkout.
 
+#[path = "../support/fixture_dir.rs"]
+mod fixture_dir;
+
+use fixture_dir::FixtureDir;
 use serde_json::Value;
 use std::fs;
 
 use super::{
-    field, fixture_command, git_commit_fixture, read_summary_json, remove_temp_root, require, run,
-    run_from, stdout, temp_root, write_source,
+    field, fixture_command, git_commit_fixture, read_summary_json, require, run, run_from, stdout,
+    temp_root, write_source,
 };
 
 #[test]
 fn audit_without_a_ledger_suggests_read_only_adoption_before_a_gate() -> Result<(), String> {
-    let root = temp_root("no-ledger-yet")?;
-    let scratch = temp_root("no-ledger-cwd")?;
-    write_source(&root, "pub fn clean() {}\n")?;
-    git_commit_fixture(&root)?;
+    let root = FixtureDir(temp_root("no-ledger-yet")?);
+    let root = root.0.as_path();
+    let scratch = FixtureDir(temp_root("no-ledger-cwd")?);
+    let scratch = scratch.0.as_path();
+    write_source(root, "pub fn clean() {}\n")?;
+    git_commit_fixture(root)?;
     for (label, source) in [
         ("clean", "pub fn clean() {}\n"),
         (
@@ -23,9 +29,9 @@ fn audit_without_a_ledger_suggests_read_only_adoption_before_a_gate() -> Result<
     ] {
         // A previous sidecar is now an input to --include-untracked.
         let sidecar = root.join(format!("target/audit-{label}.json"));
-        write_source(&root, source)?;
+        write_source(root, source)?;
         let result = run(
-            &root,
+            root,
             &[
                 "audit",
                 "--include-untracked",
@@ -54,14 +60,13 @@ fn audit_without_a_ledger_suggests_read_only_adoption_before_a_gate() -> Result<
             argv.first() == Some(&"adopt") && argv.contains(&"--include-untracked"),
             format!("wrong adoption arguments: {argv:?}"),
         )?;
-        let replay = run_from(&scratch, &argv)?;
+        let replay = run_from(scratch, &argv)?;
         require(
             replay.status.success() && !root.join("policy/allow.toml").exists(),
             format!("adoption preview failed or wrote a policy: {replay:?}"),
         )?;
     }
-    remove_temp_root(root)?;
-    remove_temp_root(scratch)
+    Ok(())
 }
 
 #[test]
@@ -69,15 +74,16 @@ fn audit_without_a_ledger_suggests_read_only_adoption_before_a_gate() -> Result<
 fn clean_audit_never_substitutes_a_default_check_for_a_non_utf8_policy() -> Result<(), String> {
     use std::os::unix::ffi::OsStrExt;
 
-    let root = temp_root("audit-non-utf8-policy")?;
-    write_source(&root, "pub fn clean() {}\n")?;
-    git_commit_fixture(&root)?;
+    let root = FixtureDir(temp_root("audit-non-utf8-policy")?);
+    let root = root.0.as_path();
+    write_source(root, "pub fn clean() {}\n")?;
+    git_commit_fixture(root)?;
     let policy = root.join(std::ffi::OsStr::from_bytes(b"team-\xff.toml"));
     fs::write(&policy, "schema_version = 1\n").map_err(|err| err.to_string())?;
     for format in ["human", "markdown", "html"] {
         let sidecar = root.join(format!("target/{format}.json"));
         let result = fixture_command(env!("CARGO_BIN_EXE_cargo-allow"))
-            .current_dir(&root)
+            .current_dir(root)
             .args(["audit", "--config"])
             .arg(&policy)
             .args(["--format", format, "--command-summary-output"])
@@ -97,14 +103,16 @@ fn clean_audit_never_substitutes_a_default_check_for_a_non_utf8_policy() -> Resu
             format!("{format} lost the policy on a clean audit: {text}"),
         )?;
     }
-    remove_temp_root(root)
+    Ok(())
 }
 
 #[test]
 fn audit_follow_up_pins_the_discovered_policy_against_a_check_override() -> Result<(), String> {
-    let root = temp_root("audit-discovered")?;
-    let scratch = temp_root("follow-up-cwd")?;
-    write_source(&root, "pub fn new(x: Option<u8>) -> u8 { x.unwrap() }\n")?;
+    let root = FixtureDir(temp_root("audit-discovered")?);
+    let root = root.0.as_path();
+    let scratch = FixtureDir(temp_root("follow-up-cwd")?);
+    let scratch = scratch.0.as_path();
+    write_source(root, "pub fn new(x: Option<u8>) -> u8 { x.unwrap() }\n")?;
     fs::create_dir_all(root.join("policy")).map_err(|error| error.to_string())?;
     for (name, ignored) in [
         ("allow", r#"["policy/**", "target/**"]"#),
@@ -116,10 +124,10 @@ fn audit_follow_up_pins_the_discovered_policy_against_a_check_override() -> Resu
         )
         .map_err(|error| error.to_string())?;
     }
-    git_commit_fixture(&root)?;
+    git_commit_fixture(root)?;
     let sidecar = root.join("target/discovered.json");
     let audit = fixture_command(env!("CARGO_BIN_EXE_cargo-allow"))
-        .current_dir(&root)
+        .current_dir(root)
         .args(["audit", "--kind", "panic", "--command-summary-output"])
         .arg(&sidecar)
         .output()
@@ -138,7 +146,7 @@ fn audit_follow_up_pins_the_discovered_policy_against_a_check_override() -> Resu
     .map_err(|error| error.to_string())?;
     let check = |args: &[String]| {
         fixture_command(env!("CARGO_BIN_EXE_cargo-allow"))
-            .current_dir(&scratch)
+            .current_dir(scratch)
             .env("CARGO_ALLOW_CONFIG", "policy/other.toml")
             .args(args)
             .output()
@@ -158,26 +166,100 @@ fn audit_follow_up_pins_the_discovered_policy_against_a_check_override() -> Resu
             && stdout(&replay)?.contains("src/lib.rs"),
         format!("audit follow-up must use the discovered ledger: {argv:?}"),
     )?;
-    remove_temp_root(root)?;
-    remove_temp_root(scratch)
+    Ok(())
+}
+
+#[test]
+fn default_audit_keeps_repair_queues_and_pins_the_follow_up() -> Result<(), String> {
+    let root = FixtureDir(temp_root("audit-roadmap")?);
+    let root = root.0.as_path();
+    write_source(root, "pub fn load(x: Option<u8>) -> u8 { x.unwrap() }\n")?;
+    fs::create_dir_all(root.join("policy")).map_err(|err| err.to_string())?;
+    fs::write(
+        root.join("policy/allow.toml"),
+        r#"schema_version = "0.1"
+policy = "cargo-allow"
+
+[workspace]
+ignored = ["policy/**", "target/**"]
+
+[[allow]]
+id = "missing-doc"
+kind = "panic"
+family = "unwrap"
+path = "src/lib.rs"
+owner = "core"
+classification = "reviewed_exception"
+reason = "The audit should route this missing local evidence to its repair queue."
+evidence = ["doc:docs/missing-evidence.md"]
+created = "2025-01-01"
+review_after = "2099-01-01"
+
+[allow.selector]
+ast_kind = "method_call"
+container = "load"
+callee = "unwrap"
+"#,
+    )
+    .map_err(|err| err.to_string())?;
+    git_commit_fixture(root)?;
+    for format in ["human", "markdown", "html"] {
+        let sidecar = root.join(format!("target/{format}.json"));
+        let audit = fixture_command(env!("CARGO_BIN_EXE_cargo-allow"))
+            .current_dir(root)
+            .args(["audit", "--format", format, "--command-summary-output"])
+            .arg(&sidecar)
+            .output()
+            .map_err(|err| err.to_string())?;
+        let text = stdout(&audit)?.to_lowercase();
+        require(
+            audit.status.success()
+                && text.contains("recommended next step")
+                && text.contains("audit remediation roadmap")
+                && text.contains("evidence repair queues")
+                && text.contains("worklist --broken-evidence"),
+            format!("missing default guidance in {format}: {text}"),
+        )?;
+        let summary = read_summary_json(&sidecar)?;
+        for key in ["primary_action", "next_proof"] {
+            require(
+                field(&summary, &[key, "args"])
+                    .and_then(Value::as_array)
+                    .is_some_and(|args| {
+                        args.windows(2).any(|pair| {
+                            pair.first().and_then(Value::as_str) == Some("--config")
+                                && pair
+                                    .last()
+                                    .and_then(Value::as_str)
+                                    .map(std::path::Path::new)
+                                    == Some(std::path::Path::new("policy/allow.toml"))
+                        })
+                    }),
+                format!("missing discovered ledger in {key}: {summary}"),
+            )?;
+        }
+    }
+    Ok(())
 }
 
 #[test]
 fn report_follow_ups_replay_the_selected_policy_and_inventory() -> Result<(), String> {
-    let root = temp_root("selected policy")?;
-    let scratch = temp_root("follow-up-cwd")?;
+    let root = FixtureDir(temp_root("selected policy")?);
+    let root = root.0.as_path();
+    let scratch = FixtureDir(temp_root("follow-up-cwd")?);
+    let scratch = scratch.0.as_path();
     // Joining to a verbatim Windows root uses native separators. Check
     // the exact argument we passed on each host, including the space.
     let relative = std::path::Path::new("review").join("custom policy.toml");
     let policy = relative.to_str().ok_or("invalid fixture path")?;
-    write_source(&root, "pub fn clean() {}\n")?;
+    write_source(root, "pub fn clean() {}\n")?;
     fs::create_dir_all(root.join("review")).map_err(|error| error.to_string())?;
     fs::write(
         root.join(policy),
         "schema_version = 1\n[workspace]\nignored = []\n",
     )
     .map_err(|error| error.to_string())?;
-    git_commit_fixture(&root)?;
+    git_commit_fixture(root)?;
     fs::write(
         root.join("src/new.rs"),
         "pub fn new(v: Option<u8>) -> u8 { v.unwrap() }\n",
@@ -187,14 +269,14 @@ fn report_follow_ups_replay_the_selected_policy_and_inventory() -> Result<(), St
     for command in ["audit", "check"] {
         let sidecar = root.join(format!("target/{command}-summary.json"));
         let mut cli = fixture_command(env!("CARGO_BIN_EXE_cargo-allow"));
-        cli.current_dir(&scratch)
+        cli.current_dir(scratch)
             .arg("--command-summary-output")
             .arg(&sidecar)
             .arg(command)
             .arg("--include-untracked")
             .args(["--kind", "panic"])
             .arg("--root")
-            .arg(&root);
+            .arg(root);
         if command == "check" {
             cli.env("CARGO_ALLOW_CONFIG", policy);
         } else {
@@ -269,7 +351,7 @@ fn report_follow_ups_replay_the_selected_policy_and_inventory() -> Result<(), St
             )?;
             // run_from clears CARGO_ALLOW_CONFIG. Neither the parent process
             // nor a default ledger can rescue a command that dropped the override.
-            let replay = run_from(&scratch, &argv)?;
+            let replay = run_from(scratch, &argv)?;
             require(
                 replay.status.code() == Some(i32::from(target == "check"))
                     && stdout(&replay)?.contains("src/new.rs"),
@@ -277,6 +359,5 @@ fn report_follow_ups_replay_the_selected_policy_and_inventory() -> Result<(), St
             )?;
         }
     }
-    remove_temp_root(root)?;
-    remove_temp_root(scratch)
+    Ok(())
 }

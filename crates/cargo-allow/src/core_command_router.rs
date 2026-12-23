@@ -971,22 +971,32 @@ pub(crate) fn partial_coverage_reason(facts: &crate::InventoryFacts) -> String {
 /// policy. For a selected input, use the same action as the typed summary
 /// instead of suggesting a second, less precise command further down.
 fn selected_step(args: &ReportRenderArgs<'_>, summary: &CoreCommandSummaryV1) -> Option<String> {
+    use crate::reporting::ReportPolicy;
+
     let selection = args.selection;
-    if selection.policy == crate::reporting::ReportPolicy::Canonical
-        && args.scope.config.is_none()
+    let action = summary
+        .primary_action
+        .as_ref()
+        .or(summary.next_proof.as_ref());
+    // A default audit pins its ledger for replay, but the roadmap still
+    // applies at the repo root unless a bare check would read an override.
+    let default_policy = match selection.policy {
+        ReportPolicy::Discovered => std::env::var_os("CARGO_ALLOW_CONFIG").is_none(),
+        ReportPolicy::Canonical => args.scope.config.is_none(),
+        ReportPolicy::Legacy | ReportPolicy::Missing => false,
+    };
+    if default_policy
+        && action.is_none_or(|step| step.program.is_some())
         && selection.federation.failure().is_none()
         && selection.kind.is_none()
         && !args.scope.include_untracked
         && args.inventory_source_identity.is_none()
         && summary.completeness == CompletenessV1::Complete
-        && std::env::current_dir().is_ok_and(|cwd| cwd == args.scope.root)
+        && std::fs::canonicalize(".").is_ok_and(|cwd| cwd == args.scope.root)
     {
         return None;
     }
-    summary
-        .primary_action
-        .as_ref()
-        .or(summary.next_proof.as_ref())
+    action
         .map(crate::core_command_summary::render_action_display)
         .map(|step| allow_report::sanitize_terminal_text(&step))
 }

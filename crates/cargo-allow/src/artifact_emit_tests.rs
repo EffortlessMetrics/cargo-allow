@@ -65,14 +65,28 @@ fn report_guidance_only_affects_rendered_operator_reports() -> Result<(), String
     if semantic_result_digest(&cfg, &plain) != semantic_result_digest(&cfg, &selected) {
         return Err("a displayed step changed the semantic result".to_owned());
     }
-    for format in [
-        RendererFormatV1::Json,
-        RendererFormatV1::Sarif,
-        RendererFormatV1::Receipt,
-    ] {
+    for format in [RendererFormatV1::Json, RendererFormatV1::Receipt] {
         if render_one(format, &plain)? != render_one(format, &selected)? {
             return Err(format!("a displayed step changed {format:?}"));
         }
+    }
+    // SARIF reads the clock for each invocation. Require both timestamps
+    // and compare every other field even if the renders cross a second.
+    let sarif = |ctx: &ArtifactEmitContext<'_>| -> Result<serde_json::Value, String> {
+        let rendered = render_one(RendererFormatV1::Sarif, ctx)?;
+        let mut value: serde_json::Value =
+            serde_json::from_str(&rendered).map_err(|error| error.to_string())?;
+        for key in ["startTimeUtc", "endTimeUtc"] {
+            let stamp = value
+                .pointer_mut(&format!("/runs/0/invocations/0/{key}"))
+                .filter(|field| field.is_string())
+                .ok_or_else(|| format!("missing SARIF {key}"))?;
+            *stamp = serde_json::Value::Null;
+        }
+        Ok(value)
+    };
+    if sarif(&plain)? != sarif(&selected)? {
+        return Err("a displayed step changed SARIF".to_owned());
     }
     for (format, text) in [
         (RendererFormatV1::Markdown, "Review fixture & ledger"),

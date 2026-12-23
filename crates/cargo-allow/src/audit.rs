@@ -136,6 +136,8 @@ pub(crate) fn cmd_audit(args: &ReportArgs) -> CargoAllowResult<()> {
                 crate::reporting::ReportPolicy::Legacy
             } else if selected_policy.is_none() {
                 crate::reporting::ReportPolicy::Missing
+            } else if args.config.is_none() {
+                crate::reporting::ReportPolicy::Discovered
             } else {
                 crate::reporting::ReportPolicy::Canonical
             },

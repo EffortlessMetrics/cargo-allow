@@ -67,6 +67,8 @@ impl EvidenceReportSummary {
 pub(crate) enum ReportPolicy {
     #[default]
     Canonical,
+    /// Audit pinned the discovered ledger for replay. It was not an override.
+    Discovered,
     Legacy,
     Missing,
 }

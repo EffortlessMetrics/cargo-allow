@@ -466,7 +466,7 @@ fn a_relative_summary_request_from_outside_the_root_fails_closed() -> Result<(),
 
 #[test]
 fn report_guidance_uses_only_commands_that_read_the_selected_inputs() -> Result<(), String> {
-    let root = temp_root("report-selection").map_err(|error| error.to_string())?;
+    let root = std::env::current_dir().map_err(|error| error.to_string())?;
     let mut facts = crate::InventoryFacts::scanned(InventorySource::GitTracked, 1);
     facts.completeness = InventoryCompleteness::Partial;
     let mut args = report_args(&root, None, OutputFormat::Human, &[], &[], facts);
@@ -536,8 +536,7 @@ fn report_guidance_uses_only_commands_that_read_the_selected_inputs() -> Result<
             "incomplete coverage must preserve both causes: {:?}",
             partial.reason
         ),
-    )?;
-    fs::remove_dir_all(root).map_err(|error| error.to_string())
+    )
 }
 
 #[test]

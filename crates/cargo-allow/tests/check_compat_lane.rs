@@ -1,3 +1,5 @@
+#[path = "support/fixture_dir.rs"]
+mod fixture_dir;
 #[path = "support/isolated_command.rs"]
 mod isolated_command;
 #[path = "support/writer_checks.rs"]
@@ -185,7 +187,8 @@ fn git_init(root: &std::path::Path) {
 
 #[test]
 fn compat_audit_follow_up_keeps_the_legacy_kind_and_path() -> TestResult {
-    let root = write_compat_fixture("compat-audit-follow-up");
+    let root = fixture_dir::FixtureDir(write_compat_fixture("compat-audit-follow-up"));
+    let root = root.0.as_path();
     let config = "policy/custom.toml";
     fs::write(
         root.join(config),
@@ -196,13 +199,13 @@ status = "advisory"
 allow = []
 "#,
     )?;
-    git_init(&root);
+    git_init(root);
     let sidecar = root.join("summary.json");
     let output = isolated_command::isolated(env!("CARGO_BIN_EXE_cargo-allow"))
-        .current_dir(&root)
+        .current_dir(root)
         .args(["audit", "--compat", "--kind", "unsafe", "--config", config])
         .arg("--root")
-        .arg(&root)
+        .arg(root)
         .arg("--command-summary-output")
         .arg(&sidecar)
         .output()?;
@@ -235,7 +238,6 @@ allow = []
         .args(&argv)
         .output()?;
     writer_checks::require(replay.status.success(), format_args!("{replay:?}"))?;
-    remove_root(&root);
     Ok(())
 }
 
