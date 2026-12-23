@@ -31,6 +31,26 @@ fn staged_help_pairs_the_flags_and_shows_how_to_obtain_the_identity() -> TestRes
 }
 
 #[test]
+fn deny_help_lists_the_receipt_fields_and_explains_optional_counts() -> TestResult {
+    let output = Command::new(env!("CARGO_BIN_EXE_cargo-allow"))
+        .args(["check", "--help"])
+        .output()?;
+    let text = String::from_utf8(output.stdout)?;
+    let block = text
+        .split_once("--deny <STATUS>")
+        .and_then(|(_, tail)| tail.split_once("--phase <PHASE>"))
+        .map(|(help, _)| help.split_whitespace().collect::<Vec<_>>().join(" "))
+        .ok_or("missing --deny help")?;
+    if !output.status.success()
+        || !block.contains("present in this run")
+        || !block.contains(&allow_report::ADVISORY_DENY_FIELD_NAMES.join(", "))
+    {
+        return Err(format!("deny help and receipt fields disagree: {block}").into());
+    }
+    Ok(())
+}
+
+#[test]
 fn no_new_help_documents_annotation_only_expiry() -> TestResult {
     // The mode table is the authority; assert its semantics directly so the
     // help-text assertions below cannot drift away from the behavior.

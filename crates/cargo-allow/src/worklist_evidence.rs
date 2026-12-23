@@ -107,6 +107,7 @@ fn work_item_from_evidence_diagnostic(
         risk: work_item_risk(kind, MatchStatus::EvidenceMissing, None, Some(entry)),
         difficulty: DIFFICULTY_SMALL,
         status: MatchStatus::EvidenceMissing,
+        blocks_no_new: diagnostic.status.is_broken_local_link(),
         allow_id: Some(entry.id.clone()),
         candidate_ids: Vec::new(),
         finding_index: None,

@@ -19,6 +19,7 @@ pub(crate) use check_args::{CheckArgs, CheckPhase};
 #[path = "check_lane_posture.rs"]
 mod check_lane_posture;
 use check_lane_posture::check_outcome_failures;
+pub(crate) use check_lane_posture::{OutcomeGate, check_outcome_fails};
 #[path = "check_deny.rs"]
 mod check_deny;
 use check_deny::{deny_escalation_fired_classes, validate_deny_statuses};
@@ -294,20 +295,12 @@ fn cmd_check_source_tree(args: &CheckArgs, persistent_cache: bool) -> CargoAllow
     let source_context = SourceTreeReportContext::new(&root, inventory_facts);
     let mut context = source_context.report(Some(baseline_debt_entries));
     evidence.apply_to(&mut context);
-    let mirror_divergence_count = federation_bundle.mirror_divergence_advisory_count();
-    if mirror_divergence_count > 0 {
-        context.mirror_divergence_entries = Some(mirror_divergence_count);
-    }
-    let blocking_divergence_count = federation_bundle.blocking_divergence_count();
-    if blocking_divergence_count > 0 {
-        context.blocking_divergence_entries = Some(blocking_divergence_count);
-    }
+    federation_bundle.gate.apply_to(&mut context);
     // #4655: a parsed-but-invalid `.allow/config.toml` used to drop the
     // registry silently — the gate ran on the discovered ledger with zero
     // federation signal, so a stricter registered ledger could stop being
     // enforced behind a green check. Fail closed instead and name the cause.
     let federation_registry_failed = federation_bundle.registry_invalid_fallback();
-    context.federation_registry_invalid = federation_registry_failed;
     if federation_registry_failed {
         eprintln!(
             "cargo-allow check: federation configuration is invalid; conventional fallback is not clean ({})",
@@ -693,19 +686,11 @@ fn cmd_check_staged_source_tree(args: &CheckArgs) -> CargoAllowResult<()> {
     let mut context = source_context.report(Some(baseline_debt_entries));
     evidence.apply_to(&mut context);
     let federation_bundle = FederationReportBundle::from_evaluation(&staged.federation);
-    let mirror_divergence_count = federation_bundle.mirror_divergence_advisory_count();
-    if mirror_divergence_count > 0 {
-        context.mirror_divergence_entries = Some(mirror_divergence_count);
-    }
-    let blocking_divergence_count = federation_bundle.blocking_divergence_count();
-    if blocking_divergence_count > 0 {
-        context.blocking_divergence_entries = Some(blocking_divergence_count);
-    }
+    federation_bundle.gate.apply_to(&mut context);
     // #4655: same fail-closed rule as the tracked-worktree gate — the staged
     // lane must not read green while an invalid registry silently dropped the
     // registered ledgers.
     let federation_registry_failed = federation_bundle.registry_invalid_fallback();
-    context.federation_registry_invalid = federation_registry_failed;
     if federation_registry_failed {
         eprintln!(
             "cargo-allow check: federation configuration is invalid; conventional fallback is not clean ({})",
@@ -780,14 +765,7 @@ fn cmd_check_staged_source_tree(args: &CheckArgs) -> CargoAllowResult<()> {
         let policy_digest = staged.inventory_facts.policy_digest_text();
         let bindings = receipt_provenance_bindings(&staged.root, policy_digest.as_deref());
         let receipt = federation_bundle.with_context(|federation_context| {
-            let mut receipt_context = source_context.report(Some(baseline_debt_entries));
-            evidence.apply_to(&mut receipt_context);
-            if mirror_divergence_count > 0 {
-                receipt_context.mirror_divergence_entries = Some(mirror_divergence_count);
-            }
-            if blocking_divergence_count > 0 {
-                receipt_context.blocking_divergence_entries = Some(blocking_divergence_count);
-            }
+            let mut receipt_context = context;
             apply_receipt_run_metadata(
                 &mut receipt_context,
                 effective_mode,

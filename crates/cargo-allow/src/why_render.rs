@@ -63,7 +63,9 @@ pub(super) fn why_next_steps(
     candidates: &[WhyCandidate<'_>],
 ) -> WhyNextSteps {
     match outcome.status {
-        MatchStatus::New => {
+        // An existing entry can match without covering this occurrence.
+        // Keep the linked-entry inspection route in that case.
+        MatchStatus::New if outcome.allow_id.is_none() => {
             let mut proof_plans = Vec::new();
             let receipt = if let Some(args) = crate::worklist::add_preview_args(finding) {
                 proof_plans.push(ProofPlan::cargo_allow(args));
@@ -305,7 +307,9 @@ pub(super) fn render_why_text_styled_with_evaluation_and_scanner_completeness(
     match outcome.status {
         MatchStatus::New => {
             out.push_str("## Candidate allow entries\n\n");
-            if candidates.is_empty() {
+            if candidates.is_empty() && outcome.allow_id.is_some() {
+                out.push_str("Inspect the linked entry to see which findings it still covers.\n\n");
+            } else if candidates.is_empty() {
                 out.push_str(
                     "No same-kind allow entries look related to this finding. \
 The finding is unreceipted because no policy entry covers it.\n\n",
