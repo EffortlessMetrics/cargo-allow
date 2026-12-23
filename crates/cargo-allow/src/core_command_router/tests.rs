@@ -504,7 +504,7 @@ fn report_guidance_uses_only_commands_that_read_the_selected_inputs() -> Result<
         staged.program.is_none() && staged.title.contains("Git index"),
         "worklist cannot inspect the staged snapshot",
     )?;
-    args.selection.blocking_divergences = 2;
+    args.selection.federation.blocking_divergences = 2;
     args.evidence.broken_evidence_links = 1;
     let failures = std::collections::BTreeMap::new();
     args.outcome_failures = Some(&failures);
@@ -522,7 +522,7 @@ fn report_guidance_uses_only_commands_that_read_the_selected_inputs() -> Result<
         format!("a non-matching failure trigger was lost: {detail}"),
     )?;
     args.inventory_facts.completeness = InventoryCompleteness::Partial;
-    args.selection.registry_invalid = true;
+    args.selection.federation.registry_invalid = true;
     let partial = build_report_summary(&args).map_err(|error| error.to_string())?;
     require(
         partial.result_class == ResultClassV1::PartialData

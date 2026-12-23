@@ -407,12 +407,23 @@ cargo-allow audit --config review/team.toml --include-untracked
 ```
 
 Read `Next:` for the suggested review step. With complete coverage and
-a ledger, `Then:` shows the full no-new check. Without a ledger, a complete
+a usable ledger, `Then:` shows the full no-new check. Without a ledger, a complete
 audit points you to `adopt` for a read-only preview. The worklist and check
 commands carry the selected root, policy override and `--include-untracked`,
-so you can run them from another directory. An audit's follow-up check
-names the discovered ledger even if your shell sets `CARGO_ALLOW_CONFIG`.
-These commands read the files as they exist when you run them.
+so you can run them from another directory. When discovery succeeds,
+the follow-up check names the selected ledger even if your shell sets
+`CARGO_ALLOW_CONFIG`. These commands read the files as they exist when
+you run them.
+
+If the registry in `.allow/config.toml` is invalid, a fallback ledger can
+match every finding while the normal gate still fails. Repair the registry,
+clear `CARGO_ALLOW_CONFIG` and run `cargo-allow check --mode no-new` from
+the repository root. Passing `--config` to force the fallback ledger can
+hide the registry error. A comparison between commits (`diff --head`)
+cannot establish which ledger your checkout selects. Confirm the checkout
+before running its gate. If you intentionally compared a specific ledger
+with `--config`, the suggested check keeps that choice.
+
 For a staged failure, review `git diff --cached` in the selected repository.
 The worklist reads the working tree, which can contain different changes.
 Keep the requested policy, kind and inventory together when you investigate.

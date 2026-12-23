@@ -39,6 +39,7 @@ use crate::{
 struct CurrentWorld {
     root: PathBuf,
     selected_policy_path: Option<PathBuf>,
+    federation: crate::federation_report::FederationGate,
     cfg: AllowConfig,
     findings: Vec<Finding>,
     inventory_facts: InventoryFacts,
@@ -411,13 +412,19 @@ pub(crate) fn cmd_diff(args: &DiffArgs) -> CargoAllowResult<()> {
         &head_cfg_for_diff,
         style,
     );
-    // A failure replays diff with its own selection. The successful
-    // follow-up is check, which can inherit CARGO_ALLOW_CONFIG. Pin the
-    // resolved ledger so a different shell cannot silently change the gate.
+    // Replay failures with the original inputs. Pin a successful worktree
+    // selection against CARGO_ALLOW_CONFIG only when discovery succeeded.
+    // A revision pair tells us nothing about the checkout's registry.
     let follow_up_policy = if failed {
         args.config.as_deref()
-    } else {
+    } else if args.config.is_some()
+        || current_world
+            .as_ref()
+            .is_some_and(|world| world.federation.failure().is_none())
+    {
         Some(policy_path.as_path())
+    } else {
+        None
     };
     let summary = diff_summary(
         &root,
@@ -716,6 +723,7 @@ fn load_current_world(args: &DiffArgs) -> CargoAllowResult<CurrentWorld> {
     Ok(CurrentWorld {
         root: context.root,
         selected_policy_path,
+        federation: crate::federation_report::FederationGate::from_evaluation(&context.federation),
         cfg: context.cfg,
         findings: context.findings,
         inventory_facts: context.inventory_facts,

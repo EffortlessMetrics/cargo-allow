@@ -145,19 +145,22 @@ fn tracked_fixture(label: &str, registry_text: Option<&str>) -> std::path::PathB
     root
 }
 
-#[test]
-fn failed_check_points_to_the_registry_even_if_every_finding_matched()
--> Result<(), Box<dyn std::error::Error>> {
-    let root = tracked_fixture("registry-guidance", Some(&registry("source-policy")));
-    let clean_entries = policy()
+fn matched_policy() -> String {
+    policy()
         .replace(
             "2026-08-01",
             &allow_core::SimpleDate::today_utc_approx()
                 .add_days(60)
                 .to_string(),
         )
-        .replace("reason =", "evidence = [\"test:registry\"]\nreason =");
-    fs::write(root.join("policy/allow.toml"), clean_entries)?;
+        .replace("reason =", "evidence = [\"test:registry\"]\nreason =")
+}
+
+#[test]
+fn failed_check_points_to_the_registry_even_if_every_finding_matched()
+-> Result<(), Box<dyn std::error::Error>> {
+    let root = tracked_fixture("registry-guidance", Some(&registry("source-policy")));
+    fs::write(root.join("policy/allow.toml"), matched_policy())?;
     for format in ["human", "markdown", "html", "json"] {
         let sidecar = root.join(format!("target/{format}.summary.json"));
         let result = cargo_allow_command()
@@ -204,6 +207,88 @@ fn failed_check_points_to_the_registry_even_if_every_finding_matched()
         }
     }
     remove_temp_root(root);
+    Ok(())
+}
+
+#[test]
+fn advisory_commands_cannot_turn_invalid_discovery_into_a_passing_override()
+-> Result<(), Box<dyn std::error::Error>> {
+    use serde_json::Value;
+
+    for invalid in [true, false] {
+        let registry_text = if invalid {
+            registry("duplicate")
+        } else {
+            valid_registry().to_owned()
+        };
+        let root = tracked_fixture("follow-up-registry", Some(&registry_text));
+        fs::write(root.join("policy/allow.toml"), matched_policy())?;
+        git(&root, &["add", "policy/allow.toml"]);
+        git(&root, &["commit", "-m", "match both files"]);
+        let baseline = cargo_allow_command()
+            .current_dir(&root)
+            .args(["check", "--mode", "no-new"])
+            .output()?;
+        if baseline.status.code() != Some(i32::from(invalid)) {
+            return Err(format!("unexpected no-new baseline: {baseline:?}").into());
+        }
+        for command in [
+            &["audit"][..],
+            &["diff", "--base", "HEAD"],
+            &["diff", "--base", "HEAD", "--head", "HEAD"],
+        ] {
+            for explicit in [false, true] {
+                let sidecar = root.join("target/follow-up.json");
+                let mut run = cargo_allow_command();
+                run.current_dir(&root).args(command);
+                if explicit {
+                    run.args(["--config", "policy/allow.toml"]);
+                }
+                let result = run.arg("--command-summary-output").arg(&sidecar).output()?;
+                assert_status("read-only comparison or audit", &result, true);
+                let summary: Value = serde_json::from_slice(&fs::read(&sidecar)?)?;
+                fs::remove_file(sidecar)?;
+                let proof = &summary["next_proof"];
+                if !explicit && (invalid || command.contains(&"--head")) {
+                    let decision = if command == ["audit"] {
+                        if summary["posture"] != "advisory" || !proof.is_null() {
+                            return Err(format!("expected an advisory audit: {summary}").into());
+                        }
+                        &summary["primary_action"]
+                    } else {
+                        proof
+                    };
+                    if decision["kind"] != "decision"
+                        || !decision["program"].is_null()
+                        || (command != ["audit"]
+                            && !decision["title"]
+                                .as_str()
+                                .is_some_and(|t| t.contains("CARGO_ALLOW_CONFIG unset")))
+                        || !decision["title"]
+                            .as_str()
+                            .is_some_and(|t| t.contains(".allow/config.toml"))
+                        || !std::str::from_utf8(&result.stdout)?.contains(".allow/config.toml")
+                    {
+                        return Err(format!("unsafe {command:?} follow-up: {summary}").into());
+                    }
+                } else {
+                    let args: Vec<String> = serde_json::from_value(proof["args"].clone())?;
+                    let check = cargo_allow_command()
+                        .current_dir(&root)
+                        .env("CARGO_ALLOW_CONFIG", "policy/missing.toml")
+                        .args(&args)
+                        .output()?;
+                    if args.first().map(String::as_str) != Some("check") || !check.status.success()
+                    {
+                        return Err(
+                            format!("lost policy for {command:?}: {args:?} {check:?}").into()
+                        );
+                    }
+                }
+            }
+        }
+        remove_temp_root(root);
+    }
     Ok(())
 }
 

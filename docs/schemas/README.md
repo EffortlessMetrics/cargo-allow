@@ -173,8 +173,9 @@ Consumers should rely on these properties:
 - For an `audit` or `check` follow-up, use the structured `program` and
   `args` together. A worklist preserves the policy override, kind filter and
   inclusion of untracked files. Without a ledger, a complete audit suggests
-  `adopt` and omits `next_proof`. A complete audit with a canonical ledger suggests a full
-  no-new check across kinds with the same policy and inventory selection.
+  `adopt` and omits `next_proof`. A complete audit with a usable canonical ledger
+  suggests a full no-new check across kinds with the same policy and
+  inventory selection.
   A compatibility audit keeps its legacy kind and resolves an explicit
   relative policy against the original working directory. The coverage
   diagnostic accepts the policy override but has no untracked-file switch.
@@ -184,8 +185,14 @@ Consumers should rely on these properties:
   `--config` path even when the original invocation used an absolute path.
   Resolve it against the accompanying `--root`.
   An invalid federation registry or a blocking divergence requires a
-  decision about the registered ledgers. This can occur even when all
-  source findings matched. Check `failed` before acting on the counts.
+  decision about the registered ledgers. Even if every finding matches,
+  the audit summary stays advisory and omits `next_proof`. Check the
+  enforcing result before acting on the counts.
+- For a completed `diff`, inspect `next_proof.kind`. A `decision` asks you
+  to verify the checkout and its registry before running the gate. This
+  applies when worktree discovery failed or the comparison used two
+  revisions without an explicit policy. For a `command`, pass the supplied
+  arguments unchanged. Do not turn a fallback path into an override.
 - `subject.repository_identity` is content-addressed and stable across
   relocated checkouts; it embeds no private absolute paths. Comparability is
   currently per command, not per repository, and is **design-pending**

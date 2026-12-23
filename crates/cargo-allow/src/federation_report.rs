@@ -1,11 +1,46 @@
-use allow_policy::federation::FederationEvaluation;
+use allow_policy::federation::{
+    FederationDivergenceKind, FederationEvaluation, FederationRegistryValidity, PrecedenceTier,
+};
 use allow_report::{
     FederationDivergenceKindCount, FederationDivergenceRecordSummary, FederationDivergenceSummary,
     FederationReportContext, LedgerContributorSummary,
 };
 use std::collections::BTreeMap;
 
+/// Inputs to the federation gate, shared by the check and its suggested
+/// follow-ups. Advice must not turn discovery fallback into a CLI override.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct FederationGate {
+    pub(crate) registry_invalid: bool,
+    pub(crate) blocking_divergences: usize,
+}
+
+impl FederationGate {
+    pub(crate) fn from_evaluation(evaluation: &FederationEvaluation) -> Self {
+        Self {
+            registry_invalid: evaluation.precedence_applied == PrecedenceTier::DiscoveryFallback
+                && evaluation.registry_validity == FederationRegistryValidity::Invalid,
+            blocking_divergences: evaluation
+                .divergences
+                .iter()
+                .filter(|record| record.kind == FederationDivergenceKind::DrainExpired)
+                .count(),
+        }
+    }
+
+    pub(crate) fn failure(&self) -> Option<&'static str> {
+        if self.registry_invalid {
+            Some("federation configuration invalid in .allow/config.toml")
+        } else if self.blocking_divergences > 0 {
+            Some("blocking divergence between registered ledgers")
+        } else {
+            None
+        }
+    }
+}
+
 pub(crate) struct FederationReportBundle {
+    pub(crate) gate: FederationGate,
     ids: Vec<String>,
     paths: Vec<String>,
     roles: Vec<String>,
@@ -31,6 +66,7 @@ pub(crate) struct FederationReportBundle {
 impl FederationReportBundle {
     pub(crate) fn from_evaluation(evaluation: &FederationEvaluation) -> Self {
         let mut bundle = Self {
+            gate: FederationGate::from_evaluation(evaluation),
             ids: Vec::with_capacity(evaluation.ledger_contributors.len()),
             paths: Vec::with_capacity(evaluation.ledger_contributors.len()),
             roles: Vec::with_capacity(evaluation.ledger_contributors.len()),
@@ -103,10 +139,7 @@ impl FederationReportBundle {
     /// the receipt records them separately from the advisory mirror count
     /// rather than leaving the operator to read a zero while CI fails (#1945).
     pub(crate) fn blocking_divergence_count(&self) -> usize {
-        self.divergence_kinds
-            .iter()
-            .filter(|kind| kind.as_str() == "drain_expired")
-            .count()
+        self.gate.blocking_divergences
     }
 
     pub(crate) fn has_blocking_divergence(&self) -> bool {
@@ -123,7 +156,7 @@ impl FederationReportBundle {
     /// This matches `doctor`, which only flags the invalid registry at
     /// `discovery_fallback` precedence.
     pub(crate) fn registry_invalid_fallback(&self) -> bool {
-        self.precedence_applied == "discovery_fallback" && self.registry_validity == "invalid"
+        self.gate.registry_invalid
     }
 
     pub(crate) fn with_context<R>(&self, f: impl FnOnce(FederationReportContext<'_>) -> R) -> R {

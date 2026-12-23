@@ -73,7 +73,7 @@ pub(crate) fn cmd_audit(args: &ReportArgs) -> CargoAllowResult<()> {
         cfg,
         findings,
         mut inventory_facts,
-        federation: _federation,
+        federation,
     } = world;
     // Keep the path selected during evaluation. Non-Rust compat also carries
     // the digest from its diagnostic read. Only older adapters need a fallback.
@@ -139,7 +139,7 @@ pub(crate) fn cmd_audit(args: &ReportArgs) -> CargoAllowResult<()> {
                 crate::reporting::ReportPolicy::Canonical
             },
             kind: args.kind.as_deref(),
-            ..Default::default()
+            federation: crate::federation_report::FederationGate::from_evaluation(&federation),
         },
         inventory_facts,
         legacy_compatibility: legacy_compatibility.as_ref(),

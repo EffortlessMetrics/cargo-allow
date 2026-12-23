@@ -333,7 +333,7 @@ pub(crate) fn build_report_summary_from_facts(
 ) -> CargoAllowResult<CoreCommandSummaryV1> {
     let completeness = summary_completeness(&facts.inventory_facts);
     let advisory_count = facts.advisory_count;
-    let federation_failure = facts.selection.federation_failure();
+    let federation_failure = facts.selection.federation.failure();
     let (result_class, posture, reason) = if completeness != CompletenessV1::Complete {
         (
             ResultClassV1::PartialData,
@@ -366,13 +366,16 @@ pub(crate) fn build_report_summary_from_facts(
                 },
             },
         )
-    } else if advisory_count > 0 {
+    } else if advisory_count > 0 || federation_failure.is_some() {
         (
             ResultClassV1::Findings,
             CoreCommandPostureV1::Advisory,
             CoreCommandReasonV1 {
                 code: format!("{}.advisory_findings", facts.command),
-                message: format!("{advisory_count} advisory or review outcome(s) remain"),
+                message: match federation_failure {
+                    Some(reason) => reason.to_owned(),
+                    None => format!("{advisory_count} advisory or review outcome(s) remain"),
+                },
             },
         )
     } else {
@@ -513,11 +516,13 @@ fn report_follow_ups(
         }
         argv
     };
-    let needs_review =
-        completeness != CompletenessV1::Complete || facts.advisory_count > 0 || facts.failed;
+    let needs_review = completeness != CompletenessV1::Complete
+        || facts.advisory_count > 0
+        || facts.failed
+        || selection.federation.failure().is_some();
     // Neither doctor nor worklist can read an index snapshot or a legacy
     // policy. A working-tree command could send the user to a different ledger.
-    let review_title = if selection.federation_failure().is_some() {
+    let review_title = if selection.federation.failure().is_some() {
         if facts.subject.kind == CoreSourceSubjectKindV1::Index {
             Some("Review .allow/config.toml and the registered ledgers for the selected Git index")
         } else {
@@ -536,7 +541,7 @@ fn report_follow_ups(
         Some(
             CoreCommandActionV1::decision(
                 if facts.subject.kind == CoreSourceSubjectKindV1::Index
-                    && selection.federation_failure().is_none()
+                    && selection.federation.failure().is_none()
                 {
                     "check.inspect_index".to_owned()
                 } else {
@@ -601,6 +606,7 @@ fn report_follow_ups(
     let next_proof = (facts.command == "audit"
         && completeness == CompletenessV1::Complete
         && selection.policy != crate::reporting::ReportPolicy::Missing
+        && selection.federation.failure().is_none()
         && can_replay)
         .then(|| {
             scope
@@ -957,7 +963,7 @@ fn selected_step(args: &ReportRenderArgs<'_>, summary: &CoreCommandSummaryV1) ->
     let selection = args.selection;
     if selection.policy == crate::reporting::ReportPolicy::Canonical
         && args.scope.config.is_none()
-        && selection.federation_failure().is_none()
+        && selection.federation.failure().is_none()
         && selection.kind.is_none()
         && !args.scope.include_untracked
         && args.inventory_source_identity.is_none()
@@ -1007,8 +1013,8 @@ fn render_detail(args: &ReportRenderArgs<'_>, summary: &CoreCommandSummaryV1) ->
         args.format,
         OutputFormat::Human | OutputFormat::Markdown | OutputFormat::Html
     ) {
-        context.federation_registry_invalid = args.selection.registry_invalid;
-        context.blocking_divergence_entries = Some(args.selection.blocking_divergences);
+        context.federation_registry_invalid = args.selection.federation.registry_invalid;
+        context.blocking_divergence_entries = Some(args.selection.federation.blocking_divergences);
     }
     let guidance = allow_report::ReportGuidance {
         next_step: step.as_deref(),

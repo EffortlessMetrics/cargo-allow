@@ -378,8 +378,7 @@ fn cmd_check_source_tree(args: &CheckArgs, persistent_cache: bool) -> CargoAllow
                 crate::reporting::ReportPolicy::Canonical
             },
             kind: args.kind.as_deref(),
-            registry_invalid: federation_registry_failed,
-            blocking_divergences: blocking_divergence_count,
+            federation: federation_bundle.gate,
         },
         inventory_facts,
         legacy_compatibility: legacy_compatibility.as_ref(),
@@ -744,8 +743,7 @@ fn cmd_check_staged_source_tree(args: &CheckArgs) -> CargoAllowResult<()> {
                 include_untracked: false,
             },
             selection: crate::reporting::ReportSelection {
-                registry_invalid: federation_registry_failed,
-                blocking_divergences: blocking_divergence_count,
+                federation: federation_bundle.gate,
                 ..Default::default()
             },
             inventory_facts: staged.inventory_facts,
