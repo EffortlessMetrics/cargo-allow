@@ -18,6 +18,7 @@
 //! deterministic and safe (re-running an unfiltered `worklist`, running the
 //! enforcing gate), it is emitted as a command action instead.
 
+use crate::check::OutcomeGate;
 use allow_core::MatchStatus;
 use effortless_repo_protocol::{ClaimBoundaryV1, CompletenessV1, CurrentnessV1, ResultClassV1};
 
@@ -44,9 +45,7 @@ pub struct ExplainSummaryFactsV1<'a> {
     pub matching_finding_count: usize,
     /// Ordered next steps from `explain_steps::explain_next_steps`, unmodified.
     pub suggested_actions: Vec<String>,
-    /// Legacy calendar-expiry posture in effect for the explained entry's
-    /// policy (#4238): `true` re-blocks Expired summaries.
-    pub calendar_expiry_blocks_no_new: bool,
+    pub(crate) gate: OutcomeGate,
     pub claim_boundary: ClaimBoundaryV1,
 }
 
@@ -64,6 +63,9 @@ pub struct WhySummaryFactsV1<'a> {
     /// The allow entry the evaluation bound to, when it bound to one. Near-miss
     /// candidates are never promoted into this field.
     pub matched_allow_id: Option<String>,
+    /// Already loaded policy entry for a linked finding. Only used to describe
+    /// lost coverage, never to re-evaluate the selector or the date.
+    pub linked_entry: Option<&'a allow_core::AllowEntry>,
     pub near_miss_candidate_count: usize,
     /// Ordered next steps from `why_render::why_next_steps`, unmodified.
     pub suggested_actions: Vec<String>,
@@ -74,9 +76,7 @@ pub struct WhySummaryFactsV1<'a> {
     /// step would write, when the promoted next step directs a receipt (#4393).
     /// `None` when the promoted step is not the add-receipt route.
     pub receipt_ledger_path: Option<String>,
-    /// Legacy calendar-expiry posture in effect for the queried policy
-    /// (#4238): `true` re-blocks Expired summaries.
-    pub calendar_expiry_blocks_no_new: bool,
+    pub(crate) gate: OutcomeGate,
     pub claim_boundary: ClaimBoundaryV1,
 }
 
@@ -85,7 +85,7 @@ pub struct WhySummaryFactsV1<'a> {
 pub struct WorklistSummaryItemV1 {
     /// Typed `worklist::work_item_kind` value.
     pub kind: String,
-    pub status: MatchStatus,
+    pub blocks_no_new: bool,
     pub allow_id: Option<String>,
     pub path: Option<String>,
     /// The item's own ranked suggested actions, unmodified.
@@ -105,9 +105,6 @@ pub struct WorklistSummaryFactsV1<'a> {
     /// True when any queue filter narrowed the listing, so an empty queue does
     /// not prove the repository has no work.
     pub filtered: bool,
-    /// Legacy calendar-expiry posture in effect for the queued policy
-    /// (#4238): `true` re-blocks Expired items in the queue disposition.
-    pub calendar_expiry_blocks_no_new: bool,
     pub claim_boundary: ClaimBoundaryV1,
 }
 
@@ -130,7 +127,7 @@ pub fn core_command_summary_from_explain(
         outcome_statuses,
         matching_finding_count,
         suggested_actions,
-        calendar_expiry_blocks_no_new,
+        gate,
         claim_boundary,
     } = facts;
     if let Some(limitation) = coverage_limitation {
@@ -145,7 +142,7 @@ pub fn core_command_summary_from_explain(
         .copied()
         .find(|status| {
             matches!(
-                status_posture(*status, calendar_expiry_blocks_no_new),
+                status_posture(*status, gate),
                 CoreCommandPostureV1::Blocking | CoreCommandPostureV1::DecisionRequired
             )
         })
@@ -174,7 +171,7 @@ pub fn core_command_summary_from_explain(
         let outcome_status = attention_status.unwrap_or(status);
         (
             ResultClassV1::Findings,
-            status_posture(outcome_status, calendar_expiry_blocks_no_new),
+            status_posture(outcome_status, gate),
             CoreCommandReasonV1 {
                 code: format!("explain.{}", status.as_str()),
                 message: if status == outcome_status {
@@ -277,11 +274,12 @@ pub fn core_command_summary_from_why(
         location,
         outcome_status,
         matched_allow_id,
+        linked_entry,
         near_miss_candidate_count,
         suggested_actions,
         plan_path,
         receipt_ledger_path,
-        calendar_expiry_blocks_no_new,
+        gate,
         claim_boundary,
     } = facts;
     if let Some(limitation) = coverage_limitation {
@@ -292,9 +290,10 @@ pub fn core_command_summary_from_why(
         completeness,
         outcome_status,
         matched_allow_id.as_deref(),
+        linked_entry,
         near_miss_candidate_count,
         &location,
-        calendar_expiry_blocks_no_new,
+        gate,
     );
 
     // A satisfied query has nothing for the operator to decide. Everything else
@@ -396,9 +395,10 @@ fn why_disposition(
     completeness: CompletenessV1,
     status: MatchStatus,
     matched_allow_id: Option<&str>,
+    linked_entry: Option<&allow_core::AllowEntry>,
     near_miss_candidate_count: usize,
     location: &str,
-    calendar_expiry_blocks_no_new: bool,
+    gate: OutcomeGate,
 ) -> (ResultClassV1, CoreCommandPostureV1, CoreCommandReasonV1) {
     if completeness != CompletenessV1::Complete {
         return (
@@ -439,7 +439,25 @@ fn why_disposition(
         );
     }
     let message = match (status, matched_allow_id) {
-        (MatchStatus::New, _) if near_miss_candidate_count > 0 => {
+        (MatchStatus::New, Some(allow_id)) => {
+            // Even an expired bounded entry covers its first N matches.
+            // The overrun, not its calendar annotation, explains this New row.
+            let entry = linked_entry.filter(|entry| entry.id == allow_id);
+            if let Some(limit) = entry.and_then(|entry| entry.occurrence_limit) {
+                format!(
+                    "{location} exceeds occurrence_limit = {limit} for allow entry `{allow_id}`"
+                )
+            } else if let Some(date) = entry.and_then(|entry| entry.lifecycle.expires.as_deref()) {
+                format!(
+                    "{location} matches broad allow entry `{allow_id}`, which expired on {date}"
+                )
+            } else {
+                format!(
+                    "allow entry `{allow_id}` matches {location} without covering this occurrence"
+                )
+            }
+        }
+        (MatchStatus::New, None) if near_miss_candidate_count > 0 => {
             let listed = if near_miss_candidate_count == 1 {
                 "1 near-miss entry was listed"
             } else {
@@ -449,7 +467,7 @@ fn why_disposition(
                 "no allow entry matches the finding at {location}; {listed} and none of them receipts it"
             )
         }
-        (MatchStatus::New, _) => {
+        (MatchStatus::New, None) => {
             format!("no allow entry matches the finding at {location}")
         }
         (status, Some(allow_id)) => format!(
@@ -463,7 +481,7 @@ fn why_disposition(
     };
     (
         ResultClassV1::Findings,
-        status_posture(status, calendar_expiry_blocks_no_new),
+        status_posture(status, gate),
         CoreCommandReasonV1 {
             code: format!("why.{}", status.as_str()),
             message,
@@ -488,7 +506,6 @@ pub fn core_command_summary_from_worklist(
         coverage_limitation,
         items,
         filtered,
-        calendar_expiry_blocks_no_new,
         claim_boundary,
     } = facts;
     if let Some(limitation) = coverage_limitation {
@@ -501,13 +518,8 @@ pub fn core_command_summary_from_worklist(
         );
     }
 
-    let (result_class, posture, reason, primary_action) = worklist_disposition(
-        completeness,
-        filtered,
-        &items,
-        calendar_expiry_blocks_no_new,
-        scope,
-    );
+    let (result_class, posture, reason, primary_action) =
+        worklist_disposition(completeness, filtered, &items, scope);
     // Every queue item beyond the promoted one stays retrievable in the
     // command's own artifact rather than being re-ranked here.
     let remaining = items
@@ -553,7 +565,6 @@ fn worklist_disposition(
     completeness: CompletenessV1,
     filtered: bool,
     items: &[WorklistSummaryItemV1],
-    calendar_expiry_blocks_no_new: bool,
     scope: CommandScope<'_>,
 ) -> (
     ResultClassV1,
@@ -611,32 +622,42 @@ fn worklist_disposition(
         );
     };
 
-    // Severity comes from the gate's own ranking over every queued item, not
-    // from the position of the first one.
-    let blocking = items.iter().any(|item| {
-        item.status.is_failure_in_no_new()
-            || (item.status == MatchStatus::Expired && calendar_expiry_blocks_no_new)
-    });
-    let posture = if blocking {
+    // A maintenance row can share its display status with a genuine
+    // policy violation. Use the decision retained by the row's producer.
+    let blocker = items.iter().find(|item| item.blocks_no_new);
+    let posture = if blocker.is_some() {
         CoreCommandPostureV1::Blocking
     } else {
         CoreCommandPostureV1::Advisory
     };
-    // Keep both coordinates when the item has them: the allow ID says which
-    // ledger entry to open, the path says where to look.
-    let item_scope = match (first.allow_id.as_deref(), first.path.as_deref()) {
-        (Some(allow_id), Some(path)) => format!(" for allow entry `{allow_id}` at {path}"),
-        (Some(allow_id), None) => format!(" for allow entry `{allow_id}`"),
-        (None, Some(path)) => format!(" at {path}"),
-        (None, None) => String::new(),
+    // Keep the queue's ranking and primary action. If its first item is
+    // advisory, identify the item responsible for the blocking posture too.
+    let describe = |item: &WorklistSummaryItemV1| {
+        let mut label = format!("`{}`", item.kind);
+        if let Some(id) = &item.allow_id {
+            label.push_str(&format!(" for allow entry `{id}`"));
+        }
+        if let Some(path) = &item.path {
+            label.push_str(&format!(" at {path}"));
+        }
+        label
     };
+    let mut message = format!(
+        "{} work item(s) are queued. The highest-ranked item is {}",
+        items.len(),
+        describe(first),
+    );
+    if let Some(item) = blocker
+        && !first.blocks_no_new
+    {
+        message.push_str(&format!(
+            ". The first item blocking no-new is {}",
+            describe(item)
+        ));
+    }
     let reason = CoreCommandReasonV1 {
         code: format!("worklist.{}", first.kind),
-        message: format!(
-            "{} work item(s) are queued; the highest-ranked item is `{}`{item_scope}",
-            items.len(),
-            first.kind
-        ),
+        message,
     };
     let primary_action = ranked_judgment_action(
         &first.suggested_actions,
@@ -652,24 +673,14 @@ fn worklist_disposition(
 
 /// Posture for one typed match status.
 ///
-/// Blocking versus advisory reuses `MatchStatus::is_failure_in_no_new`, the
-/// same ranking the enforcing gate applies, so no second severity ontology is
-/// introduced. An ambiguous outcome is escalated to a repository decision:
-/// several allow entries compete and choosing between them is judgment.
-/// The legacy `calendar_expiry_blocks_no_new` posture (#4238) re-blocks
-/// `Expired` so repositories that opted into the pre-#4238 law see identical
-/// blocking summaries; the flag lives in the policy requirements, never in
-/// `MatchStatus` itself.
-fn status_posture(
-    status: MatchStatus,
-    calendar_expiry_blocks_no_new: bool,
-) -> CoreCommandPostureV1 {
-    if status == MatchStatus::Expired && calendar_expiry_blocks_no_new {
-        return CoreCommandPostureV1::Blocking;
-    }
+/// An ambiguous match always needs a repository decision. For other
+/// findings apply the same lane, staleness and expiry rules as no-new.
+fn status_posture(status: MatchStatus, gate: OutcomeGate) -> CoreCommandPostureV1 {
     match status {
         MatchStatus::Ambiguous => CoreCommandPostureV1::DecisionRequired,
-        status if status.is_failure_in_no_new() => CoreCommandPostureV1::Blocking,
+        status if gate.fails(status, allow_match::CheckMode::NoNew) => {
+            CoreCommandPostureV1::Blocking
+        }
         _ => CoreCommandPostureV1::Advisory,
     }
 }

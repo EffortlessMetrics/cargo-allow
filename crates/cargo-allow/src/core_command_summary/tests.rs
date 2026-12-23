@@ -1543,7 +1543,7 @@ fn explain_facts() -> ExplainSummaryFactsV1<'static> {
         outcome_statuses: Vec::new(),
         matching_finding_count: 2,
         suggested_actions: Vec::new(),
-        calendar_expiry_blocks_no_new: false,
+        gate: Default::default(),
         claim_boundary: ClaimBoundaryV1::new("one ledger entry only"),
     }
 }
@@ -1567,11 +1567,12 @@ fn why_facts() -> WhySummaryFactsV1<'static> {
         location: "src/lib.rs:42".to_string(),
         outcome_status: MatchStatus::Matched,
         matched_allow_id: Some("allow-0001".to_string()),
+        linked_entry: None,
         near_miss_candidate_count: 0,
         suggested_actions: Vec::new(),
         plan_path: None,
         receipt_ledger_path: None,
-        calendar_expiry_blocks_no_new: false,
+        gate: Default::default(),
         claim_boundary: ClaimBoundaryV1::new("one finding only"),
     }
 }
@@ -1588,7 +1589,6 @@ fn worklist_facts() -> WorklistSummaryFactsV1<'static> {
         coverage_limitation: None,
         items: Vec::new(),
         filtered: false,
-        calendar_expiry_blocks_no_new: false,
         claim_boundary: ClaimBoundaryV1::new("queued maintenance work only"),
     }
 }
@@ -1596,7 +1596,7 @@ fn worklist_facts() -> WorklistSummaryFactsV1<'static> {
 fn work_item(kind: &str, status: MatchStatus, actions: &[&str]) -> WorklistSummaryItemV1 {
     WorklistSummaryItemV1 {
         kind: kind.to_string(),
-        status,
+        blocks_no_new: status.is_failure_in_no_new(),
         allow_id: Some("allow-0001".to_string()),
         path: Some("src/lib.rs".to_string()),
         suggested_actions: strings(actions),
@@ -1739,7 +1739,10 @@ fn explain_adapter_keeps_lifecycle_status_and_all_outcome_postures() -> Result<(
         let mut facts = explain_facts();
         facts.current_status = entry_status;
         facts.outcome_statuses = outcomes;
-        facts.calendar_expiry_blocks_no_new = calendar_blocks;
+        let mut cfg = allow_core::AllowConfig::empty();
+        cfg.requirements.calendar_expiry_blocks_no_new = calendar_blocks;
+        facts.gate =
+            crate::check::OutcomeGate::for_kind(&cfg, Some(allow_core::FindingKind::Panic));
         let summary = core_command_summary_from_explain(facts)?;
         ensure(
             summary.reason.code == format!("explain.{}", entry_status.as_str())

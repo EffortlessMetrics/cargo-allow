@@ -4,12 +4,14 @@ use crate::audit_remediation::audit_remediation_items;
 use crate::evidence_repair::{
     BROKEN_EVIDENCE_LINK_COMMAND, WEAK_EVIDENCE_REFERENCE_COMMAND, evidence_repair_queues,
 };
-use crate::report_text::{REPORT_NON_MATCHED_OUTCOME_LIMIT, ordered_outcome_rows};
+use crate::report_text::{
+    REPORT_NON_MATCHED_OUTCOME_LIMIT, ordered_outcome_rows, policy_context_count_rows,
+    policy_review_step,
+};
 use crate::text::html_escape;
 use crate::{
     CLAIM_BOUNDARY_TEXT, FilePosture, ReportContext, ReviewSignals, STATUS_COUNT_ORDER, Summary,
-    audit_review_queue, baseline_debt_count, broken_evidence_link_count, non_rust_file_rows,
-    policy_missing_evidence_count, render_source_inventory_html, weak_evidence_reference_count,
+    audit_review_queue, non_rust_file_rows, render_source_inventory_html,
 };
 
 pub fn render_html(
@@ -160,30 +162,6 @@ fn render_status_count_table_html(summary: &Summary, context: ReportContext<'_>,
     out.push_str("</tbody></table>\n");
 }
 
-fn policy_context_count_rows(
-    summary: &Summary,
-    context: ReportContext<'_>,
-) -> Vec<(&'static str, usize)> {
-    let mut rows = Vec::new();
-    let baseline_debt = baseline_debt_count(summary, context);
-    if baseline_debt > summary.count(MatchStatus::BaselineDebt) {
-        rows.push(("policy_baseline_debt", baseline_debt));
-    }
-    let policy_missing_evidence = policy_missing_evidence_count(summary, context);
-    if policy_missing_evidence > summary.count(MatchStatus::EvidenceMissing) {
-        rows.push(("policy_missing_evidence", policy_missing_evidence));
-    }
-    let broken_evidence_links = broken_evidence_link_count(context);
-    if broken_evidence_links > 0 {
-        rows.push(("broken_evidence_links", broken_evidence_links));
-    }
-    let weak_evidence_references = weak_evidence_reference_count(context);
-    if weak_evidence_references > 0 {
-        rows.push(("weak_evidence_references", weak_evidence_references));
-    }
-    rows
-}
-
 fn render_audit_summary_html(
     summary: &Summary,
     outcomes: &[MatchOutcome],
@@ -240,6 +218,14 @@ fn render_audit_summary_html(
             out.push_str(&format!("<p>Recommended next step: run <code>{}</code> to replace unstructured or unknown-prefix evidence/link references.</p>\n", html_escape(WEAK_EVIDENCE_REFERENCE_COMMAND)));
         } else if queue.is_empty() && signals.baseline_debt > 0 {
             out.push_str("<p>Recommended next step: run <code>cargo-allow worklist --format json</code> to review generated baseline debt.</p>\n");
+        } else if queue.is_empty()
+            && let Some((command, purpose)) = policy_review_step(signals)
+        {
+            out.push_str(&format!(
+                "<p>Recommended next step: run <code>{}</code> to {}.</p>\n",
+                html_escape(command),
+                html_escape(purpose)
+            ));
         } else {
             out.push_str(
                 "<p>Recommended next step: review the queue below before tightening policy.</p>\n",

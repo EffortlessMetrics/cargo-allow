@@ -223,6 +223,15 @@ Consumers should rely on these properties:
   across `init`/`diff`, `add`/`propose`, `list`, `refresh`/`prune`, and the
   error path, until one content-addressed cross-command format is designed
   and emitted uniformly (#4393).
+- On the source candidate, `why`, `explain` and `worklist` use the configured
+  lane and lifecycle requirements for the no-new posture of a finding.
+  Incomplete coverage remains blocking. A `worklist` summary covers only
+  its selected rows. An optional evidence reminder and a broken local
+  link can both have `status = "evidence_missing"`. Only the broken link
+  fails the gate on its own. Use `item_kind` to distinguish them.
+- A finding with `status = "new"` can carry an `allow_id`. When it does,
+  `why` directs inspection of that entry and keeps the action read-only.
+  A requested `--plan` still records its own output path.
 - `operation_effects` states the operation's own read/write posture, separately
   from any paths a suggested next action may write. The inspection commands
   (`explain`, `why`, `worklist`) are read-only; `why --plan` is the one
@@ -320,9 +329,20 @@ Federation drift is intentionally split by enforcement posture:
   `advisory.mirror_divergence`. The
   [`worklist.schema.json`](worklist.schema.json) routing signal preserves the
   same advisory vocabulary when that command path emits it.
-- `drain_expired` is blocking. Receipts expose it through the non-zero
-  `advisory.blocking_divergence` count, and `check --deny mirror_divergence`
-  can escalate advisory mirror drift to a failed check.
+- `drain_expired` is blocking. The CLI writes `counts.blocking_divergence`
+  when non-zero and excludes it from `advisory.review_items`. The schema
+  still accepts the previously documented `advisory.blocking_divergence`
+  for compatibility. Do not sum the two fields.
+- `check --deny mirror_divergence` can escalate advisory mirror drift to
+  a failed check. Choose a field present in the receipt's `advisory`
+  object for the same inputs. Optional fields such as
+  `advisory.mirror_divergence` and `advisory.occurrence_headroom` appear
+  only when non-zero. The latter counts entries with unused capacity,
+  distinct from a finding that exceeds its limit.
+
+Each `doctor` divergence names its contributors in `ledger_ids`. A receipt's
+`canonical_fingerprint` and `mirror_fingerprint` can be null when no content
+comparison was made, for example after a drain window expired.
 
 Consumers should preserve the ledger contributor identity and recommended
 action from `divergence_summary` rather than inferring federation posture from

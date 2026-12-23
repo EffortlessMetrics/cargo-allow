@@ -52,8 +52,9 @@ fn validate_deny_statuses_rejects_absent_optional_advisory_class() {
     .expect_err("absent optional advisory class should fail closed");
 
     assert!(
-        err.to_string()
-            .contains("unknown --deny status `occurrence_headroom`")
+        err.to_string().contains(
+            "--deny field `occurrence_headroom` is absent from this run's advisory counts"
+        )
     );
     assert_eq!(err.kind(), CargoAllowErrorKind::Usage);
     assert!(
