@@ -71,6 +71,9 @@ fn raw_finding(path: &str, ident: &str) -> WorkflowSecurityRawFindingV1 {
 
 #[test]
 fn workflow_security_lane_clean_run_is_clean() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     let inventory = live_inventory();
     let report =
         evaluate_workflow_security_run(&matching_tool_run(&inventory), &inventory, &[], TODAY);
@@ -83,6 +86,9 @@ fn workflow_security_lane_clean_run_is_clean() {
 
 #[test]
 fn workflow_security_lane_tool_identity_drift_is_an_instrument_failure() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     let inventory = live_inventory();
     let mut version_drift = matching_tool_run(&inventory);
     version_drift.version = "0.9.0".to_string();
@@ -138,6 +144,9 @@ fn workflow_security_lane_tool_identity_drift_is_an_instrument_failure() {
 
 #[test]
 fn workflow_security_lane_out_of_scope_finding_is_an_instrument_failure() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     let inventory = live_inventory();
     let mut run = matching_tool_run(&inventory);
     run.raw_findings = vec![raw_finding(
@@ -161,6 +170,9 @@ fn workflow_security_lane_out_of_scope_finding_is_an_instrument_failure() {
 
 #[test]
 fn workflow_security_lane_native_rule_identity_is_preserved_and_mapped() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     let inventory = live_inventory();
     let mut run = matching_tool_run(&inventory);
     run.raw_findings = vec![
@@ -204,6 +216,9 @@ fn workflow_security_lane_native_rule_identity_is_preserved_and_mapped() {
 
 #[test]
 fn workflow_security_lane_exact_exceptions_apply_and_others_stay_open() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     // The exception applies to exactly (path, rule): the same rule on
     // another path and other rules on the same path stay open, and the
     // accepted finding still shows in the report — signal is reduced,
@@ -289,6 +304,9 @@ fn workflow_security_lane_fixtures_stay_separated_under_the_mapping() {
 
 #[test]
 fn workflow_security_lane_views_render_and_round_trip() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     let inventory = live_inventory();
     let exceptions = vec![WorkflowSecurityExceptionV1 {
         path: ".github/workflows/release.yml".to_string(),
@@ -319,6 +337,9 @@ fn workflow_security_lane_views_render_and_round_trip() {
 
 #[test]
 fn workflow_security_lane_views_render_deterministically() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     let inventory = live_inventory();
     let report =
         evaluate_workflow_security_run(&matching_tool_run(&inventory), &inventory, &[], TODAY);
@@ -335,6 +356,9 @@ fn workflow_security_lane_views_render_deterministically() {
 
 #[test]
 fn workflow_security_lane_candidate_status_tool_is_an_instrument_failure() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     // A run graded against an inventory whose security tool is still a
     // candidate pending qualification is an instrument failure: the
     // analyzer had not yet been qualified when the findings were
@@ -380,6 +404,9 @@ fn workflow_security_lane_disposition_labels_are_stable() {
 
 #[test]
 fn workflow_security_lane_wrong_tool_name_fails_closed() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     let inventory = live_inventory();
     let mut wrong = matching_tool_run(&inventory);
     wrong.tool = "actionlint".to_string();
@@ -401,6 +428,9 @@ fn workflow_security_lane_wrong_tool_name_fails_closed() {
 
 #[test]
 fn workflow_security_lane_online_runs_are_not_offline_evidence() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     let inventory = live_inventory();
     let mut online = matching_tool_run(&inventory);
     online.offline_mode = false;
@@ -421,6 +451,9 @@ fn workflow_security_lane_online_runs_are_not_offline_evidence() {
 
 #[test]
 fn workflow_security_lane_expired_exceptions_stop_applying() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     // An exception past its review_after date stops applying: the
     // finding returns to open advisory signal and must be re-reviewed
     // to be suppressed again.
@@ -449,6 +482,9 @@ fn workflow_security_lane_expired_exceptions_stop_applying() {
 
 #[test]
 fn workflow_security_lane_checked_exceptions_reference_the_denominator() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     // The checked-in exceptions file names only inventoried paths and
     // qualified rules, with owner, reason, evidence, and review date.
     let root = workspace_root();

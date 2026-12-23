@@ -394,6 +394,9 @@ ast_kind = "tracked_file"
 
 #[test]
 fn doctor_projects_partial_rust_scan_and_require_clean_rejects_it() -> Result<(), String> {
+    if crate::fixture_test_support::reran_isolated() {
+        return Ok(());
+    }
     let root = doctor_fixture_dir();
     fs::create_dir_all(root.join("policy")).map_err(|error| error.to_string())?;
     fs::write(root.join("source.rs"), "fn source() {}\n").map_err(|error| error.to_string())?;
@@ -645,6 +648,9 @@ status = "active"
 
 #[test]
 fn doctor_inventory_respects_policy_ignored_globs() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     let root = doctor_fixture_dir();
     fs::create_dir_all(root.join("policy"))
         .unwrap_or_else(|err| std::panic::panic_any(format!("create policy dir: {err}")));
@@ -1233,6 +1239,9 @@ linked_plan = "plans/spec-system/implementation-plan.md"
 
 #[test]
 fn doctor_reports_custom_file_families_and_conflicts() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     let root = doctor_fixture_dir();
     fs::create_dir_all(root.join("models"))
         .unwrap_or_else(|err| std::panic::panic_any(format!("create model fixture: {err}")));

@@ -257,6 +257,9 @@ fn cmd_prune_rejects_output_aliasing_selected_policy_before_read_or_write() -> R
 
 #[test]
 fn cmd_prune_write_removes_only_stale_entries_from_policy_file() -> Result<(), String> {
+    if crate::fixture_test_support::reran_isolated() {
+        return Ok(());
+    }
     let root = prune_fixture_dir();
     let policy_dir = root.join("policy");
     let docs_dir = root.join("docs");
@@ -363,6 +366,9 @@ fn cmd_prune_write_removes_only_stale_entries_from_policy_file() -> Result<(), S
 
 #[test]
 fn cmd_prune_write_can_remove_stale_broken_evidence_entry() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     let root = prune_fixture_dir();
     let policy_dir = root.join("policy");
     let docs_dir = root.join("docs");
@@ -410,6 +416,9 @@ fn cmd_prune_write_can_remove_stale_broken_evidence_entry() {
 
 #[test]
 fn cmd_prune_write_rejects_broken_evidence_that_would_remain() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     let root = prune_fixture_dir();
     let policy_dir = root.join("policy");
     let docs_dir = root.join("docs");
@@ -466,6 +475,9 @@ fn cmd_prune_write_rejects_broken_evidence_that_would_remain() {
 
 #[test]
 fn cmd_prune_write_rejects_broken_link_that_would_remain() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     let root = prune_fixture_dir();
     let policy_dir = root.join("policy");
     let docs_dir = root.join("docs");
@@ -522,6 +534,9 @@ fn cmd_prune_write_rejects_broken_link_that_would_remain() {
 
 #[test]
 fn cmd_prune_write_rejects_untracked_evidence_that_would_remain_by_default() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     let root = prune_fixture_dir();
     let policy_dir = root.join("policy");
     let docs_dir = root.join("docs");
@@ -586,6 +601,9 @@ fn cmd_prune_write_rejects_untracked_evidence_that_would_remain_by_default() {
 
 #[test]
 fn cmd_prune_write_include_untracked_accepts_untracked_evidence_that_would_remain() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     let root = prune_fixture_dir();
     let policy_dir = root.join("policy");
     let docs_dir = root.join("docs");
@@ -862,6 +880,9 @@ fn cmd_prune_allow_id_selects_only_that_stale_entry_for_preview_and_write() {
 
 #[test]
 fn cmd_prune_allow_id_selecting_a_live_entry_is_a_noop() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     let root = prune_fixture_dir();
     let policy_dir = root.join("policy");
     let docs_dir = root.join("docs");

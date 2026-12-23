@@ -7,6 +7,9 @@ use std::path::{Path, PathBuf};
 
 #[test]
 fn clap_parses_spec_system_profile_for_check() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     let parsed = CargoAllowCli::try_parse_from(argv(vec![
         "cargo-allow",
         "check",
@@ -63,6 +66,9 @@ fn clap_parses_spec_system_profile_for_audit() {
 
 #[test]
 fn clap_leaves_check_profile_unset_by_default() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     let parsed = CargoAllowCli::try_parse_from(argv(vec!["cargo-allow", "check"]));
     assert!(parsed.is_ok(), "CLI should parse check: {:?}", parsed.err());
     let Ok(parsed) = parsed else {

@@ -168,6 +168,9 @@ mod tests {
 
     #[test]
     fn repository_snapshot_matches_git_ground_truth() -> Result<(), String> {
+        if crate::fixture_test_support::reran_isolated() {
+            return Ok(());
+        }
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
         let run = run_repo_snapshot_parity(&root).map_err(|error| error.to_string())?;
         for (label, case) in [("committed", run.committed), ("staged", run.staged)] {

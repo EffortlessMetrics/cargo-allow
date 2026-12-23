@@ -26,6 +26,10 @@ pub(crate) fn reran_isolated() -> bool {
 #[test]
 fn inventory_readers_use_the_index_populated_by_fixture_setup() -> Result<(), String> {
     for name in [
+        "add::tests::cmd_add_update_writes_entry_into_live_policy",
+        "prune::tests::cmd_prune_write_removes_only_stale_entries_from_policy_file",
+        "root_cli_tests::tests::clap_leaves_check_mode_unset_when_not_provided",
+        "workflow_security_lane_tests::workflow_security_lane_clean_run_is_clean",
         "why::why_tests::why_command_uses_the_retained_scoped_context",
         "why::why_tests::why_correct_case_target_still_loads_the_scoped_context",
         "world::tests::scoped_and_full_scans_agree_on_in_package_finding_identity",
