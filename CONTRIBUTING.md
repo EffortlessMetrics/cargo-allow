@@ -35,7 +35,14 @@ above the declared `rust-version`; an older stable fails the build with a
 `rustc … is not supported` error rather than downloading the MSRV for you. CI
 proves the MSRV separately in its own job — see [SUPPORT.md](SUPPORT.md).
 
-Useful local commands:
+Building the workspace also needs a C toolchain for tree-sitter. For the
+repository checks, have Git, Bash and Python 3.11+ on PATH. Some test
+fixtures call `python` and others call `python3`. If only `python3` is
+available, activating a Python 3.11+ virtual environment provides both
+commands on Unix. These are contributor tools. Scanning a repository
+with the built CLI does not require its build tools.
+
+Run these commands from the checkout.
 
 ```bash
 cargo fmt --all --check
@@ -50,6 +57,27 @@ with a warm Cargo cache. It stops at the first failing check, names the
 matching CI step and prints a command to reproduce the failure. See
 [Local pre-push checks](docs/ci.md#local-pre-push-checks) for setup,
 which files count and how to handle stale evidence.
+
+### Choosing a local check
+
+[`just`](https://github.com/casey/just) is optional. Run `just --list` to
+see the recipes. Here are the usual starting points.
+
+| Goal | Recipe |
+| --- | --- |
+| Check one integration suite | `just test-one spec_precommit_conformance` |
+| Check binary unit tests | `just test-fast` |
+| Run the local checks that catch common CI failures | `just pre-push` |
+| Run formatting checks, Clippy, package and workspace tests, docs, audit and no-new | `just ci` |
+| Inspect a specific policy or alternate index selected by your environment | `just audit` or `just check` |
+
+`just ci` runs in the checkout containing the Justfile, even when invoked
+from a subdirectory. Its tests and reports use that checkout's ordinary
+index and policy selection. After the final steps, look in
+`target/cargo-allow/` for `audit.json`, `check.md` and `check.receipt.json`.
+A failing step stops the recipe, so check the exit status before relying
+on files from a previous run. Hosted CI also checks other platforms,
+package contents and the actual merge candidate.
 
 ## Changelog
 
@@ -74,11 +102,6 @@ See [Manage the Changelog](docs/how-to/manage-changelog.md#history-corpus-and-pr
 for the retained history corpus and isolated round-trip harness. Checking corpus
 currency is distinct from running that harness; neither establishes release
 qualification nor authorizes mutation of the live repository.
-
-If you have [`just`](https://github.com/casey/just) installed, `just ci` runs
-the same checks as the CI workflow (`just --list` shows the individual
-recipes). This is an optional convenience; `cargo` remains the source of truth
-for every command.
 
 Keep generated build output, cargo-allow review artifacts, backup files, and
 proposed policy drafts out of commits unless a PR explicitly promotes them to
@@ -175,7 +198,8 @@ just test-one spec_precommit_conformance
 If you run tests from a Git hook or a shell with a custom index, use
 `just test-one <suite>`, `just test-fast`, `just test-contract` or `just test`.
 The test process starts without inherited Git repository or cargo-allow policy
-settings. `just pre-push` also resolves `origin/main` in this checkout. These
+settings. `just ci` uses the same isolation for its whole run. `just pre-push`
+also resolves `origin/main` in this checkout. These
 commands leave the calling shell unchanged. Raw Cargo tests inherit your environment,
 including when the test calls the snapshot library in process. To run a
 focused test without Just, use a subshell in Bash or Git Bash.

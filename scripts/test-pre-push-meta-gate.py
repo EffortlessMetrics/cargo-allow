@@ -37,6 +37,9 @@ if [[ "$(wc -l < calls)" -eq "${FAIL_AT:-0}" ]]; then
   echo "deliberate failure" >&2
   exit 17
 fi
+if [[ "$1" == doc ]]; then
+  [[ "$RUSTDOCFLAGS" == "-D warnings" ]]
+fi
 if [[ "$1" == test ]]; then
   echo "test result: ok. ${COUNT:-1} passed"
 fi
@@ -53,13 +56,14 @@ class LocalGate(unittest.TestCase):
         shutil.copyfile(ROOT / "scripts" / SCRIPT, self.scripts / SCRIPT)
         self.env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
         self.env.pop("ACTIONLINT_BIN", None)
+        self.env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
         self.env["PATH"] = str(self.scripts) + os.pathsep + self.env["PATH"]
         for name in ("ROOT", "CONFIG", "MODE", "QUIET"):
             self.env["CARGO_ALLOW_" + name] = "foreign"
         for name in ("cargo", "rustc", "python3", "check-workflow-syntax.sh"):
             (self.scripts / name).write_text(TOOL, encoding="utf-8")
             (self.scripts / name).chmod(0o755)
-        self.git("init", "-q")
+        self.git("init", "--template=", "-q")
         self.git("-c", "user.name=Test", "-c", "user.email=test@example.invalid",
                  "-c", "commit.gpgSign=false", "commit", "-qm", "base", "--allow-empty")
         self.base = self.git("rev-parse", "HEAD")
@@ -164,6 +168,57 @@ class LocalGate(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result)
         self.assertEqual((self.root / "calls").read_text(encoding="utf-8").splitlines(), [
             f"cargo test -p cargo-allow --locked --test={suite}",
+        ])
+
+    @unittest.skipUnless(shutil.which("just"), "Just is optional for contributors")
+    def test_ci_uses_one_checkout_through_the_final_reports(self):
+        shutil.copyfile(ROOT / "justfile", self.root / "justfile")
+        expected = [
+            "cargo fmt --all --check",
+            "cargo clippy --workspace --all-targets -- -D warnings",
+            "cargo test -p cargo-allow --bins --locked",
+            "cargo test -p cargo-allow --tests --locked",
+            "cargo test --workspace --locked",
+            "cargo test --doc --workspace",
+            "cargo doc --workspace --no-deps",
+            "cargo run -p cargo-allow -- audit --format json --output target/cargo-allow/audit.json",
+            "cargo run -p cargo-allow -- check --mode no-new --format markdown "
+            "--receipt target/cargo-allow/check.receipt.json --output target/cargo-allow/check.md",
+        ]
+        for fail_at in (0, len(expected)):
+            with self.subTest(fail_at=fail_at):
+                record = self.root / "calls"
+                record.write_text("", encoding="utf-8")
+                result = subprocess.run(
+                    ["just", "ci"], cwd=self.scripts,
+                    env={**self.env, **dict.fromkeys(REPOSITORY_ENV, "foreign"),
+                         "CARGO_NET_OFFLINE": "true", "RUSTUP_AUTO_INSTALL": "0",
+                         "FAIL_AT": str(fail_at)},
+                    capture_output=True, text=True, timeout=15,
+                )
+                self.assertEqual(result.returncode, 17 if fail_at else 0, result.stderr)
+                self.assertEqual(record.read_text(encoding="utf-8").splitlines(), expected)
+
+    @unittest.skipUnless(shutil.which("just"), "Just is optional for contributors")
+    def test_standalone_audit_and_check_keep_the_callers_selection(self):
+        shutil.copyfile(ROOT / "justfile", self.root / "justfile")
+        (self.scripts / "cargo").write_text(
+            "#!/usr/bin/env bash\n"
+            'set -eu\n'
+            '[[ "$GIT_INDEX_FILE" == alternate && "$CARGO_ALLOW_ROOT" == foreign ]]\n'
+            '[[ "$CARGO_ALLOW_CONFIG" == foreign && "$CARGO_ALLOW_MODE" == foreign ]]\n'
+            'echo "$*" >> calls\n',
+            encoding="utf-8",
+        )
+        result = subprocess.run(
+            ["just", "audit", "check"], cwd=self.root,
+            env={**self.env, "GIT_INDEX_FILE": "alternate"},
+            capture_output=True, text=True, timeout=15,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((self.root / "calls").read_text(encoding="utf-8").splitlines(), [
+            "run -p cargo-allow -- audit --format human",
+            "run -p cargo-allow -- check --mode no-new",
         ])
 
     def test_missing_base_or_compiler_refuses_before_build(self):

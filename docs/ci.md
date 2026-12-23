@@ -73,7 +73,9 @@ including inherited worktree, index, object-store and configuration overrides.
 It also clears cargo-allow root, config,
 mode and quiet overrides. This keeps a hook or another checkout from selecting
 the wrong files. The calling shell keeps its settings. For a focused test in
-the same situation, see [CONTRIBUTING.md](../CONTRIBUTING.md).
+the same situation or a broader `just ci` run, see
+[Choosing a local check](../CONTRIBUTING.md#choosing-a-local-check).
+Standalone `just audit` and `just check` keep the caller's settings.
 
 | Hosted step | Local coverage |
 | --- | --- |
