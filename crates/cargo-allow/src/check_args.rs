@@ -66,7 +66,7 @@ pub(crate) struct CheckArgs {
     /// Advisory escalation is driven by --deny, even in audit.
     #[arg(long, verbatim_doc_comment, value_parser = allow_match::ACCEPTED_MODE_STRINGS, env = "CARGO_ALLOW_MODE")]
     pub(crate) mode: Option<String>,
-    /// Fail on a nonzero receipt advisory count. Repeat for multiple fields.
+    /// Fail on a nonzero advisory count such as occurrence_headroom. Repeat for multiple fields.
     #[arg(long = "deny", value_name = "STATUS", long_help = format!(
         "Fail on a nonzero receipt advisory count. Repeat --deny for multiple fields.\n\n\
          Use a field present in this run's advisory object, such as review_due or stale. \
