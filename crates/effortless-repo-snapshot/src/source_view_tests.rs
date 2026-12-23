@@ -1,7 +1,6 @@
 use crate::{RepositorySourceView, SnapshotErrorKind, SourceInventorySource};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 fn test_repo(label: &str) -> Result<PathBuf, String> {
@@ -24,9 +23,7 @@ fn test_repo(label: &str) -> Result<PathBuf, String> {
 }
 
 fn git(root: &Path, args: &[&str]) -> Result<String, String> {
-    let output = Command::new("git")
-        .arg("-C")
-        .arg(root)
+    let output = crate::tests::fixture_git(root)
         .args(args)
         .output()
         .map_err(|error| error.to_string())?;

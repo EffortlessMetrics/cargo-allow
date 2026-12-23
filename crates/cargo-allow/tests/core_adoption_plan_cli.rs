@@ -1,3 +1,5 @@
+#[path = "support/isolated_command.rs"]
+mod isolated_command;
 #[path = "support/repository_environment.rs"]
 mod repository_environment;
 
@@ -1680,11 +1682,8 @@ fn write_source(root: &Path, source: &str) -> Result<(), String> {
 }
 
 fn cargo_allow_command() -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_cargo-allow"));
-    repository_environment::isolate_repository(&mut command)
-        .env_remove("CARGO_ALLOW_ROOT")
-        .env_remove("CARGO_ALLOW_CONFIG")
-        .env("NO_COLOR", "1");
+    let mut command = isolated_command::isolated(env!("CARGO_BIN_EXE_cargo-allow"));
+    command.env("NO_COLOR", "1");
     command
 }
 
@@ -1893,7 +1892,7 @@ fn parse_stdout(output: &Output) -> Result<Value, String> {
 }
 
 fn git(root: &Path, args: &[&str]) -> Result<(), String> {
-    let output = repository_environment::isolate_repository(&mut Command::new("git"))
+    let output = isolated_command::isolated("git")
         .args(["-c", "commit.gpgsign=false"])
         .arg("-C")
         .arg(root)

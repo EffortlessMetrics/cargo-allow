@@ -641,6 +641,9 @@ pub(crate) mod tests {
 
     #[test]
     fn spec_precommit_cli() -> Result<(), Box<dyn Error>> {
+        if crate::fixture_test_support::reran_isolated() {
+            return Ok(());
+        }
         let parsed = crate::cli::CargoAllowCli::try_parse_from([
             "cargo-allow",
             "check",
@@ -687,6 +690,9 @@ pub(crate) mod tests {
 
     #[test]
     fn spec_precommit_receipt() -> Result<(), Box<dyn Error>> {
+        if crate::fixture_test_support::reran_isolated() {
+            return Ok(());
+        }
         let output = output_path("receipt-output");
         let receipt = output_path("receipt");
         let _ = fs::remove_file(&output);
@@ -708,6 +714,9 @@ pub(crate) mod tests {
 
     #[test]
     fn spec_precommit_identity_handshake() -> Result<(), Box<dyn Error>> {
+        if crate::fixture_test_support::reran_isolated() {
+            return Ok(());
+        }
         let snapshot = crate::command_support::snapshot_result(staged_repository_snapshot(
             resolve_root(&RootArgs::default())?,
         ))?;

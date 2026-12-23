@@ -1368,6 +1368,9 @@ mod tests {
 
     #[test]
     fn command_projection_writes_json_without_mutating_source_state() -> Result<(), String> {
+        if crate::fixture_test_support::reran_isolated() {
+            return Ok(());
+        }
         let root = current_dir().map_err(|error| error.to_string())?;
         let output = PathBuf::from(format!(
             "target/cargo-allow/adoption-unit-{}.json",
@@ -1395,6 +1398,9 @@ mod tests {
 
     #[test]
     fn command_projection_renders_human_output_without_writing() -> Result<(), String> {
+        if crate::fixture_test_support::reran_isolated() {
+            return Ok(());
+        }
         let root = current_dir().map_err(|error| error.to_string())?;
         cmd_adopt(&AdoptionArgs {
             root: RootArgs { root: Some(root) },

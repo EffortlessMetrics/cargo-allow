@@ -68,6 +68,9 @@ fn matching_tool_run(
 
 #[test]
 fn workflow_syntax_lane_wrong_tool_is_an_instrument_failure() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     // A run produced by a tool the inventory did not select proves
     // nothing: the identity mismatch is an instrument failure.
     let inventory = live_inventory();
@@ -87,6 +90,9 @@ fn workflow_syntax_lane_wrong_tool_is_an_instrument_failure() {
 
 #[test]
 fn workflow_syntax_lane_views_render_and_round_trip() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     let inventory = live_inventory();
     let mut tool_run = matching_tool_run(&inventory);
     tool_run.raw_findings = vec![WorkflowSyntaxRawFindingV1 {
@@ -116,6 +122,9 @@ fn workflow_syntax_lane_views_render_and_round_trip() {
 
 #[test]
 fn workflow_syntax_lane_clean_pinned_run_is_current() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     let inventory = live_inventory();
     let report = evaluate_workflow_syntax_run(&matching_tool_run(&inventory), &inventory);
     assert_eq!(report.result, WorkflowSyntaxLaneResultV1::Clean);
@@ -140,6 +149,9 @@ fn workflow_syntax_lane_clean_pinned_run_is_current() {
 
 #[test]
 fn workflow_syntax_lane_tool_pin_drift_is_an_instrument_failure() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     // A run whose pin drifted (version or digest) is an instrument
     // failure: the wrong tool's clean verdict proves nothing.
     let inventory = live_inventory();
@@ -173,6 +185,9 @@ fn workflow_syntax_lane_tool_pin_drift_is_an_instrument_failure() {
 
 #[test]
 fn workflow_syntax_lane_denominator_mismatch_is_an_instrument_failure() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     // A run that skips part of the covered set, or accounts for the
     // wrong uncovered set, cannot be clean.
     let inventory = live_inventory();
@@ -210,6 +225,9 @@ fn workflow_syntax_lane_denominator_mismatch_is_an_instrument_failure() {
 
 #[test]
 fn workflow_syntax_lane_findings_are_family_mapped_and_sourced() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     // Findings keep their native kind and source location; expression
     // and syntax-check kinds map to the syntax family.
     let inventory = live_inventory();
@@ -249,6 +267,9 @@ fn workflow_syntax_lane_findings_are_family_mapped_and_sourced() {
 
 #[test]
 fn workflow_syntax_lane_unknown_kind_and_out_of_scope_fail_closed() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     // Negative control 9 and the completeness law: an unknown raw kind
     // lands in the unsupported family with a named reason, and a
     // finding outside the covered set is an instrument failure —
@@ -305,6 +326,9 @@ fn workflow_syntax_lane_unknown_kind_and_out_of_scope_fail_closed() {
 
 #[test]
 fn workflow_syntax_lane_inventory_classifies_actions_as_local() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     // The denominator law the lane relies on: local actions are
     // inventoried as LocalAction/Current surfaces, distinct from
     // workflows and examples, so the uncovered accounting has an

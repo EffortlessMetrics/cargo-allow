@@ -10,6 +10,9 @@ use crate::{
 
 #[test]
 fn panic_compat_loads_no_panic_baseline_and_scans_source_tree_findings() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     let dir = migrate_fixture_dir();
     let policy_dir = dir.join("policy");
     let src_dir = dir.join("src");
@@ -77,6 +80,9 @@ count = 1
 
 #[test]
 fn no_panic_allowlist_compat_loads_policy_and_scans_panic_findings() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     let dir = migrate_fixture_dir();
     let policy_dir = dir.join("policy");
     let src_dir = dir.join("src");

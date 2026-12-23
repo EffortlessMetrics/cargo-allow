@@ -443,10 +443,9 @@ mod check_fixture_tests {
     use super::changed_paths;
     use super::cmd_check;
     use std::path::{Path, PathBuf};
-    use std::process::Command;
 
     fn git(root: &Path, args: &[&str]) -> String {
-        let output = Command::new("git")
+        let output = crate::repository_environment::isolated("git")
             .args(args)
             .current_dir(root)
             .output()
@@ -536,6 +535,9 @@ mod check_fixture_tests {
 
     #[test]
     fn check_allows_proven_append_only_ledger_movement() {
+        if crate::fixture_test_support::reran_isolated() {
+            return;
+        }
         let (root, receipt) = setup_repo("append");
         let mut ledger = std::fs::read_to_string(root.join("policy/allow.toml")).expect("ledger");
         ledger.push_str("\n[[allow]]\nid = \"allow-9\"\nkind = \"panic\"\n");
@@ -549,6 +551,9 @@ mod check_fixture_tests {
 
     #[test]
     fn check_passes_when_an_invalidation_covers_the_movement() {
+        if crate::fixture_test_support::reran_isolated() {
+            return;
+        }
         let (root, receipt_path) = setup_repo("inv");
         // The invalidation must name the frozen commit recorded in the
         // retained receipt (the baseline), not the current head.
@@ -650,6 +655,9 @@ mod check_fixture_tests {
 
     #[test]
     fn check_rename_into_load_bearing_trees_requires_invalidation() -> Result<(), String> {
+        if crate::fixture_test_support::reran_isolated() {
+            return Ok(());
+        }
         // Regression (#4650): rename detection is git's default, so an
         // ordinary `git mv` from a non-load-bearing tree produced one
         // `R100\t<old>\t<new>` record whose combined string classified by
@@ -709,6 +717,9 @@ mod check_fixture_tests {
 
     #[test]
     fn check_rename_out_of_shipped_source_requires_invalidation() -> Result<(), String> {
+        if crate::fixture_test_support::reran_isolated() {
+            return Ok(());
+        }
         // The reverse orientation decomposes the same way: `D <old>` in the
         // load-bearing tree classifies exactly like an ordinary load-bearing
         // deletion, so movement out of the frozen subject still demands

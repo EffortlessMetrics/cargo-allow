@@ -7,15 +7,18 @@
 //! Also proves the clean-audit branch (no `propose`), the `init` bootstrap path,
 //! and that `docs/getting-started.md` stays aligned with the checked step
 //! inventory and fixture-derived expected-output markers (#2354).
-//!
-//! Focused test: self-contained subprocess helpers (no shared `tests/support`).
+
+#[path = "support/isolated_command.rs"]
+mod isolated_command;
+#[path = "support/repository_environment.rs"]
+mod repository_environment;
 
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 fn cargo_allow() -> Command {
-    Command::new(env!("CARGO_BIN_EXE_cargo-allow"))
+    repository_environment::isolated(env!("CARGO_BIN_EXE_cargo-allow"))
 }
 
 fn temp_root(label: &str) -> PathBuf {
@@ -153,7 +156,7 @@ fn receipt_journey_documented_steps_complete_with_evidence_prerequisites() {
     fs::write(root.join("Cargo.toml"), "[workspace]\n")
         .unwrap_or_else(|err| std::panic::panic_any(format!("write Cargo.toml: {err}")));
     let git = |args: &[&str]| {
-        Command::new("git")
+        repository_environment::isolated("git")
             .args(args)
             .current_dir(&root)
             .output()
@@ -801,7 +804,7 @@ fn first_hour_init_bootstrap_passes_no_new_without_propose() {
 }
 
 fn git(root: &Path, args: &[&str]) {
-    let output = Command::new("git")
+    let output = repository_environment::isolated("git")
         .arg("-c")
         .arg("user.email=first-hour@example.invalid")
         .arg("-c")
@@ -1410,4 +1413,16 @@ fn first_hour_new_in_scope_exception_fails_no_new_with_guidance() {
     );
 
     drop_root(root);
+}
+
+#[test]
+fn first_hour_adoption_leaves_the_callers_repository_untouched() -> Result<(), String> {
+    // This journey runs `git config user.*`. GIT_CONFIG can redirect just
+    // those writes even if repository and index selection are isolated.
+    repository_environment::require_isolated_fixture_test(
+        "receipt_journey_documented_steps_complete_with_evidence_prerequisites",
+    )?;
+    repository_environment::require_isolated_fixture_test(
+        "first_hour_init_names_commit_step_and_seed_matches_once_committed",
+    )
 }

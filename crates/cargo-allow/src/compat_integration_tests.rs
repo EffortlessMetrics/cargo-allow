@@ -22,6 +22,9 @@ fn unsupported_parsed_compat_kind_lists_generated_as_supported() {
 
 #[test]
 fn clippy_compat_loads_legacy_policy_and_scans_lint_findings() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     let dir = migrate_fixture_dir();
     let policy_dir = dir.join("policy");
     let src_dir = dir.join("src");
@@ -86,6 +89,9 @@ fn load() {}
 
 #[test]
 fn unsafe_compat_loads_legacy_policy_and_scans_unsafe_findings() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     let dir = migrate_fixture_dir();
     let policy_dir = dir.join("policy");
     let src_dir = dir.join("src");

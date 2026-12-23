@@ -160,6 +160,9 @@ mod tests {
 
     #[test]
     fn evaluate_exits_zero_for_the_clean_live_aggregate() {
+        if crate::fixture_test_support::reran_isolated() {
+            return;
+        }
         // Both lane tool runs derived from the live inventory with no
         // findings produce a clean aggregate and exit zero.
         let root = workspace_root();
@@ -248,6 +251,9 @@ mod tests {
 
     #[test]
     fn evaluate_reports_instrument_failure_and_exits_nonzero() {
+        if crate::fixture_test_support::reran_isolated() {
+            return;
+        }
         // A tool run whose pin drifted makes the syntax lane an
         // instrument failure; the aggregate reports it and the command
         // exits nonzero, but the human view is still printed.

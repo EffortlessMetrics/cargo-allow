@@ -6,6 +6,9 @@ use crate::{compat_test_support::migrate_fixture_dir, load_compat_world};
 
 #[test]
 fn dependency_surface_compat_uses_git_tracked_inventory() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     let dir = migrate_fixture_dir();
     let policy_dir = dir.join("policy");
     let crate_dir = dir.join("crates").join("core");
@@ -43,6 +46,9 @@ fn dependency_surface_compat_uses_git_tracked_inventory() {
 
 #[test]
 fn dependency_surface_compat_uses_filesystem_fallback_without_git() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     let dir = migrate_fixture_dir();
     let policy_dir = dir.join("policy");
     let crate_dir = dir.join("crates").join("core");
@@ -108,7 +114,7 @@ expires = "permanent"
 }
 
 fn run_git_for_test(root: &Path, args: &[&str]) {
-    let status = std::process::Command::new("git")
+    let status = crate::repository_environment::isolated("git")
         .arg("-C")
         .arg(root)
         .args(args)

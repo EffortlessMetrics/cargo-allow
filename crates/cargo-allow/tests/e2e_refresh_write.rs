@@ -2,7 +2,6 @@ mod support;
 
 use std::fs;
 use std::path::Path;
-use std::process::Command;
 
 use serde_json::Value;
 use support::{
@@ -210,7 +209,7 @@ column = 1
 }
 
 fn git(root: &Path, args: &[&str]) {
-    let output = Command::new("git")
+    let output = support::isolated("git")
         .arg("-C")
         .arg(root)
         .args(args)

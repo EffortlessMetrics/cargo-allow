@@ -163,6 +163,9 @@ mod tests {
 
     #[test]
     fn evaluate_exits_zero_for_completed_advisory_runs() {
+        if crate::fixture_test_support::reran_isolated() {
+            return;
+        }
         // Advisory: a completed run — clean or with open findings —
         // exits zero. Only an instrument failure blocks.
         let root = workspace_root();

@@ -27,6 +27,7 @@ mod prune;
 #[path = "support/repository_environment.rs"]
 mod repository_environment;
 mod support;
+use support::isolated_command;
 #[path = "saved_artifact_outputs/worklist.rs"]
 mod worklist;
 

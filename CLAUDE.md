@@ -36,8 +36,9 @@ cargo test --workspace --locked               # full union
 cargo test --doc --workspace
 ```
 
-`just ci` (optional) runs the same sequence as `.github/workflows/ci.yml`;
-`cargo` remains the source of truth. `just --list` shows the recipes.
+`just ci` runs local workspace checks and saves audit and no-new reports
+for this checkout. Hosted CI also verifies other platforms and the merge
+group. `just --list` shows the optional recipes.
 
 Single test / narrow runs:
 

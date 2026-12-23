@@ -2,10 +2,15 @@
 //!
 //! Embedded evaluator removed; precommit requires cargo-intent delegation.
 
+#[path = "support/isolated_command.rs"]
+mod isolated_command;
+#[path = "support/repository_environment.rs"]
+mod repository_environment;
+
 use effortless_repo_snapshot::{StagedPathRead, read_staged_path, staged_repository_snapshot};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::Output;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 struct FixtureRepo {
@@ -39,7 +44,7 @@ impl FixtureRepo {
     }
 
     fn git(&self, args: &[&str]) -> Result<Output, String> {
-        let output = Command::new("git")
+        let output = repository_environment::isolated("git")
             .arg("-C")
             .arg(&self.root)
             .args(args)
@@ -64,7 +69,7 @@ impl Drop for FixtureRepo {
 }
 
 fn run_precommit(repo: &FixtureRepo) -> Result<Output, String> {
-    Command::new(env!("CARGO_BIN_EXE_cargo-allow"))
+    repository_environment::isolated(env!("CARGO_BIN_EXE_cargo-allow"))
         .args([
             "check",
             "--root",
@@ -90,6 +95,17 @@ fn run_precommit(repo: &FixtureRepo) -> Result<Output, String> {
 
 #[test]
 fn staged_snapshot_reads_index_not_worktree() -> Result<(), String> {
+    // The in-process snapshot API intentionally honors a hook's index.
+    // Give this fixture a clean process without changing parallel tests.
+    if isolated_command::REPOSITORY_ENV
+        .iter()
+        .any(|key| std::env::var_os(key).is_some())
+    {
+        return repository_environment::run_fixture_test(
+            "staged_snapshot_reads_index_not_worktree",
+            |_| {},
+        );
+    }
     let repo = FixtureRepo::new("candidate")?;
     repo.write("README.md", "base\n")?;
     repo.git(&["add", "--all"])?;
@@ -131,7 +147,7 @@ fn staged_options_cannot_silently_select_the_worktree() -> Result<(), Box<dyn st
         &["--phase", "precommit"],
         &["--staged"],
     ] {
-        let out = Command::new(env!("CARGO_BIN_EXE_cargo-allow"))
+        let out = repository_environment::isolated(env!("CARGO_BIN_EXE_cargo-allow"))
             .current_dir(&repo.root)
             .args(["check", "--mode", "audit", "--format", "json"])
             .args(options)
@@ -180,7 +196,7 @@ fn source_exception_staged_check_reads_index_bytes_and_binds_identity() -> Resul
 
     let report_path = repo.root.join("target/staged-report.json");
     let receipt_path = repo.root.join("target/staged-receipt.json");
-    let identity = Command::new(env!("CARGO_BIN_EXE_cargo-allow"))
+    let identity = repository_environment::isolated(env!("CARGO_BIN_EXE_cargo-allow"))
         .current_dir(&repo.root)
         .args(["check", "--staged-identity-only", "--format", "json"])
         .output()
@@ -192,7 +208,7 @@ fn source_exception_staged_check_reads_index_bytes_and_binds_identity() -> Resul
         .and_then(serde_json::Value::as_str)
         .filter(|id| identity.status.success() && !id.is_empty())
         .ok_or("expected the Git index identity")?;
-    let command = Command::new(env!("CARGO_BIN_EXE_cargo-allow"))
+    let command = repository_environment::isolated(env!("CARGO_BIN_EXE_cargo-allow"))
         .args([
             "check",
             "--root",
@@ -246,7 +262,7 @@ fn source_exception_staged_check_reads_index_bytes_and_binds_identity() -> Resul
         }
     }
 
-    let mismatch = Command::new(env!("CARGO_BIN_EXE_cargo-allow"))
+    let mismatch = repository_environment::isolated(env!("CARGO_BIN_EXE_cargo-allow"))
         .args([
             "check",
             "--root",
@@ -300,7 +316,7 @@ fn source_exception_staged_check_reads_index_bytes_and_binds_identity() -> Resul
         return Err("staged failure did not write an error receipt".to_string());
     }
 
-    let unsupported_tool = Command::new(env!("CARGO_BIN_EXE_cargo-allow"))
+    let unsupported_tool = repository_environment::isolated(env!("CARGO_BIN_EXE_cargo-allow"))
         .args([
             "check",
             "--root",
@@ -341,7 +357,7 @@ fn staged_no_new_fails_closed_for_product_move_ledger() -> Result<(), String> {
     repo.git(&["add", "--all"])?;
     repo.git(&["commit", "-qm", "product move base"])?;
 
-    let command = Command::new(env!("CARGO_BIN_EXE_cargo-allow"))
+    let command = repository_environment::isolated(env!("CARGO_BIN_EXE_cargo-allow"))
         .args([
             "check",
             "--root",
@@ -410,4 +426,14 @@ fn spec_precommit_no_project_execution() -> Result<(), String> {
         return Err("staged project script was executed".to_string());
     }
     Ok(())
+}
+
+#[test]
+fn spec_precommit_conformance_leaves_the_callers_repository_untouched() -> Result<(), String> {
+    repository_environment::require_isolated_fixture_test(
+        "staged_snapshot_reads_index_not_worktree",
+    )?;
+    repository_environment::require_isolated_fixture_test(
+        "staged_options_cannot_silently_select_the_worktree",
+    )
 }
