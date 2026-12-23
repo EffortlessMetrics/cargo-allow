@@ -1,3 +1,5 @@
+#[path = "support/isolated_command.rs"]
+mod isolated_command;
 #[path = "support/writer_checks.rs"]
 mod writer_checks;
 
@@ -154,7 +156,7 @@ fn tracked_fixture() -> Result<TempRoot, Box<dyn std::error::Error>> {
         "pub fn b() -> u32 { let value: Option<u32> = None; value.unwrap() }\n",
     )?;
     fs::write(root.path().join("policy/allow.toml"), base_policy())?;
-    let git_init = Command::new("git")
+    let git_init = isolated_command::isolated("git")
         .arg("init")
         .arg("--quiet")
         .current_dir(root.path())
@@ -162,7 +164,7 @@ fn tracked_fixture() -> Result<TempRoot, Box<dyn std::error::Error>> {
     if !git_init.success() {
         return Err("git init failed".into());
     }
-    let git_add = Command::new("git")
+    let git_add = isolated_command::isolated("git")
         .args(["add", "src", "policy/allow.toml"])
         .current_dir(root.path())
         .status()?;
@@ -174,7 +176,7 @@ fn tracked_fixture() -> Result<TempRoot, Box<dyn std::error::Error>> {
 }
 
 fn add_command(root: &TempRoot, glob: &str) -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_cargo-allow"));
+    let mut command = isolated_command::isolated(env!("CARGO_BIN_EXE_cargo-allow"));
     command
         .arg("add")
         .arg("--root")

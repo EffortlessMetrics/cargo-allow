@@ -3,7 +3,6 @@ mod support;
 use std::error::Error;
 use std::fs;
 use std::path::Path;
-use std::process::Command;
 
 use allow_core::SOURCE_FILE_READ_MAX_BYTES;
 use serde_json::Value;
@@ -518,7 +517,7 @@ fn write_source_fixture(root: &Path) {
 }
 
 fn git(root: &Path, args: &[&str]) {
-    let output = Command::new("git")
+    let output = support::isolated("git")
         .arg("-C")
         .arg(root)
         .args(args)

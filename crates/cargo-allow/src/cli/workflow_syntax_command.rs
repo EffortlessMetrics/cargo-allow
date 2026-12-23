@@ -134,6 +134,9 @@ mod tests {
 
     #[test]
     fn evaluate_exits_zero_only_for_a_clean_pinned_run() {
+        if crate::fixture_test_support::reran_isolated() {
+            return;
+        }
         // A clean run over the live denominator: the tool identity
         // matches the inventory's selection and no findings exist.
         let root = workspace_root();

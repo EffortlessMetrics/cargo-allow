@@ -1,6 +1,8 @@
+#[path = "support/isolated_command.rs"]
+mod isolated_command;
+
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 fn unique_root(label: &str) -> PathBuf {
     let root = std::env::temp_dir().join(format!("{label}-{}", std::process::id()));
@@ -9,7 +11,7 @@ fn unique_root(label: &str) -> PathBuf {
 }
 
 fn git(root: &Path, args: &[&str]) {
-    let output = Command::new("git")
+    let output = isolated_command::isolated("git")
         .args(args)
         .current_dir(root)
         .output()
@@ -70,7 +72,7 @@ glob = "policy/allow.toml"
     git(&root, &["commit", "-m", "fixture"]);
 
     // Baseline: complete inventory, gate passes.
-    let baseline = Command::new(env!("CARGO_BIN_EXE_cargo-allow"))
+    let baseline = isolated_command::isolated(env!("CARGO_BIN_EXE_cargo-allow"))
         .arg("check")
         .arg("--mode")
         .arg("no-new")
@@ -93,7 +95,7 @@ glob = "policy/allow.toml"
     fs::remove_file(root.join("src/lib.rs"))
         .unwrap_or_else(|err| std::panic::panic_any(format!("delete source: {err}")));
 
-    let output = Command::new(env!("CARGO_BIN_EXE_cargo-allow"))
+    let output = isolated_command::isolated(env!("CARGO_BIN_EXE_cargo-allow"))
         .arg("check")
         .arg("--mode")
         .arg("no-new")
@@ -162,7 +164,7 @@ struct CheckRun {
 fn run_check(root: &Path, mode: &str, staged: bool, kind: Option<&str>) -> CheckRun {
     let receipt = root.join("target/cargo-allow/receipt.json");
     let _ = fs::remove_file(&receipt);
-    let mut command = Command::new(env!("CARGO_BIN_EXE_cargo-allow"));
+    let mut command = isolated_command::isolated(env!("CARGO_BIN_EXE_cargo-allow"));
     command.arg("check").arg("--mode").arg(mode);
     command.arg("--root").arg(root);
     if let Some(kind) = kind {
@@ -484,7 +486,7 @@ fn fallback_keeps_the_coverage_warning_alongside_the_actual_gate_decision()
         ),
     ] {
         fs::write(root.join("lib.rs"), source)?;
-        let output = Command::new(env!("CARGO_BIN_EXE_cargo-allow"))
+        let output = isolated_command::isolated(env!("CARGO_BIN_EXE_cargo-allow"))
             .args(["check", "--mode", "no-new", "--kind", "panic", "--root"])
             .arg(&root)
             .current_dir(&root)

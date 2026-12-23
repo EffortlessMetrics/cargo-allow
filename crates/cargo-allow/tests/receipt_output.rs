@@ -5,7 +5,6 @@ mod json_assertions;
 mod support;
 
 use std::fs;
-use std::process::Command;
 
 use json_assertions::{assert_json_str, assert_json_u64};
 use support::{
@@ -122,7 +121,7 @@ fn check_receipt_binds_head_commit_and_policy_digest() {
     git(&decoy, &["add", "policy/allow.toml"]);
     git(&decoy, &["commit", "-m", "decoy policy"]);
 
-    let head = Command::new("git")
+    let head = support::isolated("git")
         .arg("-C")
         .arg(&root)
         .args(["rev-parse", "HEAD"])
@@ -772,7 +771,7 @@ fn assert_check_failure_reports_broken_evidence(fixture: &str, policy: &str) {
 }
 
 fn git(root: &std::path::Path, args: &[&str]) {
-    let output = Command::new("git")
+    let output = support::isolated("git")
         .arg("-C")
         .arg(root)
         .args(args)

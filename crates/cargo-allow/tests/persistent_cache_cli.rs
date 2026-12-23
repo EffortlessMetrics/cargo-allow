@@ -1,10 +1,12 @@
+#[path = "support/isolated_command.rs"]
+mod isolated_command;
+
 use serde_json::Value;
 use std::fs;
 use std::path::Path;
-use std::process::Command;
 
 fn git(root: &Path, args: &[&str]) -> Result<(), String> {
-    let status = Command::new("git")
+    let status = isolated_command::isolated("git")
         .args(args)
         .current_dir(root)
         .status()
@@ -105,7 +107,7 @@ fn check_persistent_cache_off_reports_finding_without_cache_io() -> Result<(), S
     git(&cleanup.0, &["commit", "-m", "cache off fixture"])?;
 
     let run = |mode: &str, receipt: &Path| -> Result<(Value, Value), String> {
-        let output = Command::new(env!("CARGO_BIN_EXE_cargo-allow"))
+        let output = isolated_command::isolated(env!("CARGO_BIN_EXE_cargo-allow"))
             .args([
                 "check",
                 "--root",
@@ -185,7 +187,7 @@ fn check_persistent_cache_off_reports_finding_without_cache_io() -> Result<(), S
             "off",
         ],
     ] {
-        let unsupported = Command::new(env!("CARGO_BIN_EXE_cargo-allow"))
+        let unsupported = isolated_command::isolated(env!("CARGO_BIN_EXE_cargo-allow"))
             .args(args)
             .output()
             .map_err(|error| error.to_string())?;
