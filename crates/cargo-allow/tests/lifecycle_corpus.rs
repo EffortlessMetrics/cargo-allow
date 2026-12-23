@@ -1868,6 +1868,129 @@ fn linked_new_finding_keeps_the_entry_and_explains_the_actual_blocker()
     Ok(())
 }
 
+#[test]
+fn linked_finding_summaries_follow_the_configured_lane() -> Result<(), Box<dyn std::error::Error>> {
+    let root = temp_root("linked-lane");
+    fs::create_dir_all(root.join("generated"))?;
+    fs::create_dir_all(root.join("policy"))?;
+    fs::write(root.join("generated/a.txt"), "within limit\n")?;
+    fs::write(root.join("generated/z.txt"), "over limit\n")?;
+    let ledger = root.join("policy/allow.toml");
+    let policy = expired_broad_policy(true)
+        .replace("[allow.selector]", "occurrence_limit = 1\n[allow.selector]");
+    fs::write(&ledger, &policy)?;
+    git(&root, &["init"]);
+    git(&root, &["add", "generated", "policy"]);
+
+    for mode in ["blocking", "shadow", "advisory"] {
+        // Both expiry and the overrun fail a blocking lane. Neither should
+        // be promoted to an enforcing result in the other two lanes.
+        let configured = format!("{policy}\n[lanes.generated_code]\nmode = \"{mode}\"\n");
+        fs::write(&ledger, &configured)?;
+        let expected = if mode == "blocking" {
+            "blocking"
+        } else {
+            "advisory"
+        };
+        for (name, args) in [
+            ("check", &["check", "--mode", "no-new"][..]),
+            ("entry", &["explain", BROAD_EXPIRED_ID]),
+            (
+                "finding",
+                &[
+                    "why",
+                    "--kind",
+                    "generated",
+                    "--path",
+                    "generated/z.txt",
+                    "--line",
+                    "1",
+                ],
+            ),
+            ("queue", &["worklist", "--status", "new"]),
+        ] {
+            let label = format!("{mode}-{name}");
+            let (path, sidecar, result) = run_report_with_common_summary(&root, &label, args);
+            let exit = i32::from(name == "check" && mode == "blocking");
+            let summary: Value = serde_json::from_slice(&fs::read(sidecar)?)?;
+            if result.status.code() != Some(exit)
+                || summary.get("posture").and_then(Value::as_str) != Some(expected)
+            {
+                return Err(format!("{label} disagrees with the selected lane: {summary}").into());
+            }
+            if name == "queue" {
+                let queue: Value = serde_json::from_slice(&fs::read(path)?)?;
+                if queue
+                    .pointer("/work_items/0/item_kind")
+                    .and_then(Value::as_str)
+                    != Some("occurrence_limit_exceeded")
+                {
+                    return Err(format!("lost the overrun on the {mode} lane: {queue}").into());
+                }
+            }
+        }
+        if fs::read_to_string(&ledger)? != configured {
+            return Err(format!("a {mode} query changed the policy").into());
+        }
+    }
+    remove_temp_root(root);
+    Ok(())
+}
+
+#[test]
+fn queue_posture_uses_the_listed_items_and_their_actual_gate_rules()
+-> Result<(), Box<dyn std::error::Error>> {
+    let root = create_fixture("queue-posture", true);
+    let ledger = root.join("policy/allow.toml");
+    let configured =
+        policy(true).replace("stale_entries_fail = false", "stale_entries_fail = true");
+    for (name, expected, args) in [
+        (
+            "missing",
+            "advisory",
+            &["worklist", "--item-kind", "missing_evidence"][..],
+        ),
+        (
+            "weak",
+            "advisory",
+            &["worklist", "--item-kind", "weak_evidence_reference"],
+        ),
+        (
+            "broken",
+            "blocking",
+            &["worklist", "--item-kind", "broken_evidence_link"],
+        ),
+        ("stale", "blocking", &["worklist", "--status", "stale"]),
+        ("entry", "blocking", &["explain", STALE_ID]),
+    ] {
+        for shadow in [false, true] {
+            let mut text = configured.clone();
+            if shadow {
+                text.push_str("\n[lanes.panic]\nmode = \"shadow\"\n");
+            }
+            fs::write(&ledger, text)?;
+            let label = format!("{name}-shadow-{shadow}");
+            let (_, sidecar, result) = run_report_with_common_summary(&root, &label, args);
+            assert_status(&label, &result, true);
+            let summary: Value = serde_json::from_slice(&fs::read(sidecar)?)?;
+            // Broken local links still fail the check independently of the
+            // source lane. A stale entry follows that lane's enforcement.
+            let posture = if shadow && matches!(name, "entry" | "stale") {
+                "advisory"
+            } else {
+                expected
+            };
+            if summary.get("posture").and_then(Value::as_str) != Some(posture)
+                || summary.get("result_class").and_then(Value::as_str) != Some("findings")
+            {
+                return Err(format!("wrong {label} posture: {summary}").into());
+            }
+        }
+    }
+    remove_temp_root(root);
+    Ok(())
+}
+
 fn expired_broad_policy(calendar_expiry_blocks_no_new: bool) -> String {
     let flag = if calendar_expiry_blocks_no_new {
         "\ncalendar_expiry_blocks_no_new = true\n"
@@ -1982,8 +2105,21 @@ fn expiry_fingerprints() -> (String, String) {
 }
 
 #[test]
-fn mirror_divergence_projects_across_check_worklist_and_doctor() {
+fn mirror_divergence_projects_across_check_worklist_and_doctor()
+-> Result<(), Box<dyn std::error::Error>> {
     let root = create_mirror_divergence_fixture();
+    let config = root.join(".allow/config.toml");
+    let registry = fs::read_to_string(&config)?;
+    let expiry = registry
+        .lines()
+        .find(|line| line.starts_with("expiry = "))
+        .ok_or("missing mirror deadline")?;
+    // The example's literal date must not turn the advisory control red
+    // as the calendar advances. Keep the same mirror on both sides.
+    let today = allow_core::SimpleDate::today_utc_approx();
+    let deadline =
+        |days| registry.replace(expiry, &format!("expiry = \"{}\"", today.add_days(days)));
+    fs::write(&config, deadline(30))?;
     let check_output = root.join("target/cargo-allow/check.json");
     let check_receipt = root.join("target/cargo-allow/check.receipt.json");
     let check = run_command_with_receipt(&root, CHECK_NO_NEW_ARGS, &check_output, &check_receipt);
@@ -2076,7 +2212,30 @@ fn mirror_divergence_projects_across_check_worklist_and_doctor() {
         "doctor should retain mirror ledger provenance: {doctor}"
     );
 
+    for (name, expected) in [("active", "advisory"), ("expired", "blocking")] {
+        if name == "expired" {
+            fs::write(&config, deadline(-30))?;
+            let (_, _, result) =
+                run_report_with_common_summary(&root, "drain-check", CHECK_NO_NEW_ARGS);
+            if result.status.code() != Some(1) {
+                return Err(format!("expired drain did not fail no-new: {result:?}").into());
+            }
+        }
+        let (_, sidecar, result) = run_report_with_common_summary(
+            &root,
+            name,
+            &["worklist", "--item-kind", "mirror_divergence"],
+        );
+        assert_status(name, &result, true);
+        let summary: Value = serde_json::from_slice(&fs::read(sidecar)?)?;
+        if summary.get("posture").and_then(Value::as_str) != Some(expected)
+            || summary.get("result_class").and_then(Value::as_str) != Some("findings")
+        {
+            return Err(format!("wrong {name} drain posture: {summary}").into());
+        }
+    }
     remove_temp_root(root);
+    Ok(())
 }
 
 fn create_fixture(label: &str, include_expired: bool) -> PathBuf {

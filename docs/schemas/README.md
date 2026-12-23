@@ -194,6 +194,15 @@ Consumers should rely on these properties:
   across `init`/`diff`, `add`/`propose`, `list`, `refresh`/`prune`, and the
   error path, until one content-addressed cross-command format is designed
   and emitted uniformly (#4393).
+- On the source candidate, `why`, `explain` and `worklist` use the configured
+  lane and lifecycle requirements for the no-new posture of a finding.
+  Incomplete coverage remains blocking. A `worklist` summary covers only
+  its selected rows. An optional evidence reminder and a broken local
+  link can both have `status = "evidence_missing"`. Only the broken link
+  fails the gate on its own. Use `item_kind` to distinguish them.
+- A finding with `status = "new"` can carry an `allow_id`. When it does,
+  `why` directs inspection of that entry and keeps the action read-only.
+  A requested `--plan` still records its own output path.
 - `operation_effects` states the operation's own read/write posture, separately
   from any paths a suggested next action may write. The inspection commands
   (`explain`, `why`, `worklist`) are read-only; `why --plan` is the one

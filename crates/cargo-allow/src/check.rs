@@ -19,6 +19,7 @@ pub(crate) use check_args::{CheckArgs, CheckPhase};
 #[path = "check_lane_posture.rs"]
 mod check_lane_posture;
 use check_lane_posture::check_failed_for_outcomes;
+pub(crate) use check_lane_posture::{OutcomeGate, check_outcome_fails};
 #[path = "check_deny.rs"]
 mod check_deny;
 use check_deny::{deny_escalation_fired_classes, validate_deny_statuses};

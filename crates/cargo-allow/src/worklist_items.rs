@@ -36,7 +36,7 @@ pub(super) fn work_items_from_outcomes_at(
         .filter_map(|outcome| {
             // Finding-level `New` (the broad-expiry re-raise) stays `new` in
             // the queue instead of collapsing into the entry-level `expired`
-            // annotation, so dispositions rank it as blocking (#4238).
+            // annotation. The lane determines whether it blocks (#4238).
             let status = allow_report::ledger_outcome_status(&projected_statuses, outcome);
             let actionable = outcome.status != MatchStatus::Matched
                 || matches!(status, MatchStatus::Expired | MatchStatus::ReviewDue);
@@ -112,6 +112,13 @@ fn work_item_from_outcome_with_status(
         risk: work_item_risk(&kind, status, finding, entry),
         difficulty: work_item_difficulty(&kind, finding, entry),
         status,
+        blocks_no_new: crate::check::check_outcome_fails(
+            outcome,
+            status,
+            findings,
+            cfg,
+            allow_match::CheckMode::NoNew,
+        ),
         allow_id: outcome.allow_id.clone(),
         candidate_ids: outcome.candidate_ids.clone(),
         finding_index: outcome.finding_index,

@@ -358,7 +358,7 @@ fn explain_summary_reuses_the_rendered_status() -> Result<(), String> {
             matching_finding_count: 1,
             suggested_actions,
             inventory_facts,
-            calendar_expiry_blocks_no_new: false,
+            gate: Default::default(),
         },
     )
     .map_err(|error| error.to_string())?;
@@ -458,7 +458,7 @@ fn explain_surfaces_agree_with_their_own_as_of_snapshot() -> Result<(), String> 
                 matching_finding_count: 1,
                 suggested_actions: Vec::new(),
                 inventory_facts,
-                calendar_expiry_blocks_no_new: false,
+                gate: Default::default(),
             },
         )
         .map_err(|error| error.to_string())?;

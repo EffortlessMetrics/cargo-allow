@@ -189,6 +189,12 @@ cargo-allow diff --base origin/main --head HEAD --format json
   entry. Check its expiry and scope. Remove the source exception where
   possible, or review a narrower entry with current evidence.
 
+The command summary describes the listed items. A filtered or paged
+worklist can omit a blocker. A stale entry can block when the policy sets
+`stale_entries_fail`, and a broken local evidence link can block even on
+a shadow lane. Use the original check to verify the whole gate, including
+any `--deny` flags.
+
 A failing comparison can exit with status 1 and still produce a complete
 report. Check `diff.diff_analysis.result_class` before relying on the rows.
 

@@ -347,7 +347,7 @@ pub(crate) fn cmd_why(args: &WhyArgs) -> CargoAllowResult<()> {
             plan_path: written_plan_path,
             receipt_ledger_path: receipt_ledger_path(&scoped_world, &outcome),
             inventory_facts,
-            calendar_expiry_blocks_no_new: cfg.requirements.calendar_expiry_blocks_no_new,
+            gate: crate::check::OutcomeGate::for_kind(&cfg, Some(finding.kind)),
         },
     )?;
     crate::core_command_router::write_summary_artifact(&root, &summary)?;
@@ -393,8 +393,7 @@ struct WhyFindingFacts<'a> {
     /// write, when that step is the promoted next action (#4393).
     receipt_ledger_path: Option<String>,
     inventory_facts: crate::InventoryFacts,
-    /// Legacy calendar-expiry posture of the loaded policy (#4238).
-    calendar_expiry_blocks_no_new: bool,
+    gate: crate::check::OutcomeGate,
 }
 
 /// Build the common operator summary from the evaluation `why` already holds.
@@ -461,7 +460,7 @@ fn why_summary(
             suggested_actions: next.suggested_actions,
             plan_path: facts.plan_path,
             receipt_ledger_path: facts.receipt_ledger_path,
-            calendar_expiry_blocks_no_new: facts.calendar_expiry_blocks_no_new,
+            gate: facts.gate,
             claim_boundary: effortless_repo_protocol::ClaimBoundaryV1::new(
                 "cargo-allow explained one source-tree finding against current source-exception ledger posture only",
             )
@@ -535,7 +534,7 @@ fn why_target_summary(
             // The skipped-target route promotes repair/re-run steps, never the
             // add-receipt route, so no ledger write posture applies (#4393).
             receipt_ledger_path: None,
-            calendar_expiry_blocks_no_new: false,
+            gate: Default::default(),
             claim_boundary: effortless_repo_protocol::ClaimBoundaryV1::new(
                 "cargo-allow could not fully scan the selected source target, so no finding or add-finding plan was produced",
             )

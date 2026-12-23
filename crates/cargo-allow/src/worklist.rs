@@ -172,7 +172,6 @@ pub(crate) fn cmd_worklist(args: &WorklistArgs) -> CargoAllowResult<()> {
         // it listed: an empty page must not read as a clean repository.
         filters.any_active() || paging.is_applied(),
         inventory_facts,
-        report_cfg.requirements.calendar_expiry_blocks_no_new,
     )?;
     crate::core_command_router::write_summary_artifact(&root, &summary)?;
 
@@ -245,7 +244,6 @@ fn worklist_summary(
     items: &[WorkItem],
     filtered: bool,
     inventory_facts: crate::InventoryFacts,
-    calendar_expiry_blocks_no_new: bool,
 ) -> CargoAllowResult<crate::core_command_summary::CoreCommandSummaryV1> {
     let semantic_identity =
         crate::core_command_router::canonical_semantic_identity(detail_json, Some(scope.root))?;
@@ -275,7 +273,6 @@ fn worklist_summary(
             coverage_limitation,
             items: items.iter().map(summary_item).collect(),
             filtered,
-            calendar_expiry_blocks_no_new,
             claim_boundary: effortless_repo_protocol::ClaimBoundaryV1::new(
                 "cargo-allow queued source-exception maintenance work from current source-tree syntax and ledger posture only",
             )
@@ -300,7 +297,7 @@ fn worklist_summary(
 fn summary_item(item: &WorkItem) -> crate::core_command_summary::WorklistSummaryItemV1 {
     crate::core_command_summary::WorklistSummaryItemV1 {
         kind: item.kind.clone(),
-        status: item.status,
+        blocks_no_new: item.blocks_no_new,
         allow_id: item.allow_id.clone(),
         path: item.path.clone(),
         suggested_actions: item.suggested_actions.clone(),
@@ -393,6 +390,7 @@ pub(crate) fn sample_worklist_json_for_contract_test() -> String {
         risk: worklist_priority::RISK_MEDIUM,
         difficulty: worklist_priority::DIFFICULTY_MEDIUM,
         status: allow_core::MatchStatus::BaselineDebt,
+        blocks_no_new: false,
         allow_id: Some("allow-baseline".to_string()),
         candidate_ids: Vec::new(),
         finding_index: Some(0),
