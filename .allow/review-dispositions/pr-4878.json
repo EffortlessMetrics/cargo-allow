@@ -4,31 +4,31 @@
   "repository": "EffortlessMetrics/cargo-allow",
   "pr_number": 4878,
   "base_ref": "main",
-  "base_sha": "51a85743eb5cb1108e02f3ec08867a196fccc606",
+  "base_sha": "09f9f8c5dd2d5aacc8ddf7b48d1af63a43d1b8b3",
   "head_ref": "codex/isolate-cli-test-fixtures",
-  "head_sha": "a67ae30406c9c4747aef9fb6de0fdb4a7e997de8",
-  "merge_base": "51a85743eb5cb1108e02f3ec08867a196fccc606",
+  "head_sha": "76070c8c03b3f9a3c2c37ca342cb9d647f16443c",
+  "merge_base": "09f9f8c5dd2d5aacc8ddf7b48d1af63a43d1b8b3",
   "review_protocol": "review-current-head-gen1",
   "scope_claim_boundary": "pull-request:4878",
-  "reviewed_diff_digest": "sha256:v2:2359717467e56dcaf3135a75940c8a5f2dd4e9ec9cbe89d5f53f76a75289fe90",
+  "reviewed_diff_digest": "sha256:v2:ff3e2eeb54a032685686901a8dfc1d925cc529b6044c46468e5b28ffbf8bba99",
   "actor_class": "same_maintainer",
   "reviewer_identity": "Codex, directed author review in the same thread. I wrote this change and paused editing to review the live diff, consumers and negative controls. No separate independent review was sought or claimed.",
   "independent_review": "not_retained",
   "claimed_verdict": "review_clean",
   "findings": [],
   "threads_inspected": [
-    "Intent. #3768 and #4872 require contributor checks to leave a caller's repository alone. Reviewed all 91 paths through a67ae304 on 51a85743. The documented single-target shortcut selected seven staged tests. A quoted unknown target failed as one argument with exit 101.",
-    "Counterexample. A passing Git fixture could stage into another checkout, change its config or objects, or write a policy. Index-only and combined canaries require the exact child to pass, then compare external state. The actual staged snapshot and the intentional freeze controls still observe their chosen inputs.",
-    "Consumers. Matched all 15 Git names in the five crate adapters, Just, Bash and their controls. The CLI keeps using a hook's chosen index. Direct in-process Git readers can inherit a parent index, so CONTRIBUTING.md shows a scoped environment for focused Cargo tests.",
-    "Risk. Compared parsed ledgers on the new pair. Only allow-0730 and allow-0775 went away, alongside their two expect calls. Fixture Git errors now fail visibly. The four introductions are a fragment, the previous review record and two moved test sites. No workflow, production default or release authority changed.",
-    "Scope. All 75 Rust paths in the earlier review have identical before and after blobs on this pair. Package-local test helpers avoid coupling publishable crates. On the combined source, 1,926 fast tests, 2,894 contract tests, eight gate tests and the 13-step pre-push gate passed. The disposable external repository remained byte-identical.",
-    "Feedback. Rechecked all four conversation messages, submitted reviews and threads. There are no submitted code findings or unresolved discussions at this pass. Provider quotas, pending service processing and the earlier coverage report supply no independent verdict.",
-    "Decision. The earlier record covered the old base only. Source review clean on this pair. Verified all eight retained files against run 49745378864 at 48ae9778. Both change-note comparisons, floor checks and the enforcing guard passed. Recheck this record-only delta, all new feedback, hosted head and the actual merge group. Reopen on a base or material evidence change."
+    "Intent. The documented Just command and Bash fallback each ran the seven staged-snapshot tests with all 15 local Git variables and four CLI settings present. The invalid target failed with Cargo exit 101. All 13 pre-push checks ran against the intended checkout. Caller files were unchanged.",
+    "Counterexample. A passing hook test had changed a caller’s config, and a redirected diff could exit before reporting any tests. I checked the exact 119 additional failing tests against the inserted guards. Replayed all 1,961 binary tests in each of four environments and 122 affected tests per environment on a single worker. A missing test name is rejected. The replay checks both the requested name and the passing count.",
+    "Consumers. Verified 11 RepoEdit and two snapshot cases on the actual CLI. Console and quiet JSON agreed with saved output, which left stdout empty. The snapshot probe saw a unique staged path only with the selected alternate index. RepoEdit and all rejected five redirections with exit 2 before output preflight. The typed evidence includes the new setup helper as an input.",
+    "Risk. Traced setup, in-process readers, hook probes, staging and output cleanup. Child overrides follow isolation, with no process-global environment change. The sync report guard restores output on error and isolates concurrent threads. A passing exit alone cannot establish caller integrity. Compared index, HEAD, objects, config, hooks, policy and source markers. Raw Cargo retains caller settings outside guarded tests.",
+    "Scope. Inventoried all 124 paths. Checked the 212 guarded tests, package-specific test helpers, source-receipt changes and the old review record. No dependency, ledger, suppression, workflow, release or default staging change. Package and workspace binaries agreed across 17,749 findings. Just ran 2,979 contract tests and 6,212 workspace tests with seven existing ignores, plus two documentation tests. Four retained direct-floor products were current.",
+    "Feedback. Verified both findings from review 6367507765, reproduced each and replied at discussion 5027110138 before resolving the one inline thread. The inventory and hook probes now use their own checkout. Checked ordinary comments, formal reviews, inline history and latest checks. Quota notices provide no review evidence.",
+    "Decision. CI run 51234208108 passed all 32 applicable jobs. I confirmed the seven isolation controls in Windows, Linux and both macOS logs. Codecov reported two uncovered lines at 97.5% patch coverage. Verified stream restoration and redirected output directly without assuming full coverage. Check 158256382751 and publisher 158254681685 rejected the superseded record against this pair as intended. No unresolved source blocker. Require a review-record-only delta, current readiness, all required checks and actual queue evidence. Reopen on caller mutation, missing test, wrong-index evidence or changed inputs. No release verdict."
   ],
   "evidence_class": "current_observation",
   "required_ci": {
     "owner": "Delivery lead verifies the review-only delta and all four required checks on the final PR head and the actual native merge group. Source review alone cannot qualify a merge or release.",
-    "observation_ref": "https://github.com/EffortlessMetrics/cargo-allow/actions/runs/49753484167"
+    "observation_ref": "https://github.com/EffortlessMetrics/cargo-allow/actions/runs/51234208108"
   },
-  "reviewed_at_utc": "2026-12-16T08:29:43Z"
+  "reviewed_at_utc": "2026-12-23T03:43:46Z"
 }
