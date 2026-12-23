@@ -118,6 +118,7 @@ case "${rest[0]}" in
       # Each name references the same blob. Every copy consumes space.
       case "${FIXTURE_PUSH_INPUT:-}" in
         duplicate) extra=1 ;;
+        three) extra=2 ;;
         aggregate_bytes) extra=4 ;;
         at_byte_limit) extra=3 ;;
         aggregate_count) extra=4096 ;;
@@ -355,8 +356,8 @@ run_case() {
       printf '{"repository":"EffortlessMetrics/cargo-allow","pr_number":4165,"head_sha":"%040d"}\n' 2 \
         >"${work}/repo/.allow/review-dispositions/${file}.json"
     done
-  elif [ "${FIXTURE_LEDGER}" = array ]; then
-    printf '[]\n' >"${work}/repo/.allow/review-dispositions/fixture.json"
+  elif [ "${FIXTURE_LEDGER}" = non_object ]; then
+    printf '%s\n' "${FIXTURE_DOCUMENT}" >"${work}/repo/.allow/review-dispositions/fixture.json"
   elif [ "${FIXTURE_LEDGER}" = stale_and_exact ]; then
     printf '{"repository":"EffortlessMetrics/cargo-allow","pr_number":4165,"head_sha":"%040d"}\n' 2 \
       >"${work}/repo/.allow/review-dispositions/fixture.json"
@@ -490,6 +491,18 @@ for event in pull_request push; do
     [ ! -e "${FIXTURE_STATE}/probe-count" ] || fail "Git probed a non-commit binding"
     [ ! -e "${FIXTURE_STATE}/projector-called" ] || fail "invalid binding reached projector"
   done
+  # Non-objects are invalid evidence. Field lookup on an array, number
+  # or string must not turn a stale success into a silent publisher error.
+  FIXTURE_LEDGER=non_object
+  check_runs='{"check_runs":[{"name":"review-readiness","id":42,"conclusion":"success"}]}'
+  i=0
+  for FIXTURE_DOCUMENT in '[]' '5' '"scalar"' 'true' 'false' 'null'; do
+    i=$((i + 1))
+    EXPECTED_CONCLUSION=failure run_case "${event}_non_object_$i" "$expected" PATCH 'updated run 42 -> failure'
+    grep -Fq 'malformed review evidence' "${FIXTURE_STATE}/mutation-args" || fail "missing non-object diagnosis"
+    [ ! -e "${FIXTURE_STATE}/projector-called" ] || fail "non-object reached projector"
+  done
+  check_runs='{"check_runs":[]}'
 done
 GITHUB_EVENT_NAME=pull_request FIXTURE_LEDGER=exact
 FIXTURE_CONCLUSION=neutral
@@ -578,9 +591,6 @@ FIXTURE_DELTA_STATUS=128 FIXTURE_OBJECT_PROBE_STATUS_2=0 FIXTURE_CONCLUSION=succ
 run_case present_commit_unreadable_tree_is_instrument_failure 1 none 'disposition delta read failed (exit 128)'
 FIXTURE_DELTA_STATUS=0 FIXTURE_OBJECT_PROBE_STATUS_2= FIXTURE_CONCLUSION=success
 FIXTURE_DELTA_STATUS=0 FIXTURE_LEDGER=exact
-FIXTURE_LEDGER=array
-run_case input_invalid_candidate_array 1 none 'could not read candidate disposition binding'
-FIXTURE_LEDGER=exact
 
 FIXTURE_OUTPUT=empty FIXTURE_CARGO_STATUS=101
 run_case failed_cargo_empty 1 none 'unusable projection (projector exit 101)'
@@ -610,6 +620,14 @@ for mutation in \
   FIXTURE_FILTER="${mutation}"
   run_case "invalid_envelope_${mutation//[^a-zA-Z0-9]/_}" 1 none 'unusable projection'
 done
+# Preserve the typed conclusion and pair even when a diagnostic carrying
+# input data would exceed the check summary or the OS argument limit.
+FIXTURE_FILTER='.conclusion_reasons += [("x" * 150000)]'
+FIXTURE_CONCLUSION=failure FIXTURE_CARGO_STATUS=1
+run_case long_typed_failure 1 POST 'published failure'
+grep -Fq 'reason shortened' "${FIXTURE_STATE}/mutation-args" || fail "missing truncation notice"
+[ "$(wc -c <"${FIXTURE_STATE}/mutation-args")" -lt 12000 ] || fail "summary too long"
+FIXTURE_CONCLUSION=success FIXTURE_CARGO_STATUS=0
 FIXTURE_FILTER=.
 GITHUB_EVENT_NAME=push FIXTURE_WRITE_STATUS=22
 run_case push_publication_failure 1 POST 'POST failed (exit 22)'
@@ -625,6 +643,10 @@ FIXTURE_PUSH_INPUT=duplicate
 EXPECTED_CONCLUSION=failure run_case push_duplicate_blobs 0 POST 'published failure'
 grep -Fq 'ambiguous retained dispositions' "${FIXTURE_STATE}/mutation-args" || fail "identical blobs collapsed"
 grep -Fq "record-2-$(printf '%040d' 2).json" "${FIXTURE_STATE}/mutation-args" || fail "missing blob identity"
+FIXTURE_PUSH_INPUT=three
+EXPECTED_CONCLUSION=failure run_case push_bounded_diagnostics 0 POST 'published failure'
+grep -Fq 'exact=3' "${FIXTURE_STATE}/mutation-args" || fail "missing duplicate count"
+if grep -Fq 'record-3-' "${FIXTURE_STATE}/mutation-args"; then fail "listed every duplicate"; fi
 FIXTURE_PUSH_INPUT=base_only
 EXPECTED_CONCLUSION=failure run_case push_rejects_base_record 0 POST 'published failure'
 for input in link oversized; do

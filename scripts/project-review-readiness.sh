@@ -516,7 +516,7 @@ project_pr() {
       [ -f "$candidate" ] || continue
       # An unreadable or malformed retained record is review evidence
       # that fails closed; it must never degrade to a missing review.
-      if ! jq -es 'length == 1 and .[0]' "$candidate" >/dev/null 2>&1; then
+      if ! jq -es 'length == 1 and (.[0] | type == "object")' "$candidate" >/dev/null 2>&1; then
         malformed+=("$candidate")
         continue
       fi
@@ -572,16 +572,18 @@ project_pr() {
   fi
 
   local disposition_args=() delta_args=() selected=""
+  # A full ledger can exceed both the check summary and the platform's
+  # single-argument limit. Keep counts and at most two examples per group.
   if [ "${#malformed[@]}" -gt 0 ]; then
     rm -f "${live_file}"
     publish "${head_sha}" "failure" \
-      "unreadable retained disposition records for ${GITHUB_REPOSITORY}#${pr_number}@${head_sha}: ${malformed[*]}; malformed review evidence fails closed" \
+      "unreadable retained disposition records for ${GITHUB_REPOSITORY}#${pr_number}@${head_sha} (${#malformed[@]}): ${malformed[*]:0:2}; malformed review evidence fails closed" \
       "${base_sha}" "${merge_base}" "${diff_digest}" "$pr_number" "$pr_json" || return 1
     return 2
   elif [ "${#exact_matches[@]}" -gt 1 ] || [ "${#ancestor_matches[@]}" -gt 1 ]; then
     rm -f "${live_file}"
     publish "${head_sha}" "failure" \
-      "ambiguous retained dispositions for ${GITHUB_REPOSITORY}#${pr_number}@${head_sha}: exact=${exact_matches[*]:-} ancestor=${ancestor_matches[*]:-}; disposition discovery fails closed" \
+      "ambiguous retained dispositions for ${GITHUB_REPOSITORY}#${pr_number}@${head_sha}: exact=${#exact_matches[@]} (${exact_matches[*]:0:2}) ancestor=${#ancestor_matches[@]} (${ancestor_matches[*]:0:2}); disposition discovery fails closed" \
       "${base_sha}" "${merge_base}" "${diff_digest}" "$pr_number" "$pr_json" || return 1
     return 2
   elif [ "${#exact_matches[@]}" -eq 1 ]; then
@@ -596,7 +598,7 @@ project_pr() {
     # a stale one, so this only fires when no current record exists.
     rm -f "${live_file}"
     publish "${head_sha}" "failure" \
-      "unreachable retained disposition for ${GITHUB_REPOSITORY}#${pr_number}@${head_sha}: ${unreachable[*]} binds a commit this checkout does not contain; a rebase or force-push dropped it, so a fresh exact-head review and rebind are required; stale review evidence fails closed" \
+      "unreachable retained disposition for ${GITHUB_REPOSITORY}#${pr_number}@${head_sha} (${#unreachable[@]}): ${unreachable[*]:0:2}; this checkout lacks the bound commit; a rebase or force-push dropped it, so a fresh exact-head review and rebind are required; stale review evidence fails closed" \
       "${base_sha}" "${merge_base}" "${diff_digest}" "$pr_number" "$pr_json" || return 1
     return 2
   fi
@@ -680,9 +682,13 @@ project_pr() {
   fi
   rm -f "${live_file}"
 
+  # A typed parse failure can quote a very long input value. Bound its
+  # display in Unicode characters before passing it to gh. The pair and
+  # the verdict are published separately and always remain intact.
   local conclusion summary
   if ! conclusion="$(jq -er '.conclusion' "${projection_file}" 2>/dev/null)" ||
-    ! summary="$(jq -er '.conclusion_reasons | join("; ")' "${projection_file}" 2>/dev/null)"; then
+    ! summary="$(jq -er '.conclusion_reasons | join("; ")
+        | if length > 8192 then .[:8192] + "… (reason shortened)" else . end' "${projection_file}" 2>/dev/null)"; then
     echo "review-readiness: instrument failure: could not read validated projection; no check published" >&2
     rm -f "${projection_file}"
     return 1

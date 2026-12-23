@@ -488,12 +488,15 @@ the publisher and projector. The job never checks out the PR to read its
 records.
 
 Keep the disposition in a regular JSON file directly under
-`.allow/review-dispositions/`. Use one JSON document per file and a full
+`.allow/review-dispositions/`. Use one JSON object per file and a full
 commit ID in `head_sha`. A branch name such as `main` can move and cannot
 identify the reviewed source. The push reader rejects links and checks
 the entire list before copying files. Each record can be at most 8 MiB.
 The per-PR limits are 4,096 records, 32 MiB of record contents and 4 MiB
-of tree listing. Two names for one blob count twice.
+of tree listing. Two names for one blob count twice. For large failures,
+the check shows counts and up to two example paths per group. Projected
+reasons longer than 8,192 characters carry a shortening notice. The pair
+and verdict stay visible.
 
 An over-limit ledger or a missing, stale, malformed or ambiguous review
 fails the PR check. Run `git ls-tree -l <head-sha> -- .allow/review-dispositions/`
