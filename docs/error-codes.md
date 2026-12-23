@@ -19,10 +19,11 @@ The `cargo-allow` binary maps failures to process exit codes as follows:
 | `1` | Policy/check/diff gate failure, or runtime / configuration / validation / IO / invariant failure. |
 | `2` | Operator invocation / usage failure: Clap parse errors, or structured `CargoAllowErrorKind::Usage` (`E0001_USAGE`). |
 
-Exit `2` means the invocation was wrong (bad flags, conflicting options, missing
-required arguments). It does **not** mean a policy violation or an internal
-instrument problem. Exit codes are chosen from the structured error kind (or by
-Clap before `main`), never by matching message text.
+Exit `2` means the command rejected the invocation. Check the flags,
+required arguments and any supplied plan. A valid plan can become stale
+between `why --plan` and `add --from-plan`. Clap or the structured error
+kind determines the exit code. Policy violations and internal errors exit
+`1` instead.
 
 Policy-gate failures in `check` / `diff` still exit `1` from those command
 handlers. Structured usage errors that reach `main` share exit `2` with Clap.
@@ -40,7 +41,7 @@ as a missing code.
 
 | Code | Kind | Meaning |
 | --- | --- | --- |
-| `E0001_USAGE` | `usage` | Invalid command-line usage or incompatible options. |
+| `E0001_USAGE` | `usage` | Invalid invocation, incompatible options or a [rejected add plan](#rejected-add-plans). |
 | `E0002_INVALID_CONFIG` | `invalid_config` | Missing or invalid runtime configuration. |
 | `E0003_INVALID_POLICY` | `invalid_policy` | Missing policy ledger, or invalid or malformed policy ledger, schema, or policy value. |
 | `E0004_INVENTORY` | `inventory` | Source inventory discovery or access failure. |
@@ -75,3 +76,48 @@ category, severity, optional source path/span, allow-entry ID, validation field,
 message, help text, and causes. Aggregated validation keeps one diagnostic per
 independent failure; the existing `Display` text remains an operator-oriented
 summary for compatibility.
+
+## Rejected add plans
+
+On the unreleased CLI, `add --from-plan` keeps `E0001_USAGE` and exit
+status `2` for a malformed envelope or a stale plan. The code identifies a
+rejected invocation.
+To decide how to recover, use the fields in a fresh
+`--command-summary-output` file from that invocation. Choose a destination
+inside the selected source tree. When running from another directory,
+use an absolute path under `--root`.
+
+| Reason for refusal | `result_class` | `currentness` | Recovery |
+| --- | --- | --- | --- |
+| Invalid JSON, unsupported plan generation, or unusable binding format | `malformed_input` | `not_probed` | Check the plan file and its producer. |
+| A recorded binding differs from the live selection, the target is absent or ambiguous, or the finding is no longer `New` | `stale_input` | `stale` | Check the selected repository, ledger and current findings before planning again. |
+
+Keep the named objects and field types from [the v1
+schema](schemas/add-finding-plan.schema.json). A positional array cannot
+replace the plan, repository, policy, finding or outcome. Include each
+identity and selector key exactly once, even when its value is null.
+Repeated keys make a plan ambiguous even when both values agree.
+
+Use the canonical name in `finding.kind`. For example, `why --kind indexing`
+writes `panic` in the saved plan. Putting the alias `indexing` in that file
+makes the plan malformed. A kind the CLI cannot recognize still returns
+`E0009_UNKNOWN` and exit status `1`. Check the producer and CLI versions
+before retrying.
+
+Use one-based coordinates. A missing binding or a zero column is
+malformed. A valid column that differs from the live finding is stale.
+To regenerate the plan, use `why --plan` with the original root, policy
+and inventory settings.
+
+Both summaries keep `reason.code` equal to `E0001_USAGE`. Staleness
+requires a live comparison. It establishes a mismatch without certifying
+the origin of the supplied plan. The summary keeps `completeness` at
+`unknown` and `posture` at `blocking`. Its `review_stale_input` action
+requires a decision. Treat the displayed guidance as text and never
+execute it as shell input in automation.
+
+Rust callers can use `CargoAllowError::is_stale_input()` alongside
+`kind()`. The CLI still reports the error on stderr if it cannot save a
+summary. A rejected plan leaves the ledger unchanged and produces no new
+application receipt. See [Manage an exception](how-to/manage-an-exception.md)
+for the recovery steps.
