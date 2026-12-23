@@ -1893,7 +1893,7 @@ fn linked_finding_summaries_follow_the_configured_lane() -> Result<(), Box<dyn s
             "advisory"
         };
         for (name, args) in [
-            ("check", &["check", "--mode", "no-new"][..]),
+            ("check", CHECK_NO_NEW_ARGS),
             ("entry", &["explain", BROAD_EXPIRED_ID]),
             (
                 "finding",
@@ -1944,11 +1944,11 @@ fn queue_posture_uses_the_listed_items_and_their_actual_gate_rules()
     let ledger = root.join("policy/allow.toml");
     let configured =
         policy(true).replace("stale_entries_fail = false", "stale_entries_fail = true");
-    for (name, expected, args) in [
+    let cases: &[(&str, &str, &[&str])] = &[
         (
             "missing",
             "advisory",
-            &["worklist", "--item-kind", "missing_evidence"][..],
+            &["worklist", "--item-kind", "missing_evidence"],
         ),
         (
             "weak",
@@ -1962,7 +1962,8 @@ fn queue_posture_uses_the_listed_items_and_their_actual_gate_rules()
         ),
         ("stale", "blocking", &["worklist", "--status", "stale"]),
         ("entry", "blocking", &["explain", STALE_ID]),
-    ] {
+    ];
+    for &(name, expected, args) in cases {
         for shadow in [false, true] {
             let mut text = configured.clone();
             if shadow {
