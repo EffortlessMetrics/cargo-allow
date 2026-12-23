@@ -170,6 +170,35 @@ Consumers should rely on these properties:
 - `primary_action` is present only when one deterministic safe action exists.
   Where repository judgment is required, a `decision` action is emitted rather
   than a guessed command.
+- For an `audit` or `check` follow-up, use the structured `program` and
+  `args` together. A worklist preserves the policy override, kind filter and
+  inclusion of untracked files. Without a ledger, a complete audit suggests
+  `adopt` and omits `next_proof`. A complete audit with a usable canonical ledger
+  suggests a full no-new check across kinds with the same policy and
+  inventory selection.
+  A compatibility audit keeps its legacy kind and resolves an explicit
+  relative policy against the original working directory. The coverage
+  diagnostic accepts the policy override but has no untracked-file switch.
+  When the Git index or a legacy ledger needs review, expect a `decision`
+  in place of any worklist or doctor command that would read other inputs.
+  A canonical ledger beneath the selected root can appear as a relative
+  `--config` path even when the original invocation used an absolute path.
+  Resolve it against the accompanying `--root`.
+  If an audit cannot represent the root or policy path as UTF-8, it returns
+  a `decision` without a proof command, even when `posture` is `satisfied`.
+  An invalid federation registry or a blocking divergence requires a
+  decision about the registered ledgers. Even if every finding matches,
+  the audit summary stays advisory and omits `next_proof`. Check the
+  enforcing result before acting on the counts.
+- For a completed `diff`, inspect `next_proof.kind`. A `decision` asks you
+  to verify the checkout and its registry before running the gate. This
+  applies when worktree discovery failed or the comparison used two
+  revisions without an explicit policy. For a `command`, pass the supplied
+  arguments unchanged. Do not turn a fallback path into an override.
+- Human guidance in emitted Markdown and HTML comes from the same
+  evaluation. Each file's content digest covers its displayed text.
+  A change in the wording of a suggested step alone leaves the semantic
+  result digest and machine reports unchanged.
 - `subject.repository_identity` is content-addressed and stable across
   relocated checkouts; it embeds no private absolute paths. Comparability is
   currently per command, not per repository, and is **design-pending**
@@ -249,9 +278,10 @@ Consumers should rely on these properties:
   Refresh previews require location drift. A due review date by itself
   requires a policy decision.
 - A summary-supported command that exits on a hard error still writes the
-  configured sidecar, classified by its typed error code (`result_class`
-  `malformed_input`, `unsupported`, or `instrument_failure`, posture
-  `blocking`, with the `E000x` code in `reason.code`), so failure is
+  configured sidecar, classified by its typed error and any observed input
+  conflict (`result_class` of `malformed_input`, `stale_input`, `unsupported`
+  or `instrument_failure`, posture `blocking`, with the `E000x` code in
+  `reason.code`), so failure is
   machine-readable without parsing stderr (#4393). When the root or the
   sidecar path itself cannot be resolved or written, the error-sidecar write
   is skipped and the command's own stderr remains the authoritative failure
@@ -602,6 +632,17 @@ runs, while a renderer-only receipt may report `not_executed`.
 `full_check_argv` carries the authoritative program-plus-argv the operator must
 run to confirm the full-repository posture; the targeted check is never a
 substitute for that full check.
+
+The applier checks the v1 envelope, including the JSON types of display
+fields. Applying a plan requires a matching live finding and the operator’s
+approval fields. Producers still need to validate the full document against
+the schema. The applier never executes the contents of `proof_plans`.
+
+If the plan no longer matches the live inputs, the CLI refuses the
+application before writing a new receipt. A requested command summary
+can report [`stale_input` with `E0001_USAGE`](../error-codes.md#rejected-add-plans).
+Keep the command summary and application receipt at distinct paths.
+
 Source location fields such as `span.line`, `span.column`, `line_hint`, and
 `column_hint` are review and navigation hints. They are one-based source
 positions; when cargo-allow can derive a column from source text, the column is
@@ -817,8 +858,17 @@ inventory has review or repair signals. Rows include a stable `signal`, human
 the work, route-specific `worklist_status` or `worklist_filter` values when
 applicable, the routed `count`, and an exact follow-up command such as a focused
 `cargo-allow worklist ... --format json` queue or the stale-prune dry-run preview
-command. This is the machine-readable counterpart to the human, Markdown, and
-HTML audit remediation roadmap.
+command.
+
+Treat `audit_remediation_roadmap` and `evidence_repair_queues` commands in
+reports, receipts and SARIF as templates for the default working tree.
+They do not carry the caller's root, policy override, untracked selection
+or staged snapshot. For the action selected by `audit` or `check`, request
+`--command-summary-output <path>` and use `primary_action` with its full
+argument list. For `git_index_staged_candidate`, inspect the staged changes
+in the selected repository with `git diff --cached`. A working-tree queue
+can contain different files.
+
 Report JSON may also include an optional `source_inventory` object when source
 findings are present. This is the machine-readable counterpart to the audit
 source-exception inventory, grouped by governed exception kind and

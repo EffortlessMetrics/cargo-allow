@@ -25,7 +25,8 @@ pub use adapters_query::{
     core_command_summary_from_worklist,
 };
 pub(crate) use render::{
-    render_argv_for_display, render_enforcing_check_summary_human, try_render_argv_for_display,
+    render_action_display, render_argv_for_display, render_enforcing_check_summary_human,
+    try_render_argv_for_display,
 };
 pub use render::{render_core_command_summary_human, render_core_command_summary_json};
 

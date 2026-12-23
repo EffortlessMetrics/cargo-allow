@@ -878,6 +878,16 @@ fn report(
         crate::core_command_router::ReportSummaryFacts {
             command: &spec.command,
             scope: command_scope(context),
+            selection: crate::reporting::ReportSelection {
+                // Both readers verify the retained argv and this path against
+                // the pinned fixture before projecting the follow-up commands.
+                policy: if fixture_config.is_none() {
+                    crate::reporting::ReportPolicy::Missing
+                } else {
+                    crate::reporting::ReportPolicy::Canonical
+                },
+                ..Default::default()
+            },
             inventory_facts: facts,
             failed: detail.failed,
             advisory_count,

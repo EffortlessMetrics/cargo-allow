@@ -53,25 +53,32 @@ pub(crate) fn check_outcome_fails(
     OutcomeGate::for_kind(cfg, outcome_kind(outcome, findings, cfg)).fails(status, mode)
 }
 
-pub(crate) fn check_failed_for_outcomes(
+/// Keep each blocking row and the exact status the gate used. Reports can
+/// then name a strict-only or policy-specific failure without guessing from
+/// the status counts of enforcing and advisory lanes combined.
+pub(crate) fn check_outcome_failures(
     outcomes: &[MatchOutcome],
     findings: &[Finding],
     cfg: &AllowConfig,
     mode: CheckMode,
-) -> bool {
+) -> std::collections::BTreeMap<usize, MatchStatus> {
     let projected_statuses = allow_report::ledger_read_statuses(
         cfg,
         outcomes,
         allow_core::SimpleDate::today_utc_approx(),
     );
 
-    outcomes.iter().any(|outcome| {
-        // A finding-level `New` (e.g. the broad-expiry re-raise) must not be
-        // downgraded to the date-first entry-level `Expired` annotation, or
-        // the no-new gate silently passes what `diff --base` blocks (#4238).
-        let status = allow_report::ledger_outcome_status(&projected_statuses, outcome);
-        check_outcome_fails(outcome, status, findings, cfg, mode)
-    })
+    outcomes
+        .iter()
+        .enumerate()
+        .filter_map(|(index, outcome)| {
+            // A finding-level `New` (e.g. the broad-expiry re-raise) must not be
+            // downgraded to the date-first entry-level `Expired` annotation, or
+            // the no-new gate silently passes what `diff --base` blocks (#4238).
+            let status = allow_report::ledger_outcome_status(&projected_statuses, outcome);
+            check_outcome_fails(outcome, status, findings, cfg, mode).then_some((index, status))
+        })
+        .collect()
 }
 
 fn outcome_kind(

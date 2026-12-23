@@ -63,6 +63,25 @@ impl EvidenceReportSummary {
     }
 }
 
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum ReportPolicy {
+    #[default]
+    Canonical,
+    /// Audit pinned the discovered ledger for replay. It was not an override.
+    Discovered,
+    Legacy,
+    Missing,
+}
+
+/// Selection inherited by report follow-ups. For check, Clap has already
+/// resolved the precedence of --config and CARGO_ALLOW_CONFIG.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct ReportSelection<'a> {
+    pub(crate) policy: ReportPolicy,
+    pub(crate) kind: Option<&'a str>,
+    pub(crate) federation: crate::federation_report::FederationGate,
+}
+
 pub(crate) struct ReportRenderArgs<'a> {
     pub(crate) command: &'a str,
     pub(crate) format: OutputFormat,
@@ -74,6 +93,7 @@ pub(crate) struct ReportRenderArgs<'a> {
     pub(crate) failed: bool,
     pub(crate) output: Option<&'a Path>,
     pub(crate) scope: crate::core_command_summary::CommandScope<'a>,
+    pub(crate) selection: ReportSelection<'a>,
     pub(crate) inventory_facts: InventoryFacts,
     pub(crate) inventory_source_identity: Option<&'a str>,
     /// `"enforcing"` or `"advisory"`, so the rendered result line states the
@@ -84,6 +104,9 @@ pub(crate) struct ReportRenderArgs<'a> {
     /// failure, so the human/markdown `Result: failed (...)` label names the
     /// actual trigger (#4631). `None` on every non-deny path.
     pub(crate) denied_classes: Option<&'a [String]>,
+    /// Index into the unfiltered outcomes and the effective gate status.
+    pub(crate) outcome_failures:
+        Option<&'a std::collections::BTreeMap<usize, allow_core::MatchStatus>>,
     /// The paired `--artifact-dir` target when artifact emission is active,
     /// so the operation's own write posture reflects the files the run
     /// writes instead of a hardcoded read-only claim (#4566).
@@ -465,10 +488,12 @@ mod tests {
                 failed: false,
                 output: Some(&output),
                 scope: crate::core_command_summary::CommandScope::for_test(&root),
+                selection: ReportSelection::default(),
                 inventory_facts: InventoryFacts::scanned(InventorySource::GitTracked, 7),
                 legacy_compatibility: None,
                 inventory_source_identity: None,
                 denied_classes: None,
+                outcome_failures: None,
                 artifact_emission: None,
                 enforcement: None,
             })

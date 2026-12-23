@@ -247,7 +247,7 @@ pub(crate) fn sample_add_finding_plan_json_for_contract_test() -> String {
             path: normalize_path(&finding.path),
             line: Some(10),
             column: Some(5),
-            identity: identity_values(&finding),
+            identity: identity_values(&finding.identity),
             digest: digest.to_string(),
             source_file_digest: digest.to_string(),
             selector: selector_values(&selector_from_finding(&finding)),

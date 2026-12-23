@@ -204,6 +204,54 @@ fn audit_deny_failure_label_names_the_denied_class() {
     remove_temp_root(root);
 }
 
+#[test]
+fn quiet_check_keeps_the_stale_row_only_when_it_blocks() -> Result<(), Box<dyn std::error::Error>> {
+    let root = temp_root("quiet-stale");
+    write_stale_deny_label_fixture(&root);
+    fs::write(root.join("docs/new.md"), "new file\n")?;
+    let cases: &[(&[&str], i32, &str, bool)] = &[
+        (&["audit"], 0, "Result: passed", false),
+        (&["audit", "--deny", "stale"], 1, "stale, denied", false),
+        (
+            &["audit", "--deny", "review_items"],
+            1,
+            "review_items, denied",
+            true,
+        ),
+        (&["strict"], 1, "1 stale", true),
+        (&["release"], 1, "1 stale", true),
+    ];
+    for &(args, status, label, show_new) in cases {
+        let output = cargo_allow_command()
+            .args(["check", "--quiet", "--root"])
+            .arg(&root)
+            .arg("--mode")
+            .args(args)
+            .output()?;
+        let text = std::str::from_utf8(&output.stdout)?;
+        let row = text
+            .lines()
+            .any(|line| line.starts_with("stale: ") && line.contains("allow-removed"));
+        // Denying all review items includes the new file. Denying only
+        // stale entries must leave every new row out of the quiet audit.
+        let mut new_rows = text.lines().filter(|line| line.starts_with("new: "));
+        let expected_rows = if show_new {
+            new_rows.any(|line| line.contains("docs/new.md"))
+        } else {
+            new_rows.next().is_none()
+        };
+        if output.status.code() != Some(status)
+            || row != (status == 1)
+            || !text.contains(label)
+            || !expected_rows
+        {
+            return Err(format!("unexpected quiet result for {args:?}: {text}").into());
+        }
+    }
+    remove_temp_root(root);
+    Ok(())
+}
+
 /// A receipted doc plus one entry whose target no longer exists, so the
 /// unused-entry projection reports exactly one `stale`.
 fn write_stale_deny_label_fixture(root: &std::path::Path) {
