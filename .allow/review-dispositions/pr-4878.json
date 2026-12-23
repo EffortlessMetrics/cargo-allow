@@ -6,29 +6,29 @@
   "base_ref": "main",
   "base_sha": "09f9f8c5dd2d5aacc8ddf7b48d1af63a43d1b8b3",
   "head_ref": "codex/isolate-cli-test-fixtures",
-  "head_sha": "76070c8c03b3f9a3c2c37ca342cb9d647f16443c",
+  "head_sha": "10b261488894e380254e1a0dbfc459ec55c00790",
   "merge_base": "09f9f8c5dd2d5aacc8ddf7b48d1af63a43d1b8b3",
   "review_protocol": "review-current-head-gen1",
   "scope_claim_boundary": "pull-request:4878",
-  "reviewed_diff_digest": "sha256:v2:ff3e2eeb54a032685686901a8dfc1d925cc529b6044c46468e5b28ffbf8bba99",
+  "reviewed_diff_digest": "sha256:v2:7c42b13a0df6ad2e9053b7132207576e5287a6a207b55e1c94123272d298e001",
   "actor_class": "same_maintainer",
   "reviewer_identity": "Codex, directed author review in the same thread. I wrote this change and paused editing to review the live diff, consumers and negative controls. No separate independent review was sought or claimed.",
   "independent_review": "not_retained",
   "claimed_verdict": "review_clean",
   "findings": [],
   "threads_inspected": [
-    "Intent. The documented Just command and Bash fallback each ran the seven staged-snapshot tests with all 15 local Git variables and four CLI settings present. The invalid target failed with Cargo exit 101. All 13 pre-push checks ran against the intended checkout. Caller files were unchanged.",
-    "Counterexample. A passing hook test had changed a caller’s config, and a redirected diff could exit before reporting any tests. I checked the exact 119 additional failing tests against the inserted guards. Replayed all 1,961 binary tests in each of four environments and 122 affected tests per environment on a single worker. A missing test name is rejected. The replay checks both the requested name and the passing count.",
-    "Consumers. Verified 11 RepoEdit and two snapshot cases on the actual CLI. Console and quiet JSON agreed with saved output, which left stdout empty. The snapshot probe saw a unique staged path only with the selected alternate index. RepoEdit and all rejected five redirections with exit 2 before output preflight. The typed evidence includes the new setup helper as an input.",
-    "Risk. Traced setup, in-process readers, hook probes, staging and output cleanup. Child overrides follow isolation, with no process-global environment change. The sync report guard restores output on error and isolates concurrent threads. A passing exit alone cannot establish caller integrity. Compared index, HEAD, objects, config, hooks, policy and source markers. Raw Cargo retains caller settings outside guarded tests.",
-    "Scope. Inventoried all 124 paths. Checked the 212 guarded tests, package-specific test helpers, source-receipt changes and the old review record. No dependency, ledger, suppression, workflow, release or default staging change. Package and workspace binaries agreed across 17,749 findings. Just ran 2,979 contract tests and 6,212 workspace tests with seven existing ignores, plus two documentation tests. Four retained direct-floor products were current.",
-    "Feedback. Verified both findings from review 6367507765, reproduced each and replied at discussion 5027110138 before resolving the one inline thread. The inventory and hook probes now use their own checkout. Checked ordinary comments, formal reviews, inline history and latest checks. Quota notices provide no review evidence.",
-    "Decision. CI run 51234208108 passed all 32 applicable jobs. I confirmed the seven isolation controls in Windows, Linux and both macOS logs. Codecov reported two uncovered lines at 97.5% patch coverage. Verified stream restoration and redirected output directly without assuming full coverage. Check 158256382751 and publisher 158254681685 rejected the superseded record against this pair as intended. No unresolved source blocker. Require a review-record-only delta, current readiness, all required checks and actual queue evidence. Reopen on caller mutation, missing test, wrong-index evidence or changed inputs. No release verdict."
+    "Intent. A contributor can run Just from a subdirectory with a hook’s Git and policy settings. I ran all nine steps on this head with all 15 local Git and four CLI overrides. The receipt names this checkout and commit, and the Markdown agrees with a separate binary across 17,749 findings.",
+    "Counterexample. On 477bd77c a tracked panic missing from another index let the final CI report pass. Redirecting the repository or root wrote cache files outside the checkout. Repeated five settings per clean and failing tree. Correct exit and report files every time. Caller files unchanged. Standalone audit and check still see the alternate index. A forced exit 17 on the final step propagates.",
+    "Consumers. Compared every CI command and its arguments with the previous revision. All nine now clear the same selection variables. Rechecked contributor examples and all ten gate tests. On identical Rust inputs, all 13 parity cases agreed across ordinary, quiet and saved output. RepoEdit and all refused all five redirects before preflight. Snapshot evidence saw a unique alternate-index path only when selected.",
+    "Risk. Traced hook, config, setup, inventory and synchronous report writers. No environment writes in the parent. Named replay rejects an empty filter. Verified all 212 guards against passing test names and 119 against affected tests. Separate direct runs passed 1,961 tests in each of four environments. Single-worker replay covered 122 affected tests per setting. Raw Cargo still inherits the shell environment.",
+    "Scope. Checked the 125 paths and the six-path repair. Unchanged Rust, package, policy, workflow and proof inputs since the prior source review. No new allowances or suppressions. Four current direct-floor products. Contract and workspace runs passed 2,979 and 6,212 tests with seven existing workspace ignores. Both doc examples and all 13 pre-push checks passed.",
+    "Feedback. Reproduced the inventory and hook findings from review 6367507765 and answered them at discussion 5027110138 before resolving. Confirmed the resolution, ordinary comments, formal and inline history. I withdrew my earlier assessment after testing the composite recipe. No independent approval inferred.",
+    "Decision. All 32 applicable CI jobs passed in run 51245393348. Each of the seven regression controls ran once in each of the four platform jobs. The queue-only job is inapplicable to pull requests. Publisher 158291621049 and check 158293225417 correctly rejected the earlier record after my repair. No blocking findings remain. The patch coverage comment reports two uncovered lines. I checked behavior through both redirected output and ordinary CLI runs. Neither that metric nor the quota-limited reviewer is approval. Reopen if any default CI command uses a foreign selection or changes the caller. Verify the evidence-only commit and the actual queue separately."
   ],
   "evidence_class": "current_observation",
   "required_ci": {
     "owner": "Delivery lead verifies the review-only delta and all four required checks on the final PR head and the actual native merge group. Source review alone cannot qualify a merge or release.",
-    "observation_ref": "https://github.com/EffortlessMetrics/cargo-allow/actions/runs/51234208108"
+    "observation_ref": "https://github.com/EffortlessMetrics/cargo-allow/actions/runs/51245393348"
   },
-  "reviewed_at_utc": "2026-12-23T03:43:46Z"
+  "reviewed_at_utc": "2026-12-23T04:52:08Z"
 }
