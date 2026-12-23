@@ -117,7 +117,7 @@ fn result_label(summary: &CoreCommandSummaryV1) -> String {
     }
 }
 
-fn render_action_display(action: &CoreCommandActionV1) -> String {
+pub(crate) fn render_action_display(action: &CoreCommandActionV1) -> String {
     match action.kind {
         CoreCommandActionKindV1::Command => action
             .program

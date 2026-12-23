@@ -1,3 +1,5 @@
+#[path = "support/fixture_dir.rs"]
+mod fixture_dir;
 #[path = "support/isolated_command.rs"]
 mod isolated_command;
 #[path = "support/writer_checks.rs"]
@@ -181,6 +183,62 @@ fn git_init(root: &std::path::Path) {
             String::from_utf8_lossy(&output.stderr)
         );
     }
+}
+
+#[test]
+fn compat_audit_follow_up_keeps_the_legacy_kind_and_path() -> TestResult {
+    let root = fixture_dir::FixtureDir(write_compat_fixture("compat-audit-follow-up"));
+    let root = root.0.as_path();
+    let config = "policy/custom.toml";
+    fs::write(
+        root.join(config),
+        r#"schema_version = 1
+policy = "unsafe-allowlist"
+owner = "team"
+status = "advisory"
+allow = []
+"#,
+    )?;
+    git_init(root);
+    let sidecar = root.join("summary.json");
+    let output = isolated_command::isolated(env!("CARGO_BIN_EXE_cargo-allow"))
+        .current_dir(root)
+        .args(["audit", "--compat", "--kind", "unsafe", "--config", config])
+        .arg("--root")
+        .arg(root)
+        .arg("--command-summary-output")
+        .arg(&sidecar)
+        .output()?;
+    writer_checks::require(output.status.success(), format_args!("{output:?}"))?;
+    let summary: serde_json::Value = serde_json::from_slice(&fs::read(&sidecar)?)?;
+    let argv = summary
+        .pointer("/next_proof/args")
+        .and_then(serde_json::Value::as_array)
+        .ok_or("missing legacy check command")?
+        .iter()
+        .map(|arg| arg.as_str().ok_or("non-string argument"))
+        .collect::<Result<Vec<_>, _>>()?;
+    writer_checks::equal(&argv.first(), &Some(&"check"), "compat follow-up verb")?;
+    writer_checks::require(
+        argv.contains(&"--compat") && argv.windows(2).any(|args| args == ["--kind", "unsafe"]),
+        format_args!("legacy selection lost from {argv:?}"),
+    )?;
+    // A compatibility override is relative to the caller's working directory.
+    let replay_policy = argv
+        .windows(2)
+        .find(|args| args.first() == Some(&"--config"))
+        .and_then(|args| args.last())
+        .ok_or("missing compat path")?;
+    writer_checks::equal(
+        &fs::canonicalize(replay_policy)?,
+        &fs::canonicalize(root.join(config))?,
+        "legacy check should read the policy selected by audit",
+    )?;
+    let replay = isolated_command::isolated(env!("CARGO_BIN_EXE_cargo-allow"))
+        .args(&argv)
+        .output()?;
+    writer_checks::require(replay.status.success(), format_args!("{replay:?}"))?;
+    Ok(())
 }
 
 #[test]

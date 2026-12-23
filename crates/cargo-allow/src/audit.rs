@@ -73,7 +73,7 @@ pub(crate) fn cmd_audit(args: &ReportArgs) -> CargoAllowResult<()> {
         cfg,
         findings,
         mut inventory_facts,
-        federation: _federation,
+        federation,
     } = world;
     // Keep the path selected during evaluation. Non-Rust compat also carries
     // the digest from its diagnostic read. Only older adapters need a fallback.
@@ -107,7 +107,8 @@ pub(crate) fn cmd_audit(args: &ReportArgs) -> CargoAllowResult<()> {
         &outcomes,
         evidence_source_tree_files.as_ref(),
     );
-    print_report(ReportRenderArgs {
+    let gate = crate::federation_report::FederationGate::from_evaluation(&federation);
+    let step = print_report(ReportRenderArgs {
         command: "audit",
         format: args.format,
         baseline_debt_entries: policy_baseline_debt_entries(&report_cfg),
@@ -118,8 +119,30 @@ pub(crate) fn cmd_audit(args: &ReportArgs) -> CargoAllowResult<()> {
         output: args.output.as_deref(),
         scope: crate::core_command_summary::CommandScope {
             root: &root,
-            config: args.config.as_deref(),
+            // A follow-up check can inherit CARGO_ALLOW_CONFIG even though
+            // audit does not. Pin the discovered ledger as well as overrides.
+            config: args.config.as_deref().or_else(|| {
+                let path = selected_policy.as_deref()?;
+                Some(if args.compat {
+                    path
+                } else {
+                    path.strip_prefix(&root).unwrap_or(path)
+                })
+            }),
             include_untracked: args.include_untracked,
+        },
+        selection: crate::reporting::ReportSelection {
+            policy: if args.compat {
+                crate::reporting::ReportPolicy::Legacy
+            } else if selected_policy.is_none() {
+                crate::reporting::ReportPolicy::Missing
+            } else if args.config.is_none() {
+                crate::reporting::ReportPolicy::Discovered
+            } else {
+                crate::reporting::ReportPolicy::Canonical
+            },
+            kind: args.kind.as_deref(),
+            federation: gate,
         },
         inventory_facts,
         legacy_compatibility: legacy_compatibility.as_ref(),
@@ -127,6 +150,7 @@ pub(crate) fn cmd_audit(args: &ReportArgs) -> CargoAllowResult<()> {
         // `audit` never fails a run; its pass is advisory by definition.
         enforcement: Some(allow_report::RECEIPT_ENFORCEMENT_ADVISORY),
         denied_classes: None,
+        outcome_failures: None,
         artifact_emission: args.artifact_dir.as_deref(),
     })?;
 
@@ -145,6 +169,7 @@ pub(crate) fn cmd_audit(args: &ReportArgs) -> CargoAllowResult<()> {
         let source_ctx = SourceTreeReportContext::new(&root, inventory_facts);
         let mut artifact_context =
             source_ctx.report(Some(policy_baseline_debt_entries(&report_cfg)));
+        gate.apply_to(&mut artifact_context);
         evidence.apply_to(&mut artifact_context);
         artifact_context.legacy_compatibility = legacy_compatibility.as_ref();
         artifact_context.enforcement = Some(allow_report::RECEIPT_ENFORCEMENT_ADVISORY);
@@ -154,6 +179,10 @@ pub(crate) fn cmd_audit(args: &ReportArgs) -> CargoAllowResult<()> {
             findings: &findings,
             outcomes: &projected_outcomes,
             failed: false,
+            guidance: allow_report::ReportGuidance {
+                next_step: step.as_deref(),
+                outcome_failures: None,
+            },
             report_context: &artifact_context,
             receipt_context: None,
         };

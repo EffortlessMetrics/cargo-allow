@@ -1428,7 +1428,31 @@ pub fn core_command_summary_from_diff(
     });
     // The independent worktree proof covers all kinds. A selected policy
     // and untracked inputs must still carry over to that proof.
-    let next_proof = if !failed && result_class == ResultClassV1::Completed {
+    let next_proof = if failed || result_class != ResultClassV1::Completed {
+        None
+    } else if selection.config.is_none() {
+        let review = if head.is_some() {
+            "Confirm the intended checkout and review .allow/config.toml if present"
+        } else {
+            "Review .allow/config.toml and the registered ledgers"
+        };
+        let inventory = if selection.include_untracked {
+            " --include-untracked"
+        } else {
+            ""
+        };
+        Some(
+            CoreCommandActionV1::decision(
+                "diff.review_gate",
+                format!("{review}. With CARGO_ALLOW_CONFIG unset, run cargo-allow check --mode no-new{inventory} from the repository root"),
+            )
+            .with_contract(
+                "the comparison did not establish a usable worktree policy selection",
+                "the operator verifies discovery with CARGO_ALLOW_CONFIG unset",
+                "the comparison alone does not establish the worktree gate",
+            ),
+        )
+    } else {
         let check = vec![
             "check".to_string(),
             "--mode".to_string(),
@@ -1447,8 +1471,6 @@ pub fn core_command_summary_from_diff(
                 "source-syntax evaluation does not prove compiled or runtime correctness",
             )
         })
-    } else {
-        None
     };
     let mut subject = CoreSourceSubjectV1 {
         kind: CoreSourceSubjectKindV1::CommittedRange,

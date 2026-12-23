@@ -1,4 +1,4 @@
-use super::check_failed_for_outcomes;
+use super::check_outcome_failures;
 use allow_core::{
     AllowConfig, AllowEntry, Finding, FindingKind, LaneConfig, LaneEnforcementMode, Lifecycle,
     MatchOutcome, MatchStatus, Selector,
@@ -6,6 +6,15 @@ use allow_core::{
 use allow_match::CheckMode;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+
+fn check_failed_for_outcomes(
+    outcomes: &[MatchOutcome],
+    findings: &[Finding],
+    cfg: &AllowConfig,
+    mode: CheckMode,
+) -> bool {
+    !check_outcome_failures(outcomes, findings, cfg, mode).is_empty()
+}
 
 #[test]
 fn shadow_lane_does_not_fail_no_new_on_new_findings() {
