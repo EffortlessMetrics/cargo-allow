@@ -361,6 +361,15 @@ impl RecoveryFixture {
         Ok(text)
     }
 
+    fn reject_malformed_envelope(&self, supplied: &Value) -> TestResult {
+        let path = self.caller.join("malformed.json");
+        let bytes = serde_json::to_vec(supplied)?;
+        fs::write(&path, &bytes)?;
+        let text = self.refusal("malformed.json", Refusal::Malformed)?;
+        require_plan_guidance(&text, "plan is malformed")?;
+        require(fs::read(&path)? == bytes, "plan changed")
+    }
+
     fn require_preserved(&self) -> TestResult {
         for (path, bytes) in &self.protected {
             require(
@@ -536,6 +545,80 @@ fn require_plan_guidance(text: &str, reason: &str) -> TestResult {
             && !text.contains("<kind>"),
         &format!("unexpected recovery for {reason}: {text}"),
     )
+}
+
+#[test]
+fn positional_arrays_cannot_apply_a_current_plan() -> TestResult {
+    let fixture = RecoveryFixture::new(false, Path::new("src/lib.rs"))?;
+    let valid = fixture.caller.join("current.json");
+    let plan = fixture.generate_plan(3, &valid)?;
+
+    // Use the exact field order accepted by the old Serde struct readers.
+    // The live digests still match. Only named objects are valid v1 input.
+    for (pointer, order) in [
+        ("/repository", "identity root"),
+        ("/policy", "path digest"),
+        (
+            "/finding",
+            "kind family path line column identity digest source_file_digest selector",
+        ),
+        ("/outcome", "status"),
+        ("/outcome", "status allow_id message"),
+        (
+            "",
+            "schema_version schema_id tool tool_version claim_boundary scanner_limitations \
+             inventory evaluation command repository inventory_basis_identity policy finding \
+             outcome candidates required_fields proof_plans",
+        ),
+    ] {
+        let mut supplied = plan.clone();
+        let object = supplied.pointer_mut(pointer).ok_or("missing plan object")?;
+        let values = order
+            .split_whitespace()
+            .map(|key| object.get(key).cloned().ok_or("missing field"))
+            .collect::<Result<Vec<_>, _>>()?;
+        *object = Value::Array(values);
+        fixture.reject_malformed_envelope(&supplied)?;
+    }
+    fixture.apply_and_replay(&valid)?;
+    remove_temp_root(fixture.container);
+    Ok(())
+}
+
+#[test]
+fn malformed_metadata_cannot_apply_a_current_plan() -> TestResult {
+    let fixture = RecoveryFixture::new(false, Path::new("src/lib.rs"))?;
+    let valid = fixture.caller.join("current.json");
+    let plan = fixture.generate_plan(3, &valid)?;
+    for (pointer, value) in [
+        ("/tool_version", Value::Bool(false)),
+        ("/tool_version", Value::from("")),
+        ("/claim_boundary", serde_json::json!({})),
+        ("/scanner_limitations", Value::Null),
+        ("/inventory", serde_json::json!([])),
+        ("/evaluation", Value::Null),
+        ("/candidates", Value::Bool(false)),
+        ("/required_fields", Value::from("owner")),
+        ("/proof_plans", serde_json::json!({})),
+        ("/outcome", serde_json::json!({"status":"new"})),
+        (
+            "/outcome",
+            serde_json::json!({"status":"new","message":"new"}),
+        ),
+        (
+            "/outcome",
+            serde_json::json!({"status":"new","message":"new","allow_id":null,"extra":1}),
+        ),
+        ("/outcome/message", Value::Null),
+        ("/outcome/allow_id", Value::Bool(true)),
+    ] {
+        let mut supplied = plan.clone();
+        *supplied.pointer_mut(pointer).ok_or("missing plan field")? = value;
+        fixture.reject_malformed_envelope(&supplied)?;
+    }
+    fixture.apply_and_replay(&valid)?;
+    remove_temp_root(fixture.container);
+    Ok(())
 }
 
 #[test]

@@ -154,10 +154,10 @@ fn matching_plan_and_bindings() -> (LoadedPlan, PlanFindingBindings) {
         claim_boundary: json!(["source_syntax_only"]),
         scanner_limitations: json!(["rustc_not_invoked"]),
         inventory: json!({"scope": "source_tree", "scanner": "source_syntax", "source": "git_tracked"}),
-        evaluation: json!({
+        evaluation: Some(json!({
             "result_class": "exact_scoped", "scanner_completeness": "complete",
             "scope": "scoped", "locality": "proven", "reasons": [],
-        }),
+        })),
         command: "why".to_string(),
         repository: LoadedRepository {
             identity: DIGEST_A.to_string(),
@@ -181,6 +181,8 @@ fn matching_plan_and_bindings() -> (LoadedPlan, PlanFindingBindings) {
         },
         outcome: LoadedOutcome {
             status: "new".to_string(),
+            allow_id: Value::Null,
+            message: json!("unreceipted panic.unwrap"),
         },
         candidates: json!([]),
         required_fields: json!(["owner", "reason"]),
@@ -335,10 +337,8 @@ fn full_schema_valid_plan() -> Value {
     })
 }
 
-/// The display/metadata fields the schema requires but the applier never reads.
-/// #4605 enforces their presence so the acceptance contract matches the
-/// published schema.
-const REQUIRED_BUT_UNREAD_PLAN_FIELDS: [&str; 7] = [
+/// Display fields required by the v1 envelope (#4605).
+const REQUIRED_METADATA_FIELDS: [&str; 7] = [
     "tool_version",
     "claim_boundary",
     "scanner_limitations",
@@ -365,7 +365,11 @@ fn strict_parse_accepts_a_full_plan_and_rejects_malformed_input() -> Result<(), 
         .map_err(|error| format!("the positive-control plan must be schema-valid: {error}"))?;
     let parsed =
         parse_plan_strict(full_plan.to_string().as_bytes()).map_err(|error| error.to_string())?;
+    validate_plan_generation(&parsed).map_err(|error| error.to_string())?;
     validate_recorded_finding(&parsed.finding).map_err(|error| error.to_string())?;
+    if parse_plan_strict(format!("{full_plan} {{}}").as_bytes()).is_ok() {
+        return Err("second JSON document after a valid plan was ignored".to_string());
+    }
 
     for nullable in ["family", "line", "column"] {
         let mut plan = full_plan.clone();
@@ -450,11 +454,9 @@ fn unknown_top_level_field_is_rejected_as_usage_naming_the_field() {
 }
 
 #[test]
-fn every_required_but_unread_field_is_enforced_by_the_parser() {
-    // #4605: the schema's required list binds the applier even for fields the
-    // transaction never consults. A plan stripped of any one of them is
-    // schema-invalid and must fail the parse as a missing required field.
-    for field in REQUIRED_BUT_UNREAD_PLAN_FIELDS {
+fn the_parser_requires_each_display_field_even_when_its_contents_are_unused() {
+    // The parser checks presence before the generation check inspects types.
+    for field in REQUIRED_METADATA_FIELDS {
         let mut stripped = full_schema_valid_plan();
         stripped
             .as_object_mut()

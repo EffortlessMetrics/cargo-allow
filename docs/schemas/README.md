@@ -584,6 +584,11 @@ runs, while a renderer-only receipt may report `not_executed`.
 run to confirm the full-repository posture; the targeted check is never a
 substitute for that full check.
 
+The applier checks the v1 envelope, including the JSON types of display
+fields. Applying a plan requires a matching live finding and the operator’s
+approval fields. Producers still need to validate the full document against
+the schema. The applier never executes the contents of `proof_plans`.
+
 If the plan no longer matches the live inputs, the CLI refuses the
 application before writing a new receipt. A requested command summary
 can report [`stale_input` with `E0001_USAGE`](../error-codes.md#rejected-add-plans).

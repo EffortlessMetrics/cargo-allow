@@ -1,3 +1,3 @@
 kind: Fixed
-body: Command summaries for add --from-plan distinguish stale targets from malformed plans while preserving exit 2 and E0001_USAGE. Repeated selector or identity fields now stop the command before it writes the ledger.
+body: Command summaries for add --from-plan distinguish stale targets from malformed plans while preserving exit 2 and E0001_USAGE. The CLI rejects positional arrays in place of plan objects, malformed envelope fields and repeated identity or selector keys before writing the ledger.
 time: 2026-12-15T18:18:57.271575828-05:00

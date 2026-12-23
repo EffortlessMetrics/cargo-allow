@@ -92,12 +92,16 @@ use an absolute path under `--root`.
 | Invalid JSON, unsupported plan generation, or unusable binding format | `malformed_input` | `not_probed` | Check the plan file and its producer. |
 | A recorded binding differs from the live selection, the target is absent or ambiguous, or the finding is no longer `New` | `stale_input` | `stale` | Check the selected repository, ledger and current findings before planning again. |
 
-Include each v1 key exactly once in its identity or selector object,
-even when the value is null. Repeated keys make a plan ambiguous even
-when both values agree. Use one-based coordinates. A missing binding,
-a repeated binding or a zero column is malformed. A valid column that
-differs from the live finding is stale. To regenerate the plan, use
-`why --plan` with the original root, policy and inventory settings.
+Keep the named objects and field types from [the v1
+schema](schemas/add-finding-plan.schema.json). A positional array cannot
+replace the plan, repository, policy, finding or outcome. Include each
+identity and selector key exactly once, even when its value is null.
+Repeated keys make a plan ambiguous even when both values agree.
+
+Use one-based coordinates. A missing binding or a zero column is
+malformed. A valid column that differs from the live finding is stale.
+To regenerate the plan, use `why --plan` with the original root, policy
+and inventory settings.
 
 Both summaries keep `reason.code` equal to `E0001_USAGE`. Staleness
 requires a live comparison. It establishes a mismatch without certifying
