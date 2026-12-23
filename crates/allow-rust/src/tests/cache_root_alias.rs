@@ -22,7 +22,7 @@ impl TempRoot {
             "allow-rust-cache-root-alias-{label}-{}-{stamp}-{id}",
             std::process::id()
         ));
-        fs::create_dir_all(&root).map_err(|error| error.to_string())?;
+        fs::create_dir(&root).map_err(|error| error.to_string())?;
         Ok(Self(root))
     }
 }

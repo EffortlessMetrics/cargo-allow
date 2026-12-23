@@ -14,7 +14,7 @@ fn temp_root(label: &str) -> PathBuf {
         "cargo-allow-rust-capped-{label}-{}-{stamp}",
         std::process::id()
     ));
-    fs::create_dir_all(&root)
+    fs::create_dir(&root)
         .unwrap_or_else(|err| std::panic::panic_any(format!("create temp root: {err}")));
     root
 }

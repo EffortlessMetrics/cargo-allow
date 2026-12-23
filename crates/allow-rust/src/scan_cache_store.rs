@@ -1318,7 +1318,7 @@ mod tests {
             std::process::id(),
             TEMP_NONCE.fetch_add(1, Ordering::Relaxed)
         ));
-        std::fs::create_dir_all(&root)
+        std::fs::create_dir(&root)
             .unwrap_or_else(|err| std::panic::panic_any(format!("create fixture: {err}")));
         let mut store = ScanCacheStore::open(&root, "generation");
         store.put(
@@ -1431,7 +1431,7 @@ mod tests {
             "allow-rust-cache-oversized-{}-{nonce}",
             std::process::id()
         ));
-        std::fs::create_dir_all(&root).map_err(|error| error.to_string())?;
+        std::fs::create_dir(&root).map_err(|error| error.to_string())?;
         let path = root.join("scan-cache.v2.bin");
         let file = std::fs::File::create(&path).map_err(|error| error.to_string())?;
         file.set_len((MAX_STORE_BYTES as u64) + 1)
@@ -1450,7 +1450,8 @@ mod tests {
             std::process::id(),
             TEMP_NONCE.fetch_add(1, Ordering::Relaxed)
         ));
-        std::fs::create_dir_all(root.join("scan-cache.v2.bin")).map_err(|e| e.to_string())?;
+        std::fs::create_dir(&root).map_err(|e| e.to_string())?;
+        std::fs::create_dir(root.join("scan-cache.v2.bin")).map_err(|e| e.to_string())?;
         let mut store = ScanCacheStore::open(&root, "generation");
         let persisted = store.flush();
         std::fs::remove_dir_all(&root).map_err(|e| e.to_string())?;
@@ -1467,7 +1468,7 @@ mod tests {
             std::process::id(),
             TEMP_NONCE.fetch_add(1, Ordering::Relaxed)
         ));
-        std::fs::create_dir_all(&root).map_err(|error| error.to_string())?;
+        std::fs::create_dir(&root).map_err(|error| error.to_string())?;
         let stale = temp_path(&root, 0);
         let marker = root.join(format!("{TEMP_FILE_PREFIX}keep"));
         let saved = root.join(format!("{TEMP_FILE_PREFIX}123-456.saved"));
@@ -1513,7 +1514,7 @@ mod tests {
             std::process::id(),
             TEMP_NONCE.fetch_add(1, Ordering::Relaxed)
         ));
-        std::fs::create_dir_all(&root).map_err(|error| error.to_string())?;
+        std::fs::create_dir(&root).map_err(|error| error.to_string())?;
         let lock = root.join(LOCK_FILE_NAME);
         let held = std::fs::OpenOptions::new()
             .read(true)
@@ -1561,7 +1562,7 @@ mod tests {
             std::process::id(),
             TEMP_NONCE.fetch_add(1, Ordering::Relaxed)
         ));
-        std::fs::create_dir_all(&root).map_err(|error| error.to_string())?;
+        std::fs::create_dir(&root).map_err(|error| error.to_string())?;
         let ready = std::sync::Arc::new(std::sync::Barrier::new(3));
         let mut workers = Vec::new();
         for index in 0..2_u8 {
@@ -1609,9 +1610,9 @@ mod tests {
         ));
         let cache_dir = root.join("cache");
         let outside = root.join("outside");
-        let _ = std::fs::remove_dir_all(&root);
-        std::fs::create_dir_all(&cache_dir).map_err(|error| error.to_string())?;
-        std::fs::create_dir_all(&outside).map_err(|error| error.to_string())?;
+        std::fs::create_dir(&root).map_err(|error| error.to_string())?;
+        std::fs::create_dir(&cache_dir).map_err(|error| error.to_string())?;
+        std::fs::create_dir(&outside).map_err(|error| error.to_string())?;
         let mut store = ScanCacheStore::open(&cache_dir, "generation");
         store.put(
             Path::new("src/lib.rs"),
@@ -1642,7 +1643,7 @@ mod tests {
             std::process::id()
         ));
         let outside = root.join("outside.bin");
-        std::fs::create_dir_all(&root).map_err(|error| error.to_string())?;
+        std::fs::create_dir(&root).map_err(|error| error.to_string())?;
         std::fs::write(&outside, b"sentinel").map_err(|error| error.to_string())?;
         let nonce = TEMP_NONCE.fetch_add(1, Ordering::Relaxed);
         let temp = temp_path(&root, nonce);
@@ -1676,7 +1677,7 @@ mod tests {
         ));
         let outside = root.join("outside.lock");
         let lock = root.join(LOCK_FILE_NAME);
-        std::fs::create_dir_all(&root).map_err(|error| error.to_string())?;
+        std::fs::create_dir(&root).map_err(|error| error.to_string())?;
         symlink(&outside, &lock).map_err(|error| error.to_string())?;
         let mut store = ScanCacheStore::open(&root, "generation");
         store.put(
@@ -1699,7 +1700,7 @@ mod tests {
             std::process::id(),
             TEMP_NONCE.fetch_add(1, Ordering::Relaxed)
         ));
-        std::fs::create_dir_all(&root).map_err(|error| error.to_string())?;
+        std::fs::create_dir(&root).map_err(|error| error.to_string())?;
         let mut initial = ScanCacheStore::open(&root, "generation");
         initial.put(
             Path::new("src/original.rs"),
@@ -1745,7 +1746,7 @@ mod tests {
             std::process::id(),
             TEMP_NONCE.fetch_add(1, Ordering::Relaxed)
         ));
-        std::fs::create_dir_all(&root).map_err(|error| error.to_string())?;
+        std::fs::create_dir(&root).map_err(|error| error.to_string())?;
         let mut initial = ScanCacheStore::open(&root, "generation");
         initial.put(
             Path::new("src/original.rs"),
@@ -1788,7 +1789,7 @@ mod tests {
             std::process::id(),
             TEMP_NONCE.fetch_add(1, Ordering::Relaxed)
         ));
-        std::fs::create_dir_all(&root).map_err(|error| error.to_string())?;
+        std::fs::create_dir(&root).map_err(|error| error.to_string())?;
         let lock_path = root.join(LOCK_FILE_NAME);
         let held = std::fs::OpenOptions::new()
             .read(true)
@@ -1847,8 +1848,9 @@ mod tests {
                 let _ = std::fs::remove_dir_all(&self.0);
             }
         }
+        std::fs::create_dir(&root).map_err(|error| error.to_string())?;
         let _cleanup = Cleanup(root.clone());
-        std::fs::create_dir_all(&outside).map_err(|error| error.to_string())?;
+        std::fs::create_dir(&outside).map_err(|error| error.to_string())?;
         let status = std::process::Command::new("cmd")
             .args([
                 "/C",

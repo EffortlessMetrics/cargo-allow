@@ -20,7 +20,8 @@ fn temp_root(label: &str) -> PathBuf {
         "allow-rust-scan-cache-{label}-{}-{stamp}-{id}",
         std::process::id()
     ));
-    fs::create_dir_all(root.join("src"))
+    fs::create_dir(&root)
+        .and_then(|()| fs::create_dir(root.join("src")))
         .unwrap_or_else(|err| std::panic::panic_any(format!("create fixture: {err}")));
     root
 }
