@@ -5,8 +5,9 @@ use std::path::PathBuf;
 #[test]
 fn worklist_items_report_occurrence_limit_overrun() {
     let mut cfg = AllowConfig::empty();
-    cfg.allow
-        .push(test_entry("allow-file", FindingKind::NonRustFile));
+    let mut entry = test_entry("allow-file", FindingKind::NonRustFile);
+    entry.occurrence_limit = Some(1);
+    cfg.allow.push(entry);
     let finding = test_finding(
         FindingKind::NonRustFile,
         None,

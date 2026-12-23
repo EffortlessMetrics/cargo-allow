@@ -1567,6 +1567,7 @@ fn why_facts() -> WhySummaryFactsV1<'static> {
         location: "src/lib.rs:42".to_string(),
         outcome_status: MatchStatus::Matched,
         matched_allow_id: Some("allow-0001".to_string()),
+        linked_entry: None,
         near_miss_candidate_count: 0,
         suggested_actions: Vec::new(),
         plan_path: None,

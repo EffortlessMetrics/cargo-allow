@@ -1744,6 +1744,137 @@ fn assert_outcome_row(value: &Value, allow_id: &str, status: &str, message_fragm
     );
 }
 
+#[test]
+fn linked_new_finding_keeps_the_entry_and_explains_the_actual_blocker()
+-> Result<(), Box<dyn std::error::Error>> {
+    for bounded in [false, true] {
+        let root = temp_root("linked-new");
+        fs::create_dir_all(root.join("generated"))?;
+        fs::create_dir_all(root.join("policy"))?;
+        fs::write(root.join("generated/z.txt"), "retained\n")?;
+        let mut policy = expired_broad_policy(false);
+        let (kind, guidance, cause) = if bounded {
+            fs::write(root.join("generated/a.txt"), "earlier in scan order\n")?;
+            policy = policy.replace("[allow.selector]", "occurrence_limit = 1\n[allow.selector]");
+            (
+                "occurrence_limit_exceeded",
+                "unchanged",
+                "occurrence_limit = 1",
+            )
+        } else {
+            (
+                "new_unreceipted_finding",
+                "expired",
+                "expired on 2020-01-01",
+            )
+        };
+        let ledger = root.join("policy/allow.toml");
+        fs::write(&ledger, &policy)?;
+        git(&root, &["init"]);
+        git(&root, &["add", "generated", "policy"]);
+
+        let read = |name, args: &[&str]| -> Result<(Value, Value), Box<dyn std::error::Error>> {
+            let (path, summary, result) = run_report_with_common_summary(&root, name, args);
+            assert_status(name, &result, true);
+            Ok((
+                serde_json::from_slice(&fs::read(path)?)?,
+                serde_json::from_slice(&fs::read(summary)?)?,
+            ))
+        };
+        let (queue, queue_summary) = read("new", &["worklist", "--status", "new"])?;
+        let item = queue
+            .pointer("/work_items/0")
+            .ok_or("missing new finding")?;
+        let action = item
+            .pointer("/suggested_actions/0")
+            .and_then(Value::as_str)
+            .ok_or("missing action")?;
+        if item.get("item_kind").and_then(Value::as_str) != Some(kind)
+            || item.get("path").and_then(Value::as_str) != Some("generated/z.txt")
+            || item.get("allow_id").and_then(Value::as_str) != Some(BROAD_EXPIRED_ID)
+            || !action.contains(guidance)
+            || queue_summary
+                .pointer("/primary_action/title")
+                .and_then(Value::as_str)
+                != Some(action)
+            || item
+                .pointer("/proof_commands/0")
+                .and_then(Value::as_str)
+                .is_none()
+            || item
+                .get("proof_commands")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .any(|text| text.contains("cargo-allow add "))
+        {
+            return Err(format!("wrong guidance for bounded={bounded}: {item}").into());
+        }
+        let (_, all) = read("all", &["worklist"])?;
+        if !all
+            .pointer("/reason/message")
+            .and_then(Value::as_str)
+            .is_some_and(|s| s.contains(kind) && s.contains("generated/z.txt"))
+        {
+            return Err(format!("ranked summary hid the blocker: {all}").into());
+        }
+        let (_, explain) = read("entry", &["explain", BROAD_EXPIRED_ID])?;
+        if explain
+            .pointer("/primary_action/title")
+            .and_then(Value::as_str)
+            != Some(action)
+        {
+            return Err(format!("explain overlooked the new finding: {explain}").into());
+        }
+        let (why, summary) = read(
+            "linked",
+            &[
+                "why",
+                "--kind",
+                "generated",
+                "--path",
+                "generated/z.txt",
+                "--line",
+                "1",
+            ],
+        )?;
+        if !summary
+            .pointer("/reason/message")
+            .and_then(Value::as_str)
+            .is_some_and(|s| {
+                s.contains(BROAD_EXPIRED_ID) && s.contains(cause) && !s.contains("no allow entry")
+            })
+            || summary
+                .pointer("/primary_action/write_posture")
+                .and_then(Value::as_str)
+                != Some("read_only")
+            || why
+                .pointer("/next/proof_plans/0/args/0")
+                .and_then(Value::as_str)
+                != Some("explain")
+            || why
+                .pointer("/next/proof_plans/0/args/1")
+                .and_then(Value::as_str)
+                != Some(BROAD_EXPIRED_ID)
+            || !why
+                .pointer("/next/proof_plans/0/args")
+                .and_then(Value::as_array)
+                .is_some_and(|args| args.iter().any(|v| v == "--config"))
+            || fs::read_to_string(ledger)? != policy
+        {
+            return Err(format!("why lost the selected entry: {summary} {why}").into());
+        }
+        for report in [queue_summary, all, explain, summary] {
+            if report.get("posture").and_then(Value::as_str) != Some("blocking") {
+                return Err(format!("new finding lost blocking posture: {report}").into());
+            }
+        }
+        remove_temp_root(root);
+    }
+    Ok(())
+}
+
 fn expired_broad_policy(calendar_expiry_blocks_no_new: bool) -> String {
     let flag = if calendar_expiry_blocks_no_new {
         "\ncalendar_expiry_blocks_no_new = true\n"

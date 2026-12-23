@@ -160,6 +160,38 @@ cargo-allow explain allow-0042 --format json
 cargo-allow worklist --allow-id allow-0042 --format json
 ```
 
+### Trace a new finding to its cause
+
+On a clean checkout of the PR, use the same policy and inventory as the
+failed check. The worklist ranks items by risk, so an advisory item can
+appear first. To see the new findings, run
+
+```bash
+cargo-allow worklist --status new --format json
+```
+
+Read `work_items[].kind`, `path` and `allow_id` together. When an ID is
+present, inspect that entry before adding another. Replace `allow-0042`
+with the reported ID.
+
+```bash
+cargo-allow explain allow-0042
+cargo-allow diff --base origin/main --head HEAD --format json
+```
+
+- For `occurrence_limit_exceeded`, compare `current_matches` with
+  `occurrence_limit` in `explain`. The reported location can be unchanged.
+  If a rule covers one file and `generated/a.txt` starts matching before
+  `generated/z.txt` in scan order, the check flags `z.txt`. Look for
+  `change = "new"` in `diff.finding_changes` to find `a.txt`. Review
+  source and policy changes across the selector before raising the limit.
+- A `new_unreceipted_finding` can still carry the ID of an expired broad
+  entry. Check its expiry and scope. Remove the source exception where
+  possible, or review a narrower entry with current evidence.
+
+A failing comparison can exit with status 1 and still produce a complete
+report. Check `diff.diff_analysis.result_class` before relying on the rows.
+
 ## Close the Review
 
 Use a clean checkout of the selected PR commit. Check that

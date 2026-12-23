@@ -73,15 +73,14 @@ fn missing_evaluation_outcome_error(path: &std::path::Path, line: u32) -> CargoA
 /// The policy path the ranked add-receipt step would write, when that step is
 /// the promoted next action (#4393).
 ///
-/// The receipt route exists only for a `New` finding, and the scoped world
-/// already carries the policy identity in the root-relative normalized form
-/// the summary's write disclosures use. `None` for every other status leaves
-/// the promoted inspection decision read-only.
+/// Only unlinked new findings lead with a receipt. A linked finding that
+/// exceeded an occurrence limit or lost coverage at expiry leads with a
+/// read-only inspection of its entry.
 fn receipt_ledger_path(
     scoped_world: &crate::world::ScopedWorldContext,
-    status: MatchStatus,
+    outcome: &allow_core::MatchOutcome,
 ) -> Option<String> {
-    if status != MatchStatus::New {
+    if outcome.status != MatchStatus::New || outcome.allow_id.is_some() {
         return None;
     }
     scoped_world.2.clone()
@@ -339,10 +338,14 @@ pub(crate) fn cmd_why(args: &WhyArgs) -> CargoAllowResult<()> {
         WhyFindingFacts {
             finding,
             outcome: &outcome,
+            linked_entry: outcome
+                .allow_id
+                .as_deref()
+                .and_then(|id| cfg.allow.iter().find(|entry| entry.id == id)),
             candidates: &candidates,
             queried_line: args.line,
             plan_path: written_plan_path,
-            receipt_ledger_path: receipt_ledger_path(&scoped_world, outcome.status),
+            receipt_ledger_path: receipt_ledger_path(&scoped_world, &outcome),
             inventory_facts,
             calendar_expiry_blocks_no_new: cfg.requirements.calendar_expiry_blocks_no_new,
         },
@@ -381,6 +384,7 @@ pub(crate) fn cmd_why(args: &WhyArgs) -> CargoAllowResult<()> {
 struct WhyFindingFacts<'a> {
     finding: &'a Finding,
     outcome: &'a allow_core::MatchOutcome,
+    linked_entry: Option<&'a allow_core::AllowEntry>,
     candidates: &'a [WhyCandidate<'a>],
     queried_line: u32,
     /// Source-tree-relative path of the add-finding plan this run wrote.
@@ -452,6 +456,7 @@ fn why_summary(
             location,
             outcome_status: facts.outcome.status,
             matched_allow_id: facts.outcome.allow_id.clone(),
+            linked_entry: facts.linked_entry,
             near_miss_candidate_count: facts.candidates.len(),
             suggested_actions: next.suggested_actions,
             plan_path: facts.plan_path,
@@ -523,6 +528,7 @@ fn why_target_summary(
             location,
             outcome_status: MatchStatus::New,
             matched_allow_id: None,
+            linked_entry: None,
             near_miss_candidate_count: 0,
             suggested_actions,
             plan_path: None,

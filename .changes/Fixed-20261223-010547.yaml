@@ -1,0 +1,3 @@
+kind: Fixed
+body: Show which entry to inspect when a finding loses coverage. `worklist`, `why` and `explain` distinguish an expired broad entry from an exceeded occurrence limit and help trace a failure on an unchanged line.
+time: 2026-12-23T01:05:47Z

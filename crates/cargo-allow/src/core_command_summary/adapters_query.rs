@@ -64,6 +64,9 @@ pub struct WhySummaryFactsV1<'a> {
     /// The allow entry the evaluation bound to, when it bound to one. Near-miss
     /// candidates are never promoted into this field.
     pub matched_allow_id: Option<String>,
+    /// Already loaded policy entry for a linked finding. Only used to describe
+    /// lost coverage, never to re-evaluate the selector or the date.
+    pub linked_entry: Option<&'a allow_core::AllowEntry>,
     pub near_miss_candidate_count: usize,
     /// Ordered next steps from `why_render::why_next_steps`, unmodified.
     pub suggested_actions: Vec<String>,
@@ -277,6 +280,7 @@ pub fn core_command_summary_from_why(
         location,
         outcome_status,
         matched_allow_id,
+        linked_entry,
         near_miss_candidate_count,
         suggested_actions,
         plan_path,
@@ -292,6 +296,7 @@ pub fn core_command_summary_from_why(
         completeness,
         outcome_status,
         matched_allow_id.as_deref(),
+        linked_entry,
         near_miss_candidate_count,
         &location,
         calendar_expiry_blocks_no_new,
@@ -396,6 +401,7 @@ fn why_disposition(
     completeness: CompletenessV1,
     status: MatchStatus,
     matched_allow_id: Option<&str>,
+    linked_entry: Option<&allow_core::AllowEntry>,
     near_miss_candidate_count: usize,
     location: &str,
     calendar_expiry_blocks_no_new: bool,
@@ -439,7 +445,25 @@ fn why_disposition(
         );
     }
     let message = match (status, matched_allow_id) {
-        (MatchStatus::New, _) if near_miss_candidate_count > 0 => {
+        (MatchStatus::New, Some(allow_id)) => {
+            // Even an expired bounded entry covers its first N matches.
+            // The overrun, not its calendar annotation, explains this New row.
+            let entry = linked_entry.filter(|entry| entry.id == allow_id);
+            if let Some(limit) = entry.and_then(|entry| entry.occurrence_limit) {
+                format!(
+                    "{location} exceeds occurrence_limit = {limit} for allow entry `{allow_id}`"
+                )
+            } else if let Some(date) = entry.and_then(|entry| entry.lifecycle.expires.as_deref()) {
+                format!(
+                    "{location} matches broad allow entry `{allow_id}`, which expired on {date}"
+                )
+            } else {
+                format!(
+                    "allow entry `{allow_id}` matches {location} without covering this occurrence"
+                )
+            }
+        }
+        (MatchStatus::New, None) if near_miss_candidate_count > 0 => {
             let listed = if near_miss_candidate_count == 1 {
                 "1 near-miss entry was listed"
             } else {
@@ -449,7 +473,7 @@ fn why_disposition(
                 "no allow entry matches the finding at {location}; {listed} and none of them receipts it"
             )
         }
-        (MatchStatus::New, _) => {
+        (MatchStatus::New, None) => {
             format!("no allow entry matches the finding at {location}")
         }
         (status, Some(allow_id)) => format!(
@@ -613,30 +637,44 @@ fn worklist_disposition(
 
     // Severity comes from the gate's own ranking over every queued item, not
     // from the position of the first one.
-    let blocking = items.iter().any(|item| {
+    let blocks = |item: &WorklistSummaryItemV1| {
         item.status.is_failure_in_no_new()
             || (item.status == MatchStatus::Expired && calendar_expiry_blocks_no_new)
-    });
-    let posture = if blocking {
+    };
+    let blocker = items.iter().find(|item| blocks(item));
+    let posture = if blocker.is_some() {
         CoreCommandPostureV1::Blocking
     } else {
         CoreCommandPostureV1::Advisory
     };
-    // Keep both coordinates when the item has them: the allow ID says which
-    // ledger entry to open, the path says where to look.
-    let item_scope = match (first.allow_id.as_deref(), first.path.as_deref()) {
-        (Some(allow_id), Some(path)) => format!(" for allow entry `{allow_id}` at {path}"),
-        (Some(allow_id), None) => format!(" for allow entry `{allow_id}`"),
-        (None, Some(path)) => format!(" at {path}"),
-        (None, None) => String::new(),
+    // Keep the queue's ranking and primary action. If its first item is
+    // advisory, identify the item responsible for the blocking posture too.
+    let describe = |item: &WorklistSummaryItemV1| {
+        let mut label = format!("`{}`", item.kind);
+        if let Some(id) = &item.allow_id {
+            label.push_str(&format!(" for allow entry `{id}`"));
+        }
+        if let Some(path) = &item.path {
+            label.push_str(&format!(" at {path}"));
+        }
+        label
     };
+    let mut message = format!(
+        "{} work item(s) are queued. The highest-ranked item is {}",
+        items.len(),
+        describe(first),
+    );
+    if let Some(item) = blocker
+        && !blocks(first)
+    {
+        message.push_str(&format!(
+            ". The first item blocking no-new is {}",
+            describe(item)
+        ));
+    }
     let reason = CoreCommandReasonV1 {
         code: format!("worklist.{}", first.kind),
-        message: format!(
-            "{} work item(s) are queued; the highest-ranked item is `{}`{item_scope}",
-            items.len(),
-            first.kind
-        ),
+        message,
     };
     let primary_action = ranked_judgment_action(
         &first.suggested_actions,
