@@ -81,6 +81,11 @@ pub fn apply_single_target_with_target(
 }
 
 /// Apply a held target only when its bytes still match the caller's preimage.
+///
+/// Pass the result of [`crate::sha256_v1_bytes`] on the reviewed bytes.
+/// Keep the target lock for the entire call. In backup mode this function
+/// rotates an existing backup. To refuse that rotation, use
+/// [`apply_single_target_preserving_backups`].
 pub fn apply_single_target_with_target_and_expected_digest(
     request: SingleTargetApplyRequest<'_>,
     held_target: &crate::mutation_target::MutationTarget,
@@ -98,6 +103,12 @@ pub fn apply_single_target_with_target_and_expected_digest(
 /// Apply with the caller's held identity and optional preimage. In backup
 /// mode, require a fresh sibling throughout the write. Other modes retain
 /// their usual behavior, including exclusive creation for absent targets.
+///
+/// Select [`SingleTargetApplyMode::ReplaceWithBackup`] to save a recovery
+/// copy next to the target. The backup path replaces the extension with
+/// `toml.bak`. For example, `policy.toml` and `policy.txt` both use
+/// `policy.toml.bak`. Coordinate writers to that shared path as well.
+/// Pass `Some(digest)` to require the reviewed bytes to still match.
 pub fn apply_single_target_preserving_backups(
     request: SingleTargetApplyRequest<'_>,
     held_target: &crate::mutation_target::MutationTarget,

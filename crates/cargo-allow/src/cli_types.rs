@@ -32,41 +32,6 @@ pub(crate) fn parse_match_status_arg(value: &str) -> Result<String, String> {
     ))
 }
 
-#[cfg(test)]
-mod match_status_arg_tests {
-    use super::*;
-
-    #[test]
-    fn parse_match_status_arg_accepts_every_match_status() {
-        for status in MatchStatus::ALL {
-            let parsed = parse_match_status_arg(status.as_str()).unwrap_or_else(|err| {
-                std::panic::panic_any(format!(
-                    "status `{}` should be accepted: {err}",
-                    status.as_str()
-                ))
-            });
-            assert_eq!(parsed, status.as_str());
-        }
-    }
-
-    #[test]
-    fn parse_match_status_arg_accepts_location_drift() {
-        assert_eq!(
-            parse_match_status_arg("location_drift").as_deref(),
-            Ok("location_drift")
-        );
-    }
-
-    #[test]
-    fn parse_match_status_arg_rejects_unknown() {
-        let err = parse_match_status_arg("not_a_status")
-            .err()
-            .unwrap_or_else(|| std::panic::panic_any("unknown status should fail closed"));
-        assert!(err.contains("unknown status `not_a_status`"));
-        assert!(err.contains("location_drift"));
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct InventoryFacts {
     pub(crate) source: InventorySource,
@@ -264,4 +229,39 @@ pub(crate) enum CadenceFormat {
 pub(crate) enum ProfileArg {
     #[value(name = "spec-system")]
     SpecSystem,
+}
+
+#[cfg(test)]
+mod match_status_arg_tests {
+    use super::*;
+
+    #[test]
+    fn parse_match_status_arg_accepts_every_match_status() {
+        for status in MatchStatus::ALL {
+            let parsed = parse_match_status_arg(status.as_str()).unwrap_or_else(|err| {
+                std::panic::panic_any(format!(
+                    "status `{}` should be accepted: {err}",
+                    status.as_str()
+                ))
+            });
+            assert_eq!(parsed, status.as_str());
+        }
+    }
+
+    #[test]
+    fn parse_match_status_arg_accepts_location_drift() {
+        assert_eq!(
+            parse_match_status_arg("location_drift").as_deref(),
+            Ok("location_drift")
+        );
+    }
+
+    #[test]
+    fn parse_match_status_arg_rejects_unknown() {
+        let err = parse_match_status_arg("not_a_status")
+            .err()
+            .unwrap_or_else(|| std::panic::panic_any("unknown status should fail closed"));
+        assert!(err.contains("unknown status `not_a_status`"));
+        assert!(err.contains("location_drift"));
+    }
 }

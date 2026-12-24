@@ -40,6 +40,7 @@ def load(name, path):
     return module
 
 
+TOPOLOGY_FIXTURE = load("release_test_fixtures", ROOT / "scripts/release_test_fixtures.py")
 BASE_FIXTURE = load("freeze_provider_fixture", ROOT / "scripts/test-release-operation-store.py")
 DRIVER = load("freeze_qualifier", ROOT / "scripts/qualify-release-freeze.py")
 STORE = DRIVER.store
@@ -523,6 +524,16 @@ PRODUCTS = ["allow-core", "allow-policy", "allow-policy-legacy", "allow-inventor
             "allow-match", "allow-report", "allow-diff", "cargo-allow"]
 
 
+def write_fixture_inputs(root):
+    topology = root / "policy/product-package-topology-v2.toml"
+    topology.parent.mkdir(parents=True, exist_ok=True)
+    TOPOLOGY_FIXTURE.write_published_fixture(topology)
+    for path in ("docs/support-matrix.toml", "docs/release/evidence/rc1-publication-incident.v1.json"):
+        target = root / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes((ROOT / path).read_bytes())
+
+
 def source_files(root, commit, tree):
     digest = lambda path: BASE_FIXTURE.digest((root / path).read_bytes())
     subject = {"commit":commit, "tree":tree, "lock":digest("Cargo.lock"), "topology":digest("policy/product-package-topology-v2.toml")}
@@ -600,24 +611,27 @@ def experience_originals(root, commit, tree, package_set):
         return sha(data)
 
     candidate_rows, installed_rows, journey_rows = [], [], []
-    for order, row in enumerate(package_set["package_set"]["crates"], 1):
+    topology = tomllib.loads((root / "policy/product-package-topology-v2.toml").read_text())
+    selected = {row["cargo_package_name"]: row for row in topology["package"] if row.get("candidate_inclusion")}
+    for row in sorted(package_set["package_set"]["crates"], key=lambda item: selected[item["name"]]["release_order"]):
         name, version = row["name"], row["version"]
+        logical = selected[name]["logical_id"]
         upload = name in PRODUCTS
         archive = ("selected isolated archive " + name).encode()
         archive_sha = row["sha256"] if upload else sha(archive)
         candidate_rows.append({
-            "logical_id":name, "cargo_package_name":name, "cargo_package_version":version,
+            "logical_id":logical, "cargo_package_name":name, "cargo_package_version":version,
             "rust_library_name":name.replace("-", "_"), "workspace_source_path":"crates/" + name,
             "product_family":"cargo-allow-0.2" if upload else "shared-0.1",
             "publication_state":"selected", "publish":True, "support_tier":"fixture",
-            "release_order":order, "selected_features":[],
+            "release_order":selected[name]["release_order"], "selected_features":[],
             "expected_manifest_identity":name + ":" + version, "expected_dependency_rows":[],
             "required_assets":[], "crate_digest":archive_sha,
             "crate_size_bytes":row["size_bytes"] if upload else len(archive),
         })
         installed_rows.append({"package_name":name, "package_version":version,
             "crate_digest":archive_sha, "index_checksum":archive_sha, "resolved_version":version})
-        journey_rows.append({"logical_id":name, "package_name":name, "package_version":version,
+        journey_rows.append({"logical_id":logical, "package_name":name, "package_version":version,
                              "crate_digest":archive_sha})
     candidate = {
         "schema_id":"cargo-allow.package-candidate.v2", "schema_version":2,
@@ -764,10 +778,7 @@ def experience_native_controls(binary):
         (root / "Cargo.toml").write_text('[workspace.package]\nversion = "0.2.0"\n')
         (root / "Cargo.lock").write_bytes(b"synthetic committed lock\n")
         (root / ".gitignore").write_text("target/\n")
-        for path in ("policy/product-package-topology-v2.toml", "docs/support-matrix.toml", "docs/release/evidence/rc1-publication-incident.v1.json"):
-            target = root / path
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes((ROOT / path).read_bytes())
+        write_fixture_inputs(root)
         git(root, "add", "--all")
         git(root, "commit", "-m", "base")
         base = git(root, "rev-parse", "HEAD")
@@ -930,7 +941,7 @@ def experience_native_controls(binary):
                             or node["authority_scope"] != "final_exact"
                             or logical_id not in replay["evidence_graph"]["required_node_ids"]
                             or not any(row.get("evidence_id") == logical_id for row in readiness["rows"])):
-                        raise AssertionError("actual required experience row was masked or lost: " + case + "/" + logical_id)
+                        raise AssertionError(f"actual required experience row was masked or lost: {case}/{logical_id} {node}")
                     if case in ("not_proven", "forged_complete", "optional_fields") and any(owner not in node["claim_boundary"] for owner in ("#2466", "#3149", "#3151")):
                         raise AssertionError("matching model output fabricated an absent semantic producer")
                     if case.startswith("command_cases_"):
@@ -1007,10 +1018,7 @@ def native_controls(binary):
         (root / "Cargo.toml").write_text('[workspace.package]\nversion = "0.2.0"\n')
         (root / "Cargo.lock").write_bytes(b"synthetic committed lock\n")
         (root / ".gitignore").write_text("target/\n")
-        for path in ("policy/product-package-topology-v2.toml", "docs/support-matrix.toml", "docs/release/evidence/rc1-publication-incident.v1.json"):
-            target = root / path
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes((ROOT / path).read_bytes())
+        write_fixture_inputs(root)
         git(root, "add", "--all")
         git(root, "commit", "-m", "base")
         base = git(root, "rev-parse", "HEAD")

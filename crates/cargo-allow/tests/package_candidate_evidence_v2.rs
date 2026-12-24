@@ -81,10 +81,20 @@ fn example_candidate_is_complete_and_mixed_version() -> Result<(), String> {
         .rows
         .iter()
         .filter(|row| row.product_family == PackageCandidateFamilyV2::Shared01)
-        .map(|row| row.cargo_package_version.as_str())
+        .map(|row| {
+            (
+                row.cargo_package_name.as_str(),
+                row.cargo_package_version.as_str(),
+            )
+        })
         .collect::<std::collections::BTreeSet<_>>();
     if cargo_allow_family != std::collections::BTreeSet::from(["0.2.0"])
-        || shared_family != std::collections::BTreeSet::from(["0.1.0"])
+        || shared_family
+            != std::collections::BTreeSet::from([
+                ("effortless-repo-protocol", "0.1.0"),
+                ("effortless-repo-snapshot", "0.1.0"),
+                ("effortless-repo-edit", "0.1.1"),
+            ])
     {
         return Err(format!(
             "mixed-version identity drifted: {cargo_allow_family:?} / {shared_family:?}"
@@ -190,6 +200,60 @@ fn candidate_wrong_shared_version_is_rejected() -> Result<(), String> {
         return Err(format!(
             "shared-version substitution was not classified: {validation:?}"
         ));
+    }
+    Ok(())
+}
+
+#[test]
+fn shared_patch_is_bound_to_the_selected_crate_and_edges() -> Result<(), String> {
+    for (name, version) in [
+        ("effortless-repo-snapshot", "0.1.1"),
+        ("effortless-repo-edit", "0.1.2"),
+    ] {
+        let mut payload = example_payload()?;
+        let row = payload
+            .rows
+            .iter_mut()
+            .find(|row| row.cargo_package_name == name)
+            .ok_or_else(|| format!("no {name} in candidate"))?;
+        row.cargo_package_version = version.to_string();
+        row.expected_manifest_identity = format!("{name}:{version}");
+        let validation = validate_package_candidate_v2(&payload);
+        if validation.result != PackageCandidateResultV2::IdentityConflict {
+            return Err(format!(
+                "unexpected {name} patch was not classified: {validation:?}"
+            ));
+        }
+    }
+    let mut payload = example_payload()?;
+    let mut found = false;
+    for dependency in payload
+        .rows
+        .iter_mut()
+        .flat_map(|row| &mut row.expected_dependency_rows)
+    {
+        if dependency.package_name == "effortless-repo-edit" {
+            dependency.package_version = "0.1.0".to_string();
+            found = true;
+        }
+    }
+    let validation = validate_package_candidate_v2(&payload);
+    if !found || validation.result != PackageCandidateResultV2::DependencyConflict {
+        return Err(format!("old writer edge was not rejected: {validation:?}"));
+    }
+
+    // A historical record with the old writer *and* matching edges is
+    // structurally valid. Current publication selection is checked separately.
+    let writer = payload
+        .rows
+        .iter_mut()
+        .find(|row| row.cargo_package_name == "effortless-repo-edit")
+        .ok_or("no writer row")?;
+    writer.cargo_package_version = "0.1.0".to_string();
+    writer.expected_manifest_identity = "effortless-repo-edit:0.1.0".to_string();
+    let historical = validate_package_candidate_v2(&payload);
+    if historical.result != PackageCandidateResultV2::Complete {
+        return Err(format!("historical candidate rejected: {historical:?}"));
     }
     Ok(())
 }

@@ -99,6 +99,18 @@ pub(crate) struct CheckArgs {
     pub(crate) preview_authorized: bool,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, ValueEnum)]
+pub(crate) enum PersistentCacheMode {
+    #[default]
+    On,
+    Off,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub(crate) enum CheckPhase {
+    Precommit,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -183,16 +195,4 @@ mod tests {
         .unwrap_or_else(|err| std::panic::panic_any(format!("paired flags must parse: {err}")));
         assert!(paired.artifact_dir.is_some());
     }
-}
-
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, ValueEnum)]
-pub(crate) enum PersistentCacheMode {
-    #[default]
-    On,
-    Off,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
-pub(crate) enum CheckPhase {
-    Precommit,
 }

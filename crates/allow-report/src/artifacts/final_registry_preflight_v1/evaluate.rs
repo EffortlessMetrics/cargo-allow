@@ -1,4 +1,5 @@
 use super::*;
+use crate::artifacts::RELEASE_AUTHORIZATION_SELECTION as SELECTION;
 use crate::artifacts::package_candidate_v2::{
     PackageCandidateFamilyV2, PackageCandidatePayloadV2, PackageCandidateResultV2,
     validate_package_candidate_v2,
@@ -7,21 +8,8 @@ use crate::artifacts::package_candidate_v2::{
 use FinalRegistryPreflightResultV1 as ResultState;
 
 // This generation owns the final 0.2 denominator, not arbitrary future releases.
-const SELECTION: [(&str, &str, u32); 13] = [
-    ("allow-core", "allow-core", 10),
-    ("allow-policy", "allow-policy", 20),
-    ("allow-inventory", "allow-inventory", 30),
-    ("allow-files", "allow-files", 40),
-    ("allow-rust", "allow-rust", 50),
-    ("allow-match", "allow-match", 60),
-    ("allow-report", "allow-report", 70),
-    ("allow-policy-legacy", "allow-policy-legacy", 75),
-    ("repo-protocol", "effortless-repo-protocol", 80),
-    ("repo-snapshot", "effortless-repo-snapshot", 85),
-    ("repo-edit", "effortless-repo-edit", 90),
-    ("allow-diff", "allow-diff", 95),
-    ("cargo-allow", "cargo-allow", 100),
-];
+const RELEASE_ORDERS: [u32; SELECTION.len()] =
+    [10, 20, 30, 40, 50, 60, 70, 75, 80, 85, 90, 95, 100];
 
 fn finding(
     findings: &mut Vec<FinalRegistryPreflightFindingV1>,
@@ -198,13 +186,13 @@ pub fn evaluate_final_registry_preflight_v1(
         let mut row_findings = Vec::new();
         if SELECTION
             .get(index)
-            .is_none_or(|(logical, package, order)| {
+            .is_none_or(|(logical, package, version, prerequisite)| {
                 candidate.logical_id != *logical
                     || candidate.cargo_package_name != *package
-                    || candidate.release_order != *order
+                    || candidate.cargo_package_version != *version
+                    || shared != *prerequisite
             })
-            || candidate.cargo_package_version != if shared { "0.1.0" } else { "0.2.0" }
-            || shared != candidate.cargo_package_name.starts_with("effortless-repo-")
+            || RELEASE_ORDERS.get(index) != Some(&candidate.release_order)
             || !candidate.publish
         {
             finding(

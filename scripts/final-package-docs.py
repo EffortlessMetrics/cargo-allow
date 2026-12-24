@@ -156,13 +156,25 @@ def load_basis(path: Path) -> dict[str, Any]:
             "under #3759 and the final basis must be stable 0.2.0"
         )
     projection = authority_projection(version, tag)
-    for field in ("version", "tag", "channel", "github_prerelease", "rc_ordinal"):
-        if projection.get(field) != identity.get(field):
+    # A basis can carry the compact receipt identity or the complete typed
+    # CLI projection. Check extra claims before narrowing the output. The
+    # CLI can derive the same tag when invoked without an explicit --tag.
+    for field in sorted(identity.keys() | {"rc_ordinal"}):
+        observed = identity.get(field)
+        if field == "tag_source" and observed in ("derived", "observed"):
+            continue
+        # JSON comparison keeps boolean values distinct from numbers.
+        if field not in projection or (
+            json.dumps(projection[field], sort_keys=True) != json.dumps(observed, sort_keys=True)
+        ):
             fail(
                 "basis release_identity does not match the typed authority "
                 f"projection for version {version!r} tag {tag!r}: field {field!r} "
                 f"is {identity.get(field)!r}, authority projects {projection.get(field)!r}"
             )
+    basis["release_identity"] = {
+        key: projection[key] for key in ("version", "tag", "channel", "github_prerelease")
+    }
     return basis
 
 
@@ -175,14 +187,13 @@ def load_selected_rows(publisher: Any) -> tuple[list[dict[str, Any]], list[dict[
     if len(shared) != 3:
         fail(f"expected three selected shared prerequisite rows, found {len(shared)}")
     for row in shared:
-        if row["package_version"] != "0.1.0":
+        name = row["cargo_package_name"]
+        if publisher.SHARED_VERSIONS.get(name) != row["package_version"]:
             fail(
-                f"shared prerequisite {row['cargo_package_name']} moved off the "
-                f"independently published 0.1.0 line: {row['package_version']}"
+                f"shared prerequisite {name} moved off its selected version: {row['package_version']}"
             )
-        expected = row.get("expected_registry_checksum")
-        if not isinstance(expected, str) or not expected.startswith("sha256:"):
-            fail(f"shared prerequisite {row['cargo_package_name']} lacks retained expected checksum")
+        if publisher.registry_pin(row) is None:
+            fail(f"shared prerequisite {name} lacks retained expected checksum")
     return cargo_allow, shared
 
 
@@ -243,10 +254,11 @@ def audit_dependencies(name: str, version: str, dependencies: list[tuple[str, st
                     f"the exact ={version} final line"
                 )
         elif lowered.startswith(("effortless-", "intent-", "proof-")):
-            if requirement != "0.1.0":
+            selected = PUBLISHER.SHARED_VERSIONS.get(lowered)
+            if selected is None or requirement != f"={selected}":
                 fail(
-                    f"{name}: shared/experimental prerequisite {dep_name} moved off "
-                    f"the independently published 0.1.0 line: {requirement}"
+                    f"{name}: shared/experimental prerequisite {dep_name} does not "
+                    f"match an exact selected shared version: {requirement}"
                 )
 
 

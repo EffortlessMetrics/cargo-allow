@@ -8,8 +8,8 @@
  "msrv": "1.95",
  "toolchain": "1.95.0",
  "target": "host:x86_64-unknown-linux-gnu",
- "manifest_set_digest": "07c29197cd2505242cbcb1f36525289392259b860d0bc8993c6d836d6ea1bd84",
- "lock_digest": "677c455a72a79837aeba6005453a67bf9dc451fa3f8eaa6e6e6792f1db913b9b",
+ "manifest_set_digest": "2094d0cf8b3326b564c045700a115bca899eb08cf1228d7ac2902470bdb79ee7",
+ "lock_digest": "b53d28c7042fd99480e2c07d9b8d50d01f0bbc57561eeaefc0279d9a16109654",
  "rows": [
   {
    "package": "clap",
@@ -83,9 +83,9 @@
  "execution_provenance": {
   "command": "bash scripts/proof-direct-floors.sh",
   "working_directory": "/home/runner/work/cargo-allow/cargo-allow",
-  "source_commit": "b3f9b61c49a16572cf94d98d6c36a79f3c143f7d",
-  "source_tree": "e32ce91432293a2106f97c8cd5d0a308f42e9953",
-  "selected_source_digest": "a04b4c8c094f54b14cda41f8bda07b8d6266a7a725f08be4492fe0a4092b8dc0",
+  "source_commit": "0269ba81695632f98cb1368917cb631ea375d43d",
+  "source_tree": "a0c44b0612ffc20464da726ef6953a8d90476496",
+  "selected_source_digest": "c0c1fcf03351e54e6ca9807014d0b64959ec5a2239adf8828645077468e6016a",
   "selected_source_scope": [
    "crates/**/*.rs: every workspace Rust source, CR-stripped, framed path<NUL>content<NUL> in sorted path order"
   ],
@@ -106,8 +106,8 @@
   "dev-dependencies are exercised by the test class but are not certified floors",
   "the certified set is the closure's default-feature compile set: optional dependencies enabled by a default feature are certified; optional dependencies no default feature enables stay outside it",
   "observed rustc 1.95.0; cargo 1.95.0; rustdoc 1.95.0; host x86_64-unknown-linux-gnu; every selected class explicitly targets that host using the observed tool paths; collector-owned RUSTC/RUSTDOC override inherited and configured tool selection, and compiler wrappers are disabled",
-  "product workspace projection: cargo-allow.direct-floor-product-workspace.v1; manifest sha256:v1:9ba96a4bb06f3610e506b9e55b8df5e35d2fcd23b89c6e44cd736444f83de8f8; certified members crates/effortless-repo-protocol, crates/effortless-rust-source-index, crates/intent-protocol, crates/proof-protocol, crates/proof-engine, crates/cargo-proof; execution members crates/effortless-repo-protocol, crates/effortless-rust-source-index, crates/intent-protocol, crates/proof-protocol, crates/proof-engine, crates/cargo-proof",
-  "local floor subject: source 82a72e9e4783fc0afd9659f4384c6b838afe0323; executed commit b3f9b61c49a16572cf94d98d6c36a79f3c143f7d; tree e32ce91432293a2106f97c8cd5d0a308f42e9953; only the deterministic root workspace projection and floor lock differ; this local derived candidate is not an upstream commit"
+  "product workspace projection: cargo-allow.direct-floor-product-workspace.v1; manifest sha256:v1:cc2aaab1836c661c8c9fd65e8202ab59c9659703482ec04b0c92842c5f4f4ad8; certified members crates/effortless-repo-protocol, crates/effortless-rust-source-index, crates/intent-protocol, crates/proof-protocol, crates/proof-engine, crates/cargo-proof; execution members crates/effortless-repo-protocol, crates/effortless-rust-source-index, crates/intent-protocol, crates/proof-protocol, crates/proof-engine, crates/cargo-proof",
+  "local floor subject: source 9d12769b942542647a1fc12ea9f19f573a21c8aa; executed commit 0269ba81695632f98cb1368917cb631ea375d43d; tree a0c44b0612ffc20464da726ef6953a8d90476496; only the deterministic root workspace projection and floor lock differ; this local derived candidate is not an upstream commit"
  ],
  "claim_boundary": "Advisory, report-only proof of the cargo-proof package closure's declared direct dependency floors at the claimed MSRV under the bounded classes: check. Test and package enforcement requires the owning package-family authority; these rows never gate the cargo-allow release set. Transitive minimal combinations are not certified."
 }

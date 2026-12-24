@@ -140,11 +140,11 @@
       },
       {
         "name": "effortless-repo-edit",
-        "version": "0.1.0",
-        "crate_file": "effortless-repo-edit-0.1.0.crate",
+        "version": "0.1.1",
+        "crate_file": "effortless-repo-edit-0.1.1.crate",
         "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
         "size_bytes": 1,
-        "extracted_dir": "effortless-repo-edit-0.1.0",
+        "extracted_dir": "effortless-repo-edit-0.1.1",
         "no_path_deps": true
       },
       {

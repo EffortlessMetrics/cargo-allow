@@ -44,8 +44,9 @@ hostile directory replacement. The receipt remains characterization evidence,
 not complete zero-mutation proof or release authorization.
 
 `release-freeze compose` validates the `1.0` rehearsal schema before admitting
-its result. It requires exactly the eight named phases, `Complete` results for
-the seven reversible phases, and an explicit `Incomplete` authorization hold
+its result. It requires exactly nine named phases, `Complete` results for
+the eight reversible phases including the escaped-defect corpus, and an
+explicit `Incomplete` authorization hold
 with `token_present: false`. The aggregate must agree with that hold, and each
 of the seven zero-mutation proof flags must be a boolean `true`. Duplicate JSON
 keys, missing or unknown phases, unsuccessful outcomes, and absent or
@@ -157,7 +158,9 @@ irreversible operations. A document, issue, pull request, rehearsal, or merged
 authorization-file template does not authorize either operation.
 
 The twelve-row namespace publication is already reconciled below. Do not
-repeat it. For the prospective stable release:
+repeat it. Before the stable release, prepare and separately authorize the
+[repo-edit 0.1.1 prerequisite](repo-edit-0.1.1.md). The next steps apply to
+cargo-allow itself.
 
 1. **Rehearse without publishing.** A normal `workflow_dispatch` of
    [`.github/workflows/release.yml`](../../.github/workflows/release.yml) and
@@ -238,6 +241,12 @@ new verified recovery version.
 
 ### Inspect the three prospective supplier archives
 
+This inspection reproduces the three-package experiment at
+`58c29aa8e87ebc70e01ca929c55832f9d5acf3ed`. The current cargo-allow
+candidate keeps protocol and snapshot at their published 0.1.0 checksums.
+Use the [writer-only 0.1.1 checklist](repo-edit-0.1.1.md) to prepare its
+remaining prerequisite. The experiment cannot replace that verification.
+
 The [read-only supplier inspection](../../.github/workflows/supplier-inspection.yml)
 runs on relevant pushes to main. The workflow pins the SHA-256 of the
 [reviewed selection](../../scripts/dev/supplier_qualification.example.json).
@@ -283,13 +292,18 @@ packages cleanly and the installed binary still answers the first-hour surface
 bash scripts/package-candidate-smoke.sh
 ```
 
-That script:
+The script performs five checks and records the result.
 
-1. runs `cargo package --workspace --locked`
-2. asserts every packaged crate `Cargo.toml` has no `path =` dependencies
-3. installs `cargo-allow` into an isolated root after packaging succeeded
-4. runs `--version`, `doctor`, and `check`/`list`/`why` `--help` checks
-5. writes `target/package-candidate-smoke/package-candidate-smoke.receipt.txt`
+1. Package the selected workspace crates with `--locked`, excluding
+   prerequisites that already have verified registry archives.
+2. Stage those pinned archives and check the packaged dependency locks.
+3. Check the packaged manifests for remaining path dependencies.
+4. Install `cargo-allow` from the workspace into an isolated root.
+5. Run `--version`, `doctor`, and `check`/`list`/`why` `--help` there.
+
+Read `target/package-candidate-smoke/package-candidate-smoke.receipt.txt`
+for the result. To install from the archives themselves, run the exact
+package-set check below.
 
 Installed first-hour journey (temp consumer repo + JSON receipt
 `cargo-allow.source-candidate-smoke-receipt.v1`) remains available as a
@@ -369,7 +383,9 @@ the ten cargo-allow packages plus `effortless-repo-protocol`,
 bash scripts/exact-candidate-package-set.sh
 ```
 
-The four shared `0.1.0` packages have a separate non-publishing rehearsal:
+The separate four-package shared rehearsal builds the current workspace
+versions, including repo-edit 0.1.1. Use it to inspect source packaging.
+It cannot establish the registry checksums for the cargo-allow candidate.
 
 ```bash
 python scripts/release-topology-publisher.py \
@@ -380,9 +396,11 @@ python scripts/release-topology-publisher.py \
 
 This writes `SharedPackageCandidateV1`
 (`cargo-allow.shared-package-candidate.v1`) with exact commit, tree,
-`Cargo.lock`, topology, package-byte digests, and the four selected rows. It
-does not query crates.io or upload a crate; publication remains a separate
-authorized operation.
+`Cargo.lock`, topology, package-byte digests, and the four selected rows.
+Each local checksum uses `sha256:` followed by 64 lowercase hexadecimal
+digits. The schema retains older all-0.1.0 receipts for historical review.
+This command performs no upload or registry preflight. Cargo may still
+fetch dependencies when its cache is cold.
 
 That rehearsal packages the four rows selected by the V2 `shared` topology
 mode, extracts each `.crate`, and records the exact package-byte digests. The

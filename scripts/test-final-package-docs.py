@@ -16,6 +16,8 @@ import tempfile
 from types import SimpleNamespace
 from typing import Any
 
+from release_test_fixtures import write_published_fixture
+
 ROOT = Path(__file__).resolve().parent.parent
 TOOL_PATH = ROOT / "scripts/final-package-docs.py"
 SPEC = importlib.util.spec_from_file_location("final_package_docs", TOOL_PATH)
@@ -41,6 +43,11 @@ SHARED_ROWS = [
     ("effortless-repo-edit", 120, "sha256:" + "2" * 64),
     ("effortless-repo-snapshot", 130, "sha256:" + "3" * 64),
 ]
+SHARED_VERSIONS = {
+    "effortless-repo-protocol": "0.1.0",
+    "effortless-repo-edit": "0.1.1",
+    "effortless-repo-snapshot": "0.1.0",
+}
 FINAL_IDENTITY = {
     "version": "0.2.0",
     "tag": "v0.2.0",
@@ -83,7 +90,7 @@ def normalized_manifest(name: str, version: str) -> str:
         lines.append(f'{dep} = {{ version = "={version}" }}')
     for shared, _, _ in SHARED_ROWS:
         if name == "cargo-allow":
-            lines.append(f'{shared} = {{ version = "0.1.0" }}')
+            lines.append(f'{shared} = {{ version = "={SHARED_VERSIONS[shared]}" }}')
     lines.append("")
     return "\n".join(lines)
 
@@ -122,7 +129,9 @@ def stub_packaging(rows: list[dict[str, Any]], directory: Path,
     crates_by_name = {row["cargo_package_name"]: row for row in rows
                       if row["product_family"] == "cargo-allow"}
     all_names = {row["cargo_package_name"] for row in rows}
-    packages_dir = ROOT / "target/package"
+    if directory != TOOL.ROOT or directory == ROOT:
+        raise AssertionError("fixture packaging requires its own temporary root")
+    packages_dir = directory / "target/package"
     packages_dir.mkdir(parents=True, exist_ok=True)
 
     def cargo_packages() -> dict[str, dict[str, Any]]:
@@ -154,12 +163,25 @@ class Harness:
     def __init__(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
         self.work = Path(self.directory.name)
+        self.original_root = TOOL.ROOT
+        self.original_topology = TOOL.TOPLOGY
+        for relative in ("docs/getting-started.md", "docs/support-matrix.toml"):
+            destination = self.work / relative
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            destination.write_bytes((ROOT / relative).read_bytes())
+        topology = self.work / "policy/product-package-topology-v2.toml"
+        topology.parent.mkdir()
+        write_published_fixture(topology)
+        TOOL.ROOT = self.work
+        TOOL.TOPLOGY = topology
         self.originals = {
             name: getattr(TOOL.PUBLISHER, name)
-            for name in ("package_workspace", "load_rows")
+            for name in ("package_workspace", "load_rows", "cargo_packages", "validate_rows")
         }
 
     def cleanup(self) -> None:
+        TOOL.ROOT = self.original_root
+        TOOL.TOPLOGY = self.original_topology
         for name, value in self.originals.items():
             setattr(TOOL.PUBLISHER, name, value)
         self.directory.cleanup()
@@ -207,7 +229,8 @@ def full_rows(version: str = "0.2.0") -> list[dict[str, Any]]:
         rows.append({
             "logical_id": name,
             "cargo_package_name": name,
-            "package_version": "0.1.0",
+            "package_version": SHARED_VERSIONS[name],
+            "publication_state": "Published",
             "product_family": "shared",
             "release_order": order,
             "expected_registry_checksum": checksum,
@@ -255,6 +278,13 @@ def exercise_real_publisher_helpers() -> None:
             destination.parent.mkdir(parents=True, exist_ok=True)
             destination.write_bytes((ROOT / relative).read_bytes())
         tool.TOPLOGY = root / "policy/product-package-topology-v2.toml"
+        try:
+            tool.load_selected_rows(publisher)
+        except SystemExit as error:
+            assert "effortless-repo-edit lacks retained expected checksum" in str(error)
+        else:
+            raise AssertionError("final docs accepted a pending prerequisite")
+        write_published_fixture(tool.TOPLOGY)
         candidate, shared = tool.load_selected_rows(publisher)
         selected = {row["cargo_package_name"] for row in candidate}
         packages = {}
@@ -458,6 +488,7 @@ def main() -> None:
         rows = full_rows()
         code, receipt, error = harness.run(fixture_basis(), rows)
         assert code == 0 and receipt is not None, error or "happy path failed"
+        assert len(list((harness.work / "target/package").glob("*.crate"))) == 10
         assert len(receipt["rows"]) == 10
         assert all(row["result"] == "Complete" for row in receipt["rows"])
         assert all(row["docs_posture"] in
@@ -469,6 +500,27 @@ def main() -> None:
             name for name, _, _ in SHARED_ROWS
         ]
         print("ok final receipt proves the ten-package candidate")
+
+        # The CLI includes paths and semantic-version details. The docs
+        # schema retains only the four fields needed by the release gate.
+        projection = TOOL.authority_projection("0.2.0", "v0.2.0")
+        for source in ("observed", "derived"):
+            basis = fixture_basis()
+            basis["release_identity"] = dict(projection, tag_source=source)
+            code, observed, error = harness.run(basis, full_rows())
+            assert code == 0 and observed is not None, error
+            assert observed["basis"]["release_identity"] == fixture_basis()["release_identity"]
+        for changed in (
+            {"result": "rejected"},
+            {"unexpected": None},
+            {"tag_source": "inferred"},
+            {"precedence": dict(projection["precedence"], major=False)},
+            {"release_record_path": "docs/release/0.2.0-rc.1.md"},
+        ):
+            bad = fixture_basis()
+            bad["release_identity"] = {**projection, **changed}
+            expect_failure(harness, bad, full_rows(), "does not match the typed authority projection")
+        print("ok typed identities are checked and projected to the docs receipt schema")
 
         expect_failure(harness, fixture_basis(version="0.2.0-rc.1", tag="v0.2.0-rc.1",
                                               channel="release_candidate", prerelease=True),
@@ -499,7 +551,7 @@ def main() -> None:
         for row in moved_rows:
             if row["cargo_package_name"] == "effortless-repo-edit":
                 row["package_version"] = "0.2.0"
-        expect_failure(harness, fixture_basis(), moved_rows, "moved off the independently published 0.1.0 line")
+        expect_failure(harness, fixture_basis(), moved_rows, "moved off its selected version")
         print("ok shared prerequisite moved onto the final line is rejected")
 
         stale_basis = fixture_basis()

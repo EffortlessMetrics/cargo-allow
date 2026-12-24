@@ -1,15 +1,35 @@
 # effortless-repo-edit
 
-Shared repository-safe mutation substrate (#2602).
+Coordinate writes to a single file inside a repository. Most users should
+use the [cargo-allow CLI](https://github.com/EffortlessMetrics/cargo-allow)
+to review and manage policy entries. Use this library when your tool needs
+to coordinate edits with other writers.
 
-Most users should use [cargo-allow](https://github.com/EffortlessMetrics/cargo-allow); `repo-edit` is an internal shared implementation crate for three-product extraction.
+## Changes in 0.1.1
 
-## Claim boundary
+Use `apply_single_target_with_target_and_expected_digest` to refuse a write
+when the current bytes differ from the bytes you reviewed. Compute the
+digest with `sha256_v1_bytes`. Inspect the returned receipt even on failure.
+To keep an existing recovery copy, use
+`apply_single_target_preserving_backups` in `ReplaceWithBackup` mode or
+`write_file_with_fresh_backup`. Both refuse to overwrite the backup.
+These three entry points require 0.1.1. The older replacement APIs keep
+their existing backup rotation behavior.
 
-The workspace implementation resolves targets, coordinates writers and reports
-single-target edits. Product layers decide which edits and backup rotations are
-allowed. Check the selected archive before relying on these behaviors in an
-installed product.
+## Choose a write mode
+
+Use `SingleTargetApplyRequest` for a repository edit. The caller decides
+which paths and changes are allowed. Keep the lock while you read, check
+and write. A `lock_identity` in the request only records an identity.
+
+| Mode | Effect |
+| --- | --- |
+| `CreateNewOnly` | Create a new file. Refuse an existing path. |
+| `AtomicReplace` | Replace or create the target without a backup. |
+| `ReplaceWithBackup` | Save an existing target before replacing it. Select the backup behavior above. |
+
+The example in `src/lib.rs` shows a stale review failing and a
+verified replacement succeeding. Use `cargo test --doc` in the crate to run it.
 
 ## Concurrent edits and recovery
 
@@ -39,24 +59,5 @@ ownership, ACLs or extended attributes. Windows checks compare the volume and
 file index of open handles. Stop older writers before changing
 versions. Other programs can still edit files between a check and a rename.
 
-## Packet 2602-A
-
-- `repo-edit::mutation_lock` — alias-convergent lock paths (#2487)
-- `repo-edit::containment` — lexical root containment (#1791 / #1825)
-- `repo-edit::target_identity` — lexical canonicalization for lock keys
-
-## Packet 2602-D
-
-- `cargo-allow init` applies starter policy via `repo-edit::single_target_apply`
-
-## Packet 2602-C
-
-- `repo-edit::apply_receipt` — portable single-target apply receipt envelope
-- `repo-edit::single_target_apply` — containment-checked apply with digests
-
-## Packet 2602-B
-
-- `repo-edit::atomic_write` — temp-write-rename install and create-new overwrite guard
-
-`cargo-allow::io` forwards write helpers through ModuleFacade shims; emit helpers
-remain in cargo-allow.
+The backup name replaces the original extension with `toml.bak`, so
+`policy.txt` and `policy.toml` would share a recovery path.
