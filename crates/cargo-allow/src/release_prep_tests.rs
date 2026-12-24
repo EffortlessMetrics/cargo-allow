@@ -774,7 +774,10 @@ fn published_release_versions_match_workspace() {
     let exact_workspace_dependency_names = parse_package_postures_v1(&topology_source)
         .unwrap_or_else(|err| std::panic::panic_any(format!("parse {PACKAGE_TOPOLOGY}: {err}")))
         .into_iter()
-        .filter(|row| row.product_family == "cargo-allow")
+        .filter(|row| {
+            row.product_family == "cargo-allow"
+                || (row.product_family == "shared" && row.membership.candidate_inclusion)
+        })
         .map(|row| row.cargo_package_name)
         .collect::<BTreeSet<_>>();
     let package_names = package_manifests.keys().cloned().collect::<BTreeSet<_>>();

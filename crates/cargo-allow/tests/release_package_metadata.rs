@@ -16,10 +16,10 @@ const EXPECTED_CARGO_ALLOW_CRATES: &[&str] = &[
     "cargo-allow",
 ];
 
-const EXPECTED_SHARED_PREREQUISITES: &[&str] = &[
-    "effortless-repo-protocol",
-    "effortless-repo-snapshot",
-    "effortless-repo-edit",
+const EXPECTED_SHARED_PREREQUISITES: &[(&str, &str)] = &[
+    ("effortless-repo-protocol", "0.1.0"),
+    ("effortless-repo-snapshot", "0.1.0"),
+    ("effortless-repo-edit", "0.1.1"),
 ];
 
 fn require(cond: bool, msg: &str) -> Result<(), io::Error> {
@@ -81,7 +81,7 @@ fn release_package_metadata_and_topology_alignment() -> Result<(), Box<dyn Error
         }
     }
 
-    for shared_name in EXPECTED_SHARED_PREREQUISITES {
+    for &(shared_name, expected) in EXPECTED_SHARED_PREREQUISITES {
         let manifest_path = root.join("crates").join(shared_name).join("Cargo.toml");
         require(
             manifest_path.exists(),
@@ -98,8 +98,16 @@ fn release_package_metadata_and_topology_alignment() -> Result<(), Box<dyn Error
             .and_then(serde_json::Value::as_str)
             .ok_or_else(|| io::Error::other(format!("missing version for {shared_name}")))?;
         require(
-            pkg_version == "0.1.0",
-            &format!("shared prerequisite {shared_name} must maintain independent 0.1.0 version"),
+            pkg_version == expected,
+            &format!("expected {shared_name} {expected}, found {pkg_version}"),
+        )?;
+        let pin = format!("={expected}");
+        require(
+            root_json
+                .pointer(&format!("/workspace/dependencies/{shared_name}/version"))
+                .and_then(serde_json::Value::as_str)
+                == Some(pin.as_str()),
+            &format!("workspace must select {shared_name} {pin}"),
         )?;
     }
 
@@ -142,6 +150,85 @@ fn exact_internal_dependency_pinning_in_workspace() -> Result<(), Box<dyn Error>
         )?;
     }
 
+    Ok(())
+}
+
+#[test]
+fn receipt_schemas_accept_the_writer_patch_and_historical_receipts() -> Result<(), Box<dyn Error>> {
+    use serde_json::{Value, json};
+
+    let root = repository_root()?;
+    if !root.join(".git").exists() {
+        return Ok(());
+    }
+    let schema = |name: &str| -> Result<jsonschema::Validator, Box<dyn Error>> {
+        let path = root.join(format!("docs/schemas/{name}.v1.schema.json"));
+        let document: Value = serde_json::from_slice(&fs::read(path)?)?;
+        Ok(jsonschema::validator_for(&document)?)
+    };
+    let docs = schema("final-package-docs")?;
+    let mut receipt: Value = serde_json::from_slice(&fs::read(
+        root.join("docs/dogfood/receipts/final-package-docs.receipt.json"),
+    )?)?;
+    require(
+        docs.is_valid(&receipt),
+        "the retained receipt must remain readable",
+    )?;
+    *receipt
+        .pointer_mut("/shared_prerequisites/2/version")
+        .ok_or("missing writer")? = json!("0.1.1");
+    require(docs.is_valid(&receipt), "docs rejected the writer patch")?;
+    *receipt
+        .pointer_mut("/shared_prerequisites/0/version")
+        .ok_or("missing protocol")? = json!("0.1.1");
+    require(
+        !docs.is_valid(&receipt),
+        "docs accepted an unselected protocol patch",
+    )?;
+
+    // Exercise the publisher's real nested rows, including checksum prefixes.
+    let output = std::process::Command::new("python")
+        .args([
+            "-B",
+            "scripts/test-release-topology-publisher.py",
+            "--shared-receipt-fixture",
+        ])
+        .current_dir(&root)
+        .output()?;
+    require(
+        output.status.success(),
+        &String::from_utf8_lossy(&output.stderr),
+    )?;
+    let mut candidate: Value = serde_json::from_slice(&output.stdout)?;
+    let shared = schema("shared-package-candidate")?;
+    require(
+        shared.is_valid(&candidate),
+        "schema rejected the publisher's candidate",
+    )?;
+    *candidate
+        .pointer_mut("/rows/0/version")
+        .ok_or("missing protocol")? = json!("0.1.1");
+    require(
+        !shared.is_valid(&candidate),
+        "schema allowed an unselected protocol patch",
+    )?;
+    *candidate
+        .pointer_mut("/rows/0/version")
+        .ok_or("missing protocol")? = json!("0.1.0");
+    *candidate
+        .pointer_mut("/rows/0/local_checksum")
+        .ok_or("missing checksum")? = json!("a".repeat(64));
+    require(
+        !shared.is_valid(&candidate),
+        "a new candidate needs canonical checksums",
+    )?;
+    *candidate
+        .pointer_mut("/rows/2/version")
+        .ok_or("missing writer")? = json!("0.1.0");
+    require(
+        shared.is_valid(&candidate),
+        "bare historical digests must remain readable",
+    )?;
     Ok(())
 }
 

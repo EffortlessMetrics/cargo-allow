@@ -66,7 +66,7 @@ SELECTION: tuple[tuple[str, str, str, str], ...] = (
     ("allow-policy-legacy", "allow-policy-legacy", "0.2.0", "cargo-allow"),
     ("repo-protocol", "effortless-repo-protocol", "0.1.0", "shared"),
     ("repo-snapshot", "effortless-repo-snapshot", "0.1.0", "shared"),
-    ("repo-edit", "effortless-repo-edit", "0.1.0", "shared"),
+    ("repo-edit", "effortless-repo-edit", "0.1.1", "shared"),
     ("allow-diff", "allow-diff", "0.2.0", "cargo-allow"),
     ("cargo-allow", "cargo-allow", "0.2.0", "cargo-allow"),
 )

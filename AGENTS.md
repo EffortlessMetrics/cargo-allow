@@ -231,7 +231,7 @@ problem cleanly. Avoid unrelated refactors.
 - `cargo-allow` public prerelease: `0.2.0-rc.1` (usable pilot evidence with incident lineage; not reusable as final package bytes or authorization).
 - Stable rollback baseline: `0.1.11`.
 - Prospective final: `0.2.0`.
-- Shared substrate / `cargo-intent` / `cargo-proof` package line: `0.1.0`.
+- Shared prerequisites are protocol and snapshot `0.1.0` plus the pending [repo-edit `0.1.1` patch](docs/release/repo-edit-0.1.1.md). The source index, `cargo-intent` and `cargo-proof` remain on `0.1.0`.
 - `cargo-intent` and `cargo-proof` are independently experimental siblings and do not gate `cargo-allow`.
 - Public `rc.1` is usable pilot evidence with incident lineage, not final exact-byte proof.
 - Dormant contingency: `0.2.0-rc.2` is selected only if RC dogfood uncovers package-byte defects requiring an additional public prerelease before final support decisions.

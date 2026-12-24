@@ -93,7 +93,12 @@ fn package_rows() -> Vec<FinalEvidencePackageSubjectV1> {
         rows.push(FinalEvidencePackageSubjectV1 {
             logical_id: name.trim_start_matches("effortless-").to_string(),
             package_name: name.to_string(),
-            version: "0.1.0".to_string(),
+            version: if name == "effortless-repo-edit" {
+                "0.1.1"
+            } else {
+                "0.1.0"
+            }
+            .to_string(),
             role: FinalEvidencePackageRoleV1::ExistingSharedPrerequisite,
             expected_digest: archive_digest(name),
             observed_digest: Some(archive_digest(name)),
@@ -515,7 +520,11 @@ fn preflight_fixture() -> Result<FinalRegistryPreflightInputV1, Box<dyn std::err
             } else {
                 logical.to_string()
             };
-            let version = if shared { "0.1.0" } else { "0.2.0" };
+            let version = match logical {
+                "repo-edit" => "0.1.1",
+                _ if shared => "0.1.0",
+                _ => "0.2.0",
+            };
             PackageCandidateRowV2 {
                 logical_id: logical.to_string(),
                 cargo_package_name: package.clone(),

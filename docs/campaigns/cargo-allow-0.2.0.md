@@ -57,7 +57,9 @@ Standing non-goal: no new release-control subsystem, gate or `NotProven` hold be
   package-byte, freeze or authorization evidence.
 - Final closure: ten cargo-allow-family packages at exact `0.2.0`, with
   release-coupled requirements `=0.2.0`, plus three selected shared
-  prerequisites at public `0.1.0` expected registry checksums.
+  prerequisites. Protocol and snapshot retain their public `0.1.0` checksums.
+  [Repo-edit `0.1.1`](../release/repo-edit-0.1.1.md) requires a separate
+  publication and verified checksum before final qualification.
 - Final Rust/MSRV: `1.95`. The `0.1.11` rollback build floor is separate.
 - Cargo-intent and cargo-proof remain independently experimental siblings.
   Their absence must not break the cargo-allow core journey.

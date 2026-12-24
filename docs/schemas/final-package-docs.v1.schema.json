@@ -77,9 +77,11 @@
         "required": ["name", "version", "expected_registry_checksum"],
         "properties": {
           "name": { "type": "string" },
-          "version": { "const": "0.1.0" },
+          "version": { "enum": ["0.1.0", "0.1.1"] },
           "expected_registry_checksum": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" }
-        }
+        },
+        "if": { "properties": { "version": { "const": "0.1.1" } } },
+        "then": { "properties": { "name": { "const": "effortless-repo-edit" } } }
       }
     },
     "rc_line_inputs_excluded": { "const": true },

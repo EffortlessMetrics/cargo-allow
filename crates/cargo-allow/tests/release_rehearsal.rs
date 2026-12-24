@@ -661,18 +661,99 @@ fn rehearsal_characterization_fails_closed() -> Result<(), Box<dyn Error>> {
         shared.len() == 3,
         "the shared preflight must record exactly three rows",
     )?;
-    for row in shared {
+    // A local writer archive is useful for install tests, but cannot
+    // serve as its own publication evidence.
+    let topology: toml::Value = toml::from_str(&std::fs::read_to_string(
+        root.join("policy/product-package-topology-v2.toml"),
+    )?)?;
+    let packages = topology
+        .get("package")
+        .and_then(toml::Value::as_array)
+        .ok_or("the topology must identify the shared packages")?;
+    let mut expected_phase = "Complete";
+    for name in [
+        "effortless-repo-protocol",
+        "effortless-repo-snapshot",
+        "effortless-repo-edit",
+    ] {
+        let package = packages
+            .iter()
+            .find(|p| p.get("cargo_package_name").and_then(toml::Value::as_str) == Some(name))
+            .ok_or_else(|| format!("missing topology entry for {name}"))?;
+        let row = shared
+            .iter()
+            .find(|row| row.name == name)
+            .ok_or_else(|| format!("missing preflight row for {name}"))?;
         require(
-            row.state == "already_published_exact",
-            "every shared prerequisite must be already_published_exact for the phase to prove",
+            package.get("package_version").and_then(toml::Value::as_str)
+                == Some(row.version.as_str()),
+            &format!("wrong version in preflight for {name}"),
         )?;
+        if let Some(pin) = package
+            .get("expected_registry_checksum")
+            .and_then(toml::Value::as_str)
+        {
+            require(
+                row.state == "already_published_exact"
+                    && row.registry_checksum.as_deref() == Some(pin),
+                &format!("{name} must match the retained registry checksum"),
+            )?;
+        } else {
+            expected_phase = "Mismatch";
+            require(
+                name == "effortless-repo-edit"
+                    && row.version == "0.1.1"
+                    && matches!(
+                        (row.state.as_str(), &row.registry_checksum),
+                        ("missing", None) | ("evidence_unavailable", Some(_))
+                    ),
+                &format!("unexpected unverified prerequisite {name} ({})", row.state),
+            )?;
+        }
+    }
+    require(
+        receipt
+            .phases
+            .get("shared_prerequisites")
+            .map(String::as_str)
+            == Some(expected_phase),
+        "the shared phase can complete only after every registry checksum is pinned and verified",
+    )?;
+    let schema = serde_json::from_slice(&std::fs::read(
+        root.join("docs/schemas/topology-publish-receipt.schema.json"),
+    )?)?;
+    let validator = jsonschema::validator_for(&schema)?;
+    let mut preflight: serde_json::Value = serde_json::from_slice(&std::fs::read(
+        root.join("target/cargo-allow/rehearsal-shared-preflight.json"),
+    )?)?;
+    require(
+        validator.is_valid(&preflight),
+        "the read-only preflight must satisfy its receipt schema",
+    )?;
+    let mut published = preflight.clone();
+    *published.get_mut("publish").ok_or("missing publish flag")? = true.into();
+    require(
+        !validator.is_valid(&published),
+        "a preflight cannot publish",
+    )?;
+    if expected_phase == "Mismatch" {
+        let mut complete = preflight.clone();
+        let fields = complete.as_object_mut().ok_or("missing receipt")?;
+        fields.insert("complete".into(), true.into());
+        fields.insert("shared_registry_preflight_complete".into(), true.into());
         require(
-            row.registry_checksum
-                .as_deref()
-                .is_some_and(|checksum| checksum.starts_with("sha256:")),
-            "an exact shared row must record its canonical registry checksum",
+            !validator.is_valid(&complete),
+            "a missing prerequisite cannot satisfy preflight",
         )?;
     }
+    preflight
+        .as_object_mut()
+        .ok_or("missing receipt")?
+        .remove("registry_preflight_only");
+    require(
+        !validator.is_valid(&preflight),
+        "an empty package receipt cannot pass",
+    )?;
 
     // The #3793 escaped-defect corpus must carry every canonical incident row
     // with its owner status; landed seams prove, pending seams record.
@@ -830,6 +911,7 @@ fn rehearsal_fixture_in(
     let copied = [
         "scripts/release-rehearsal.py",
         "scripts/release-topology-publisher.py",
+        "scripts/release_test_fixtures.py",
         "scripts/test-release-topology-publisher.py",
         "scripts/test-release-escaped-defect-corpus.py",
         "scripts/verify-campaign-issue-closeout.py",

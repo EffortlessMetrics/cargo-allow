@@ -47,7 +47,7 @@ const DENOMINATOR: [(&str, &str, &str, u32, bool); 13] = [
         85,
         true,
     ),
-    ("repo-edit", "effortless-repo-edit", "0.1.0", 90, true),
+    ("repo-edit", "effortless-repo-edit", "0.1.1", 90, true),
     ("allow-diff", "allow-diff", "0.2.0", 95, false),
     ("cargo-allow", "cargo-allow", "0.2.0", 100, false),
 ];

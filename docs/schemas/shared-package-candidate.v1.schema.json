@@ -33,18 +33,28 @@
       "type": "array",
       "minItems": 4,
       "maxItems": 4,
+      "description": "Historical 0.1.0 receipts can contain bare digests. The writer patch requires canonical SHA-256 checksums throughout.",
+      "if": { "contains": { "properties": { "version": { "const": "0.1.1" } } } },
+      "then": { "items": { "properties": { "local_checksum": { "pattern": "^sha256:[0-9a-f]{64}$" } } } },
       "items": {
         "type": "object",
         "required": ["logical_id", "name", "version", "family", "release_order", "crate", "local_checksum", "state"],
         "properties": {
           "logical_id": { "type": "string", "minLength": 1 },
           "name": { "type": "string", "pattern": "^effortless-[a-z0-9-]+$" },
-          "version": { "const": "0.1.0" },
+          "version": { "enum": ["0.1.0", "0.1.1"] },
           "family": { "const": "shared" },
           "release_order": { "type": "integer", "minimum": 0 },
           "crate": { "type": "string", "minLength": 1 },
-          "local_checksum": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+          "local_checksum": { "type": "string", "pattern": "^(sha256:)?[0-9a-f]{64}$" },
           "state": { "const": "packaged" }
+        },
+        "if": { "properties": { "version": { "const": "0.1.1" } } },
+        "then": {
+          "properties": {
+            "logical_id": { "const": "repo-edit" },
+            "name": { "const": "effortless-repo-edit" }
+          }
         },
         "additionalProperties": false
       }

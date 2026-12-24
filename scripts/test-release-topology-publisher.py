@@ -3,7 +3,7 @@
 
 from __future__ import annotations
 
-from contextlib import redirect_stdout
+from contextlib import contextmanager, redirect_stdout
 from collections.abc import Mapping
 import hashlib
 import importlib.util
@@ -21,6 +21,9 @@ import tempfile
 import textwrap
 from types import SimpleNamespace
 from typing import Any, Callable
+from unittest import mock
+
+from release_test_fixtures import write_published_fixture
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -34,6 +37,16 @@ SPEC.loader.exec_module(PUBLISHER)
 DIGEST = "a" * 64
 CANONICAL = f"sha256:{DIGEST}"
 TOKEN_KEY = "CARGO_REGISTRY_TOKEN"
+
+
+@contextmanager
+def published_fixture():
+    with tempfile.TemporaryDirectory() as directory:
+        path = Path(directory) / PUBLISHER.DEFAULT_TOPOLOGY.name
+        write_published_fixture(path, synthetic_archives=True)
+        with mock.patch.object(PUBLISHER, "DEFAULT_TOPOLOGY", path), \
+                mock.patch.object(PUBLISHER, "published_archive", side_effect=lambda row: row["cargo_package_name"].encode()):
+            yield
 
 
 def fixture_archive(row, selected, *, drift=None, lock_mode="valid"):
@@ -912,12 +925,79 @@ def exercise_shared_topology_contract() -> None:
     ]
     assert [row["release_order"] for row in rows] == [80, 85, 90, 230]
     assert all(row["product_family"] == "shared" for row in rows)
-    assert all(row["package_version"] == "0.1.0" for row in rows)
+    assert [row["package_version"] for row in rows] == ["0.1.0", "0.1.0", "0.1.1", "0.1.0"]
 
     cargo_allow_rows = PUBLISHER.load_rows(PUBLISHER.DEFAULT_TOPOLOGY, "cargo-allow")[1]
     assert "effortless-rust-source-index" not in {
         row["cargo_package_name"] for row in cargo_allow_rows
     }
+
+
+def exercise_mixed_candidate() -> None:
+    """The local writer cannot count as evidence of a published prerequisite."""
+    _, rows = PUBLISHER.load_rows(PUBLISHER.DEFAULT_TOPOLOGY, "cargo-allow")
+    local = PUBLISHER.local_package_names(rows)
+    assert len(local) == 11
+    shared = {r["cargo_package_name"]: r for r in rows if r["product_family"] == "shared"}
+    writer = "effortless-repo-edit"
+    assert local.intersection(shared) == {writer}
+    expect_failure(lambda: PUBLISHER.registry_pin(dict(shared[writer], expected_registry_checksum=CANONICAL)))
+    expect_failure(lambda: PUBLISHER.registry_pin(dict(shared[writer], publication_state="Published")))
+    expect_failure(lambda: PUBLISHER.registry_pin(dict(shared[writer], package_version="0.1.0")))
+    protocol = dict(shared["effortless-repo-protocol"])
+    expect_failure(lambda: PUBLISHER.registry_pin(dict(protocol, publication_state="UnpublishedInternal")))
+    with tempfile.TemporaryDirectory() as temporary:
+        root = Path(temporary)
+        home = root / "cargo"
+        cache = home / "registry/cache/index.crates.io-fixture"
+        cache.mkdir(parents=True)
+        archive = cache / "effortless-repo-protocol-0.1.0.crate"
+        data = b"fixture registry archive"
+        protocol["expected_registry_checksum"] = "sha256:" + hashlib.sha256(data).hexdigest()
+        with mock.patch.dict(os.environ, {"CARGO_HOME": str(home), "CARGO_NET_OFFLINE": "true"}), \
+                mock.patch.object(PUBLISHER, "urlopen", side_effect=AssertionError("unexpected network")) as fetch:
+            expect_failure(lambda: PUBLISHER.published_archive(protocol))
+            archive.write_bytes(data + b"changed")
+            expect_failure(lambda: PUBLISHER.published_archive(protocol))
+            archive.write_bytes(data)
+            assert PUBLISHER.published_archive(protocol) == data
+            assert not fetch.called
+            archive.unlink()
+            os.environ["CARGO_NET_OFFLINE"] = "false"
+            fetch.side_effect = [io.BytesIO(data), io.BytesIO(data + b"changed")]
+            assert PUBLISHER.published_archive(protocol) == data
+            expect_failure(lambda: PUBLISHER.published_archive(protocol))
+
+        packages = {name: {} for name in local}
+        directory = root / "target/package"
+        directory.mkdir(parents=True)
+        edit = directory / f"{writer}-0.1.1.crate"
+        edit.write_bytes(writer.encode())
+        pinned = [
+            dict(row, expected_registry_checksum="sha256:" + PUBLISHER.sha256_file(edit))
+            if row["cargo_package_name"] == writer else row for row in rows
+        ]
+        for row in rows:
+            if row["product_family"] == "cargo-allow":
+                path = directory / f"{row['cargo_package_name']}-{row['package_version']}.crate"
+                path.write_bytes(fixture_archive(row, pinned))
+        PUBLISHER.verify_locked_prerequisites(rows, packages, prepared_directory=directory)
+        edit.write_bytes(b"wrong writer")
+        expect_failure(lambda: PUBLISHER.verify_locked_prerequisites(rows, packages, prepared_directory=directory))
+        edit.write_bytes(writer.encode())
+        receipt = {"publish": False, "incident_state": "none", "rows": []}
+        with mock.patch.object(PUBLISHER, "ROOT", root), \
+                mock.patch.object(PUBLISHER, "published_archive", return_value=data), \
+                mock.patch.object(PUBLISHER, "registry_checksum", side_effect=lambda name, version:
+                    shared[name].get("expected_registry_checksum")):
+            expect_failure(lambda: PUBLISHER.verify_locked_prerequisites(rows, packages))
+            expect_failure(lambda: PUBLISHER.shared_registry_preflight(
+                rows, publish=True, receipt=receipt, receipt_path=root / "read-only.json"
+            ))
+        assert [i["state"] for i in receipt["shared_registry_preflight"]] == [
+            "already_published_exact", "already_published_exact", "missing"
+        ]
+        assert receipt["incident_state"] == "none" and not receipt["rows"]
 
 
 def row(state: str, *, local: str, registry: str | None) -> dict[str, Any]:
@@ -956,7 +1036,9 @@ def assert_root_schema_accepts(schema_path: Path, artifact_path: Path) -> dict[s
     return artifact
 
 
-def exercise_main_receipt_shapes() -> None:
+def exercise_main_receipt_shapes() -> dict[str, Any]:
+    # Exercise the real selected versions through the package-only serializer.
+    _, shared_rows = PUBLISHER.load_rows(PUBLISHER.DEFAULT_TOPOLOGY, "shared")
     original = {
         name: getattr(PUBLISHER, name)
         for name in (
@@ -974,16 +1056,7 @@ def exercise_main_receipt_shapes() -> None:
     original_argv = sys.argv
     def fixture_rows(mode: str) -> list[dict[str, Any]]:
         if mode == "shared":
-            return [
-                {
-                    "logical_id": f"shared-{index}",
-                    "cargo_package_name": f"effortless-fixture-{index}",
-                    "package_version": "0.1.0",
-                    "product_family": "shared",
-                    "release_order": index,
-                }
-                for index in range(1, 5)
-            ]
+            return shared_rows
         return [
             {
                 "logical_id": "fixture-package",
@@ -997,7 +1070,7 @@ def exercise_main_receipt_shapes() -> None:
     try:
         PUBLISHER.cargo_packages = lambda: {
             "fixture-package": {},
-            **{f"effortless-fixture-{index}": {} for index in range(1, 5)},
+            **{row["cargo_package_name"]: {} for row in shared_rows},
         }
         PUBLISHER.git_identity = lambda _kind: DIGEST
         PUBLISHER.load_rows = lambda _path, mode: (
@@ -1044,6 +1117,7 @@ def exercise_main_receipt_shapes() -> None:
                 ROOT / "docs/schemas/shared-package-candidate.v1.schema.json", receipt
             )
             assert shared["package_only"] is True
+            return shared
     finally:
         sys.argv = original_argv
         for name, value in original.items():
@@ -1071,7 +1145,11 @@ def exercise_cargo_allow_checksum_equality() -> None:
     }
     original_argv = sys.argv
     try:
-        pinned = [dict(row, expected_registry_checksum=CANONICAL) for row in shared_fixture_rows()]
+        pinned = [
+            dict(row, publication_state="Published", expected_registry_checksum=CANONICAL)
+            for row in PUBLISHER.load_rows(PUBLISHER.DEFAULT_TOPOLOGY, "cargo-allow")[1]
+            if row["product_family"] == "shared"
+        ]
         PUBLISHER.cargo_packages = lambda: {"cargo-allow": {}}
         PUBLISHER.packaged_lock = lambda _path, _name, _version: [
             {"name": row["cargo_package_name"], "version": row["package_version"],
@@ -1769,7 +1847,7 @@ def exercise_publication_handoff() -> None:
     commands += '  else printf "unexpected Git operation\\n" >&2; return 97; fi\n}\n'
     commit, tree = "a" * 40, "b" * 40
     authorization = "sha256:" + "c" * 64
-    topology_path = ROOT / "policy/product-package-topology-v2.toml"
+    topology_path = PUBLISHER.DEFAULT_TOPOLOGY
     topology, selected_rows = PUBLISHER.load_rows(topology_path, "cargo-allow")
     package_rows = [row for row in selected_rows if row["product_family"] == "cargo-allow"]
     package_bytes = {
@@ -1837,6 +1915,7 @@ def exercise_publication_handoff() -> None:
                         data += b"changed"
                     (directory / (name + "-" + packages[name]["version"] + ".crate")).write_bytes(data)
             publisher.package_workspace = package
+            publisher.published_archive = lambda row: (pathlib.Path("fixture-packages") / row["cargo_package_name"]).read_bytes()
             publisher.run = forbidden
             publisher.crate_api = forbidden
             publisher.registry_checksum = forbidden
@@ -2239,8 +2318,9 @@ def main() -> None:
         invalid["local_checksum"] = malformed
         expect_failure(lambda invalid=invalid: PUBLISHER.recovery_rows({"rows": [invalid]}))
 
-    exercise_publisher_token_boundary()
-    exercise_invocation_boundary()
+    with published_fixture():
+        exercise_publisher_token_boundary()
+        exercise_invocation_boundary()
     exercise_workflow_token_boundary()
     exercise_workflow_dispatch()
     exercise_package_artifact_directory()
@@ -2248,6 +2328,7 @@ def main() -> None:
     exercise_shared_registry_preflight()
     exercise_preflight_schema_contract()
     exercise_shared_topology_contract()
+    exercise_mixed_candidate()
     exercise_cargo_allow_checksum_equality()
     source = PUBLISHER_PATH.read_text(encoding="utf-8")
     main_start = source.index("def main()")
@@ -2260,11 +2341,15 @@ def main() -> None:
 
 if __name__ == "__main__":
     if sys.argv[1:] == ["--manifest-handoff"]:
-        exercise_publication_handoff()
+        with published_fixture():
+            exercise_publication_handoff()
     elif sys.argv[1:] == ["--token-boundary"]:
-        exercise_publisher_token_boundary()
+        with published_fixture():
+            exercise_publisher_token_boundary()
         exercise_workflow_token_boundary()
+    elif sys.argv[1:] == ["--shared-receipt-fixture"]:
+        print(json.dumps(exercise_main_receipt_shapes()))
     elif sys.argv[1:]:
-        raise SystemExit("supported test modes: --manifest-handoff, --token-boundary")
+        raise SystemExit("supported test modes: --manifest-handoff, --token-boundary, --shared-receipt-fixture")
     else:
         main()

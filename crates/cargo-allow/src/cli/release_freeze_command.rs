@@ -3543,21 +3543,24 @@ mod compose_fixture_tests {
         let shared_checksums = [
             (
                 "effortless-repo-edit",
+                "0.1.1",
                 "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
             ),
             (
                 "effortless-repo-protocol",
+                "0.1.0",
                 "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
             ),
             (
                 "effortless-repo-snapshot",
+                "0.1.0",
                 "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
             ),
         ];
         let mut topology = String::new();
-        for (name, checksum) in shared_checksums {
+        for (name, version, checksum) in shared_checksums {
             topology.push_str(&format!(
-                "[[package]]\ncargo_package_name = \"{name}\"\nproduct_family = \"shared\"\ncandidate_inclusion = true\npackage_version = \"0.1.0\"\nexpected_registry_checksum = \"sha256:{checksum}\"\n\n"
+                "[[package]]\ncargo_package_name = \"{name}\"\nproduct_family = \"shared\"\ncandidate_inclusion = true\npackage_version = \"{version}\"\nexpected_registry_checksum = \"sha256:{checksum}\"\n\n"
             ));
         }
         write(
@@ -3612,9 +3615,9 @@ mod compose_fixture_tests {
                 bytes.len()
             ));
         }
-        for (name, checksum) in shared_checksums {
+        for (name, version, checksum) in shared_checksums {
             crate_rows.push(format!(
-                "{{\"name\": \"{name}\", \"version\": \"0.1.0\", \"crate_file\": \"{name}-0.1.0.crate\", \"sha256\": \"sha256:{checksum}\", \"size_bytes\": 3}}"
+                "{{\"name\": \"{name}\", \"version\": \"{version}\", \"crate_file\": \"{name}-{version}.crate\", \"sha256\": \"sha256:{checksum}\", \"size_bytes\": 3}}"
             ));
         }
         let package_set = format!(
@@ -3634,10 +3637,10 @@ mod compose_fixture_tests {
         let preflight = serde_json::json!(
             shared_checksums
                 .iter()
-                .map(|(name, checksum)| {
+                .map(|(name, version, checksum)| {
                     serde_json::json!({
                         "name": name,
-                        "version": "0.1.0",
+                        "version": version,
                         "state": "already_published_exact",
                         "registry_checksum": format!("sha256:{checksum}")
                     })

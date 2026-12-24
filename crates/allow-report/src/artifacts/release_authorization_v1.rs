@@ -58,7 +58,7 @@ pub const RELEASE_AUTHORIZATION_SELECTION: [(&str, &str, &str, bool); 13] = [
     ("allow-policy-legacy", "allow-policy-legacy", "0.2.0", false),
     ("repo-protocol", "effortless-repo-protocol", "0.1.0", true),
     ("repo-snapshot", "effortless-repo-snapshot", "0.1.0", true),
-    ("repo-edit", "effortless-repo-edit", "0.1.0", true),
+    ("repo-edit", "effortless-repo-edit", "0.1.1", true),
     ("allow-diff", "allow-diff", "0.2.0", false),
     ("cargo-allow", "cargo-allow", "0.2.0", false),
 ];

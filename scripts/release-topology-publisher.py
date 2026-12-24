@@ -47,6 +47,14 @@ FAMILY_MODES = {
     "all": {"shared", "cargo-intent", "cargo-proof", "cargo-allow"},
 }
 CHECKSUM_PREFIX = "sha256:"
+# Only the writer needs a patch. Never rebuild an immutable dependency for
+# the cargo-allow package set, even from a checkout with the same version.
+SHARED_VERSIONS = {
+    "effortless-repo-protocol": "0.1.0",
+    "effortless-repo-snapshot": "0.1.0",
+    "effortless-repo-edit": "0.1.1",
+}
+MAX_SHARED_ARCHIVE_BYTES = 10 * 1024 * 1024
 
 
 def fail(message: str) -> NoReturn:
@@ -404,6 +412,57 @@ def package_target_dir() -> Path:
     return ROOT / "target"
 
 
+def registry_pin(row: dict[str, Any]) -> str | None:
+    """Select local product/writer bytes or a retained public prerequisite."""
+    if row["product_family"] != "shared":
+        return None
+    name, version = row["cargo_package_name"], row["package_version"]
+    if name not in SHARED_VERSIONS or version != SHARED_VERSIONS[name]:
+        fail(f"unexpected shared prerequisite {name} {version}")
+    if (
+        name == "effortless-repo-edit"
+        and row["publication_state"] == "UnpublishedInternal"
+        and "expected_registry_checksum" not in row
+    ):
+        return None
+    if row["publication_state"] != "Published":
+        fail(f"{name} {version} must have verified publication evidence")
+    return canonical_receipt_checksum(row.get("expected_registry_checksum"), f"{name} registry pin")
+
+
+def local_package_names(rows: list[dict[str, Any]]) -> set[str]:
+    return {row["cargo_package_name"] for row in rows if registry_pin(row) is None}
+
+
+def published_archive(row: dict[str, Any]) -> bytes:
+    """Read the pinned archive, independently of the live unyanked check."""
+    pin = registry_pin(row)
+    if pin is None:
+        fail("a local package cannot be used as a published prerequisite")
+    name = row["cargo_package_name"]
+    filename = f"{name}-{row['package_version']}.crate"
+    cache = Path(os.environ.get("CARGO_HOME") or Path.home() / ".cargo") / "registry/cache"
+    cached = next((path for path in sorted(cache.glob(f"*/{filename}")) if path.is_file()), None)
+    try:
+        if cached is not None:
+            with cached.open("rb") as source:
+                data = source.read(MAX_SHARED_ARCHIVE_BYTES + 1)
+        elif os.environ.get("CARGO_NET_OFFLINE", "").lower() in {"true", "1"}:
+            fail(f"offline and missing pinned archive {filename} in {cache}")
+        else:
+            request = Request(
+                f"https://static.crates.io/crates/{name}/{filename}",
+                headers={"User-Agent": "cargo-allow-release-controller/0.2"},
+            )
+            with urlopen(request, timeout=30) as response:
+                data = response.read(MAX_SHARED_ARCHIVE_BYTES + 1)
+    except OSError as error:
+        fail(f"cannot read pinned archive {filename}: {error}")
+    if not 0 < len(data) <= MAX_SHARED_ARCHIVE_BYTES or CHECKSUM_PREFIX + hashlib.sha256(data).hexdigest() != pin:
+        fail(f"archive {filename} does not match the retained registry checksum")
+    return data
+
+
 def package_workspace(selected: set[str], packages: dict[str, dict[str, Any]]) -> None:
     # Receipts retain worktree-relative archive paths. Bind Cargo's output to
     # the reader's directory even when ambient target configuration differs.
@@ -459,11 +518,14 @@ def packaged_lock(archive: Path, name: str, version: str) -> list[dict[str, Any]
 
 
 def verify_locked_prerequisites(
-    rows: list[dict[str, Any]], packages: dict[str, dict[str, Any]]
+    rows: list[dict[str, Any]], packages: dict[str, dict[str, Any]],
+    *, prepared_directory: Path | None = None,
 ) -> None:
     """A rebuilt shared archive can have the public name and version but
     different bytes. Check the locks that downstream Cargo will consume
-    against the same topology pins proven by the registry preflight.
+    against the same topology pins proven by the registry preflight. Only
+    local installation tests pass a prepared directory. In that case bind
+    the unpublished patch to the actual staged bytes, never a registry pin.
     """
     shared = {
         row["cargo_package_name"]: row for row in rows if row["product_family"] == "shared"
@@ -476,7 +538,10 @@ def verify_locked_prerequisites(
     errors = []
     for name, product in products.items():
         version = product["package_version"]
-        path, _ = package_crate(name, version)
+        if prepared_directory is None:
+            path, _ = package_crate(name, version)
+        else:
+            path = prepared_directory / f"{name}-{version}.crate"
         locked = packaged_lock(path, name, version)
         required = {
             dep["name"] for dep in packages[name].get("dependencies", [])
@@ -488,9 +553,13 @@ def verify_locked_prerequisites(
             found = [row for row in locked if row["name"] == key]
             if not found and key not in required:
                 continue
-            checksum = canonical_receipt_checksum(
-                selected.get("expected_registry_checksum"), f"{key} registry pin"
-            )
+            if prepared_directory is not None and registry_pin(selected) is None:
+                local = prepared_directory / f"{key}-{selected['package_version']}.crate"
+                checksum = CHECKSUM_PREFIX + sha256_file(local)
+            else:
+                checksum = canonical_receipt_checksum(
+                    selected.get("expected_registry_checksum"), f"{key} registry pin"
+                )
             if (
                 len(found) != 1
                 or found[0].get("version") != selected["package_version"]
@@ -538,7 +607,10 @@ def shared_registry_preflight(
                 )
             except SystemExit:
                 expected = None
-        crate_path, local_checksum = package_crate(name, version)
+        if row.get("publication_state") == "Published":
+            local_checksum = hashlib.sha256(published_archive(row)).hexdigest()
+        else:
+            _, local_checksum = package_crate(name, version)
         observed = registry_checksum(name, version)
         observed_canonical = (
             canonical_receipt_checksum(
@@ -576,7 +648,8 @@ def shared_registry_preflight(
             if item["state"] != "already_published_exact"
         ]
         if offenders:
-            receipt["incident_state"] = "release_incident"
+            if receipt.get("publish"):
+                receipt["incident_state"] = "release_incident"
             write_receipt(receipt_path, receipt)
             fail(
                 "shared registry preflight blocked before upload: "
@@ -823,7 +896,7 @@ def _main_selected(args: argparse.Namespace, invocation: _Invocation) -> int:
     recovery_receipt = None
     prior_rows: dict[tuple[str, str], dict[str, Any]] = {}
     if args.recovery_receipt is not None:
-        if not args.publish:
+        if not invocation.publish:
             fail("a recovery receipt requires --publish")
         recovery_receipt = load_recovery_receipt(
             args.recovery_receipt.resolve(),
@@ -845,7 +918,10 @@ def _main_selected(args: argparse.Namespace, invocation: _Invocation) -> int:
 
     packages = cargo_packages()
     validate_rows(rows, packages)
-    selected_names = {row["cargo_package_name"] for row in rows}
+    selected_names = (
+        local_package_names(rows) if args.mode == "cargo-allow"
+        else {row["cargo_package_name"] for row in rows}
+    )
     invocation.package_command = [
         "cargo", "package", "--workspace", "--locked", "--no-verify",
         "--target-dir", str(package_target_dir()),
@@ -865,7 +941,7 @@ def _main_selected(args: argparse.Namespace, invocation: _Invocation) -> int:
         ),
         "schema_version": 1,
         "mode": args.mode,
-        "publish": args.publish,
+        "publish": invocation.publish,
         "authorization": authorization,
         "topology_id": topology["topology_id"],
         "topology_sha256": sha256_text(topology_path),
@@ -877,6 +953,10 @@ def _main_selected(args: argparse.Namespace, invocation: _Invocation) -> int:
         "incident_state": "none",
         "first_irreversible_row": None,
     }
+    if args.registry_preflight:
+        # A preflight records only the shared inputs. It never carries
+        # product rows or claims publication, even with --publish present.
+        receipt["registry_preflight_only"] = True
     if args.mode == "shared" and args.package_only:
         receipt["package_only"] = True
         receipt["claim_boundary"] = (

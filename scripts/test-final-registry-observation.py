@@ -15,6 +15,8 @@ from pathlib import Path
 from typing import Any, Callable
 from urllib.error import HTTPError, URLError
 
+from release_test_fixtures import write_published_fixture
+
 ROOT = Path(__file__).resolve().parent.parent
 ADAPTER_PATH = ROOT / "scripts/final-registry-observation.py"
 SPEC = importlib.util.spec_from_file_location("final_registry_observation", ADAPTER_PATH)
@@ -116,7 +118,18 @@ def write_topology(path: Path) -> dict[str, str]:
 
 
 def test_denominator_matches_final_selection() -> None:
-    rows = ADAPTER.load_denominator(ROOT / "policy/product-package-topology-v2.toml")
+    topology = ROOT / "policy/product-package-topology-v2.toml"
+    try:
+        ADAPTER.load_denominator(topology)
+    except SystemExit as error:
+        check("effortless-repo-edit lacks retained expected checksum" in str(error),
+              f"unexpected reason for preflight refusal: {error}")
+    else:
+        check(False, "unpublished writer cannot satisfy final registry evidence")
+    with tempfile.TemporaryDirectory() as directory:
+        fixture = Path(directory) / "topology.toml"
+        write_published_fixture(fixture)
+        rows = ADAPTER.load_denominator(fixture)
     check(len(rows) == 13, "denominator must contain exactly 13 rows")
     check(
         [

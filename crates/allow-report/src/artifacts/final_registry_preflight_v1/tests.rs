@@ -499,7 +499,11 @@ fn fixture() -> Result<FinalRegistryPreflightInputV1, Box<dyn std::error::Error>
             } else {
                 logical.to_string()
             };
-            let version = if shared { "0.1.0" } else { "0.2.0" };
+            let version = match logical {
+                "repo-edit" => "0.1.1",
+                "repo-protocol" | "repo-snapshot" => "0.1.0",
+                _ => "0.2.0",
+            };
             PackageCandidateRowV2 {
                 logical_id: logical.to_string(),
                 cargo_package_name: package.clone(),
@@ -693,6 +697,40 @@ fn final_registry_preflight_exact_conflicting_and_yanked_versions() -> TestResul
         check_result(&input, expected, version)?;
     }
     Ok(())
+}
+
+#[test]
+fn final_registry_preflight_refuses_coherent_old_writer_evidence() -> TestResult {
+    let mut input = fixture()?;
+    let writer = "effortless-repo-edit";
+    // An internally consistent older receipt must still fail the current
+    // selection even when both the context and the authority are rebound.
+    let row = input
+        .candidate
+        .rows
+        .iter_mut()
+        .find(|row| row.cargo_package_name == writer)
+        .ok_or("fixture lacks the writer row")?;
+    row.cargo_package_version = "0.1.0".to_string();
+    row.expected_manifest_identity = format!("{writer}:0.1.0");
+    input
+        .shared_authorities
+        .iter_mut()
+        .find(|row| row.package_name == writer)
+        .ok_or("fixture lacks the writer authority")?
+        .package_version = "0.1.0".to_string();
+    input
+        .observations
+        .iter_mut()
+        .find(|row| row.package_name == writer)
+        .ok_or("fixture lacks the writer observation")?
+        .package_version = "0.1.0".to_string();
+    rebind_candidate(&mut input)?;
+    let receipt = evaluate_final_registry_preflight_v1(&input);
+    require(
+        receipt.result == State::Malformed,
+        format!("old writer admitted: {receipt:?}"),
+    )
 }
 
 #[test]
