@@ -669,6 +669,14 @@ def check_classifications() -> None:
             False,
         ),
         (
+            "private install verification stays source",
+            "pull_request",
+            None,
+            "M\tscripts/test-release-install-smoke.sh\n",
+            "source_bearing",
+            False,
+        ),
+        (
             "linux gnu candidate stays source",
             "pull_request",
             None,
@@ -2921,6 +2929,7 @@ def check_script_decisions() -> None:
         "scripts/test-perf-budget-smoke.sh",
         "scripts/test-release-binary.sh",
         "scripts/test-linux-gnu-candidate.py",
+        "scripts/test-release-install-smoke.sh",
     }
     if not required <= live:
         fail(f"required live scripts missing: {sorted(required - live)}")

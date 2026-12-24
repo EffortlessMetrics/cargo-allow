@@ -124,6 +124,15 @@ class ConsumedChecksumTests(unittest.TestCase):
             with self.subTest(status=status, stderr=stderr):
                 self.assertFalse(checksum.checksum_refused(status, stderr, self.selected()))
 
+    def test_registry_override_is_one_lossless_toml_path(self):
+        import tomllib
+
+        registry = Path('test "registry"') / 'owner\\archive' / '\U0001f980' / '\x7f'
+        argv = checksum.metadata_command(Path("candidate/Cargo.toml"), registry)
+        parsed = tomllib.loads(argv[-1])
+        self.assertEqual(parsed["source"]["candidate-local-registry"]["local-registry"],
+                         registry.as_posix())
+
     def test_recorded_metadata_command_overrides_forced_parent_color(self):
         with patch.dict(os.environ, {"CARGO_TERM_COLOR": "always"}):
             argv = checksum.metadata_command(Path("candidate/Cargo.toml"), Path("registry"))

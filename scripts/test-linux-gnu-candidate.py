@@ -3,6 +3,7 @@
 import copy
 import importlib.util
 import json
+import runpy
 from pathlib import Path
 import struct
 import subprocess
@@ -34,6 +35,9 @@ def elf() -> bytes:
     return bytes(data)
 
 
+JOURNEY = runpy.run_path(str(Path(__file__).with_name("validate-exact-candidate-install-journey.py")))
+
+
 def predecessors():
     common = {"schema_version": 2, "repository_commit": "1" * 40, "repository_tree": "2" * 40}
     package = {**common, "schema_id": "cargo-allow.package-candidate.v2", "root_package_version": "0.2.0",
@@ -44,7 +48,8 @@ def predecessors():
     install = {**common, "schema_id": "cargo-allow.isolated-install.v2",
                "candidate_artifact_digest": "sha256:" + "d" * 64, "installed_executable_digest": "sha256:" + "f" * 64,
                "installed_version_output": "cargo-allow 0.2.0", "platform": candidate.TARGET,
-               "source_checkout_denied": True, "graph_comparison": {"expected_packages": 1, "matched_packages": 1},
+               "source_checkout_denied": True, "graph_comparison": {"expected_packages": 1, "matched_packages": 1,
+                   "missing_packages": [], "unexpected_packages": [], "version_mismatches": [], "path_sources": []},
                "cargo_lock_digest": "sha256:" + "b" * 64, "registry_index_digest": "sha256:" + "3" * 64,
                "external_cache_identity": "lock-scoped", "install_root_identity": "sha256:" + "4" * 64,
                "cargo_home_identity": "sha256:" + "5" * 64, "toolchain": "1.95.0",
@@ -55,11 +60,14 @@ def predecessors():
     qualification = {**common, "schema_id": "cargo-allow.exact-candidate.v2",
                      "candidate_artifact_digest": "sha256:" + "d" * 64, "isolated_install_receipt_digest": "sha256:" + "e" * 64,
                      "installed_executable_digest": "sha256:" + "f" * 64, "installed_version_output": "cargo-allow 0.2.0",
-                     "platform": candidate.TARGET, "journey_steps": [{"id": "finding-to-green", "exit_code": 0}],
+                     "platform": candidate.TARGET, "journey_steps": [
+                         {"id": name, "exit_code": 0, "artifact_schema_id": schema}
+                         for name, schema in JOURNEY["EXPECTED_JOURNEY_STEPS"].items()],
                      "scanner_completeness": "complete", "cargo_lock_digest": "sha256:" + "c" * 64,
-                     "toolchain": "1.95.0", "support_matrix_generation": "current", "diff_base_identity": "baseline",
+                     "toolchain": "1.95.0", "support_matrix_generation": "current", "diff_base_identity": "b"*40,
                      "claim_boundary": "unpublished candidate only", "limitations": [], "not_included": [],
-                     "artifact_schema_results": ["cargo-allow.report.v1: ok"],
+                     "artifact_schema_results": sorted(schema + ": ok"
+                                                       for schema in JOURNEY["EXPECTED_ARTIFACT_SCHEMAS"]),
                      "package_rows": [{"logical_id": "cargo-allow", "package_name": "cargo-allow",
                                        "package_version": "0.2.0", "crate_digest": "sha256:" + "a" * 64}]}
     return [package, install, qualification]
@@ -130,6 +138,124 @@ class AbiTests(unittest.TestCase):
                     candidate.inspect_abi(binary, "2.35")
 
 
+class QualificationTests(unittest.TestCase):
+    """Use real receipts and a fake child. No builds, installs or network."""
+
+    def setUp(self):
+        spec = importlib.util.spec_from_file_location(
+            "qualification", Path(__file__).with_name("exact-candidate-qualification.py"))
+        self.module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.module)
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = self.module.ROOT = Path(temp.name).resolve()
+        target = self.root / "target"
+        target.mkdir()
+        self.output = target / "selected run"
+        self.binary = target / "cargo-allow"
+        self.binary.write_bytes(b"selected candidate")
+        (self.root / "Cargo.lock").write_bytes(b"original lock")
+        schema = Path("docs/dogfood/fixtures/release/source-candidate-smoke-receipt.v1.schema.json")
+        (self.root / schema).parent.mkdir(parents=True)
+        (self.root / schema).write_bytes((candidate.ROOT / schema).read_bytes())
+        (self.root / "docs/support-matrix.toml").write_text("schema_version = 1\n")
+        self.package = target / "package.json"
+        self.install = target / "install.json"
+        package, install, _ = predecessors()
+        self.package.write_text(json.dumps(package))
+        install.update(candidate_artifact_digest=self.module.digest(self.package),
+                       installed_executable_digest=self.module.digest(self.binary))
+        self.original = install
+        self.install.write_text(json.dumps(install))
+        example = candidate.ROOT / "docs/dogfood/receipts/source-candidate-smoke-pass.example.json"
+        self.journey = json.loads(example.read_bytes())
+        self.journey["candidate"].update(git_head="1" * 40, workspace_version="0.2.0",
+                                         install_method="prebuilt_override")
+        self.journey["installed_binary"].update(binary_sha256=self.module.digest(self.binary)[7:],
+                                                version_output="cargo-allow 0.2.0")
+        self.journey["journey"]["diff_base"] = "d" * 40
+        env = dict(OUTPUT_DIR=str(self.output), INSTALLED_BIN=str(self.binary),
+                   CANDIDATE_ARTIFACT=str(self.package.relative_to(self.root)),
+                   INSTALL_RECEIPT=str(self.install))
+        for patch in (mock.patch.dict("os.environ", env),
+                      mock.patch.object(self.module, "command", side_effect=self.command)):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def command(self, *args):
+        if args[0] == sys.executable:
+            self.assertIn("--mode", args)
+            self.assertIn("check", args)
+            self.assertEqual(str(self.package), args[-1])
+            return ""
+        return {("git", "rev-parse", "HEAD"): "1" * 40,
+                ("git", "rev-parse", "HEAD^{tree}"): "2" * 40,
+                ("rustc", "-vV"): "host: " + candidate.TARGET}[args]
+
+    def journey_child(self, argv, *, env, cwd, check):
+        self.assertEqual(argv, ["bash", "scripts/source-candidate-smoke.sh"])
+        self.assertEqual(cwd, self.root)
+        self.assertTrue(check)
+        self.assertEqual(Path(env["CARGO_ALLOW_BIN"]), self.binary)
+        receipt = Path(env["WORK_DIR"]) / "source-candidate-smoke.receipt.json"
+        receipt.write_text(json.dumps(self.journey))
+
+    def test_inconsistent_install_refuses_before_launch_or_output(self):
+        for label, change in (
+            ("zero", lambda i: i["graph_comparison"].update(matched_packages=0, expected_packages=0)),
+            ("partial", lambda i: i["graph_comparison"].pop("missing_packages")),
+            ("duplicate", lambda i: i["package_rows"].append(i["package_rows"][0])),
+            ("lost", lambda i: i["package_rows"].pop()),
+            ("tree", lambda i: i.update(repository_tree="0" * 40)),
+            ("head", lambda i: i.update(repository_commit="0" * 40)),
+            ("index", lambda i: i["package_rows"][0].update(index_checksum="sha256:" + "0" * 64)),
+            ("version", lambda i: i.update(installed_version_output="cargo-allow 0.1.11")),
+            ("path", lambda i: i["graph_comparison"].update(path_sources=["allow-core"])),
+            ("generation", lambda i: i.update(schema_version=True)),
+            ("lock", lambda i: i.update(cargo_lock_digest="sha256:" + "p" * 64)),
+            ("denial", lambda i: i.update(source_checkout_denied=False)),
+            ("executable", lambda i: i.update(installed_executable_digest="sha256:" + "0" * 64)),
+            ("resolved", lambda i: i["package_rows"][0].update(resolved_version="0.3.0")),
+        ):
+            with self.subTest(label=label), mock.patch.object(subprocess, "run") as child:
+                install = copy.deepcopy(self.original)
+                change(install)
+                self.install.write_text(json.dumps(install))
+                with self.assertRaises(ValueError):
+                    self.module.qualify()
+                child.assert_not_called()
+                self.assertFalse(self.output.exists())
+
+    def test_complete_journey_keeps_actual_base_and_preserves_prior_output(self):
+        with mock.patch.object(subprocess, "run", side_effect=self.journey_child) as child:
+            receipt = self.module.qualify()
+            saved = receipt.read_bytes()
+            result = json.loads(saved)
+            self.assertEqual(result["diff_base_identity"], self.journey["journey"]["diff_base"])
+            self.assertEqual(result["journey_steps"], self.journey["journey"]["steps_executed"])
+            with self.assertRaisesRegex(SystemExit, "choose a fresh OUTPUT_DIR"):
+                self.module.qualify()
+            child.assert_called_once()
+            self.assertEqual(receipt.read_bytes(), saved)
+
+    def test_replacement_after_launch_does_not_publish_a_receipt(self):
+        def replace_binary(*args, **kwargs):
+            self.journey_child(*args, **kwargs)
+            self.binary.write_bytes(b"different bytes")
+
+        with mock.patch.object(subprocess, "run", side_effect=replace_binary):
+            with self.assertRaisesRegex(ValueError, "inputs changed"):
+                self.module.qualify()
+        self.assertFalse((self.output / "exact-candidate.receipt.v2.json").exists())
+
+    def test_different_source_head_refuses_an_otherwise_valid_journey(self):
+        self.journey["candidate"]["git_head"] = "9" * 40
+        with mock.patch.object(subprocess, "run", side_effect=self.journey_child):
+            with self.assertRaisesRegex(ValueError, "selected installation"):
+                self.module.qualify()
+        self.assertFalse((self.output / "exact-candidate.receipt.v2.json").exists())
+
+
 class BindingTests(unittest.TestCase):
     def validate(self, payloads):
         return candidate.validate_predecessors(payloads, ["sha256:" + item * 64 for item in "de0"],
@@ -152,6 +278,31 @@ class BindingTests(unittest.TestCase):
             data = predecessors()
             data[index][field] = "wrong"
             with self.subTest(index=index, field=field), self.assertRaises(ValueError):
+                self.validate(data)
+
+    def test_each_journey_step_and_its_schema_are_required(self):
+        steps = predecessors()[2]["journey_steps"]
+        for index, step in enumerate(steps):
+            for change in ("drop", "duplicate", "failed", "schema", "wrong-id"):
+                data = predecessors()
+                altered = data[2]["journey_steps"]
+                if change == "drop":
+                    altered.pop(index)
+                elif change == "duplicate":
+                    altered.insert(index, step)
+                elif change == "failed":
+                    altered[index]["exit_code"] = 1
+                elif change == "schema":
+                    altered[index]["artifact_schema_id"] = "cargo-allow.unexpected.v1"
+                else:
+                    altered[index]["id"] = "other"
+                with self.subTest(step=step["id"], change=change), self.assertRaises(ValueError):
+                    self.validate(data)
+        for field, value in (("artifact_schema_results", []), ("artifact_schema_results", ["other: ok"]),
+                             ("diff_base_identity", "baseline-commit"), ("toolchain", "1.0.0")):
+            data = predecessors()
+            data[2][field] = value
+            with self.subTest(field=field, value=value), self.assertRaises(ValueError):
                 self.validate(data)
 
     def test_qualification_structural_gaps_refuse(self):

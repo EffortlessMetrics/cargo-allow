@@ -29,8 +29,12 @@ fail() {
 # Even a caller-supplied directory is only a parent. Each run owns and
 # removes its own empty child, regardless of what Cargo previously installed.
 if [[ -n "${INSTALL_ROOT:-}" ]]; then mkdir -p -- "${INSTALL_ROOT}"; fi
-install_parent="$(CDPATH= cd -- "${INSTALL_ROOT:-${TMPDIR:-/tmp}}" && pwd -P)"
-install_root="$(mktemp -d "${install_parent}/release-install-smoke.XXXXXXXX")"
+# Append the template before leaving the subshell. A command substitution
+# around pwd alone drops trailing newlines from a valid directory name.
+install_root="$(
+  CDPATH= cd -P -- "${INSTALL_ROOT:-${TMPDIR:-/tmp}}" &&
+    mktemp -d "${PWD}/release-install-smoke.XXXXXXXX"
+)"
 trap 'rm -rf -- "${install_root}"' EXIT
 
 cargo_root="${install_root}"
@@ -44,7 +48,7 @@ esac
 
 log "installing cargo-allow ${version} from crates.io"
 cargo install cargo-allow --version "${version}" --locked --root "${cargo_root}"
-[[ ! -L "${install_root}/bin" && ! -L "${bin}" && -f "${bin}" && -x "${bin}" ]] \
+[[ ! -L "${install_root}" && ! -L "${install_root}/bin" && ! -L "${bin}" && -f "${bin}" && -x "${bin}" ]] \
   || fail "expected installed executable at ${bin}"
 
 log "cargo-allow --version (${bin})"

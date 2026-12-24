@@ -8,13 +8,8 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "${ROOT}"
 
 if [[ $# == 0 ]]; then
-  published_version="0.1.10"
-  install_root="${ROOT}/target/release-install-smoke-test"
-
-  rm -rf "${install_root}"
-  mkdir -p "${install_root}"
-
-  INSTALL_ROOT="${install_root}" bash scripts/release-install-smoke.sh "${published_version}"
+  published_version="0.1.11"
+  bash scripts/release-install-smoke.sh "${published_version}"
 
   printf 'ok release-install-smoke characterization for %s\n' "${published_version}"
   exit 0
@@ -23,7 +18,8 @@ fi
 
 scratch="$(mktemp -d)"
 trap 'rm -rf -- "${scratch}"' EXIT
-scratch="$(cd -- "${scratch}" && pwd -P)"
+scratch="$(CDPATH= cd -P -- "${scratch}" && pwd -P)"
+export CARGO_NET_OFFLINE=true
 export TMPDIR="${scratch}/temporary parent"
 export TRACE="${scratch}/trace"
 export PATH="${scratch}/tools:${PATH}"
@@ -40,9 +36,18 @@ case "$(uname -s)" in
   MINGW*|MSYS*|CYGWIN*) root="$(cygpath -u "${root}")"; suffix=".exe" ;;
 esac
 [[ -d "${root}" && ! -e "${root}/bin" ]]
-printf '%s\n' "${root}" > "${TRACE}.root"
+printf '%s\0' "${root}" > "${TRACE}.root"
+if [[ "${MODE}" == failed ]]; then exit 37; fi
+if [[ "${MODE}" == linked-dir ]]; then
+  ln -s "${INSTALL_ROOT}/bin" "${root}/bin"
+  exit 0
+fi
 if [[ "${MODE}" == missing ]]; then exit 0; fi
 mkdir "${root}/bin"
+if [[ "${MODE}" == linked-exe ]]; then
+  ln -s "${INSTALL_ROOT}/bin/cargo-allow" "${root}/bin/cargo-allow${suffix}"
+  exit 0
+fi
 cat > "${root}/bin/cargo-allow${suffix}" <<'BIN'
 #!/usr/bin/env bash
 set -eu
@@ -59,13 +64,20 @@ echo 'cargo-allow 0.2.0'
 AMBIENT
 chmod +x "${scratch}/tools/"*
 unset INSTALL_ROOT
-modes=(normal missing wrong)
+modes=(normal missing wrong failed)
+case "$(uname -s)" in
+  MINGW*|MSYS*|CYGWIN*) ;;
+  *) modes+=(newline) ;;
+esac
 if ln -s "${TMPDIR}" "${scratch}/alias" && [[ -L "${scratch}/alias" ]]; then
-  modes+=(alias)
+  modes+=(alias linked-dir linked-exe)
 fi
 for mode in "${modes[@]}"; do
   export MODE="${mode}" REPORTED=0.2.0
-  if [[ "${mode}" == normal || "${mode}" == alias ]]; then
+  if [[ "${mode}" == normal || "${mode}" == alias || "${mode}" == newline ]]; then
+    if [[ "${mode}" == newline ]]; then
+      export INSTALL_ROOT="${scratch}/shared parent"$'\n'
+    fi
     if [[ "${mode}" == alias ]]; then
       unset INSTALL_ROOT
       TMPDIR="${scratch}/alias"
@@ -82,22 +94,25 @@ CALLS
     mkdir -p "${INSTALL_ROOT}/bin"
     cp "${scratch}/tools/cargo-allow" "${INSTALL_ROOT}/bin/"
     if [[ "${mode}" == wrong ]]; then REPORTED=0.2.1; fi
-    if bash scripts/release-install-smoke.sh 0.2.0 > "${TRACE}.log" 2>&1; then
-      echo "expected rejection for ${mode}" >&2
-      exit 1
-    fi
-    if [[ "${mode}" == missing ]]; then
+    rc=0
+    bash scripts/release-install-smoke.sh 0.2.0 > "${TRACE}.log" 2>&1 || rc=$?
+    [[ $rc != 0 ]] || { echo "expected rejection for ${mode}" >&2; exit 1; }
+    if [[ "${mode}" == failed ]]; then
+      [[ $rc == 37 && ! -e "${TRACE}.calls" ]]
+    elif [[ "${mode}" != wrong ]]; then
       grep -F 'expected installed executable' "${TRACE}.log"
       [[ ! -e "${TRACE}.calls" ]]
     else
       grep -F 'reported cargo-allow 0.2.1, expected cargo-allow 0.2.0' "${TRACE}.log"
       [[ "$(cat "${TRACE}.calls")" == --version ]]
     fi
-    [[ -f "${INSTALL_ROOT}/bin/cargo-allow" ]]
+    cmp "${scratch}/tools/cargo-allow" "${INSTALL_ROOT}/bin/cargo-allow"
   fi
-  IFS= read -r installed_root < "${TRACE}.root"
-  parent="$(cd -- "${INSTALL_ROOT:-${TMPDIR}}" && pwd -P)"
-  [[ "${installed_root}" == "${parent}"/release-install-smoke.* ]]
+  IFS= read -r -d '' installed_root < "${TRACE}.root"
+  (
+    CDPATH= cd -P -- "${INSTALL_ROOT:-${TMPDIR}}"
+    [[ "${installed_root}" == "${PWD}"/release-install-smoke.* ]]
+  )
   [[ ! -e "${installed_root}" && ! -e "${TRACE}.ambient" ]]
   rm -f "${TRACE}.root" "${TRACE}.calls"
 done

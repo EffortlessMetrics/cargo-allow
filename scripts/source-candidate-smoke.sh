@@ -21,22 +21,9 @@
 #   SKIP_NEGATIVES=1         skip harness-level negative controls (debug only)
 set -euo pipefail
 
-# Read the path and token of a lifecycle JSON object without whitespace
-# splitting: paths may contain spaces, so the fields are tab separated and
-# written as bytes so Windows never inserts a CR before the newline.
-read_owned_fields() {
-  local json=$1 path token
-  IFS=$'\t' read -r path token < <(
-    printf '%s' "${json}" | python3 -c 'import json,sys
-v = json.load(sys.stdin)
-sys.stdout.buffer.write((v["path"] + "\t" + v["token"] + "\n").encode())'
-  )
-  printf -v "$2" '%s' "${path}"
-  printf -v "$3" '%s' "${token}"
-}
-
 SCRIPT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 lifecycle="${SCRIPT_ROOT}/scripts/candidate-harness-owned-dir.py"
+source "${SCRIPT_ROOT}/scripts/candidate-harness-fields.sh"
 command -v python3 >/dev/null 2>&1 || { printf 'source-candidate-smoke: error: python3 is required\n' >&2; exit 1; }
 if [[ -n "${CONSUMER_DIR:-}" ]]; then
   python3 "${lifecycle}" validate-caller --repository "${SCRIPT_ROOT}" --path "${CONSUMER_DIR}" >/dev/null
@@ -121,12 +108,7 @@ PY
   trap snapshot_cleanup EXIT
   python3 "${lifecycle}" validate-test-root --root "${temp_root}" --repository "${SCRIPT_ROOT}" >/dev/null
   snapshot_json="$(python3 "${lifecycle}" snapshot --root "${temp_root}" --repository "${SCRIPT_ROOT}" --purpose source-candidate-snapshot)"
-  read -r snapshot_root snapshot_token snapshot_head < <(
-    printf '%s' "${snapshot_json}" | python3 -c 'import json,sys; v=json.load(sys.stdin); print(v["path"], v["token"], v["git_head"])'
-  )
-  snapshot_root="$(printf '%s' "${snapshot_root}" | tr -d '\r')"
-  snapshot_token="$(printf '%s' "${snapshot_token}" | tr -d '\r')"
-  snapshot_head="$(printf '%s' "${snapshot_head}" | tr -d '\r')"
+  read_owned_fields "${snapshot_json}" snapshot_root snapshot_token snapshot_head
   CANDIDATE_HARNESS_TEST_ROOT="${temp_root}" \
     bash "${BASH_SOURCE[0]}" --internal "${snapshot_root}" "${snapshot_token}" "${snapshot_head}"
   exit $?
@@ -154,19 +136,21 @@ python3 "${lifecycle}" validate-target --repository "${SCRIPT_ROOT}" --path "${o
 mkdir -p "${output_root}"
 python3 "${lifecycle}" validate-target --repository "${SCRIPT_ROOT}" --path "${output_root}"
 source_parent="${WORK_DIR:-${output_root}/source-candidate-smoke}"
+python3 "${lifecycle}" validate-work --repository "${SCRIPT_ROOT}" --target "${output_root}" \
+  --path "${source_parent}" >/dev/null
 if [[ ! -e "${source_parent}" ]]; then
   mkdir "${source_parent}"
 fi
-if [[ -n "${WORK_DIR:-}" ]]; then
-  python3 "${lifecycle}" validate-work --repository "${SCRIPT_ROOT}" --target "${output_root}" \
-    --path "${source_parent}" >/dev/null
-else
-  python3 "${lifecycle}" validate-contained --root "${output_root}" --path "${source_parent}" >/dev/null
+install_root="${source_parent}/install"
+receipt="${source_parent}/source-candidate-smoke.receipt.json"
+if [[ -e "${receipt}" || -L "${receipt}" ]]; then
+  fail "choose a fresh WORK_DIR, preserving ${receipt}"
+fi
+if [[ -z "${CARGO_ALLOW_BIN:-}" && ( -e "${install_root}" || -L "${install_root}" ) ]]; then
+  fail "choose a fresh WORK_DIR, preserving ${install_root}"
 fi
 work_json="$(python3 "${lifecycle}" allocate --root "${source_parent}" --purpose source-candidate-smoke)"
 read_owned_fields "${work_json}" work_dir work_token
-install_root="${source_parent}/install"
-receipt="${source_parent}/source-candidate-smoke.receipt.json"
 # Keep the consumer outside this checkout so inventory/policy resolve to the
 # temporary adopter tree, not the cargo-allow workspace git root.
 consumer_parent="${CANDIDATE_HARNESS_TEST_ROOT:-${TMPDIR:-/tmp}}"
@@ -271,8 +255,8 @@ if [[ -n "${CARGO_ALLOW_BIN:-}" ]]; then
   install_method="prebuilt_override"
 else
   log "installing cargo-allow ${version} from workspace path into ${install_root}"
-  mkdir -p "${install_root}"
-  cargo install --path "${ROOT}/crates/cargo-allow" --locked --root "${install_root}" --force
+  mkdir "${install_root}"
+  cargo install --path "${ROOT}/crates/cargo-allow" --locked --root "${install_root}"
   cargo_bin="${install_root}/bin/cargo-allow"
   if [[ -x "${cargo_bin}.exe" ]]; then
     cargo_bin="${cargo_bin}.exe"
@@ -460,14 +444,20 @@ diff_out="${work_dir}/diff-base.json"
   --base "${diff_base}" \
   --format json \
   --output "${diff_out}"
-python3 - "${diff_out}" <<'PY'
+python3 - "${diff_out}" "${diff_base}" <<'PY'
 import json, sys
 from pathlib import Path
 report = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
 if report.get("schema_id") != "cargo-allow.report.v1":
     raise SystemExit(f"diff schema_id mismatch: {report.get('schema_id')!r}")
-if report.get("command") not in (None, "diff"):
-    pass
+analysis = (report.get("diff") or {}).get("diff_analysis") or {}
+if (report.get("command") != "diff" or analysis.get("result_class") != "complete"
+        or analysis.get("base_revision") != sys.argv[2]
+        or not all(analysis.get(key) is True for key in (
+            "base_inventory_complete", "base_scanner_complete",
+            "head_inventory_complete", "head_scanner_complete",
+        ))):
+    raise SystemExit("incomplete diff or wrong baseline in installed journey")
 if report.get("status") != "passed" or report.get("failed") is True:
     raise SystemExit(
         f"expected diff status passed with no failure, got status={report.get('status')!r} "
@@ -911,9 +901,10 @@ if status != "passed":
     # --allow-dirty: this path only feeds the adversarial rebuild; release
     # package identity remains package-candidate-smoke / ExactCandidate.
     package_config="${omit_work}/cargo-config.toml"
+    core_literal="$(cargo_toml_path "$ROOT/crates/allow-core")"
     cat >"${package_config}" <<EOF
 [patch.crates-io]
-allow-core = { path = "${ROOT//\\//}/crates/allow-core" }
+allow-core = { path = $core_literal }
 EOF
     set +e
     package_output="$({
@@ -1285,7 +1276,7 @@ STEP_PROPOSE_EXIT="${step_propose_exit}" \
 STEP_CHECK_EXIT="${step_check_exit}" \
 STEP_LIST_EXIT="${step_list_exit}" \
 STEP_REFRESH_EXIT="${step_refresh_exit}" \
-STEP_DIFF_EXIT="${step_diff_exit}" \
+DIFF_BASE="${diff_base}" STEP_DIFF_EXIT="${step_diff_exit}" \
 STEP_PRUNE_EXIT="${step_prune_exit}" \
 STEP_FINAL_CHECK_EXIT="${step_final_check_exit}" \
 STEP_ROLLBACK_EXIT="${step_rollback_exit}" \
@@ -1443,6 +1434,7 @@ receipt = {
     },
     "journey": {
         "fixture_generation": "first_hour_brownfield_v1",
+        "diff_base": os.environ["DIFF_BASE"],
         "steps_expected": steps_expected,
         "steps_executed": steps_executed,
     },
@@ -1455,7 +1447,7 @@ receipt = {
     ],
 }
 
-with open(os.environ["RECEIPT_PATH"], "w", encoding="utf-8") as handle:
+with open(os.environ["RECEIPT_PATH"], "x", encoding="utf-8") as handle:
     json.dump(receipt, handle, indent=2)
     handle.write("\n")
 PY

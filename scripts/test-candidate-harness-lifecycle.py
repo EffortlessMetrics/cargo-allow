@@ -11,6 +11,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 from pathlib import Path
 
@@ -159,8 +160,174 @@ def check_source_snapshot_cleanup(root: Path, environment: dict[str, str]) -> No
     print(f"source-candidate outer cleanup: {len(cases)} controlled paths passed")
 
 
+def check_isolated_install_restore(root: Path) -> None:
+    """Drive the installer through a failed install in a private checkout."""
+    for conflict in (False, True):
+        repo = root / f"tester's checkout {conflict}"
+        temporary = root / f"tester's temporary {conflict}"
+        if os.name != "nt":
+            temporary /= 'literal "quotes" and \\ and \U0001f980'
+        commands = repo / "commands"
+        scripts = repo / "scripts"
+        source = repo / "crates"
+        default = repo / "target/exact-candidate-isolated-install"
+        output = repo / "target/install attempt's result"
+        for folder in (temporary, commands, scripts, source, default):
+            folder.mkdir(parents=True)
+        for script in ("candidate-harness-owned-dir.py", "candidate-harness-fields.sh",
+                       "exact-candidate-isolated-install.sh"):
+            shutil.copyfile(ROOT / "scripts" / script, scripts / script)
+        (source / "original").write_bytes(b"original")
+        (default / "consumed-rows.json").write_bytes(b"previous")
+        (repo / "Cargo.lock").write_bytes(b"fixture")
+        with tarfile.open(repo / "cargo-allow-1.crate", "w:gz") as archive:
+            archive.add(repo / "Cargo.lock", arcname="cargo-allow-1/Cargo.lock")
+        candidate = repo / "package's rows.json"
+        candidate.write_text(json.dumps({
+            "root_package_version": "1",
+            "rows": [{"cargo_package_name": "cargo-allow", "cargo_package_version": "1"}],
+        }), encoding="utf-8")
+        # Stand in only for building the local registry and invoking Cargo.
+        # No real installation or network request is made.
+        (scripts / "exact-candidate-assemble-local-registry.py").write_text(
+            "import sys, pathlib\n"
+            "index = pathlib.Path(sys.argv[sys.argv.index('--output')+1]) / 'index'\n"
+            "index.mkdir()\n"
+            """(index / "root").write_text('{"name":"cargo-allow","vers":"1","cksum":"fixture"}')\n""",
+            encoding="utf-8",
+        )
+        # Parse both generated Cargo configurations. JSON surrogate pairs
+        # and slash-normalized Unix paths are not valid TOML path encodings.
+        verifier = commands / "config.py"
+        verifier.write_text(
+            "import os, sys, tomllib\n"
+            "from pathlib import Path\n"
+            "home = Path(os.environ['CARGO_HOME'])\n"
+            "config = tomllib.loads((home / 'config.toml').read_text(encoding='utf-8'))\n"
+            "if sys.argv[1] == 'fetch':\n"
+            "    path = config['patch']['crates-io']['cargo-allow']['path']\n"
+            "    assert Path(path) == Path.cwd(), path\n"
+            "else:\n"
+            "    path = config['source']['candidate-local-registry']['local-registry']\n"
+            "    assert (Path(path) / 'index/root').read_bytes(), path\n",
+            encoding="utf-8",
+        )
+        cargo = commands / "cargo"
+        cargo.write_text(
+            "#!/usr/bin/env bash\nset -eu\n"
+            'python3 "$(dirname "$0")/config.py" "$1"\n'
+            "if [[ $1 == fetch ]]; then exit 0; fi\n"
+            "[[ $1 == install && ! -e crates ]] || exit 91\n"
+            + ("mkdir crates\nprintf new > crates/recreated\n" if conflict else "")
+            + "echo 'controlled failure' >&2\nexit 42\n",
+            encoding="utf-8",
+        )
+        cargo.chmod(0o700)
+        LIFECYCLE.run_git(["init", "-q", str(repo)], check=True)
+        env = {key: val for key, val in os.environ.items() if not key.startswith("GIT_")}
+        env.update({
+            "TMPDIR": str(temporary), "PATH": str(commands) + os.pathsep + os.environ["PATH"],
+            "CANDIDATE_ARTIFACT": str(candidate), "PACKAGES_DIR": ".",
+            "OUTPUT_DIR": str(output), "CARGO_NET_OFFLINE": "true",
+        })
+        result = subprocess.run(["bash", "scripts/exact-candidate-isolated-install.sh"],
+                                cwd=repo, env=env, capture_output=True, text=True)
+        if result.returncode == 0 or "controlled failure" not in result.stderr:
+            raise SystemExit(f"failed to exercise install refusal: {result.stdout}{result.stderr}")
+        assert not any(temporary.iterdir())
+        assert (default / "consumed-rows.json").read_bytes() == b"previous"
+        assert sorted(path.name for path in default.iterdir()) == ["consumed-rows.json"]
+        assert json.loads((output / "consumed-rows.json").read_bytes())[0]["index_checksum"] == "fixture"
+        assert not (output / "isolated-install.receipt.json").exists()
+        stashes = list(repo.glob("crates.cargo-allow-stash-*"))
+        if conflict:
+            stash, = stashes
+            assert str(stash) in result.stderr and "Restore refused" in result.stderr
+            assert (stash / "original").read_bytes() == b"original"
+            assert [p.name for p in source.iterdir()] == ["recreated"]
+            assert (source / "recreated").read_bytes() == b"new"
+        else:
+            assert "failed with exit 42" in result.stderr
+            assert not stashes and (source / "original").read_bytes() == b"original"
+    print("isolated install preserves prior outputs and both sides of a restore conflict")
+
+
+def check_reserved_outputs(root: Path) -> None:
+    repo = root / "harness output checkout"
+    target = repo / "target"
+    target.mkdir(parents=True)
+
+    def prepare(lane: str, path: Path, *extra: str, refuse: bool = False) -> None:
+        (reject if refuse else run)(
+            "prepare-run", "--repository", str(repo), "--lane", lane,
+            "--path", str(path), *extra,
+        )
+
+    for lane in ("install", "qualification", "rollback", "interop"):
+        work = target / lane
+        work.mkdir()
+        sentinel = work / "user-file"
+        sentinel.write_bytes(b"keep")
+        consumer = root / "user consumer"
+        options = ("--consumer", str(consumer)) if lane == "interop" else ()
+        for forbidden in (root, repo, target, work, repo / "unrelated", target / ".." / "other"):
+            prepare(lane, forbidden, *options, refuse=True)
+        assert sentinel.read_bytes() == b"keep" and not consumer.exists()
+        fresh = target / f"empty {lane}"
+        fresh.mkdir()
+        prepare(lane, fresh, *options)
+        assert (fresh / ".candidate-run").is_dir()
+        prepare(lane, fresh, *options, refuse=True)
+        if lane == "interop":
+            assert (consumer / "src").is_dir() and (consumer / "policy").is_dir()
+            sentinel = consumer / "untouched"
+            sentinel.write_bytes(b"consumer")
+            other = root / "other interop"
+            prepare(lane, other, *options, refuse=True)
+            assert sentinel.read_bytes() == b"consumer" and not other.exists()
+            prepare(lane, other, "--consumer", str(other), refuse=True)
+            prepare(lane, other, "--consumer", str(target / "consumer"), refuse=True)
+            assert not other.exists()
+    rollback = root / "explicit rollback"
+    older = rollback / "old-install" / "bin" / "cargo-allow"
+    older.parent.mkdir(parents=True)
+    older.write_bytes(b"retained executable")
+    with_old = ("--old-binary", str(older))
+    prepare("rollback", target / "unrelated", *with_old, refuse=True)
+    for name in ("repository", "preimages", "clean-repository", "artifacts",
+                 "exact-upgrade-rollback-journey.receipt.json.staged"):
+        with tempfile.TemporaryDirectory(dir=rollback) as occupied:
+            conflicting = Path(occupied) / name
+            conflicting.write_bytes(b"original")
+            prepare("rollback", Path(occupied), "--old-binary", str(conflicting), refuse=True)
+            assert conflicting.read_bytes() == b"original"
+            prepare("rollback", rollback, *with_old, refuse=True)
+    prepare("rollback", rollback, *with_old)
+    prepare("rollback", rollback, *with_old, refuse=True)
+    assert older.read_bytes() == b"retained executable"
+    aliased = target / "linked"
+    outside = root / "outside"
+    outside.mkdir()
+    try:
+        aliased.symlink_to(outside, target_is_directory=True)
+    except (NotImplementedError, OSError):
+        if os.name != "nt":
+            raise
+    else:
+        (outside / "real").mkdir()
+        prepare("rollback", aliased, refuse=True)
+        prepare("qualification", aliased / "child", refuse=True)
+        for lane in ("rollback", "interop"):
+            extra = ("--consumer", str(root / "new consumer")) if lane == "interop" else ()
+            prepare(lane, aliased / "child", *extra, refuse=True)
+            prepare(lane, aliased / "real" / "child", *extra, refuse=True)
+        assert sorted(outside.rglob("*")) == [outside / "real"]
+    print("fresh install, qualification, interop and rollback directories preserve prior outputs")
+
+
 with tempfile.TemporaryDirectory(prefix="cargo-allow-owned-dir-test.") as temporary:
     root = Path(temporary).resolve()
+    check_reserved_outputs(root)
     allocation = json.loads(
         run("allocate", "--root", str(root), "--purpose", "positive").stdout
     )
@@ -452,12 +619,17 @@ with tempfile.TemporaryDirectory(prefix="cargo-allow-owned-dir-test.") as tempor
     }
 
     if __import__("shutil").rmtree.avoids_symlink_attacks:
+        check_isolated_install_restore(root)
         check_source_snapshot_cleanup(root, poisoned_git_env)
+        # Exercise both real outer shells. A space used to split the
+        # verified snapshot path from the token and selected Git commit.
+        probe_root = root / "owner's snapshot directory"
+        probe_root.mkdir()
         for script in ("exact-candidate-package-set.sh", "source-candidate-smoke.sh"):
             result = subprocess.run(
                 ["bash", str(ROOT / "scripts" / script)],
                 cwd=ROOT,
-                env={**poisoned_git_env, "CANDIDATE_HARNESS_SNAPSHOT_PROBE": "1", "CANDIDATE_HARNESS_TEST_INJECTION": "1", "CANDIDATE_HARNESS_TEST_ROOT": str(root), "CANDIDATE_HARNESS_TOKEN": "forged", "CANDIDATE_HARNESS_ROOT": str(ROOT), "CANDIDATE_HARNESS_OUTPUT_ROOT": str(ROOT), "CANDIDATE_HARNESS_GIT_HEAD": "forged"},
+                env={**poisoned_git_env, "CANDIDATE_HARNESS_SNAPSHOT_PROBE": "1", "CANDIDATE_HARNESS_TEST_INJECTION": "1", "CANDIDATE_HARNESS_TEST_ROOT": str(probe_root), "CANDIDATE_HARNESS_TOKEN": "forged", "CANDIDATE_HARNESS_ROOT": str(ROOT), "CANDIDATE_HARNESS_OUTPUT_ROOT": str(ROOT), "CANDIDATE_HARNESS_GIT_HEAD": "forged"},
                 capture_output=True,
                 text=True,
                 check=False,
@@ -465,6 +637,8 @@ with tempfile.TemporaryDirectory(prefix="cargo-allow-owned-dir-test.") as tempor
             if result.returncode != 0 or "disposable snapshot ok" not in result.stdout:
                 raise SystemExit(f"snapshot probe failed for {script}:\n{result.stdout}{result.stderr}")
 
+            if list(probe_root.iterdir()):
+                raise SystemExit(f"snapshot ownership cleanup failed for {script}")
         # CI supplies the checkout root as PACKAGE_INPUT_DIR.  The package
         # harness must stage its crate inputs into the snapshot-local target,
         # with digest/provenance evidence, before entering the snapshot.

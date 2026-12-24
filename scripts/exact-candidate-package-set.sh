@@ -44,12 +44,6 @@ if [[ "${SKIP_PACKAGE:-0}" == "1" ]] \
   exit 1
 fi
 
-# Child JSON helpers can emit CRLF line endings on Windows; a trailing CR
-# would corrupt every token and git-head comparison below.
-strip_cr() {
-  printf '%s' "$1" | tr -d '\r'
-}
-
 # Git repository-location and object-store variables override `git -C` and
 # Cargo's repository discovery. Candidate packaging must be selected only by
 # the explicit repository/worktree arguments below.
@@ -70,6 +64,7 @@ done
 
 SCRIPT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 lifecycle="${SCRIPT_ROOT}/scripts/candidate-harness-owned-dir.py"
+source "${SCRIPT_ROOT}/scripts/candidate-harness-fields.sh"
 command -v python3 >/dev/null 2>&1 || { printf 'exact-candidate-package-set: error: python3 is required\n' >&2; exit 1; }
 python3 "${SCRIPT_ROOT}/scripts/test-exact-candidate-package-identity.py"
 
@@ -80,9 +75,7 @@ if [[ "${1:-}" != "--internal" ]]; then
     temp_root="${CANDIDATE_HARNESS_TEST_ROOT}"
   else
     test_root_json="$(python3 "${lifecycle}" allocate --root "${TMPDIR:-/tmp}" --purpose exact-candidate-test-root)"
-    read -r temp_root test_root_token < <(
-      printf '%s' "${test_root_json}" | python3 -c 'import json,sys; v=json.load(sys.stdin); print(v["path"], v["token"])'
-    )
+    read_owned_fields "${test_root_json}" temp_root test_root_token
   fi
   snapshot_root=""
   worktree_root=""
@@ -111,22 +104,12 @@ if [[ "${1:-}" != "--internal" ]]; then
     exit 1
   }
   snapshot_json="$(python3 "${lifecycle}" snapshot --root "${temp_root}" --repository "${SCRIPT_ROOT}" --purpose exact-candidate-package-snapshot)"
-  read -r snapshot_root snapshot_token snapshot_head < <(
-    printf '%s' "${snapshot_json}" | python3 -c 'import json,sys; v=json.load(sys.stdin); print(v["path"], v["token"], v["git_head"])'
-  )
-  snapshot_root="$(strip_cr "${snapshot_root}")"
-  snapshot_token="$(strip_cr "${snapshot_token}")"
-  snapshot_head="$(strip_cr "${snapshot_head}")"
+  read_owned_fields "${snapshot_json}" snapshot_root snapshot_token snapshot_head
   # Packaging must observe the exact Git subject: a harness-owned detached
   # worktree at the snapshot head, so `cargo package` embeds the true
   # `.cargo_vcs_info.json` instead of omitting it as in a bare snapshot.
   worktree_json="$(python3 "${lifecycle}" worktree --root "${temp_root}" --repository "${SCRIPT_ROOT}" --purpose exact-candidate-package-worktree --head "${snapshot_head}")"
-  read -r worktree_root worktree_token worktree_head < <(
-    printf '%s' "${worktree_json}" | python3 -c 'import json,sys; v=json.load(sys.stdin); print(v["path"], v["token"], v["git_head"])'
-  )
-  worktree_root="$(strip_cr "${worktree_root}")"
-  worktree_token="$(strip_cr "${worktree_token}")"
-  worktree_head="$(strip_cr "${worktree_head}")"
+  read_owned_fields "${worktree_json}" worktree_root worktree_token worktree_head
   [[ "${worktree_head}" == "${snapshot_head}" ]] \
     || { printf 'exact-candidate-package-set: error: worktree head %s drifted from snapshot head %s\n' "${worktree_head}" "${snapshot_head}" >&2; exit 1; }
   if [[ "${SKIP_PACKAGE:-0}" == "1" ]]; then
@@ -213,26 +196,18 @@ if [[ ! -e "${exact_parent}" ]]; then
 fi
 python3 "${lifecycle}" validate-contained --root "${output_root}" --path "${exact_parent}" >/dev/null
 work_json="$(python3 "${lifecycle}" allocate --root "${exact_parent}" --purpose exact-candidate-package-set)"
-read -r work_dir work_token < <(
-  printf '%s' "${work_json}" | python3 -c 'import json,sys; v=json.load(sys.stdin); print(v["path"], v["token"])'
-)
-work_dir="$(strip_cr "${work_dir}")"
-work_token="$(strip_cr "${work_token}")"
+read_owned_fields "${work_json}" work_dir work_token
 packages_dir="${exact_parent}/packages"
 # Extracted packages must live outside the workspace tree; otherwise Cargo
 # walks up to the repo Cargo.toml and treats them as workspace members.
 offline_parent="${CANDIDATE_HARNESS_TEST_ROOT:-${TMPDIR:-/tmp}}"
 offline_json="$(python3 "${lifecycle}" allocate --root "${offline_parent}" --purpose exact-candidate-package-offline)"
-read -r offline_root offline_token < <(
-  printf '%s' "${offline_json}" | python3 -c 'import json,sys; v=json.load(sys.stdin); print(v["path"], v["token"])'
-)
+read_owned_fields "${offline_json}" offline_root offline_token
 extracted_dir="${offline_root}/extracted"
 cargo_home="${offline_root}/cargo-home"
 local_registry_dir="${offline_root}/local-registry"
 install_cargo_home="${offline_root}/install-cargo-home"
 target_dir="${offline_root}/target"
-offline_root="$(strip_cr "${offline_root}")"
-offline_token="$(strip_cr "${offline_token}")"
 install_root="${exact_parent}/install"
 receipt="${exact_parent}/exact-candidate-package-set.receipt.json"
 schema_id="cargo-allow.exact-candidate-package-set.v1"
@@ -416,7 +391,8 @@ write_patch_config() {
       fi
       crate_version="$(read_crate_version "${crate}")"
       path_value="$(to_cargo_path "${extracted_dir}/${crate}-${crate_version}")"
-      printf '%s = { path = "%s" }\n' "${crate}" "${path_value}"
+      path_literal="$(cargo_toml_path "$path_value")"
+      printf '%s = { path = %s }\n' "$crate" "$path_literal"
     done
   } >"${config_path}"
 }
@@ -496,13 +472,14 @@ fi
 install_config="${install_cargo_home}/config.toml"
 mkdir -p "${install_cargo_home}"
 registry_native="$(to_cargo_path "${local_registry_dir}")"
+registry_literal="$(cargo_toml_path "$registry_native")"
 cat >"${install_config}" <<EOF
 # Generated by scripts/exact-candidate-package-set.sh (decisive install config)
 [source.crates-io]
 replace-with = "candidate-local-registry"
 
 [source.candidate-local-registry]
-local-registry = "${registry_native}"
+local-registry = $registry_literal
 EOF
 
 log "installing cargo-allow offline from extracted package via local-registry"
@@ -765,7 +742,8 @@ PY
         crate_version="$(read_crate_version "${crate}")"
         path_value="$(to_cargo_path "${extracted_dir}/${crate}-${crate_version}")"
       fi
-      printf '%s = { path = "%s" }\n' "${crate}" "${path_value}"
+      path_literal="$(cargo_toml_path "$path_value")"
+      printf '%s = { path = %s }\n' "$crate" "$path_literal"
     done
   } >"${version_home}/config.toml"
   set +e
@@ -866,12 +844,13 @@ PY
   omit_registry_target="${work_dir}/neg-omit-local-registry-target"
   mkdir -p "${omit_registry_home}" "${omit_registry_target}"
   omit_registry_native="$(to_cargo_path "${omit_registry_dir}")"
+  registry_literal="$(cargo_toml_path "$omit_registry_native")"
   cat >"${omit_registry_home}/config.toml" <<EOF
 [source.crates-io]
 replace-with = "candidate-local-registry"
 
 [source.candidate-local-registry]
-local-registry = "${omit_registry_native}"
+local-registry = $registry_literal
 EOF
   set +e
   CARGO_HOME="${omit_registry_home}" CARGO_TARGET_DIR="${omit_registry_target}" \
