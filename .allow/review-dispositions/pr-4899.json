@@ -1,0 +1,36 @@
+{
+  "schema_id": "cargo-allow.review-disposition.v1",
+  "schema_version": 1,
+  "repository": "EffortlessMetrics/cargo-allow",
+  "pr_number": 4899,
+  "base_ref": "main",
+  "base_sha": "dd30cdde33b4e1a53e240110be267513100cf706",
+  "head_ref": "codex/preserve-tracked-cache",
+  "head_sha": "a2ac52710c3a70d9314e68e62e46277a04de8177",
+  "merge_base": "dd30cdde33b4e1a53e240110be267513100cf706",
+  "review_protocol": "review-current-head-gen1",
+  "scope_claim_boundary": "pull-request:4899",
+  "reviewed_diff_digest": "sha256:v2:bdefcfca36a541e48b60b5ccba6591426a81e2c8a3e2a2811fe95f15ba770852",
+  "actor_class": "same_maintainer",
+  "reviewer_identity": "Codex, same-thread directed author review. I stopped editing to inspect the live source, callers, test results and limits. No independent review is claimed.",
+  "independent_review": "not_retained",
+  "claimed_verdict": "review_clean",
+  "findings": [],
+  "threads_inspected": [
+    "Intent. A warm scan must notice a same-size edit with the original modification time. Checked both scan paths, the capped text and redaction key, skipped reasons, generation and the current policy path. The counter test distinguishes a parse from reopened-store and memory hits. The installed CLI reproduced the same 7,626,368-byte report in six separate scans, including disabled, removed and damaged storage.",
+    "Counterexamples. Reproduced the old ten-second FIFO wait and the Intel Mac same-tick collision. The new child checks header, bounded read and identity without a writer. Fixed-clock fixtures passed six times with 16 threads. Tested missing and unreadable inputs, invalid UTF-8, a size violation, changed evidence, instructions under paths with spaces and a changed occurrence cap. The existing human overrun count discrepancy reproduces on the base with the cache disabled. It does not change the gate or differ by cache mode.",
+    "Consumers. Compared reports, receipts, ordering and exits through the installed binary. Verified 160 artifacts across 32 format cases. Replayed 64 commands on temporary repositories with the local Rust 1.95 install, Cargo subcommand and the CI GNU binary. Matched the hosted archive to the install receipt, validated both hosted installations and checked the 0.1.11 restore.",
+    "Risk. Followed Git ownership through the caller and enclosing indexes, local deletions and redirected metadata. Tested explicit policy inputs and 228 cache probes. A refused write leaves the ordinary scan available. The rename and cleanup still rely on paths and trusted local writers. The observed hit avoids parsing. Small fixtures can be slower and the hosted one-file check still took 4.12 seconds.",
+    "Dependencies. The first selector omitted the Unix edge. Verified both repaired walks against Cargo for four products and four targets. All 36 direct floors include the activated Linux rustix dependency with the two Windows-only declarations outside the host proof. Wrong target and altered or omitted versions fail. Compared all eight files from run 51581840368 to 1,401 Rust sources, 23 manifests and the lockfile.",
+    "Scope. Reviewed all 38 paths, the effective diff, GitHub preview f52478e6 and local merge tree a2f4cb41. The lock adds one edge and the inventory one Used row. Verified five removed unsafe entries by historical fingerprint and two line-only updates. Both change-note checks and no-new passed. No widening of policy.",
+    "Proof. The workspace passed 6,251 tests with seven ignored after isolating the build. Reproduced the earlier bridge refusal by changing the test executable between checks. Read 136 relevant test results across four platform jobs. Verified all 22 latency samples and their 44 artifacts. The green rehearsal routing check still records the pre-existing shared dependency mismatch. That blocks a release and has a separate prerequisite fix.",
+    "Feedback. Read two conversation comments, seven review entries and all three inline threads including the outdated one. Confirmed replies and resolutions. The FIFO and missing-floor findings required fixes. Kept the two private selector tests in the existing unit suite with the other 12 tests of that helper. The command lives separately. Confirmed both tests pass on all four jobs. Codecov previously identified six uncovered lines. Filtered bot review and executed coverage do not establish complete coverage or an independent review.",
+    "Decision. Clean on this base and source. All 32 applicable CI jobs and frozen-subject-lock passed. The merge-group-only aggregate is inapplicable here. The readiness check correctly reports missing evidence on the reviewed source. Require the exact one-file disposition delta and recheck the live pair, feedback, admission and queue evidence on the subsequent head. A changed pair or new material finding reopens review. No release authority."
+  ],
+  "evidence_class": "current_observation",
+  "required_ci": {
+    "owner": "The delivery lead verifies the subsequent review-only delta, all four admission checks and the native merge group separately, then compares the landed tree and follows its main replay. No release action.",
+    "observation_ref": "https://github.com/EffortlessMetrics/cargo-allow/actions/runs/51585235903"
+  },
+  "reviewed_at_utc": "2026-12-24T13:11:13Z"
+}
