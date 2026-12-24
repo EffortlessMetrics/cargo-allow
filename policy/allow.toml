@@ -24776,3 +24776,25 @@ glob = "scripts/release_test_fixtures.py"
 [allow.last_seen]
 line = 1
 column = 1
+
+[[allow]]
+id = "allow-3795-support-policy-projection"
+kind = "non_rust_file"
+family = "release_script"
+path = "scripts/release_support_policy.py"
+owner = "core/release"
+classification = "release_support_policy"
+reason = "Compute the support decision digest for package and rollback receipts. The release freeze independently checks it against the maintainer decision."
+evidence = ["issue:3795", "issue:3796", "test:scripts/test-final-package-docs.py", "test:scripts/test-exact-upgrade-rollback-journey.sh"]
+created = "2026-12-24"
+review_after = "2027-03-24"
+
+[allow.selector]
+ast_kind = "tracked_file"
+symbol = "scripts/release_support_policy.py"
+target_fingerprint = "py"
+glob = "scripts/release_support_policy.py"
+
+[allow.last_seen]
+line = 1
+column = 1

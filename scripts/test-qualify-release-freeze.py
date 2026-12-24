@@ -541,6 +541,7 @@ def source_files(root, commit, tree):
     rows = [{"name":name, "version":"0.2.0", "crate_file":f"{name}-0.2.0.crate",
              "size_bytes":len(files[f"packages/{name}-0.2.0.crate"]), "sha256":BASE_FIXTURE.digest(files[f"packages/{name}-0.2.0.crate"])} for name in PRODUCTS]
     topology = tomllib.loads((root / "policy/product-package-topology-v2.toml").read_text())
+    policy = tomllib.loads((root / "docs/support-matrix.toml").read_text(encoding="utf-8"))["support_policy_digest"]
     rows.extend({"name":row["cargo_package_name"], "version":row["package_version"], "crate_file":"shared",
                  "size_bytes":0, "sha256":row["expected_registry_checksum"]}
                 for row in topology["package"] if row.get("product_family") == "shared" and row.get("candidate_inclusion"))
@@ -548,11 +549,11 @@ def source_files(root, commit, tree):
         "candidate-preparation":{"readiness":"stale", "reasons":["no transition to prepare"], "input_identity":{"head_commit":commit}},
         "package-set":{"schema_id":"cargo-allow.exact-candidate-package-set.v1", "result":"Passed",
                        "candidate":{"workspace_version":"0.2.0"}, "package_set":{"crates":rows}},
-        "package-docs":{"basis":{"commit":commit, "tree":tree, "cargo_lock_sha256":subject["lock"],
+        "package-docs":{"support_policy_digest":policy, "basis":{"commit":commit, "tree":tree, "cargo_lock_sha256":subject["lock"],
                                     "topology_sha256":subject["topology"], "release_identity":{"version":"0.2.0"}}},
         "rehearsal":rehearsal(subject),
         "install-journey":{"candidate":{"version":"0.2.0"}, "result":"Passed"},
-        "upgrade-rollback":{"candidate":{"version":"0.2.0"}, "result":"Passed"},
+        "upgrade-rollback":{"support_policy_digest":policy, "candidate":{"version":"0.2.0"}, "result":"Passed"},
         "controls":{"state":"Feasible", "commit":commit, "tree":tree},
     }
     members = [{"logical_id":name, "role":"PackageArchive", "path":f"packages/{name}-0.2.0.crate"} for name in PRODUCTS]

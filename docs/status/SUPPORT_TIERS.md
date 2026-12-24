@@ -37,6 +37,16 @@ rows must name the exact current boundary and cannot imply publication or
 stability. Compatibility rows must name a canonical owner and explicit failure
 or retirement direction.
 
+## Maintenance
+
+The [support policy](../../SUPPORT.md) covers the latest patch of the
+current stable minor. For 0.2, Linux GNU and Windows MSVC on x86-64 require
+current CI and installation evidence. macOS is CI only. The Rust 1.95
+minimum can rise only with a minor release and explicit notice.
+The [support matrix](../support-matrix.toml) keeps these commitments
+separate from the evidence tiers below. Security response is best-effort
+without time commitments. [Report privately](../../SECURITY.md).
+
 ## Current product claims
 
 | Surface | Tier | Claim | Proof command | Limitations |

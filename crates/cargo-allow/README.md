@@ -52,3 +52,12 @@ macro expansion, type analysis, MIR, or proof-tool execution.
 The CLI, policy schema, and artifact contracts are still hardening during the
 0.x series. See the repository README and `docs/claim-boundaries.md` for the
 current product documentation.
+
+The 0.2 release set requires Rust 1.95. Raising the minimum requires a minor
+release and explicit notice. Maintenance covers the latest patch of the
+current stable minor. Linux GNU and Windows MSVC on x86-64 require current
+CI and installation evidence. macOS is CI only.
+
+See the [support policy](https://github.com/EffortlessMetrics/cargo-allow/blob/main/SUPPORT.md)
+for rollback and backport limits. [Report security concerns privately](https://github.com/EffortlessMetrics/cargo-allow/blob/main/SECURITY.md).
+Response is best-effort without time commitments.

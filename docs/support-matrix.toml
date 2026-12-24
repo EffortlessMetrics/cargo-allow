@@ -8,18 +8,19 @@
 # when a row drifts from the repository it describes (MSRV, schema ids, and
 # the CI runners behind each platform claim).
 #
-# SCOPE (deliberate): this file records what the repository currently proves.
-# It does NOT state a support *policy* — how long a release receives fixes,
-# which platforms are committed versus best-effort, or backport rules. Those
-# are maintainer decisions and are marked `undecided` below rather than
-# invented here.
+# [support_policy] records the maintainer decision in #3777. The platform
+# tiers below describe observed jobs. They cannot grant maintenance coverage.
+# [final_selection] identifies the evidence needed to claim that coverage.
 
 schema_id = "cargo-allow.support-matrix.v1"
 schema_version = 1
+# SHA-256 of the support_policy table encoded as compact JSON with sorted
+# keys. Package and rollback receipts carry this value into release review.
+support_policy_digest = "sha256:v1:b5f7f26e1afe7532c77739a262f3badee379c225b662e88519b0c650832e3fc8"
 
 [tool]
 name = "cargo-allow"
-# Latest version published to crates.io. Must match the published command
+# Latest stable version on crates.io. Must match the published command
 # registry snapshot used by the first-hour docs contract.
 published_version = "0.1.11"
 published_evidence = "docs/dogfood/fixtures/getting-started/published-command-registry.toml"
@@ -65,8 +66,8 @@ claim_boundary = "Unpublished candidate bytes exercised on this baseline; not un
 successor_owner = "#3151: replace the build environment before Ubuntu 22.04 runner retirement on 2027-04-17 while retaining the ABI requirement and runtime proof"
 
 # Platform rows. `tier` is descriptive of executed evidence, not a promise:
-#   ci_proven   the full workspace test suite runs on this runner every PR
-#   ci_proven_bounded  the release-set suite runs, with a named fixture exclusion
+#   ci_proven   the release-set tests run on this target
+#   ci_proven_bounded  CI observation only, outside the final selection
 #   install_proven  a published release was installed and smoke-tested here
 #   not_proven  no CI job executes here; absence is stated, not implied
 
@@ -89,14 +90,14 @@ runner = "macos-26"
 target = "aarch64-apple-darwin"
 tier = "ci_proven_bounded"
 evidence = "ci.yml job `test-core-platforms` runs the release set and semantic fixture on macos-26"
-note = "allow-rust persistent scan-cache fixture is excluded because the hosted runner exposes /var as /private/var."
+note = "Includes the persistent scan-cache fixture and hosted temporary-directory alias check. No macOS installation or support commitment."
 
 [[platform]]
 runner = "macos-15-intel"
 target = "x86_64-apple-darwin"
 tier = "ci_proven_bounded"
 evidence = "ci.yml job `test-core-platforms` runs the release set and semantic fixture on macos-15-intel"
-note = "allow-rust persistent scan-cache fixture is excluded because the hosted runner exposes /var as /private/var."
+note = "Includes the persistent scan-cache fixture and hosted temporary-directory alias check. No macOS installation or support commitment."
 
 # Distribution channels actually available today.
 
@@ -104,7 +105,7 @@ note = "allow-rust persistent scan-cache fixture is excluded because the hosted 
 name = "crates.io"
 available = true
 command = "cargo install cargo-allow --version 0.1.11 --locked"
-evidence = "release.yml publishes with the GitHub Actions CARGO_REGISTRY_TOKEN secret; scripts/release-install-smoke.sh verifies the published crate installs"
+evidence = "The release workflow uses CARGO_REGISTRY_TOKEN for authorized uploads. scripts/release-install-smoke.sh checks a published installation."
 
 [[channel]]
 name = "prebuilt-binary-archive"
@@ -145,27 +146,39 @@ ids = [
   "cargo-allow.worklist.v1",
 ]
 
-# Security reporting is documented; the response commitments around it are not
-# yet decided.
-
 [security]
 policy_document = "SECURITY.md"
 policy_document_exists = true
 
-# ---------------------------------------------------------------------------
-# UNDECIDED — maintainer input required (#2478)
-#
-# These are support *policy* claims. They are recorded as undecided rather
-# than given plausible-looking defaults, because publishing a support promise
-# the project has not agreed to is worse than publishing none.
-# ---------------------------------------------------------------------------
-
-[undecided]
-supported_release_window = "TODO: how many published releases receive fixes?"
-security_response_target = "TODO: acknowledgement/patch timeframe for a reported vulnerability"
-backport_policy = "TODO: are fixes backported to the previous minor, or fix-forward only?"
-platform_commitment = "TODO: which ci_proven platforms are *committed* support versus best-effort?"
-msrv_bump_policy = "TODO: does raising the MSRV require a minor bump, and with what notice?"
+# CargoAllowSupportPolicyDecisionV1. The decision applies at the transition
+# below. The security response replaces previous time targets immediately.
+# A new decision needs its own authority and a fresh release evaluation.
+[support_policy]
+schema_id = "cargo-allow.support-policy-decision.v1"
+schema_version = 1
+product = "cargo-allow"
+authority = "https://github.com/EffortlessMetrics/cargo-allow/issues/3777#issuecomment-8037252531"
+effective_version = "0.2.0"
+transition = "stable_promotion"
+supported_release_window = "latest_patch_of_current_stable_minor_until_next_stable_minor"
+rollback = "0.1.11"
+rollback_maintenance = "rollback_only"
+prerelease = "0.2.0-rc.1"
+prerelease_maintenance = "pilot_and_incident_history"
+older_releases = "end_of_life"
+security_only_lines = []
+security_response_target = "best_effort_without_deadlines"
+security_response = ["acknowledge", "assess", "fix_or_mitigate", "coordinate_disclosure"]
+private_reporting = ["security@effortlessmetrics.com", "https://github.com/EffortlessMetrics/cargo-allow/security/advisories/new"]
+backport_policy = "fix_forward_consider_security_or_severe_regressions_on_maintained_minor_when_feasible"
+platform_commitment = "conditional_on_current_ci_and_exact_install_evidence"
+supported_targets = ["x86_64-unknown-linux-gnu", "x86_64-pc-windows-msvc"]
+ci_only_targets = ["aarch64-apple-darwin", "x86_64-apple-darwin"]
+excluded_channels = ["prebuilt-binary-archive", "cargo-binstall"]
+msrv = "1.95"
+msrv_bump_policy = "minor_release_with_explicit_notice"
+review_triggers = ["stable_promotion", "security_response_change", "backport", "target_or_channel_change", "evidence_expiry", "msrv_change"]
+claim_boundary = "Commitments for cargo-allow only. Each release requires fresh qualification. Installation, adoption and publication require separate evidence."
 
 # ---------------------------------------------------------------------------
 # FINAL SELECTION (#3737) — the 0.2.0 release proof denominator.
@@ -180,7 +193,7 @@ msrv_bump_policy = "TODO: does raising the MSRV require a minor bump, and with w
 #
 # This is the release *proof* denominator. Support *policy* tenure (how long
 # a release receives fixes, committed versus best-effort platforms,
-# backport rules) stays in [undecided] above and with #3777.
+# backport rules) is recorded separately in [support_policy] above.
 # ---------------------------------------------------------------------------
 
 [final_selection]

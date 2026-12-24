@@ -25,6 +25,8 @@ from typing import Any
 
 import importlib.util
 
+from release_support_policy import support_policy_digest
+
 ROOT = Path(__file__).resolve().parent.parent
 BASIS_SCHEMA = "cargo-allow.final-package-docs-basis.v1"
 RECEIPT_SCHEMA = "cargo-allow.final-package-docs.v1"
@@ -348,12 +350,9 @@ def io_bytes_io(payload: bytes):
 
 def audit_channel_law() -> dict[str, Any]:
     getting_started = (ROOT / "docs/getting-started.md").read_text(encoding="utf-8")
-    support_matrix = (ROOT / "docs/support-matrix.toml").read_text(encoding="utf-8")
     for identity in ("0.1.11", "0.2.0-rc.1", "0.2.0"):
         if identity not in getting_started:
             fail(f"getting-started lost the {identity} channel identity")
-    if "cargo-allow" not in support_matrix or "supported" not in support_matrix:
-        fail("support matrix lost the cargo-allow support posture")
     return {
         "getting_started": "docs/getting-started.md",
         "support_matrix": "docs/support-matrix.toml",
@@ -387,8 +386,13 @@ def build_receipt(basis_path: Path, receipt_path: Path, skip_package: bool) -> d
         rows.append(audit_packaged_crate(publisher, row, crate_path))
 
     channel = audit_channel_law()
+    try:
+        decision = support_policy_digest(ROOT)
+    except (OSError, TypeError, ValueError) as error:
+        fail(f"support policy verification: {error}")
     receipt = {
         "schema": RECEIPT_SCHEMA,
+        "support_policy_digest": decision,
         "basis": {
             "commit": basis["commit"],
             "tree": basis["tree"],

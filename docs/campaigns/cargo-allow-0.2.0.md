@@ -217,7 +217,7 @@ remaining-work posture with actual selected qualification and custody evidence.
 For registry admission, copying the observer's context, using commit time as the
 current clock or borrowing a fixture freshness window supplies no independent
 authority. These adapters can be developed and negatively tested reversibly;
-the still-unratified default/support choices do not block that engineering.
+the product decisions below do not block that engineering.
 
 The `release-manifest` release role and the later public completion result are
 implemented and wired through the actual manifest/workflow consumers. Preserve
@@ -295,18 +295,17 @@ reopening the entire scanner design.
 
 ### Product and support decisions
 
-| Decision owner | Recommendation to accept or correct | Downstream owner |
+| Decision owner | Decision or proposal | Downstream owner |
 | --- | --- | --- |
 | [#3877](https://github.com/EffortlessMetrics/cargo-allow/issues/3877) configuration | Preserve current configuration precedence throughout 0.2.x. Explicit advanced opt-in and a visible migration are proposed 0.3 work, subject to grammar/compatibility selection. Do not silently switch the self-hosted federated policy. | #3878, proposed 0.3 |
 | [#3884](https://github.com/EffortlessMetrics/cargo-allow/issues/3884) default profile | Preserve the current enforcement denominator throughout 0.2.x and disclose its measured burden. A smaller ordinary-repository default is proposed for 0.3; explicit complete-file governance and test-context treatment need their own selected postures. | #3885, proposed 0.3 |
-| [#3777](https://github.com/EffortlessMetrics/cargo-allow/issues/3777) support policy | Resolve maintenance, security response, backports, platform commitment and MSRV changes. SECURITY.md already publishes targets that SUPPORT.md calls undecided; record an explicit retain-or-replace ruling before reconciling the projections. | #3795 / #3796 |
+| [#3777](https://github.com/EffortlessMetrics/cargo-allow/issues/3777) support policy | [Ratified on 24 December 2026](https://github.com/EffortlessMetrics/cargo-allow/issues/3777#issuecomment-8037252531). Maintain the latest patch of the current stable minor. Use best-effort security response without time commitments. | #3795 / #3796 |
 | #3150 clean-pilot/claim scope | Preserve the current typed clean-adoption NotProven and brownfield NotIncludedBeforeFirstFinal selection. A new external pilot requires repository selection and consent; the exact installed release experience remains required. | #3771 / #2466 / #3151 |
 
-The #3877 row is ratified as of 2026-11-12 (implemented precedence preserved for
-0.2.x); the remaining rows are the latest unratified release-scope
-recommendations. #3884, #3777 and #3150 remain open;
-the earlier SimpleCore-first and smaller-default proposals are not accepted
-0.2 requirements. The current resolver selects explicit `--config`, then a
+The #3877 decision of 12 November 2026 preserves current precedence for
+0.2.x. The #3777 support ruling is recorded separately from execution
+evidence. The earlier SimpleCore-first and smaller-default proposals
+are outside 0.2. The current resolver selects explicit `--config`, then a
 valid federation registry's canonical source ledger, then ancestor discovery
 using literal Cargo metadata and conventional policy paths. Preserving that
 behavior and the measured default does not claim low-friction adoption. An
@@ -314,14 +313,11 @@ alternative chosen for 0.2 requires fresh installed and upgrade proof, plus an
 explicit decision whether another public prerelease is warranted. Tests,
 assignment and silence are not a maintainer ruling.
 
-[SECURITY.md](../../SECURITY.md) currently publishes 48-hour acknowledgement,
-five-business-day assessment, 30-day high-severity/90-day low-severity
-fix-or-mitigation targets and latest-tag backports when feasible.
-[SUPPORT.md](../../SUPPORT.md) and the five TODOs in
-[the support matrix](../support-matrix.toml) instead call those policy choices
-undecided. #3777 must explicitly retain or replace the existing public targets
-based on accepted responsibility/capacity. #3795/#3796 encode and reconcile the
-ruling; neither green CI nor this map can select a smaller public promise.
+[SECURITY.md](../../SECURITY.md) retains both private reporting routes.
+[SUPPORT.md](../../SUPPORT.md) explains maintenance, conditional Linux and
+Windows support, rollback and Rust 1.95. The typed decision in
+[the support matrix](../support-matrix.toml) is bound separately from the
+platform evidence and final selection. A change requires requalification.
 
 [The typed pilot rows](../support-matrix.toml) already record clean adoption as
 `NotProven` and brownfield as `NotIncluded`. Preserve those limitations unless

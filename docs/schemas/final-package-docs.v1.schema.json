@@ -16,6 +16,10 @@
     "claim_boundary"
   ],
   "properties": {
+    "support_policy_digest": {
+      "type": "string", "pattern": "^sha256:v1:[0-9a-f]{64}$",
+      "description": "Required by the 0.2 freeze. Historical receipts may omit this decision."
+    },
     "schema": { "const": "cargo-allow.final-package-docs.v1" },
     "basis": {
       "type": "object",

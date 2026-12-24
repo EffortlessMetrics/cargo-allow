@@ -420,8 +420,31 @@ omit / candidate-mismatch (`CandidateStale`) / missing-metadata
 
 Post-publication registry install remains
 [scripts/release-install-smoke.sh](../../scripts/release-install-smoke.sh)
-(Stage B). Published `0.1.11` stays on Rust 1.85; the unpublished `0.2.0`
-candidate uses Rust 1.95.
+(Stage B). Published `0.1.11` declares Rust 1.85. Use Rust 1.88.0 or newer
+for a fresh locked build of that rollback binary.
+
+## Maintenance checks
+
+The [support matrix](../support-matrix.toml) records the
+[maintenance decision](https://github.com/EffortlessMetrics/cargo-allow/issues/3777#issuecomment-8037252531)
+separately from CI and install results. The package docs and upgrade/rollback receipts
+record `support_policy_digest`. The freeze checks both receipts against the
+approved decision and verifies the final selection. A changed ruling requires
+fresh evidence. Regenerate the receipts if either digest is stale.
+
+Before promotion, check x86-64 Linux GNU and Windows MSVC against the exact
+candidate. Retain their public installation results after publication. macOS
+is CI only. Archive and cargo-binstall installation remain outside support.
+
+Maintain the latest patch of the current stable minor. Fix forward and
+consider security fixes or severe regressions for that minor when feasible.
+Qualify every new version separately. After promotion, 0.1.11 is a rollback
+reference only. Coordinate reports under [SECURITY.md](../../SECURITY.md)
+on a best-effort basis without time commitments.
+
+The 0.2 release set requires Rust 1.95. Raising the minimum requires a minor
+release and explicit notice. Include the old and new minimum and the upgrade
+path in release notes. See [SUPPORT.md](../../SUPPORT.md).
 
 ## Linux binary archive contract
 

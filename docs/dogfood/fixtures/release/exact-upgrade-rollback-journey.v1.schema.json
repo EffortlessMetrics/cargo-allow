@@ -26,6 +26,10 @@
   "properties": {
     "schema_version": { "const": 1 },
     "schema_id": { "const": "cargo-allow.exact-upgrade-rollback-journey.v1" },
+    "support_policy_digest": {
+      "type": "string", "pattern": "^sha256:v1:[0-9a-f]{64}$",
+      "description": "Required by the 0.2 freeze. Historical receipts may omit this decision."
+    },
     "tool": { "const": "cargo-allow" },
     "result": {
       "enum": ["Passed", "UpgradeBlocked", "RollbackBlocked", "InstrumentFailure"]
