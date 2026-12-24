@@ -64,12 +64,8 @@ pub(crate) fn cmd_list(args: &ListArgs) -> CargoAllowResult<()> {
         args.include_untracked,
         EvidenceValidationMode::ReportOnly,
     )?;
-    let outcomes = evaluate(
-        &cfg,
-        &findings,
-        CheckMode::NoNew,
-        allow_core::SimpleDate::today_utc_approx(),
-    );
+    let today = allow_core::SimpleDate::today_utc_approx();
+    let outcomes = evaluate(&cfg, &findings, CheckMode::NoNew, today);
     let evidence_source_tree_files =
         current_evidence_source_tree_files(&root, args.include_untracked);
     let all_rows = list_rows_with_source_tree_files(
@@ -78,6 +74,7 @@ pub(crate) fn cmd_list(args: &ListArgs) -> CargoAllowResult<()> {
         &findings,
         &outcomes,
         evidence_source_tree_files.as_ref(),
+        today,
     );
     let filters = list_filters(args)?;
     list_filter::validate_list_free_text_filters(&all_rows, &filters)?;

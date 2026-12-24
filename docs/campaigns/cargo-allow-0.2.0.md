@@ -123,7 +123,7 @@ Earlier delivered foundations remain available:
 | Authorization #3789 / #3790 | Production model/compiler and post-tag gate exist through #4291/#4292; #4299 binds the annotated tag object. Complete production composition remains below. |
 | Dependencies and security-update routing | #4204/#4170 and #4273/#4274 are resolved source lanes. #4284 closed unmerged after evidence transfer. |
 | Configuration #3875 / #3876 | Shared resolution and supported-consumer cutover are complete. #3877 was ratified 2026-11-12: the implemented precedence is preserved unchanged for 0.2.x, with advanced opt-in deferred to 0.3 under #3878. |
-| Default burden #3883 | The measured corpus is delivered. #3884/#3885 own the profile decision and implementation. |
+| Default burden #3883 | The #3884 ruling preserves the 0.2.x defaults. Recheck the documented first run and measured burden when the selection changes. #3885 remains a proposal for 0.3. |
 | Installed candidate #3151 | #4390 delivered a nonpublishing glibc 2.35-compatible candidate and bounded installed-host journey. It did not complete external adoption or final ReleaseExperience. |
 | Supporting tools #4403 | All six reported items are delivered through #4410–#4414 and #4416; the issue is closed. |
 
@@ -298,7 +298,7 @@ reopening the entire scanner design.
 | Decision owner | Decision or proposal | Downstream owner |
 | --- | --- | --- |
 | [#3877](https://github.com/EffortlessMetrics/cargo-allow/issues/3877) configuration | Preserve current configuration precedence throughout 0.2.x. Explicit advanced opt-in and a visible migration are proposed 0.3 work, subject to grammar/compatibility selection. Do not silently switch the self-hosted federated policy. | #3878, proposed 0.3 |
-| [#3884](https://github.com/EffortlessMetrics/cargo-allow/issues/3884) default profile | Preserve the current enforcement denominator throughout 0.2.x and disclose its measured burden. A smaller ordinary-repository default is proposed for 0.3; explicit complete-file governance and test-context treatment need their own selected postures. | #3885, proposed 0.3 |
+| [#3884](https://github.com/EffortlessMetrics/cargo-allow/issues/3884) default profile | [Keep the current defaults for 0.2.x](https://github.com/EffortlessMetrics/cargo-allow/issues/3884#issuecomment-8039808381). Show the [first-run counts](../getting-started.md#what-the-default-check-counts) and [measured burden](../audits/default-sensor-burden-2026-09.md). A smaller profile for 0.3 still needs a decision. | #3885, proposed 0.3 |
 | [#3777](https://github.com/EffortlessMetrics/cargo-allow/issues/3777) support policy | [Ratified on 24 December 2026](https://github.com/EffortlessMetrics/cargo-allow/issues/3777#issuecomment-8037252531). Maintain the latest patch of the current stable minor. Use best-effort security response without time commitments. | #3795 / #3796 |
 | #3150 clean-pilot/claim scope | Preserve the current typed clean-adoption NotProven and brownfield NotIncludedBeforeFirstFinal selection. A new external pilot requires repository selection and consent; the exact installed release experience remains required. | #3771 / #2466 / #3151 |
 
@@ -421,7 +421,7 @@ Existing controllers own the next stages; no additional umbrella is needed.
 | Stage | Existing owners | Next earned outcome |
 | --- | --- | --- |
 | Operated 0.2.x | #2460 / #2467 / #2483 / #3151 | Sustain clean and brownfield no-new CI, safe reviewed repair, owned rollback and retained operator-friction evidence using exact released bytes. |
-| Proposed 0.3 product choices | #3877 → #3878 / #3884 → #3885 | Implement the ratified #3877 explicit advanced configuration opt-in/migration, subject to grammar/compatibility selection. Implement the smaller default only if #3884 is ratified, with compatibility, burden and installed-journey proof. Preserve current behavior through 0.2.x unless the maintainer selects and qualifies a different rule. |
+| Proposed 0.3 product choices | #3877 → #3878 / #3884 → #3885 | Implement the ratified #3877 explicit advanced configuration opt-in/migration, subject to grammar/compatibility selection. For 0.3, decide the smaller-profile proposal separately and require compatibility, burden and installed-journey checks before a change. The 0.2.x decision retains the existing defaults. |
 | Reference measurements | #2468 / #2514 / #4374 / PR #4456 / #4339 | Measure cold, repeated-process warm, one-file edit, policy-only, why/diff, full JSON payload and memory on retained exact subjects. The V4 harness and its delivered agent-loop/payload controls remain; #4456 adds the eighteenth full-check JSON row with retained full-content validation. |
 | Remaining scale costs | #1809 / #2515 / #2571 / #4237 | Complete only measured matcher/cache/revision/currentness gaps. Root-bound persistent source facts, Git batching and some parallel source paths already exist; reconcile their residual acceptance before extending them. |
 | Machine and diagnostic coherence | #2188 / #2511 / #3887 / #3888 / #2567 | One evaluator supplies typed currentness/completeness/results and safe actions through an independently installed read-only provider. |

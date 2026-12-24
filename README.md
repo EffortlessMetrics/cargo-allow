@@ -65,6 +65,13 @@ Choose [one bootstrap path](docs/getting-started.md#4-choose-one-bootstrap-path)
 Once a policy is in place, run `cargo-allow check --mode no-new` and use
 `cargo-allow worklist` to investigate failures.
 
+**What can make the first check fail?** The 0.2 source candidate keeps
+the broad defaults. An assertion inside a test counts. So does the
+presence of a tracked file such as `Cargo.toml` or a new Markdown guide.
+File findings identify paths for review and say nothing about whether the
+contents are safe. See [a three-file example](docs/getting-started.md#what-the-default-check-counts)
+before deciding what to keep.
+
 The [getting started guide](docs/getting-started.md) explains the channels,
 prerequisites and expected output. See the
 [published command registry](docs/dogfood/fixtures/getting-started/published-command-registry.toml)

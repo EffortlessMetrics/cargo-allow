@@ -13,7 +13,12 @@ fn check_failed_for_outcomes(
     cfg: &AllowConfig,
     mode: CheckMode,
 ) -> bool {
-    !check_outcome_failures(outcomes, findings, cfg, mode).is_empty()
+    let projected = allow_report::ledger_project_outcomes(
+        cfg,
+        outcomes,
+        allow_core::SimpleDate::today_utc_approx(),
+    );
+    !check_outcome_failures(&projected, findings, cfg, mode).is_empty()
 }
 
 #[test]

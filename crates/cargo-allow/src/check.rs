@@ -334,7 +334,8 @@ fn cmd_check_source_tree(args: &CheckArgs, persistent_cache: bool) -> CargoAllow
     } else {
         deny_escalation_fired_classes(&args.deny, &summary, context)
     };
-    let outcome_failures = check_outcome_failures(&outcomes, &findings, &report_cfg, mode);
+    let outcome_failures =
+        check_outcome_failures(&projected_outcomes, &findings, &report_cfg, mode);
     let failed = !outcome_failures.is_empty()
         || evidence.has_broken_evidence_links()
         || federation_bundle.has_blocking_divergence()
@@ -706,7 +707,8 @@ fn cmd_check_staged_source_tree(args: &CheckArgs) -> CargoAllowResult<()> {
     } else {
         deny_escalation_fired_classes(&args.deny, &summary, context)
     };
-    let outcome_failures = check_outcome_failures(&outcomes, &staged.findings, &report_cfg, mode);
+    let outcome_failures =
+        check_outcome_failures(&projected_outcomes, &staged.findings, &report_cfg, mode);
     let failed = !outcome_failures.is_empty()
         || evidence.has_broken_evidence_links()
         || federation_bundle.has_blocking_divergence()

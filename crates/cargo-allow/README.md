@@ -22,6 +22,12 @@ default. After choosing [one bootstrap path](https://github.com/EffortlessMetric
 run `cargo-allow check --mode no-new`. If it fails, use `cargo-allow worklist`
 to find what needs review.
 
+The 0.2 defaults include assertions in Rust tests and the presence of
+tracked files such as manifests, configuration and Markdown. A file finding
+identifies a path for review. It makes no claim about the contents. Review
+the [first-check example](https://github.com/EffortlessMetrics/cargo-allow/blob/main/docs/getting-started.md#what-the-default-check-counts)
+before accepting any proposed debt.
+
 ## What this crate owns
 
 This package builds the `cargo-allow` command-line interface. It wires together

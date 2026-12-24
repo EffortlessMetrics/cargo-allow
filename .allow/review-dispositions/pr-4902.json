@@ -1,0 +1,33 @@
+{
+  "schema_id": "cargo-allow.review-disposition.v1",
+  "schema_version": 1,
+  "repository": "EffortlessMetrics/cargo-allow",
+  "pr_number": 4902,
+  "base_ref": "main",
+  "base_sha": "e03ee6be909d294447278955593b4f3de4bb0888",
+  "head_ref": "codex/first-hour-checks",
+  "head_sha": "ca70f9c5ebf6cf26e68a51e8ff2f78abf950328f",
+  "merge_base": "e03ee6be909d294447278955593b4f3de4bb0888",
+  "review_protocol": "review-current-head-gen1",
+  "scope_claim_boundary": "pull-request:4902",
+  "reviewed_diff_digest": "sha256:v2:67402a4108da4a3bc79a0e0cc16af5ebb75cc7ed10562305397de6c7c12a5a55",
+  "actor_class": "same_maintainer",
+  "reviewer_identity": "Codex, same-thread directed author review. I stopped editing to inspect the live source, callers, test results and limits. No independent review is claimed.",
+  "independent_review": "not_retained",
+  "claimed_verdict": "review_clean",
+  "findings": [],
+  "threads_inspected": [
+    "Intent. Checked all 34 paths against #3884, #2197 and the first-run instructions. The SHA-256 ec204a867555f575b1d5288b8e32383d8dca1f4df531c7c3ee7dd2176e0f7fd0 build on this source found two new rows in three files after init, three with an empty ledger and eight new rows in the existing-project fixture. Checked the new Markdown and unwrap failures and both recoveries. Both READMEs, check help, the operating guide, the audit, campaign and decision record preserve the 43 supported defaults. The smaller profile is a proposal for 0.3.",
+    "Counterexamples. A two-call cap used to label all three calls as new. With the same input, worktree and index now produce one error and two covered rows, including two due warnings in SARIF when applicable. Replayed 384 commands on this source. All 96 cases agreed on the exit, finding and receipt counts, with no changes to source, policy or index. The trial before the fix had 36 wrong views. Checked evidence failures, malformed selectors, ambiguity, denial, broad expiry, explicit stale and expiry requirements in audit mode, and the advisory audit command.",
+    "Consumers. Traced match classification and unused entries through ledger_project_outcomes, the check lanes, Summary, report writers and receipt. Both check paths use their projected vector in its original order. The worklist keeps individual mandatory failures, annotates matched rows by date and leaves covered siblings out of the new queue. List and explain retain entry-level priority. List groups once, ignores unassigned rows and preserves ledger order, match counts, evidence and the evaluation date. Rechecked list filters and the held date before and after review and expiry.",
+    "Risk. The previous harness overwrote a neighboring Cargo.toml when an allocation path was split at a tab. A fresh run with a tab, newline, apostrophe and space preserved both sentinels, cleaned only owned fixtures and wrote the receipt after all three subjects passed. Nine negative checks include a command error, unrelated files and a failed rerun. A failed Actions step cannot upload a previous receipt. The harness assumes its local working directory and tool selection are trusted. No new authority over user ledgers, policy activation, publication or external repositories.",
+    "Scope. Kept per-entry and per-outcome questions separate in allow-report. Reused the existing projection, CLI gate, fixture allocator and manual workflow. No new dependencies, schema migration, default changes or scan prerequisites. Inspected the change note, all four direct-floor receipts and their selection records against run 51660373308 on 5c58cfbc. All 36 active floors matched. The eight negative checks rejected altered proof.",
+    "Decision. Rust 1.101 passed 6,264 tests across 227 workspace suites on this source with seven ignored. Rust 1.95 passed 193 focused checks on the matching source before receipt import. The source guard and pre-push checks passed. Reviewed Conversation 8045871852 and 8045882590, no submitted reviews or inline threads at inspection. The quota warning and pending bot analysis supply no review credit. No blocking finding in this directed review. The initial readiness check correctly reports a missing disposition. Hosted tests are running. Recheck all channels and the disposition-only delta before admission. A new finding or integration change reopens review. This is not installed release, adoption or publication proof."
+  ],
+  "evidence_class": "current_observation",
+  "required_ci": {
+    "owner": "The delivery lead verifies the subsequent review-only delta, all four admission checks and the native merge group separately, then compares the landed tree and follows its main replay. No release action.",
+    "observation_ref": "https://github.com/EffortlessMetrics/cargo-allow/actions/runs/51664104625"
+  },
+  "reviewed_at_utc": "2026-12-24T20:50:47Z"
+}
