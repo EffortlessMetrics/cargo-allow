@@ -403,9 +403,10 @@ you trust.
 
 An interrupted writer can leave a file named
 `scan-cache.v2.bin.tmp-<pid>-<counter>`. Cleanup considers only this exact
-name pattern after an hour. It checks the file identity and requires an
-empty file or a recognizable store header. A saved copy with another suffix
-stays in place. Keep your files outside the cache, even if they are empty.
+name pattern after an hour. It checks age and contents on the same open
+file and verifies its identity before removal. The file must be empty or
+have a recognizable store header. A saved copy with another suffix stays
+in place. Keep your files outside the cache, even if they are empty.
 
 The library's `ScanCache::scan_file` keeps facts in the current process.
 `scan_file_with_store` can also reuse them across processes. Both read each
@@ -457,6 +458,7 @@ previous-epoch fixture in `scanner_generation_change_invalidates_every_entry`.
 | Can the cache write inside Git metadata or an outer checkout's tracked paths? | `a_separate_git_directory_must_not_become_a_scan_cache`, `a_nested_scan_must_respect_the_outer_index` | A redirected Git directory and a deleted file owned by an enclosing checkout. Both scans keep the expected finding without creating the store or lock. |
 | What about an untracked policy? | `a_cache_filename_does_not_grant_permission_to_replace_a_selected_policy` | An explicit policy at a store, lock or stale temporary path must survive two scans unchanged. |
 | What happens on failure? | `persistent_scan_cache`, `scan_cache_store`, `world::tests` | Skips, corrupt and oversized stores, stale temporary files, contending writers and admission fallback. |
+| Can a named pipe stall cache access on Unix? | `cache_opens_do_not_wait_for_a_fifo_writer` | A child checks the header, bounded read and identity paths without a writer. The parent enforces a deadline and verifies the pipe survives. |
 | Can a writer recover after a process exits mid-flush? | `killed_lock_holder_releases_os_lock`, `killed_child_after_temp_sync_preserves_destination_and_allows_next_flush` | A killed helper releases its lock. Interrupting a flush after temp-file sync leaves the old store intact and the next writer can persist a new entry. |
 | Which paths can use persistence? | `cache_root_alias` | The suite checks aliases above the repository, in-root redirects, and changes of root and destination identity. It includes a hosted macOS temp-root check and a Windows junction case. See the [platform limits](dogfood/root-bound-scan-cache-safety-analysis.md#prevention-and-detection-boundary) and [CI coverage](ci.md) from #3915. |
 | Does this improve latency? | `PROFILE=release bash scripts/perf-budget-smoke.sh` | Separate cold, warm, disabled and one-file-edit observations. The host and filesystem cache matter. The two-second aspiration remains under #2514. |

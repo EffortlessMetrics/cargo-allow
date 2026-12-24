@@ -308,6 +308,37 @@ fn wait_ready_with_timeout(
     Err(finish_failure(child, &tail, started, &phase))
 }
 
+#[cfg(unix)]
+#[test]
+fn cache_opens_do_not_wait_for_a_fifo_writer() -> Result<(), String> {
+    let root = RootGuard::new("fifo")?;
+    let fifo = root.0.join("scan-cache.v2.bin");
+    let status = Command::new("mkfifo")
+        .arg(&fifo)
+        .status()
+        .map_err(|e| e.to_string())?;
+    if !status.success() {
+        return Err(format!("mkfifo failed: {status}"));
+    }
+    // No writer connects. An ordinary blocking open must fail this test
+    // within the helper deadline, including when only identity is required.
+    let (mut child, stdout) = spawn_helper(&root.0, "fifo")?;
+    wait_ready(&mut child, stdout)?;
+    let status = child.wait()?;
+    if !status.success() {
+        return Err(format!("FIFO child failed: {status}"));
+    }
+    use std::os::unix::fs::FileTypeExt;
+    if !std::fs::symlink_metadata(&fifo)
+        .map_err(|e| e.to_string())?
+        .file_type()
+        .is_fifo()
+    {
+        return Err("the scanner replaced the named pipe".into());
+    }
+    Ok(())
+}
+
 #[test]
 fn child_process_lock_blocks_then_releases_for_flush() -> Result<(), String> {
     let root = RootGuard::new("lock")?;
@@ -617,6 +648,22 @@ fn child_helper() -> Result<(), String> {
     };
     let root = PathBuf::from(root);
     let mode = std::env::var("CACHE_PROCESS_MODE").map_err(|e| e.to_string())?;
+    #[cfg(unix)]
+    if mode == "fifo" {
+        // Enter at the open itself, as if a regular file had been replaced
+        // immediately after the caller's metadata check.
+        let fifo = root.join("scan-cache.v2.bin");
+        if bind_store_artifact(&fifo, true).is_some() || has_store_header(&fifo) {
+            return Err("a FIFO was accepted as a cache artifact".into());
+        }
+        if read_store_bytes(&fifo).is_some() {
+            return Err("a FIFO was accepted as store data".into());
+        }
+        if PathIdentity::from_path(&fifo).is_some() {
+            return Err("a FIFO was accepted as a cache identity".into());
+        }
+        return signal_ready().map_err(|e| e.to_string());
+    }
     if mode == "flush-temp" {
         let mut store = ScanCacheStore::open(&root, "generation");
         store.put(

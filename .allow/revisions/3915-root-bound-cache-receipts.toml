@@ -52,3 +52,35 @@ allow_ids = ["allow-0639"]
 change_kinds = ["added_allow"]
 after_fingerprint = "sha256:v1:3031d7aca22c54724b231b33b5af56ea862dd8e4b7976e3f9f4d3641c042718c"
 reason = "self-receipt for this revision note file, matching the #3792 precedent: the note is a tracked non-rust file and its own ledger entry is part of the authorized transition."
+
+# #4899 replaces the Unix FFI above with safe rustix calls.
+
+[[records]]
+allow_ids = ["allow-0633"]
+change_kinds = ["removed_allow"]
+before_fingerprint = "sha256:v1:25a2bcea002ba44432c626126f85104faba0b52780a2f9def1ff50d74b7e6a70"
+reason = "Use the rustix filesystem API for the cache directory walk. The local extern block is gone."
+
+[[records]]
+allow_ids = ["allow-0634"]
+change_kinds = ["removed_allow"]
+before_fingerprint = "sha256:v1:a009de967d9e3966aecc0d634965ed77f994c2f770d0eb4e25e0a3f1fd058e8e"
+reason = "Open each component with safe openat and the native directory and no-follow flags."
+
+[[records]]
+allow_ids = ["allow-0635"]
+change_kinds = ["removed_allow"]
+before_fingerprint = "sha256:v1:7724331650dcee7631aa117f6d8c31bfdb15e3eed054aa63276716bebf467066"
+reason = "Create a missing directory with safe mkdirat relative to the bound parent."
+
+[[records]]
+allow_ids = ["allow-0636"]
+change_kinds = ["removed_allow"]
+before_fingerprint = "sha256:v1:e255cdd1738e436a4141027dcda1e86a8db51162e63dbc5ca71929e52f2f6e1a"
+reason = "Use safe openat to verify a newly created directory before descending."
+
+[[records]]
+allow_ids = ["allow-0637"]
+change_kinds = ["removed_allow"]
+before_fingerprint = "sha256:v1:4a9df77646d98969f44080236f9af42e7e22d28c3d26fd6e7f02b6023562711f"
+reason = "rustix returns an owned descriptor. File::from takes ownership without a raw descriptor conversion."
