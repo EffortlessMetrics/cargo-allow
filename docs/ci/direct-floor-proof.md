@@ -263,15 +263,18 @@ disables inherited compiler wrappers before running each proof class.
 
 | Product | Proven / observed direct floors | Executed classes | Selection evidence |
 | --- | ---: | --- | --- |
-| cargo-allow | 15 / 15 | check, test, single allow-core archive sample | [companion](receipts/direct-floor-proof-cargo-allow-v1.selection.md) |
+| cargo-allow | 16 / 16 | check, test, single allow-core archive sample | [companion](receipts/direct-floor-proof-cargo-allow-v1.selection.md) |
 | shared | 6 / 6 | check only, advisory | [companion](receipts/direct-floor-proof-shared-v1.selection.md) |
 | cargo-intent | 7 / 7 | check only, advisory | [companion](receipts/direct-floor-proof-cargo-intent-v1.selection.md) |
 | cargo-proof | 7 / 7 | check only, advisory | [companion](receipts/direct-floor-proof-cargo-proof-v1.selection.md) |
 
 The cargo-allow check, test, and single-package archive classes completed
-successfully. Its receipt proves the activated yaml-rust2 floor at 0.13.0;
-the companion retains the `allow-files/changie -> allow-files/dep:yaml-rust2`
-activation witness. Advisory outcomes remain visible in their own rows and
+successfully. The companion records how `allow-files/changie` enables
+`yaml-rust2` 0.13.0 and how the Unix cache selects `rustix` 1.1.6 through
+`allow-rust/default -> allow-rust/syntax -> allow-rust/dep:rustix`.
+The Linux receipts list the Windows-only `winapi-util` declarations under
+limitations. Verifying that floor requires a separate Windows run.
+Advisory outcomes remain visible in their own rows and
 do not become cargo-allow release gates.
 
 Five original-workspace topology tests passed before projection. Their
