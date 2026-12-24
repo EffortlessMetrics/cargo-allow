@@ -1004,7 +1004,11 @@ fn collect_evidence(
 
 /// Per-role subject-binding probes. Notes beginning `fail:` block a
 /// `Complete` freeze; other notes are recorded observations.
-fn bind_evidence(subject: &SubjectIdentity, role: FreezeEvidenceRole, value: &Json) -> Vec<String> {
+pub(crate) fn bind_evidence(
+    subject: &SubjectIdentity,
+    role: FreezeEvidenceRole,
+    value: &Json,
+) -> Vec<String> {
     let mut notes = Vec::new();
     if matches!(
         role,
@@ -2776,55 +2780,6 @@ mod tests {
         });
         let stale = bind_evidence(&subject, FreezeEvidenceRole::PackageDocs, &stale_commit);
         assert!(stale.iter().any(|note| note.starts_with("fail:")));
-    }
-
-    #[test]
-    fn package_and_rollback_evidence_expire_when_the_support_ruling_changes()
-    -> Result<(), Box<dyn std::error::Error>> {
-        let subject = subject();
-        for role in [
-            FreezeEvidenceRole::PackageDocs,
-            FreezeEvidenceRole::UpgradeRollback,
-        ] {
-            let mut evidence = serde_json::json!({
-                "basis": {
-                    "commit": subject.commit, "tree": subject.tree,
-                    "cargo_lock_sha256": subject.cargo_lock_digest,
-                    "topology_sha256": subject.topology_digest,
-                    "release_identity": {"version": "0.2.0"}
-                },
-                "candidate": {"version": "0.2.0"},
-                "result": "Passed"
-            });
-            for digest in [
-                None,
-                Some("sha256:v1:0000000000000000000000000000000000000000000000000000000000000000"),
-                Some(allow_report::SUPPORT_POLICY_DECISION_DIGEST),
-            ] {
-                if let Some(digest) = digest {
-                    evidence
-                        .as_object_mut()
-                        .ok_or("expected a receipt object")?
-                        .insert("support_policy_digest".into(), digest.into());
-                }
-                let failures = bind_evidence(&subject, role, &evidence)
-                    .into_iter()
-                    .filter(|note| note.starts_with("fail:"))
-                    .collect::<Vec<_>>();
-                let current = digest == Some(allow_report::SUPPORT_POLICY_DECISION_DIGEST);
-                let matches = match failures.as_slice() {
-                    [] => current,
-                    [failure] => !current && failure.contains("support policy digest"),
-                    _ => false,
-                };
-                if !matches {
-                    return Err(
-                        format!("{} digest {digest:?} got {failures:?}", role.label()).into(),
-                    );
-                }
-            }
-        }
-        Ok(())
     }
 
     #[test]
