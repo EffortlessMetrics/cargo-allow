@@ -483,30 +483,433 @@ fn schema_ids_match_the_artifact_contracts() {
     );
 }
 
-/// The undecided block must survive until a maintainer decides. Silently
-/// dropping it would turn "we have not agreed this" into "we support this".
+const SECURITY_DOC: &str = include_str!("../../../SECURITY.md");
+const RELEASE_GUIDE: &str = include_str!("../../../docs/release/README.md");
+const PACKAGE_README: &str = include_str!("../README.md");
+
+use allow_report::{CargoAllowSupportPolicyDecisionV1 as Decision, SupportPolicyErrorV1};
+
 #[test]
-fn policy_claims_stay_explicitly_undecided_until_decided() {
-    assert!(
-        MATRIX.contains("[undecided]"),
-        "policy claims must remain explicitly undecided rather than removed"
-    );
-    for key in [
+fn support_policy_decision_matches_the_maintainer_record() -> Result<(), Box<dyn std::error::Error>>
+{
+    let matrix = toml::from_str(MATRIX)?;
+    let selection = final_selection();
+    selection.verify()?;
+    let policy = Decision::verify_matrix(&matrix, &selection)?;
+    let msrv = matrix_value("msrv");
+    for (field, actual, expected) in [
+        ("product", &policy.product, "cargo-allow"),
+        (
+            "authority",
+            &policy.authority,
+            "https://github.com/EffortlessMetrics/cargo-allow/issues/3777#issuecomment-8037252531",
+        ),
+        (
+            "window",
+            &policy.supported_release_window,
+            "latest_patch_of_current_stable_minor_until_next_stable_minor",
+        ),
+        ("rollback", &policy.rollback, "0.1.11"),
+        (
+            "rollback maintenance",
+            &policy.rollback_maintenance,
+            "rollback_only",
+        ),
+        ("prerelease", &policy.prerelease, "0.2.0-rc.1"),
+        (
+            "prerelease maintenance",
+            &policy.prerelease_maintenance,
+            "pilot_and_incident_history",
+        ),
+        ("older releases", &policy.older_releases, "end_of_life"),
+        ("MSRV", &policy.msrv, msrv.as_str()),
+        (
+            "MSRV change",
+            &policy.msrv_bump_policy,
+            "minor_release_with_explicit_notice",
+        ),
+        (
+            "security",
+            &policy.security_response_target,
+            "best_effort_without_deadlines",
+        ),
+        (
+            "backports",
+            &policy.backport_policy,
+            "fix_forward_consider_security_or_severe_regressions_on_maintained_minor_when_feasible",
+        ),
+        (
+            "platforms",
+            &policy.platform_commitment,
+            "conditional_on_current_ci_and_exact_install_evidence",
+        ),
+    ] {
+        if actual != expected {
+            return Err(format!("support policy {field} expected {expected}, got {actual}").into());
+        }
+    }
+    if !policy.security_only_lines.is_empty() || policy.private_reporting.len() != 2 {
+        return Err("expected no separate security-only line and two private routes".into());
+    }
+    for route in policy.private_reporting {
+        assert!(
+            SECURITY_DOC.contains(&route),
+            "missing private route {route}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn support_policy_decision_rejects_missing_or_unapproved_promises()
+-> Result<(), Box<dyn std::error::Error>> {
+    let matrix: toml::Value = toml::from_str(MATRIX)?;
+    let selection = final_selection();
+    for field in [
+        "authority",
         "supported_release_window",
         "security_response_target",
         "backport_policy",
         "platform_commitment",
         "msrv_bump_policy",
     ] {
+        for value in [None, Some(""), Some("TODO")] {
+            let mut changed = matrix.clone();
+            let section = changed
+                .get_mut("support_policy")
+                .and_then(toml::Value::as_table_mut)
+                .ok_or("missing decision")?;
+            section.remove(field).ok_or("no such decision field")?;
+            if let Some(value) = value {
+                section.insert(field.to_owned(), value.into());
+            }
+            let observed = Decision::verify_matrix(&changed, &selection);
+            if observed != Err(SupportPolicyErrorV1::NeedsDecision(field)) {
+                return Err(format!(
+                    "expected a missing decision for {field} = {value:?}, got {observed:?}"
+                )
+                .into());
+            }
+        }
+    }
+
+    for (field, value) in [
+        ("authority", "recommendation"),
+        ("product", "cargo-proof"),
+        ("supported_release_window", "every_version"),
+        ("security_response_target", "guaranteed"),
+        ("rollback_maintenance", "maintained"),
+        ("prerelease_maintenance", "maintained"),
+        ("backport_policy", "all_previous_minors"),
+        ("platform_commitment", "inferred_from_ci"),
+        ("msrv", "1.85"),
+        ("msrv_bump_policy", "any_patch"),
+    ] {
+        let mut changed = matrix.clone();
+        *changed
+            .get_mut("support_policy")
+            .and_then(|p| p.get_mut(field))
+            .ok_or("missing field")? = value.into();
         assert!(
-            MATRIX.contains(key),
-            "undecided policy `{key}` went missing"
+            matches!(
+                Decision::verify_matrix(&changed, &selection),
+                Err(SupportPolicyErrorV1::Mismatch(_))
+            ),
+            "{field}"
         );
     }
+    let mut next = selection.clone();
+    next.release_version = "0.3.0".into();
+    if Decision::verify_matrix(&matrix, &next) != Err(SupportPolicyErrorV1::Stale) {
+        return Err("a new release still accepts the previous policy".into());
+    }
+    let mut old = matrix.clone();
+    *old.get_mut("support_policy_digest")
+        .ok_or("missing digest")? = "stale".into();
+    if Decision::verify_matrix(&old, &selection) != Err(SupportPolicyErrorV1::Stale) {
+        return Err("a stale policy digest was accepted".into());
+    }
+    let mut missing = selection.clone();
+    missing.rows.retain(|row| row.subject != "cargo-binstall");
+    missing.selection_digest = missing.canonical_selection_digest(&missing.identity_projection()?);
+    if !matches!(
+        Decision::verify_matrix(&matrix, &missing),
+        Err(SupportPolicyErrorV1::Mismatch(_))
+    ) {
+        return Err("a missing support exclusion was accepted".into());
+    }
+    for subject in [
+        "aarch64-apple-darwin",
+        "x86_64-apple-darwin",
+        "cargo-binstall",
+        "prebuilt-binary-archive",
+        "cargo-intent-and-cargo-proof",
+    ] {
+        let mut broadened = selection.clone();
+        let row = broadened
+            .rows
+            .iter_mut()
+            .find(|row| row.subject == subject)
+            .ok_or("missing exclusion")?;
+        row.disposition = FinalSelectionDispositionV1::Selected;
+        broadened.selection_digest =
+            broadened.canonical_selection_digest(&broadened.identity_projection()?);
+        broadened.verify()?;
+        assert!(
+            matches!(
+                Decision::verify_matrix(&matrix, &broadened),
+                Err(SupportPolicyErrorV1::Mismatch(_))
+            ),
+            "{subject}"
+        );
+    }
+    Ok(())
+}
+
+fn security_guidance_agrees(text: &str) -> bool {
+    let normalized = normalize_contract_text(text);
+    let Some((routes, rest)) = normalized.split_once("## How we respond") else {
+        return false;
+    };
+    let Some((response, _)) = rest.split_once("## Scope") else {
+        return false;
+    };
+    routes.contains("(mailto:security@effortlessmetrics.com)")
+        && routes
+            .contains("(https://github.com/EffortlessMetrics/cargo-allow/security/advisories/new)")
+        && routes.contains("redacted")
+        && routes.contains("Leave out credentials")
+        && response.contains("acknowledge reports, assess impact and work on a fix or mitigation")
+        && response.contains("best-effort basis")
+        && response.contains("no time commitments")
+        && response.contains("coordinate disclosure")
+        && !has_security_deadline(&normalized)
+}
+
+fn has_security_deadline(text: &str) -> bool {
+    let lower = text.to_ascii_lowercase();
+    lower.contains("response timeline")
+        || lower.split(|c: char| !c.is_ascii_alphabetic()).any(|word| {
+            matches!(
+                word,
+                "hours"
+                    | "hour"
+                    | "hrs"
+                    | "hr"
+                    | "days"
+                    | "day"
+                    | "week"
+                    | "weeks"
+                    | "minutes"
+                    | "minute"
+            )
+        })
+}
+
+fn release_mechanism_agrees(workflow: &str) -> bool {
+    let step = |name| {
+        workflow
+            .split("\n      - name: ")
+            .find(|block| block.starts_with(name))
+    };
+    let published = step("Publish cargo-allow topology rows in dependency order");
+    let attested = step("Attest tagged Linux executable archive");
+    published.is_some_and(|block| {
+        block.lines().any(|line| {
+            line.trim_start().starts_with("CARGO_REGISTRY_TOKEN:")
+                && line.contains("steps.shared_registry_preflight.outcome == 'success'")
+                && line.contains("secrets.CARGO_REGISTRY_TOKEN")
+        })
+    }) && attested.is_some_and(|block| block.contains("uses: actions/attest-build-provenance@"))
+}
+
+#[test]
+fn support_policy_decision_keeps_both_private_routes_and_no_deadlines() {
+    assert!(security_guidance_agrees(SECURITY_DOC));
+    for invalid in [
+        SECURITY_DOC.replace("mailto:", ""),
+        SECURITY_DOC.replace("/advisories/new", "/issues/new"),
+        SECURITY_DOC.replace("best-effort basis", "agreed timetable"),
+        SECURITY_DOC.replace("assess impact", "record names"),
+        SECURITY_DOC.replace("## Scope", "We respond within two days.\n## Scope"),
+        SECURITY_DOC.replace("## Scope", "We promise a 48-Hour response.\n## Scope"),
+        SECURITY_DOC.replace("## Scope", "Assessment within 5 business Days.\n## Scope"),
+        SECURITY_DOC.replace("## Scope", "We fix issues in 30–90 days.\n## Scope"),
+    ] {
+        assert!(!security_guidance_agrees(&invalid));
+    }
+    assert!(release_mechanism_agrees(RELEASE_WORKFLOW));
+    assert!(!release_mechanism_agrees(&RELEASE_WORKFLOW.replace(
+        "Publish cargo-allow topology rows in dependency order",
+        "Unrelated verification"
+    )));
+    assert!(!release_mechanism_agrees(&RELEASE_WORKFLOW.replace(
+        "Attest tagged Linux executable archive",
+        "Unrelated provenance"
+    )));
+    for doc in [SECURITY_DOC, SUPPORT_DOC, RELEASE_GUIDE] {
+        let text = normalize_contract_text(doc);
+        assert!(text.contains("CARGO_REGISTRY_TOKEN"));
+        assert!(!text.contains("published via Trusted Publishing"));
+        assert!(!text.contains("OIDC Trusted Publishing"));
+    }
+    assert!(!has_security_deadline(SUPPORT_DOC));
+    assert!(SECURITY_DOC.contains("Actions uses OIDC for provenance attestations"));
+    assert!(normalize_contract_text(SUPPORT_DOC).contains("OIDC for provenance attestations"));
     assert!(
-        SUPPORT_DOC.contains("Not yet decided"),
-        "SUPPORT.md must surface the undecided policy items rather than hide them"
+        normalize_contract_text(RELEASE_GUIDE)
+            .contains("uses a crates.io API token exposed only as `CARGO_REGISTRY_TOKEN`")
     );
+}
+
+#[test]
+fn support_policy_decision_preserves_conditional_platform_claims()
+-> Result<(), Box<dyn std::error::Error>> {
+    let matrix = toml::from_str::<toml::Value>(MATRIX)?;
+    let policy = Decision::verify_matrix(&matrix, &final_selection())?;
+    let table = matrix
+        .get("platform")
+        .and_then(toml::Value::as_array)
+        .ok_or("missing platform rows")?;
+    let (_, job) = CI_WORKFLOW
+        .split_once("\n  test-core-platforms:")
+        .ok_or("platform job")?;
+    let (strategy, _) = job.split_once("runs-on:").ok_or("platform matrix")?;
+    let strategy = normalize_contract_text(strategy);
+    for (targets, expected_tier, commitment) in [
+        (
+            policy.supported_targets,
+            "ci_proven",
+            "Conditional on verified installation",
+        ),
+        (policy.ci_only_targets, "ci_proven_bounded", "CI only"),
+    ] {
+        for target in targets {
+            let row = table
+                .iter()
+                .find(|row| {
+                    row.get("target").and_then(toml::Value::as_str) == Some(target.as_str())
+                })
+                .ok_or("target missing from platform evidence")?;
+            let runner = row
+                .get("runner")
+                .and_then(toml::Value::as_str)
+                .ok_or("runner")?;
+            if row.get("tier").and_then(toml::Value::as_str) != Some(expected_tier)
+                || !strategy.contains(&format!("- os: {runner} target: {target}"))
+                || !SUPPORT_DOC.lines().any(|line| {
+                    line.starts_with(&format!("| `{target}` |"))
+                        && line.ends_with(&format!("| {commitment} |"))
+                })
+            {
+                return Err(format!(
+                    "expected {target} on {runner} with {expected_tier} and {commitment}"
+                )
+                .into());
+            }
+        }
+    }
+    Ok(())
+}
+
+fn platform_guidance_agrees(doc: &str) -> bool {
+    let text = normalize_contract_text(doc);
+    text.contains("latest patch of the current stable minor")
+        && text.contains("Linux GNU and Windows MSVC")
+        && text.contains("x86-64")
+        && text.contains("macOS is CI only")
+        && (text.contains("current CI and installation evidence")
+            || text.contains("while CI and exact installation evidence are current"))
+        && text.contains("minor release and explicit notice")
+        && text.contains("Rust 1.95")
+        && text.contains("SUPPORT.md")
+}
+
+#[test]
+fn support_policy_decision_follows_the_same_window_and_targets_in_package_docs() {
+    for doc in [
+        include_str!("../../../README.md"),
+        PACKAGE_README,
+        include_str!("../../../docs/release/0.2.0.md"),
+        include_str!("../../../docs/status/SUPPORT_TIERS.md"),
+    ] {
+        assert!(platform_guidance_agrees(doc));
+    }
+    for (from, to) in [
+        ("Rust 1.95", "Rust 1.85"),
+        ("macOS is CI only", "macOS is supported"),
+        ("current stable minor", "any prior minor"),
+        ("installation evidence", "any passing check"),
+        ("explicit notice", "no notice"),
+    ] {
+        assert!(
+            !platform_guidance_agrees(&PACKAGE_README.replace(from, to)),
+            "{from}"
+        );
+    }
+}
+
+#[test]
+fn support_policy_decision_reaches_the_user_and_release_guides() {
+    for (name, text) in [
+        ("support", SUPPORT_DOC),
+        ("readme", include_str!("../../../README.md")),
+        ("package", PACKAGE_README),
+        (
+            "GitHub notes",
+            include_str!("../../../docs/release/github/v0.2.0.md"),
+        ),
+        ("rustdoc", include_str!("../src/main.rs")),
+        (
+            "tiers",
+            include_str!("../../../docs/status/SUPPORT_TIERS.md"),
+        ),
+        ("release", RELEASE_GUIDE),
+        ("notes", include_str!("../../../docs/release/0.2.0.md")),
+        (
+            "rollback",
+            include_str!("../../../docs/how-to/upgrade-and-rollback-0.1.11-to-0.2.0.md"),
+        ),
+    ] {
+        let normalized = normalize_contract_text(&text.replace("//!", ""));
+        assert!(normalized.contains("Rust 1.95"), "{name}");
+        assert!(
+            normalized.contains("minor release and explicit notice"),
+            "{name}"
+        );
+        assert!(!normalized.contains("Not yet decided"), "{name}");
+    }
+    for (doc, history) in [
+        (include_str!("../../../.changes/header.md"), false),
+        (include_str!("../../../.changes/0.2.0.md"), true),
+        (include_str!("../../../CHANGELOG.md"), true),
+    ] {
+        let text = normalize_contract_text(doc);
+        assert!(
+            text.contains("minor release and explicit notice")
+                && (!history
+                    || (text.contains("best-effort without time commitments")
+                        && text.contains("macOS is CI only")
+                        && text.contains("Rust 1.88.0 or newer")
+                        && !text.contains("support-policy-stays-undecided")
+                        && !text.contains("recorded as explicitly undecided"))),
+            "the candidate changelog lost the current policy or rollback distinction"
+        );
+    }
+    assert!(SUPPORT_DOC.contains("1.88.0 or newer"));
+    let support = normalize_contract_text(SUPPORT_DOC);
+    for phrase in [
+        "After promotion it becomes a rollback reference only",
+        "The RC has no maintenance line",
+        "There is no separate security-only line",
+        "We fix forward. We consider backporting security fixes and severe regressions to the maintained minor when feasible",
+        "Prebuilt archive installation and `cargo-binstall` are outside the 0.2 support commitment",
+        "cargo-proof products have separate policies",
+    ] {
+        assert!(support.contains(phrase), "{phrase}");
+    }
+    assert!(!SUPPORT_DOC.contains("persistent scan-cache fixture is excluded"));
+    assert!(!SUPPORT_DOC.contains("executes nothing that proves it"));
 }
 
 // ---------------------------------------------------------------------------

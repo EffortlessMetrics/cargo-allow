@@ -13,6 +13,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import tomllib
 from types import SimpleNamespace
 from typing import Any
 
@@ -500,6 +501,21 @@ def main() -> None:
             name for name, _, _ in SHARED_ROWS
         ]
         print("ok final receipt proves the ten-package candidate")
+
+        matrix = harness.work / "docs/support-matrix.toml"
+        original = matrix.read_text(encoding="utf-8")
+        assert receipt["support_policy_digest"] == tomllib.loads(original)["support_policy_digest"]
+        for old, new, reason in [
+            ("\n[support_policy]\n", "\n[other_policy]\n", "missing cargo-allow support policy"),
+            ("best_effort_without_deadlines", "guaranteed", "support policy digest is stale"),
+            ('msrv = "1.95"', 'msrv = "1.85"', "matrix Rust version"),
+        ]:
+            changed = original.replace(old, new, 1)
+            assert tomllib.loads(changed) != tomllib.loads(original), old
+            matrix.write_text(changed, encoding="utf-8")
+            expect_failure(harness, fixture_basis(), rows, reason)
+        matrix.write_text(original, encoding="utf-8")
+        print("ok package docs bind the decision and reject absent, changed and inconsistent policies")
 
         # The CLI includes paths and semantic-version details. The docs
         # schema retains only the four fields needed by the release gate.

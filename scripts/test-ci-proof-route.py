@@ -398,12 +398,12 @@ def check_classifications() -> None:
         ),
         ("root README stays wide", "pull_request", None, "M\tREADME.md\n", "source_bearing", False),
         (
-            "root changelog stays docs-only",
+            "root changelog stays wide",
             "pull_request",
             None,
             "M\tCHANGELOG.md\n",
-            "docs_only",
-            True,
+            "source_bearing",
+            False,
         ),
         (
             "changes fragment stays wide",
@@ -2136,7 +2136,7 @@ def _scan_indirect_readers() -> tuple[set[str], set[str], set[str], set[str], fr
 
 
 def derive_indirect_readers() -> set[str]:
-    """Readers the 73-path markdown pin does not keep.
+    """Readers the 74-path markdown pin does not keep.
 
     Repository-root markdown embedded with include_str!, an assigned
     ``join("docs/...md")`` later passed to ``read_to_string`` or ``fs::read``,
@@ -2413,16 +2413,15 @@ def check_helper_readers() -> None:
     problems = helper_reader_problems(pinned, fresh)
     if problems:
         fail("helper readers " + "; ".join(problems))
-    if len(machine) != 73:
-        fail("helper scan changed the 73-path markdown pin")
+    if len(machine) != 74:
+        fail("helper scan changed the 74-path markdown pin")
     if pinned & machine or pinned & indirect:
         fail("helper pin overlaps an existing pin")
-    if set(route.INDIRECT_CONSUMED_PATHS) != {"README.md", "SUPPORT.md"}:
+    if set(route.INDIRECT_CONSUMED_PATHS) != {"CHANGELOG.md", "README.md", "SECURITY.md", "SUPPORT.md"}:
         fail("helper scan changed the root companion")
     sensor = "docs/how-to/run-changie-sensor.md"
     required = (
         sensor,
-        "docs/release/README.md",
         "docs/release/0.1.10.md",
         "docs/release/0.1.11.md",
     )
@@ -2438,6 +2437,7 @@ def check_helper_readers() -> None:
             False,
         )
     already = (
+        "docs/release/README.md",
         "docs/release/0.2.0.md",
         "docs/release/github/v0.2.0.md",
         "docs/release/0.2.0-rc.1.md",
@@ -2445,7 +2445,7 @@ def check_helper_readers() -> None:
     )
     for path in already:
         if path not in derived or path not in machine or path in pinned:
-            fail(f"{path} should stay on the 73-path pin")
+            fail(f"{path} should stay on the 74-path pin")
     absent = (
         "docs/identity.md",
         "docs/design.md",
@@ -2531,7 +2531,7 @@ def check_indirect_readers() -> None:
         fail("projection reader was missed")
     if move_map in pinned:
         fail("projection reader was folded into the root companion")
-    for path in ("README.md", "SUPPORT.md"):
+    for path in ("CHANGELOG.md", "README.md", "SECURITY.md", "SUPPORT.md"):
         if path not in derived or path not in pinned:
             fail(f"{path} indirect reader was not derived")
         if route.path_kind(path) != "other":
@@ -2685,13 +2685,14 @@ def check_consumed_markdown() -> None:
         missing = sorted(derived - pinned)
         extra = sorted(pinned - derived)
         fail(f"machine-consumed markdown pin drifted missing={missing} extra={extra}")
-    if len(pinned) != 73:
-        fail(f"machine-consumed markdown pin count {len(pinned)}, expected 73")
+    if len(pinned) != 74:
+        fail(f"machine-consumed markdown pin count {len(pinned)}, expected 74")
     prose = PROSE_DOC
     if prose in pinned or route.path_kind(prose) != "docs":
         fail(f"{prose} no longer samples prose docs_only")
     required = (
         "docs/ci.md",
+        "docs/release/README.md",
         "docs/status/SUPPORT_TIERS.md",
         "docs/specs/CARGO-ALLOW-SPEC-0009-design-to-proof-walking-skeleton.md",
         "docs/specs/CARGO-ALLOW-SPEC-0011-three-product-convergence.md",
@@ -2767,8 +2768,9 @@ def check_machine_docs() -> None:
         ".changes/note.yaml": "other",
         ".changes/v0.2.0.md": "other",
         "README.md": "other",
+        "SECURITY.md": "other",
         "SUPPORT.md": "other",
-        "CHANGELOG.md": "docs",
+        "CHANGELOG.md": "other",
         "docs/assets/feature-configuration-matrix-v1.json": "other",
         "docs/ci-lanes.toml": "other",
         "docs/support-matrix.toml": "other",
@@ -3104,8 +3106,8 @@ def check_release_lanes() -> None:
             "pull_request",
             None,
             "M\tCHANGELOG.md\n",
-            "docs_only",
-            True,
+            "source_bearing",
+            False,
             "execute",
         ),
         (

@@ -31,6 +31,7 @@ FIXTURE="${ROOT}/docs/dogfood/fixtures/release/upgrade-rollback-repository.toml"
 command -v cargo >/dev/null || fail "cargo is required"
 command -v python3 >/dev/null || fail "python3 is required"
 command -v git >/dev/null || fail "git is required"
+support_policy="$(python3 -B "${ROOT}/scripts/release_support_policy.py")"
 
 python3 - "${CANDIDATE_BIN}" "${PACKAGE_SET_DIR}/install" "${PACKAGE_RECEIPT}" <<'PY'
 import hashlib
@@ -124,6 +125,7 @@ FIXTURE="${FIXTURE}" \
 OLD_VERSION="${old_version}" \
 CANDIDATE_VERSION="${candidate_version}" \
 CHECKOUT_ROOT="${ROOT}" \
+SUPPORT_POLICY_DIGEST="${support_policy%$'\r'}" \
 python3 - <<'PY'
 import hashlib
 import json
@@ -1067,6 +1069,7 @@ for surface in ("audit", "worklist", "diff"):
 receipt = {
     "schema_version": 1,
     "schema_id": "cargo-allow.exact-upgrade-rollback-journey.v1",
+    "support_policy_digest": os.environ["SUPPORT_POLICY_DIGEST"],
     "tool": "cargo-allow",
     "result": "Passed",
     "upgrade_verdict": "SupportedUpgrade",
@@ -1312,7 +1315,7 @@ receipt = {
     "limitations": [
         "candidate_leg_consumes_the_existing_exact_candidate_package_receipt",
         "post_publication_crates_io_0_2_0_leg_requires_separate_refresh_after_publish",
-        "rust_1_85_msrv_guidance_is_governed_by_the_separate_msrv_lane",
+        "rollback_build_floor_and_candidate_msrv_require_separate_compiler_proof",
     ],
 }
 

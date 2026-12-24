@@ -13,6 +13,7 @@ import json
 import subprocess
 import sys
 import tempfile
+import tomllib
 import unittest
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
@@ -80,6 +81,9 @@ def make_valid_receipt(fixture_path: Path) -> dict:
     return {
         "schema_version": 1,
         "schema_id": "cargo-allow.exact-upgrade-rollback-journey.v1",
+        "support_policy_digest": tomllib.loads(
+            (ROOT / "docs/support-matrix.toml").read_text(encoding="utf-8")
+        )["support_policy_digest"],
         "tool": "cargo-allow",
         "result": "Passed",
         "upgrade_verdict": "SupportedUpgrade",
@@ -225,7 +229,7 @@ def make_valid_receipt(fixture_path: Path) -> dict:
         "limitations": [
             "candidate_leg_consumes_the_existing_exact_candidate_package_receipt",
             "post_publication_crates_io_0_2_0_leg_requires_separate_refresh_after_publish",
-            "rust_1_85_msrv_guidance_is_governed_by_the_separate_msrv_lane",
+            "rollback_build_floor_and_candidate_msrv_require_separate_compiler_proof",
         ],
     }
 
@@ -440,6 +444,7 @@ class UpgradeRollbackValidatorTests(unittest.TestCase):
 
     def test_rejects_version_and_binary_identity_forgeries(self):
         cases = {
+            "malformed_support_policy_digest": lambda r: r.__setitem__("support_policy_digest", "unconfirmed"),
             "candidate_rc_suffix_rejected": lambda r: r["candidate"].__setitem__("version", "cargo-allow 0.2.0-rc.1"),
             "from_wildcard_suffix_rejected": lambda r: r["from"].__setitem__("version", "cargo-allow 0.1.11-dev"),
             "rollback_latest_version_rejected": lambda r: r["rollback"].__setitem__("version", "cargo-allow 0.2.0"),

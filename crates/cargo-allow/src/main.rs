@@ -9,6 +9,10 @@
 //! allow-diff, allow-policy-legacy) are internal implementation crates of
 //! the same product; cargo-intent and cargo-proof are separate optional
 //! sibling products and are not part of this CLI.
+//!
+//! cargo-allow 0.2 requires Rust 1.95. Increasing that minimum requires a
+//! minor release and explicit notice. See the [support policy](https://github.com/EffortlessMetrics/cargo-allow/blob/main/SUPPORT.md)
+//! for maintenance, platform evidence and private security reporting.
 
 use std::process;
 

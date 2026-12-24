@@ -841,6 +841,10 @@ pub use artifacts::{
     render_review_readiness_human, render_review_readiness_json,
 };
 
+pub use artifacts::{
+    CargoAllowSupportPolicyDecisionV1, SUPPORT_POLICY_DECISION_DIGEST, SupportPolicyErrorV1,
+};
+
 // Root re-exports for the #3737 final support-selection freeze contract.
 pub use artifacts::{
     FINAL_SELECTION_IDENTITY_ROLE, FINAL_SUPPORT_SELECTION_SCHEMA_ID,

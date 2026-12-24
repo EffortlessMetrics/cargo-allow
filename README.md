@@ -456,6 +456,17 @@ pass CI.
 | Worklists | JSON queues for humans and agents to close retained-risk seams. |
 | Migration | Legacy policy adapters for replacing bespoke xtask/TOML allowlists. |
 
+## Support
+
+We maintain the latest patch of the current stable minor. For 0.2, support
+covers x86-64 Linux GNU and Windows MSVC while CI and exact installation
+evidence are current. macOS is CI only. Rust 1.95 is the minimum for 0.2.
+An increase requires a minor release and explicit notice.
+
+See [support and rollback](SUPPORT.md) for the 0.1.11 transition and
+[private security reporting](SECURITY.md) for best-effort response without
+time commitments.
+
 ## Supporting Docs
 
 | Need | Doc |
