@@ -12,8 +12,11 @@
 
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
-if [[ "$(git -C "$ROOT" rev-parse --show-toplevel)" != "$ROOT" ]]; then
+CDPATH= cd -P -- "$(dirname "${BASH_SOURCE[0]}")/.."
+ROOT="$PWD"
+# At the root of a worktree Git prints true and an empty prefix. Comparing
+# absolute paths would reject Git Bash's /c/... spelling of a native C:/... path.
+if ! position="$(git rev-parse --is-inside-work-tree --show-prefix)" || [[ "$position" != true ]]; then
     echo "Run the isolated install from its own checkout" >&2
     exit 1
 fi
@@ -21,7 +24,6 @@ CANDIDATE_ARTIFACT="${CANDIDATE_ARTIFACT:-target/exact-candidate-package-candida
 PACKAGES_DIR="${PACKAGES_DIR:-target/exact-candidate-package-set/packages}"
 OUTPUT_DIR="${OUTPUT_DIR:-${ISOLATED_INSTALL_DIR:-target/exact-candidate-isolated-install}}"
 
-cd "$ROOT"
 source "$ROOT/scripts/candidate-harness-fields.sh"
 
 # Later stages change the working directory; pin every cross-stage input to

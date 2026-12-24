@@ -163,7 +163,8 @@ def check_source_snapshot_cleanup(root: Path, environment: dict[str, str]) -> No
 def check_isolated_install_restore(root: Path) -> None:
     """Drive the installer through a failed install in a private checkout."""
     for conflict in (False, True):
-        repo = root / f"tester's checkout {conflict}"
+        parent = root / f"install case {conflict}"
+        repo = parent / "tester's checkout"
         temporary = root / f"tester's temporary {conflict}"
         if os.name != "nt":
             temporary /= 'literal "quotes" and \\ and \U0001f980'
@@ -223,15 +224,35 @@ def check_isolated_install_restore(root: Path) -> None:
             encoding="utf-8",
         )
         cargo.chmod(0o700)
-        LIFECYCLE.run_git(["init", "-q", str(repo)], check=True)
         env = {key: val for key, val in os.environ.items() if not key.startswith("GIT_")}
         env.update({
             "TMPDIR": str(temporary), "PATH": str(commands) + os.pathsep + os.environ["PATH"],
             "CANDIDATE_ARTIFACT": str(candidate), "PACKAGES_DIR": ".",
             "OUTPUT_DIR": str(output), "CARGO_NET_OFFLINE": "true",
+            "GIT_CEILING_DIRECTORIES": str(root),
         })
-        result = subprocess.run(["bash", "scripts/exact-candidate-isolated-install.sh"],
-                                cwd=repo, env=env, capture_output=True, text=True)
+        install = ["bash", "scripts/exact-candidate-isolated-install.sh"]
+        # Neither a standalone directory nor a subdirectory of a different
+        # checkout may prepare output or move the source tree.
+        if conflict:
+            LIFECYCLE.run_git(["init", "-q", str(parent)], check=True)
+        refused = subprocess.run(install, cwd=repo, env=env, capture_output=True, text=True)
+        assert refused.returncode == 1 and "its own checkout" in refused.stderr
+        assert not output.exists() and (source / "original").read_bytes() == b"original"
+
+        LIFECYCLE.run_git(["init", "-q", str(repo)], check=True)
+        if not conflict:
+            # Native Git can report C:/... while Git Bash uses /c/...
+            # Delegate all repository queries except the absolute spelling.
+            git = commands / "git"
+            git.write_text(
+                "#!/usr/bin/env bash\n"
+                "if [[ $* == *--show-toplevel* ]]; then echo C:/checkout; exit 0; fi\n"
+                'exec ' + shlex.quote(shutil.which("git")) + ' "$@"\n',
+                encoding="utf-8",
+            )
+            git.chmod(0o700)
+        result = subprocess.run(install, cwd=repo, env=env, capture_output=True, text=True)
         if result.returncode == 0 or "controlled failure" not in result.stderr:
             raise SystemExit(f"failed to exercise install refusal: {result.stdout}{result.stderr}")
         assert not any(temporary.iterdir())
