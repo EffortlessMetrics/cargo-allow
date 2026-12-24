@@ -1104,28 +1104,6 @@ line = 1
 column = 1
 
 [[allow]]
-id = "allow-0521"
-kind = "non_rust_file"
-family = "ci_declarative"
-path = ".github/workflows/release-authorized.yml"
-owner = "core/release"
-classification = "authorized_release_workflow"
-reason = "Exact-authorization workflow that proves the selected release candidate, publishes the namespace graph, and pushes the tag only after verification; publication remains token-gated and separately authorized."
-evidence = ["issue:3389", "issue:3390", "doc:docs/release/README.md"]
-created = "2026-08-11"
-review_after = "2027-02-11"
-
-[allow.selector]
-ast_kind = "tracked_file"
-symbol = ".github/workflows/release-authorized.yml"
-target_fingerprint = "yml"
-glob = ".github/workflows/release-authorized.yml"
-
-[allow.last_seen]
-line = 1
-column = 1
-
-[[allow]]
 id = "allow-0522"
 kind = "non_rust_file"
 family = "release_script"
@@ -12206,8 +12184,9 @@ kind = "panic"
 family = "assert"
 owner = "core"
 classification = "baseline_assert"
-reason = "Baseline assert! detections across the workspace (#2577). Individual files should narrow their occurrence_limit over time."
+reason = "Baseline assert! detections across the workspace (#2577), capped at the counted occurrence total so occurrences above the cap are new findings; replacing one occurrence with another at the same total is not reported. Individual files should narrow their occurrence_limit over time."
 evidence = ["issue:2577"]
+occurrence_limit = 7775
 created = "2026-08-13"
 review_after = "2027-02-01"
 
@@ -12222,8 +12201,9 @@ kind = "panic"
 family = "assert_eq"
 owner = "core"
 classification = "baseline_assert"
-reason = "Baseline assert_eq! detections across the workspace (#2577). Individual files should narrow their occurrence_limit over time."
+reason = "Baseline assert_eq! detections across the workspace (#2577), capped at the counted occurrence total so occurrences above the cap are new findings; replacing one occurrence with another at the same total is not reported. Individual files should narrow their occurrence_limit over time."
 evidence = ["issue:2577"]
+occurrence_limit = 7917
 created = "2026-08-13"
 review_after = "2027-02-01"
 
@@ -12238,8 +12218,9 @@ kind = "panic"
 family = "assert_ne"
 owner = "core"
 classification = "baseline_assert"
-reason = "Baseline assert_ne! detections across the workspace (#2577). Individual files should narrow their occurrence_limit over time."
+reason = "Baseline assert_ne! detections across the workspace (#2577), capped at the counted occurrence total so occurrences above the cap are new findings; replacing one occurrence with another at the same total is not reported. Individual files should narrow their occurrence_limit over time."
 evidence = ["issue:2577"]
+occurrence_limit = 135
 created = "2026-08-13"
 review_after = "2027-02-01"
 
@@ -12963,9 +12944,9 @@ kind = "non_rust_file"
 family = "configuration"
 path = "release/authorize-v0.2.0.json"
 owner = "@EffortlessMetrics/maintainers"
-classification = "reviewed_exception"
-reason = "Release authorization payload for 0.2.0 candidate binding"
-evidence = ["issue:3708"]
+classification = "historical_release_evidence"
+reason = "Preserves the retired #3729 namespace marker byte-for-byte as incident evidence; no workflow can consume it as authority."
+evidence = ["issue:3733", "issue:3734", "doc:docs/release/README.md"]
 created = "2026-08-24"
 review_after = "2026-11-22"
 
@@ -13688,6 +13669,27 @@ line = 1
 column = 1
 
 [[allow]]
+id = "allow-1785-doc-links-guard"
+kind = "non_rust_file"
+family = "python_tool"
+path = "scripts/test-doc-links.py"
+owner = "core/governance"
+classification = "policy_guard_test"
+reason = "Checks relative paths and Markdown anchors in the repository documentation with standalone rustdoc."
+evidence = ["issue:1785", "doc:docs/ci.md"]
+created = "2026-12-21"
+review_after = "2027-03-21"
+
+[allow.selector]
+ast_kind = "tracked_file"
+symbol = "scripts/test-doc-links.py"
+target_fingerprint = "py"
+
+[allow.last_seen]
+line = 1
+column = 1
+
+[[allow]]
 id = "allow-11175"
 kind = "non_rust_file"
 family = "python_tool"
@@ -13704,6 +13706,27 @@ ast_kind = "tracked_file"
 symbol = "scripts/test-verify-evidence-surface-inventory.py"
 target_fingerprint = "py"
 glob = "scripts/test-verify-evidence-surface-inventory.py"
+
+[allow.last_seen]
+line = 1
+column = 1
+
+[[allow]]
+id = "allow-4341-schema-catalog-guard"
+kind = "non_rust_file"
+family = "python_tool"
+path = "scripts/test-schema-catalog.py"
+owner = "core/governance"
+classification = "policy_guard_test"
+reason = "Checks local JSON schema links and document identifiers without running a build or fetching schema URLs."
+evidence = ["issue:4341", "doc:docs/schemas/README.md"]
+created = "2026-12-20"
+review_after = "2027-03-20"
+
+[allow.selector]
+ast_kind = "tracked_file"
+symbol = "scripts/test-schema-catalog.py"
+target_fingerprint = "py"
 
 [allow.last_seen]
 line = 1
@@ -13774,112 +13797,6 @@ glob = "scripts/check-ci-environment-profiles.py"
 [allow.last_seen]
 line = 1
 column = 1
-
-[[allow]]
-id = "allow-0633"
-kind = "unsafe"
-family = "unsafe_extern_block"
-path = "crates/allow-rust/src/root_bound_scan_cache.rs"
-owner = "core/rust-scanner"
-classification = "cache_root_identity"
-reason = "Reviewed 2026-08-28: required. The root-bound scan cache (#3915) must create and bind cache path components without symlink traversal; this raw call is the only std-reachable primitive for the no-follow guarantee, and every component is re-verified by identity before the store flushes."
-evidence = ["doc:docs/dogfood/root-bound-scan-cache-safety-analysis.md", "issue:3915", "test:root_bound_store_replaces_an_existing_destination_on_second_dirty_flush"]
-created = "2026-08-28"
-review_after = "2026-11-26"
-
-[allow.selector]
-ast_kind = "unsafe_extern_block"
-container = "extern \"C\""
-symbol = "extern \"C\":openat,mkdirat"
-normalized_snippet_hash = "fnv1a64:603b71ab5c0035d1"
-
-[allow.last_seen]
-line = 421
-column = 5
-
-[[allow]]
-id = "allow-0634"
-kind = "unsafe"
-family = "unsafe_block"
-path = "crates/allow-rust/src/root_bound_scan_cache.rs"
-owner = "core/rust-scanner"
-classification = "cache_root_identity"
-reason = "Reviewed 2026-08-28: required. The root-bound scan cache (#3915) must create and bind cache path components without symlink traversal; this raw call is the only std-reachable primitive for the no-follow guarantee, and every component is re-verified by identity before the store flushes."
-evidence = ["doc:docs/dogfood/root-bound-scan-cache-safety-analysis.md", "issue:3915", "test:root_bound_store_preserves_cached_and_uncached_scan_semantics"]
-created = "2026-08-28"
-review_after = "2026-11-26"
-
-[allow.selector]
-ast_kind = "unsafe_block"
-container = "ensure_owned_descendant"
-normalized_snippet_hash = "fnv1a64:cf4436add983ba68"
-
-[allow.last_seen]
-line = 436
-column = 22
-
-[[allow]]
-id = "allow-0635"
-kind = "unsafe"
-family = "unsafe_block"
-path = "crates/allow-rust/src/root_bound_scan_cache.rs"
-owner = "core/rust-scanner"
-classification = "cache_root_identity"
-reason = "Reviewed 2026-08-28: required. The root-bound scan cache (#3915) must create and bind cache path components without symlink traversal; this raw call is the only std-reachable primitive for the no-follow guarantee, and every component is re-verified by identity before the store flushes."
-evidence = ["doc:docs/dogfood/root-bound-scan-cache-safety-analysis.md", "issue:3915", "test:root_bound_store_replaces_an_existing_destination_on_second_dirty_flush"]
-created = "2026-08-28"
-review_after = "2026-11-26"
-
-[allow.selector]
-ast_kind = "unsafe_block"
-container = "ensure_owned_descendant"
-normalized_snippet_hash = "fnv1a64:0ac7ede4c146a522"
-
-[allow.last_seen]
-line = 449
-column = 16
-
-[[allow]]
-id = "allow-0636"
-kind = "unsafe"
-family = "unsafe_block"
-path = "crates/allow-rust/src/root_bound_scan_cache.rs"
-owner = "core/rust-scanner"
-classification = "cache_root_identity"
-reason = "Reviewed 2026-08-28: required. The root-bound scan cache (#3915) must create and bind cache path components without symlink traversal; this raw call is the only std-reachable primitive for the no-follow guarantee, and every component is re-verified by identity before the store flushes."
-evidence = ["doc:docs/dogfood/root-bound-scan-cache-safety-analysis.md", "issue:3915", "test:injected_temp_artifact_is_a_destination_change_not_an_instrument_failure"]
-created = "2026-08-28"
-review_after = "2026-11-26"
-
-[allow.selector]
-ast_kind = "unsafe_block"
-container = "ensure_owned_descendant"
-normalized_snippet_hash = "fnv1a64:83b83affd7c704eb"
-
-[allow.last_seen]
-line = 455
-column = 18
-
-[[allow]]
-id = "allow-0637"
-kind = "unsafe"
-family = "unsafe_block"
-path = "crates/allow-rust/src/root_bound_scan_cache.rs"
-owner = "core/rust-scanner"
-classification = "cache_root_identity"
-reason = "Reviewed 2026-08-28: required. The root-bound scan cache (#3915) must create and bind cache path components without symlink traversal; this raw call is the only std-reachable primitive for the no-follow guarantee, and every component is re-verified by identity before the store flushes."
-evidence = ["doc:docs/dogfood/root-bound-scan-cache-safety-analysis.md", "issue:3915", "test:root_bound_store_preserves_cached_and_uncached_scan_semantics"]
-created = "2026-08-28"
-review_after = "2026-11-26"
-
-[allow.selector]
-ast_kind = "unsafe_block"
-container = "ensure_owned_descendant"
-normalized_snippet_hash = "fnv1a64:9f3fe4ad38549e17"
-
-[allow.last_seen]
-line = 467
-column = 21
 
 [[allow]]
 id = "allow-0638"
@@ -15494,29 +15411,6 @@ line = 591
 column = 10
 
 [[allow]]
-id = "allow-0730"
-kind = "panic"
-family = "expect"
-path = "crates/cargo-allow/src/candidate_preparation_plan_tests.rs"
-owner = "core/release"
-classification = "reviewed_exception"
-reason = "Test-only end-to-end, gather-error, or law-arm assertion in the candidate-preparation control suite (#3831); the expected side is a fully controlled fixture or the read-only live projection"
-evidence = ["issue:3831"]
-created = "2026-09-02"
-review_after = "2026-12-01"
-
-[allow.selector]
-ast_kind = "method_call"
-container = "git_text"
-callee = "expect"
-receiver_fingerprint = "std::process::Command::new(\"git\") .arg(\"-C\") .arg(root) .args(args) .output()"
-normalized_snippet_hash = "fnv1a64:76f15e4c8b2f4316"
-
-[allow.last_seen]
-line = 600
-column = 10
-
-[[allow]]
 id = "allow-0731"
 kind = "panic"
 family = "expect"
@@ -15655,29 +15549,6 @@ line = 603
 column = 9
 
 [[allow]]
-id = "allow-0737"
-kind = "panic"
-family = "expect"
-path = "crates/cargo-allow/src/candidate_preparation_plan_tests.rs"
-owner = "core/release"
-classification = "reviewed_exception"
-reason = "Test-only expectation that the live projection builds through the parsed CLI surface (#3831)"
-evidence = ["issue:3831"]
-created = "2026-09-02"
-review_after = "2026-12-01"
-
-[allow.selector]
-ast_kind = "method_call"
-container = "command_layer_rejects_malformed_targets"
-callee = "expect"
-receiver_fingerprint = "te::cli::candidate_preparation_command::build_preparation_result(\"0.2.0-beta.9\")"
-normalized_snippet_hash = "fnv1a64:f7afd8157624cc5c"
-
-[allow.last_seen]
-line = 623
-column = 14
-
-[[allow]]
 id = "allow-0738"
 kind = "panic"
 family = "expect"
@@ -15739,29 +15610,6 @@ normalized_snippet_hash = "fnv1a64:327187dc66d1cc08"
 [allow.last_seen]
 line = 612
 column = 6
-
-[[allow]]
-id = "allow-0741"
-kind = "panic"
-family = "expect"
-path = "crates/cargo-allow/src/candidate_preparation_plan_tests.rs"
-owner = "core/release"
-classification = "reviewed_exception"
-reason = "Test-only end-to-end, law-arm, or operation-coverage assertion in the candidate-preparation control suite (#3832); the expected side is a fully controlled fixture or the read-only live projection"
-evidence = ["issue:3832"]
-created = "2026-09-02"
-review_after = "2026-12-01"
-
-[allow.selector]
-ast_kind = "method_call"
-container = "command_layer_rejects_malformed_targets"
-callee = "expect"
-receiver_fingerprint = "i::candidate_preparation_command::build_preparation_result(\"0.2.0-beta.9\", None)"
-normalized_snippet_hash = "fnv1a64:f7afd8157624cc5c"
-
-[allow.last_seen]
-line = 625
-column = 14
 
 [[allow]]
 id = "allow-0742"
@@ -16501,29 +16349,6 @@ line = 1051
 column = 6
 
 [[allow]]
-id = "allow-0775"
-kind = "panic"
-family = "expect"
-path = "crates/cargo-allow/src/candidate_preparation_plan_tests.rs"
-owner = "core/release"
-classification = "reviewed_exception"
-reason = "Test-only apply-engine control, fault-injection, or fixture assertion in the candidate-preparation suite (#3833); the expected side is a controlled fixture repository or the read-only live projection"
-evidence = ["issue:3833"]
-created = "2026-09-02"
-review_after = "2026-12-01"
-
-[allow.selector]
-ast_kind = "method_call"
-container = "fixture_apply_repo"
-callee = "expect"
-receiver_fingerprint = "Process::new(\"git\") .arg(\"-C\") .arg(&root) .args(args) .output()"
-normalized_snippet_hash = "fnv1a64:76f15e4c8b2f4316"
-
-[allow.last_seen]
-line = 1059
-column = 14
-
-[[allow]]
 id = "allow-0776"
 kind = "panic"
 family = "expect"
@@ -17236,29 +17061,6 @@ normalized_snippet_hash = "fnv1a64:327187dc66d1cc08"
 
 [allow.last_seen]
 line = 626
-column = 6
-
-[[allow]]
-id = "allow-0808"
-kind = "panic"
-family = "expect"
-path = "crates/cargo-allow/src/candidate_preparation_plan_tests.rs"
-owner = "core/release"
-classification = "reviewed_exception"
-reason = "Test-only apply command wrapper or coverage assertion in the candidate-preparation suite (#3833); the expected side is a controlled fixture repository or the read-only live projection"
-evidence = ["issue:3833"]
-created = "2026-09-02"
-review_after = "2026-12-01"
-
-[allow.selector]
-ast_kind = "method_call"
-container = "command_layer_rejects_malformed_targets"
-callee = "expect"
-receiver_fingerprint = "d::build_preparation_result_for_root( &workspace_root(), \"0.2.0-beta.9\", None, )"
-normalized_snippet_hash = "fnv1a64:f7afd8157624cc5c"
-
-[allow.last_seen]
-line = 642
 column = 6
 
 [[allow]]
@@ -20657,7 +20459,8 @@ owner = "core/release"
 classification = "reviewed_exception"
 reason = "Intentional documentation of the bounded authenticated release-operation store provider, existing domain-record custody, and remaining driver and deployment obligations under #3925/#3927. This exact source path records the contract; it is not live-provider proof or release authorization."
 evidence = ["issue:3925", "issue:3927", "pr:4447", "test:release_operation_store", "doc:docs/release/release-operation-store-v1.md"]
-links = ["https://github.com/EffortlessMetrics/cargo-allow/issues/3925#issuecomment-6097229316"]
+# https://github.com/EffortlessMetrics/cargo-allow/issues/3925#issuecomment-6097229316
+links = ["issue:3925#comment:6097229316"]
 created = "2026-10-10"
 review_after = "2027-01-08"
 
@@ -20680,7 +20483,8 @@ owner = "core/release"
 classification = "reviewed_exception"
 reason = "Intentional bounded GitHub transport for existing release-operation, lease and custody record bytes under #3925/#3927. Source inventory admission only; live-provider qualification, typed driver composition and release authorization remain separate."
 evidence = ["issue:3925", "issue:3927", "pr:4447", "test:release_operation_store", "doc:docs/release/release-operation-store-v1.md"]
-links = ["https://github.com/EffortlessMetrics/cargo-allow/issues/3925#issuecomment-6097229316"]
+# https://github.com/EffortlessMetrics/cargo-allow/issues/3925#issuecomment-6097229316
+links = ["issue:3925#comment:6097229316"]
 created = "2026-10-10"
 review_after = "2027-01-08"
 
@@ -20703,7 +20507,8 @@ owner = "core/release"
 classification = "reviewed_exception"
 reason = "Intercepted-transport regression tests for the release-operation store context, credential, ref-update, witness, artifact and archive boundaries. Their synthetic provider inputs are production behavior validation and cannot satisfy a release gate or authorize an external operation."
 evidence = ["issue:3925", "issue:3927", "pr:4447", "test:release_operation_store", "doc:docs/release/release-operation-store-v1.md"]
-links = ["https://github.com/EffortlessMetrics/cargo-allow/issues/3925#issuecomment-6097229316"]
+# https://github.com/EffortlessMetrics/cargo-allow/issues/3925#issuecomment-6097229316
+links = ["issue:3925#comment:6097229316"]
 created = "2026-10-10"
 review_after = "2027-01-08"
 
@@ -20858,7 +20663,8 @@ owner = "core/release"
 classification = "reviewed_exception"
 reason = "Intentional read-only provider driver for the existing #2501 qualification and custody models. It checks selected source and producer identities, fresh authenticated reads and ordered bounded observation time before the typed consumer. Source inventory admission does not assert live provider authority, artifact retention, prevention proof or permission to publish."
 evidence = ["issue:2501", "test:core_release_freeze_qualification_cli", "doc:docs/release/final-freeze-qualification-v1.md"]
-links = ["https://github.com/EffortlessMetrics/cargo-allow/issues/2501#issuecomment-6099369311"]
+# https://github.com/EffortlessMetrics/cargo-allow/issues/2501#issuecomment-6099369311
+links = ["issue:2501#comment:6099369311"]
 created = "2026-10-10"
 review_after = "2027-01-08"
 
@@ -20881,7 +20687,8 @@ owner = "core/release"
 classification = "reviewed_exception"
 reason = "Intentional intercepted-provider tests for #2501 source identity, per-route freshness, elapsed time, original artifact/member mapping and actual compiled qualification and persisted replay. Synthetic protocol probes return Incomplete; native fixtures retain separate registry and rehearsal holds. This exact test source does not qualify a production release."
 evidence = ["issue:2501", "test:core_release_freeze_qualification_cli", "doc:docs/release/final-freeze-qualification-v1.md"]
-links = ["https://github.com/EffortlessMetrics/cargo-allow/issues/2501#issuecomment-6099369311"]
+# https://github.com/EffortlessMetrics/cargo-allow/issues/2501#issuecomment-6099369311
+links = ["issue:2501#comment:6099369311"]
 created = "2026-10-10"
 review_after = "2027-01-08"
 
@@ -20926,7 +20733,8 @@ owner = "core/release"
 classification = "reviewed_exception"
 reason = "Intercepted production consumer tests for the final-tag driver. Full lifecycle controls require the actual compiled Rust bridge and existing typed fixture; I/O-only validation is a separate narrower scope and no test authorizes a live tag, mint or publication."
 evidence = ["issue:3930", "issue:3925", "issue:3927", "test:release_final_tag_driver", "doc:docs/release/final-tag-transaction-v1.md"]
-links = ["https://github.com/EffortlessMetrics/cargo-allow/issues/3930#issuecomment-6097229437"]
+# https://github.com/EffortlessMetrics/cargo-allow/issues/3930#issuecomment-6097229437
+links = ["issue:3930#comment:6097229437"]
 created = "2026-10-10"
 review_after = "2027-01-08"
 
@@ -20949,7 +20757,8 @@ owner = "core/release"
 classification = "reviewed_exception"
 reason = "Intentional executable final-tag I/O consumer under #3930/#3925. It composes the existing typed bridge and authenticated store, retains intent and Started before one nonforced request, and cannot derive release authority from local JSON or synthetic validation."
 evidence = ["issue:3930", "issue:3925", "issue:3927", "test:release_final_tag_driver", "doc:docs/release/final-tag-transaction-v1.md"]
-links = ["https://github.com/EffortlessMetrics/cargo-allow/issues/3930#issuecomment-6097229437"]
+# https://github.com/EffortlessMetrics/cargo-allow/issues/3930#issuecomment-6097229437
+links = ["issue:3930#comment:6097229437"]
 created = "2026-10-10"
 review_after = "2027-01-08"
 
@@ -21054,198 +20863,6 @@ line = 1
 column = 1
 
 [[allow]]
-id = "allow-11357"
-kind = "lint_exception"
-family = "expect_attribute"
-path = "crates/cargo-allow/src/add_from_plan.rs"
-owner = "core"
-classification = "reviewed_exception"
-reason = "Presence-only plan envelope enforcement (#4605): the field is parsed for published-schema presence and never consumed by the applier."
-evidence = ["issue:4605"]
-created = "2026-10-17"
-review_after = "2027-01-15"
-
-[allow.selector]
-ast_kind = "attribute"
-container = "LoadedPlan::tool_version"
-lint = "dead_code"
-symbol = "#[expect( dead_code, reason = \"policy:allow-11357: presence required by the published add-finding-plan schema (#4605); the applier never consumes this field\" )]"
-target_fingerprint = "policy:allow-11357"
-normalized_snippet_hash = "fnv1a64:dcfd9e6d8162989e"
-
-[allow.last_seen]
-line = 84
-column = 5
-
-[[allow]]
-id = "allow-11358"
-kind = "lint_exception"
-family = "expect_attribute"
-path = "crates/cargo-allow/src/add_from_plan.rs"
-owner = "core"
-classification = "reviewed_exception"
-reason = "Presence-only plan envelope enforcement (#4605): the field is parsed for published-schema presence and never consumed by the applier."
-evidence = ["issue:4605"]
-created = "2026-10-17"
-review_after = "2027-01-15"
-
-[allow.selector]
-ast_kind = "attribute"
-container = "LoadedPlan::claim_boundary"
-lint = "dead_code"
-symbol = "#[expect( dead_code, reason = \"policy:allow-11358: presence required by the published add-finding-plan schema (#4605); the applier never consumes this field\" )]"
-target_fingerprint = "policy:allow-11358"
-normalized_snippet_hash = "fnv1a64:dcfd9e6d8162989e"
-
-[allow.last_seen]
-line = 91
-column = 5
-
-[[allow]]
-id = "allow-11359"
-kind = "lint_exception"
-family = "expect_attribute"
-path = "crates/cargo-allow/src/add_from_plan.rs"
-owner = "core"
-classification = "reviewed_exception"
-reason = "Presence-only plan envelope enforcement (#4605): the field is parsed for published-schema presence and never consumed by the applier."
-evidence = ["issue:4605"]
-created = "2026-10-17"
-review_after = "2027-01-15"
-
-[allow.selector]
-ast_kind = "attribute"
-container = "LoadedPlan::scanner_limitations"
-lint = "dead_code"
-symbol = "#[expect( dead_code, reason = \"policy:allow-11359: presence required by the published add-finding-plan schema (#4605); the applier never consumes this field\" )]"
-target_fingerprint = "policy:allow-11359"
-normalized_snippet_hash = "fnv1a64:dcfd9e6d8162989e"
-
-[allow.last_seen]
-line = 98
-column = 5
-
-[[allow]]
-id = "allow-11360"
-kind = "lint_exception"
-family = "expect_attribute"
-path = "crates/cargo-allow/src/add_from_plan.rs"
-owner = "core"
-classification = "reviewed_exception"
-reason = "Presence-only plan envelope enforcement (#4605): the field is parsed for published-schema presence and never consumed by the applier."
-evidence = ["issue:4605"]
-created = "2026-10-17"
-review_after = "2027-01-15"
-
-[allow.selector]
-ast_kind = "attribute"
-container = "LoadedPlan::inventory"
-lint = "dead_code"
-symbol = "#[expect( dead_code, reason = \"policy:allow-11360: presence required by the published add-finding-plan schema (#4605); the applier never consumes this field\" )]"
-target_fingerprint = "policy:allow-11360"
-normalized_snippet_hash = "fnv1a64:dcfd9e6d8162989e"
-
-[allow.last_seen]
-line = 105
-column = 5
-
-[[allow]]
-id = "allow-11361"
-kind = "lint_exception"
-family = "expect_attribute"
-path = "crates/cargo-allow/src/add_from_plan.rs"
-owner = "core"
-classification = "reviewed_exception"
-reason = "Presence-only plan envelope enforcement (#4605): the field is parsed for published-schema presence and never consumed by the applier."
-evidence = ["issue:4605"]
-created = "2026-10-17"
-review_after = "2027-01-15"
-
-[allow.selector]
-ast_kind = "attribute"
-container = "LoadedPlan::evaluation"
-lint = "dead_code"
-symbol = "#[expect( dead_code, reason = \"policy:allow-11361: schema-optional evaluation object tolerated for producer compatibility (#4605); the applier never consumes this field\" )]"
-target_fingerprint = "policy:allow-11361"
-normalized_snippet_hash = "fnv1a64:dcfd9e6d8162989e"
-
-[allow.last_seen]
-line = 114
-column = 5
-
-[[allow]]
-id = "allow-11362"
-kind = "lint_exception"
-family = "expect_attribute"
-path = "crates/cargo-allow/src/add_from_plan.rs"
-owner = "core"
-classification = "reviewed_exception"
-reason = "Presence-only plan envelope enforcement (#4605): the field is parsed for published-schema presence and never consumed by the applier."
-evidence = ["issue:4605"]
-created = "2026-10-17"
-review_after = "2027-01-15"
-
-[allow.selector]
-ast_kind = "attribute"
-container = "LoadedPlan::candidates"
-lint = "dead_code"
-symbol = "#[expect( dead_code, reason = \"policy:allow-11362: presence required by the published add-finding-plan schema (#4605); the applier never consumes this field\" )]"
-target_fingerprint = "policy:allow-11362"
-normalized_snippet_hash = "fnv1a64:dcfd9e6d8162989e"
-
-[allow.last_seen]
-line = 127
-column = 5
-
-[[allow]]
-id = "allow-11363"
-kind = "lint_exception"
-family = "expect_attribute"
-path = "crates/cargo-allow/src/add_from_plan.rs"
-owner = "core"
-classification = "reviewed_exception"
-reason = "Presence-only plan envelope enforcement (#4605): the field is parsed for published-schema presence and never consumed by the applier."
-evidence = ["issue:4605"]
-created = "2026-10-17"
-review_after = "2027-01-15"
-
-[allow.selector]
-ast_kind = "attribute"
-container = "LoadedPlan::required_fields"
-lint = "dead_code"
-symbol = "#[expect( dead_code, reason = \"policy:allow-11363: presence required by the published add-finding-plan schema (#4605); the applier never consumes this field\" )]"
-target_fingerprint = "policy:allow-11363"
-normalized_snippet_hash = "fnv1a64:dcfd9e6d8162989e"
-
-[allow.last_seen]
-line = 134
-column = 5
-
-[[allow]]
-id = "allow-11364"
-kind = "lint_exception"
-family = "expect_attribute"
-path = "crates/cargo-allow/src/add_from_plan.rs"
-owner = "core"
-classification = "reviewed_exception"
-reason = "Presence-only plan envelope enforcement (#4605): the field is parsed for published-schema presence and never consumed by the applier."
-evidence = ["issue:4605"]
-created = "2026-10-17"
-review_after = "2027-01-15"
-
-[allow.selector]
-ast_kind = "attribute"
-container = "LoadedPlan::proof_plans"
-lint = "dead_code"
-symbol = "#[expect( dead_code, reason = \"policy:allow-11364: presence required by the published add-finding-plan schema (#4605); the applier never consumes this field\" )]"
-target_fingerprint = "policy:allow-11364"
-normalized_snippet_hash = "fnv1a64:dcfd9e6d8162989e"
-
-[allow.last_seen]
-line = 141
-column = 5
-
-[[allow]]
 id = "allow-2925-consumed-checksum-driver"
 kind = "non_rust_file"
 family = "python_tool"
@@ -21253,7 +20870,8 @@ path = "scripts/exact-candidate-index-checksum.py"
 owner = "EffortlessMetrics"
 classification = "reviewed_exception"
 reason = "Exact-file admission for the consumed-dependency checksum control: verifies candidate/archive/index agreement, isolated positive and negative metadata commands, selected checksum refusal and retained failure evidence; no publication authority."
-evidence = ["https://github.com/EffortlessMetrics/cargo-allow/issues/2886#issuecomment-6311577396"]
+# https://github.com/EffortlessMetrics/cargo-allow/issues/2886#issuecomment-6311577396
+evidence = ["issue:2886#comment:6311577396", "pr:4649", "test:scripts/test-exact-candidate-index-checksum.py"]
 created = "2026-10-21"
 review_after = "2027-01-21"
 
@@ -21275,7 +20893,8 @@ path = "scripts/test-exact-candidate-index-checksum.py"
 owner = "EffortlessMetrics"
 classification = "reviewed_exception"
 reason = "Exact-file admission for in-memory controls of resolved dependency selection, checksum binding, root/version/duplicate/drift refusal and exact Cargo error identity; no fixture filesystem or compiler required."
-evidence = ["https://github.com/EffortlessMetrics/cargo-allow/issues/2886#issuecomment-6311577396"]
+# https://github.com/EffortlessMetrics/cargo-allow/issues/2886#issuecomment-6311577396
+evidence = ["issue:2886#comment:6311577396", "pr:4649", "test:scripts/test-exact-candidate-index-checksum.py"]
 created = "2026-10-21"
 review_after = "2027-01-21"
 
@@ -21297,7 +20916,8 @@ path = "docs/schemas/index-checksum-control-v1.schema.json"
 owner = "EffortlessMetrics"
 classification = "reviewed_exception"
 reason = "Exact-file admission for retained checksum-control diagnostics: commit/input/mutation/command/exit/digest identities and explicit failed or passed state; schema conformity alone does not prove execution."
-evidence = ["https://github.com/EffortlessMetrics/cargo-allow/issues/2886#issuecomment-6311577396"]
+# https://github.com/EffortlessMetrics/cargo-allow/issues/2886#issuecomment-6311577396
+evidence = ["issue:2886#comment:6311577396", "pr:4649"]
 created = "2026-10-21"
 review_after = "2027-01-21"
 
@@ -21319,7 +20939,8 @@ path = "scripts/qualify-worklist-pages.py"
 owner = "EffortlessMetrics"
 classification = "reviewed_exception"
 reason = "Exact-file operator qualification helper: retain every unfiltered full-population row and verify bounded actual CLI pages, source/date identity and routing costs."
-evidence = ["https://github.com/EffortlessMetrics/cargo-allow/issues/4643#issuecomment-6311578894"]
+# https://github.com/EffortlessMetrics/cargo-allow/issues/4643#issuecomment-6311578894
+evidence = ["issue:4643#comment:6311578894", "pr:4649", "test:scripts/test-qualify-worklist-pages.py"]
 created = "2026-10-21"
 review_after = "2027-01-21"
 
@@ -21341,7 +20962,8 @@ path = "docs/schemas/cargo-allow.worklist-page-coverage.v1.schema.json"
 owner = "EffortlessMetrics"
 classification = "reviewed_exception"
 reason = "Exact-file supporting coverage schema; requires full population and every bounded page with immutable cap and explicit command, source and latency identities."
-evidence = ["https://github.com/EffortlessMetrics/cargo-allow/issues/4643#issuecomment-6311578894"]
+# https://github.com/EffortlessMetrics/cargo-allow/issues/4643#issuecomment-6311578894
+evidence = ["issue:4643#comment:6311578894", "pr:4649"]
 created = "2026-10-21"
 review_after = "2027-01-21"
 
@@ -21363,7 +20985,8 @@ path = "scripts/test-qualify-worklist-pages.py"
 owner = "EffortlessMetrics"
 classification = "reviewed_exception"
 reason = "Exact-file in-memory falsifiers for complete worklist page coverage, payload bounds, recursive hash validation, source/date stability and late-probe routing costs."
-evidence = ["https://github.com/EffortlessMetrics/cargo-allow/issues/4643#issuecomment-6311578894"]
+# https://github.com/EffortlessMetrics/cargo-allow/issues/4643#issuecomment-6311578894
+evidence = ["issue:4643#comment:6311578894", "pr:4649", "test:scripts/test-qualify-worklist-pages.py"]
 created = "2026-10-21"
 review_after = "2027-01-21"
 
@@ -21618,6 +21241,28 @@ line = 1
 column = 1
 
 [[allow]]
+id = "allow-3882-cli-reference-schema"
+kind = "non_rust_file"
+family = "documentation"
+path = "docs/schemas/cargo-allow.cli-reference.v1.schema.json"
+owner = "core/cli"
+classification = "reviewed_exception"
+reason = "Document the installed command grammar and maturity groups for CLI reference readers. This exact schema is checked against generated output in command_reference_and_shell_completions_share_the_public_surface."
+evidence = ["issue:3882", "test:command_reference_and_shell_completions_share_the_public_surface"]
+created = "2026-12-15"
+review_after = "2027-03-15"
+
+[allow.selector]
+ast_kind = "tracked_file"
+symbol = "docs/schemas/cargo-allow.cli-reference.v1.schema.json"
+target_fingerprint = "json"
+glob = "docs/schemas/cargo-allow.cli-reference.v1.schema.json"
+
+[allow.last_seen]
+line = 1
+column = 1
+
+[[allow]]
 id = "allow-4703-delta-input-tests"
 kind = "non_rust_file"
 family = "python_tool"
@@ -21647,6 +21292,7 @@ path = "scripts/test-review-readiness-digest-stability.sh"
 owner = "core/release"
 classification = "review_readiness_adapter"
 reason = "Issue #3844 digest-recipe stability proof: real-Git fixture demonstrates ambient diff.algorithm/context/renames config changes the unpinned digest while the pinned sha256:v2 recipe is environment-invariant; no network, no GitHub writes, no receipt publication."
+evidence = ["issue:3844", "test:scripts/test-review-readiness-digest-stability.sh"]
 created = "2026-11-02"
 review_after = "2027-01-31"
 
@@ -21702,7 +21348,7 @@ receiver_fingerprint = "tail.0.lock()"
 normalized_snippet_hash = "fnv1a64:83c3d30aba7527db"
 
 [allow.last_seen]
-line = 149
+line = 174
 column = 40
 
 [[allow]]
@@ -21725,7 +21371,7 @@ target_fingerprint = "panic"
 normalized_snippet_hash = "fnv1a64:c4dd2fc89c07df53"
 
 [allow.last_seen]
-line = 150
+line = 175
 column = 13
 
 [[allow]]
@@ -24906,6 +24552,248 @@ ast_kind = "tracked_file"
 symbol = "scripts/fixtures/changie-0.2.0-precut-bullets.txt"
 target_fingerprint = "txt"
 glob = "scripts/fixtures/changie-0.2.0-precut-bullets.txt"
+
+[allow.last_seen]
+line = 1
+column = 1
+
+[[allow]]
+id = "allow-3734-namespace-incident-evidence"
+kind = "non_rust_file"
+family = "documentation"
+path = "docs/release/evidence/namespace-publication-incident.v1.json"
+owner = "core/release"
+classification = "historical_release_evidence"
+reason = "Retain the byte-exact #3729 namespace publication receipts independent of expiring Actions artifacts; no current authorization."
+evidence = ["issue:3733", "issue:3734"]
+created = "2026-11-19"
+review_after = "2027-02-17"
+
+[allow.selector]
+ast_kind = "tracked_file"
+symbol = "docs/release/evidence/namespace-publication-incident.v1.json"
+target_fingerprint = "json"
+glob = "docs/release/evidence/namespace-publication-incident.v1.json"
+
+[allow.last_seen]
+line = 1
+column = 1
+
+[[allow]]
+id = "allow-4338-local-pre-push"
+kind = "non_rust_file"
+family = "shell_script"
+path = "scripts/pre-push-meta-gate.sh"
+owner = "core/ci"
+classification = "reviewed_exception"
+reason = "Optional offline contributor check mirrors selected CI steps for a trusted checkout. It stops on the first failure and cannot request qualification, regenerate receipts or publish."
+evidence = ["issue:4338", "doc:docs/ci.md"]
+created = "2026-12-15"
+review_after = "2027-03-15"
+
+[allow.selector]
+ast_kind = "tracked_file"
+symbol = "scripts/pre-push-meta-gate.sh"
+target_fingerprint = "sh"
+glob = "scripts/pre-push-meta-gate.sh"
+
+[allow.last_seen]
+line = 1
+column = 1
+
+[[allow]]
+id = "allow-4338-local-pre-push-test"
+kind = "non_rust_file"
+family = "python_tool"
+path = "scripts/test-pre-push-meta-gate.py"
+owner = "core/ci"
+classification = "reviewed_exception"
+reason = "Offline regression tests use a disposable Git repository and stub commands to exercise the pre-push checks, early failures and matching CI commands."
+evidence = ["issue:4338", "doc:docs/ci.md"]
+created = "2026-12-15"
+review_after = "2027-03-15"
+
+[allow.selector]
+ast_kind = "tracked_file"
+symbol = "scripts/test-pre-push-meta-gate.py"
+target_fingerprint = "py"
+glob = "scripts/test-pre-push-meta-gate.py"
+
+[allow.last_seen]
+line = 1
+column = 1
+
+[[allow]]
+id = "allow-4862-supplier-workflow"
+kind = "non_rust_file"
+family = "ci_declarative"
+path = ".github/workflows/supplier-inspection.yml"
+owner = "core/release"
+classification = "supplier_inspection"
+reason = "Runs the read-only supplier inspection from the pinned controller and retains its two validated JSON records by run and attempt."
+evidence = ["pr:4862"]
+created = "2026-12-11"
+review_after = "2027-03-11"
+
+[allow.selector]
+ast_kind = "tracked_file"
+symbol = ".github/workflows/supplier-inspection.yml"
+target_fingerprint = "yml"
+glob = ".github/workflows/supplier-inspection.yml"
+
+[allow.last_seen]
+line = 1
+column = 1
+
+[[allow]]
+id = "allow-4862-supplier-run-record"
+kind = "non_rust_file"
+family = "python_tool"
+path = "scripts/dev/supplier_inspection_run.py"
+owner = "core/release"
+classification = "supplier_inspection"
+reason = "Checks the push and controller identities and binds the canonical inspection digest to the run and attempt."
+evidence = ["pr:4862"]
+created = "2026-12-11"
+review_after = "2027-03-11"
+
+[allow.selector]
+ast_kind = "tracked_file"
+symbol = "scripts/dev/supplier_inspection_run.py"
+target_fingerprint = "py"
+glob = "scripts/dev/supplier_inspection_run.py"
+
+[allow.last_seen]
+line = 1
+column = 1
+
+[[allow]]
+id = "allow-4862-supplier-expectations"
+kind = "non_rust_file"
+family = "configuration"
+path = "scripts/dev/supplier_qualification.example.json"
+owner = "core/release"
+classification = "supplier_inspection"
+reason = "Records the independently selected supplier source, exact path inventory and archive checksums consumed by the controller."
+evidence = ["pr:4862"]
+created = "2026-12-11"
+review_after = "2027-03-11"
+
+[allow.selector]
+ast_kind = "tracked_file"
+symbol = "scripts/dev/supplier_qualification.example.json"
+target_fingerprint = "json"
+glob = "scripts/dev/supplier_qualification.example.json"
+
+[allow.last_seen]
+line = 1
+column = 1
+
+[[allow]]
+id = "allow-4862-supplier-inspector"
+kind = "non_rust_file"
+family = "python_tool"
+path = "scripts/dev/supplier_qualification.py"
+owner = "core/release"
+classification = "supplier_inspection"
+reason = "Checks the three archive identities, Git source bytes, licenses and the protocol checksum in the snapshot lock."
+evidence = ["pr:4862"]
+created = "2026-12-11"
+review_after = "2027-03-11"
+
+[allow.selector]
+ast_kind = "tracked_file"
+symbol = "scripts/dev/supplier_qualification.py"
+target_fingerprint = "py"
+glob = "scripts/dev/supplier_qualification.py"
+
+[allow.last_seen]
+line = 1
+column = 1
+
+[[allow]]
+id = "allow-4862-supplier-regression"
+kind = "non_rust_file"
+family = "python_tool"
+path = "scripts/dev/test_supplier_source_bytes.py"
+owner = "core/release"
+classification = "supplier_inspection"
+reason = "Exercises rejection of modified supplier source even when the archive digest is recomputed."
+evidence = ["pr:4862"]
+created = "2026-12-11"
+review_after = "2027-03-11"
+
+[allow.selector]
+ast_kind = "tracked_file"
+symbol = "scripts/dev/test_supplier_source_bytes.py"
+target_fingerprint = "py"
+glob = "scripts/dev/test_supplier_source_bytes.py"
+
+[allow.last_seen]
+line = 1
+column = 1
+
+[[allow]]
+id = "allow-3744-repo-edit-patch-guide"
+kind = "non_rust_file"
+family = "documentation"
+path = "docs/release/repo-edit-0.1.1.md"
+owner = "core/release"
+classification = "release_documentation"
+reason = "Records how to test the writer patch separately and verify its public checksum before qualifying the ten product packages."
+evidence = ["issue:3744", "test:scripts/test-release-topology-publisher.py"]
+created = "2026-12-24"
+review_after = "2027-03-24"
+
+[allow.selector]
+ast_kind = "tracked_file"
+symbol = "docs/release/repo-edit-0.1.1.md"
+target_fingerprint = "md"
+glob = "docs/release/repo-edit-0.1.1.md"
+
+[allow.last_seen]
+line = 1
+column = 1
+
+[[allow]]
+id = "allow-3744-published-topology-fixture"
+kind = "non_rust_file"
+family = "release_script"
+path = "scripts/release_test_fixtures.py"
+owner = "core/release"
+classification = "release_test_fixture"
+reason = "Builds a synthetic post-publication topology for offline tests while the real writer row has no verified public checksum."
+evidence = ["issue:3744", "test:scripts/test-final-registry-observation.py", "test:scripts/test-release-escaped-defect-corpus.py"]
+created = "2026-12-24"
+review_after = "2027-03-24"
+
+[allow.selector]
+ast_kind = "tracked_file"
+symbol = "scripts/release_test_fixtures.py"
+target_fingerprint = "py"
+glob = "scripts/release_test_fixtures.py"
+
+[allow.last_seen]
+line = 1
+column = 1
+
+[[allow]]
+id = "allow-3795-support-policy-projection"
+kind = "non_rust_file"
+family = "release_script"
+path = "scripts/release_support_policy.py"
+owner = "core/release"
+classification = "release_support_policy"
+reason = "Compute the support decision digest for package and rollback receipts. The release freeze independently checks it against the maintainer decision."
+evidence = ["issue:3795", "issue:3796", "test:scripts/test-final-package-docs.py", "test:scripts/test-exact-upgrade-rollback-journey.sh"]
+created = "2026-12-24"
+review_after = "2027-03-24"
+
+[allow.selector]
+ast_kind = "tracked_file"
+symbol = "scripts/release_support_policy.py"
+target_fingerprint = "py"
+glob = "scripts/release_support_policy.py"
 
 [allow.last_seen]
 line = 1

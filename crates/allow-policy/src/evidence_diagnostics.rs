@@ -11,6 +11,8 @@ use crate::source_tree_scope::validate_path_scope;
 pub enum EvidenceReferenceStatus {
     LocalFilePresent,
     LocalFileMissing,
+    /// The file exists locally but the selected source inventory excludes it.
+    LocalFileNotInventoried,
     InvalidLocalPath,
     TraceabilityOnly,
     Unstructured,
@@ -20,6 +22,7 @@ impl EvidenceReferenceStatus {
     pub const ALL: &[Self] = &[
         Self::LocalFilePresent,
         Self::LocalFileMissing,
+        Self::LocalFileNotInventoried,
         Self::InvalidLocalPath,
         Self::TraceabilityOnly,
         Self::Unstructured,
@@ -29,6 +32,7 @@ impl EvidenceReferenceStatus {
         match self {
             Self::LocalFilePresent => "local_file_present",
             Self::LocalFileMissing => "local_file_missing",
+            Self::LocalFileNotInventoried => "local_file_not_inventoried",
             Self::InvalidLocalPath => "invalid_local_path",
             Self::TraceabilityOnly => "traceability_only",
             Self::Unstructured => "unstructured",
@@ -36,7 +40,10 @@ impl EvidenceReferenceStatus {
     }
 
     pub fn is_broken_local_link(self) -> bool {
-        matches!(self, Self::LocalFileMissing | Self::InvalidLocalPath)
+        matches!(
+            self,
+            Self::LocalFileMissing | Self::LocalFileNotInventoried | Self::InvalidLocalPath
+        )
     }
 
     pub fn is_weak_reference(self) -> bool {
@@ -48,6 +55,7 @@ impl EvidenceReferenceStatus {
 pub enum EvidenceReferenceCategory {
     Present,
     Missing,
+    OutsideInventory,
     InvalidLocalPath,
     NotLocal,
     UnknownPrefix,
@@ -58,6 +66,7 @@ impl EvidenceReferenceCategory {
     pub const ALL: &[Self] = &[
         Self::Present,
         Self::Missing,
+        Self::OutsideInventory,
         Self::InvalidLocalPath,
         Self::NotLocal,
         Self::UnknownPrefix,
@@ -68,6 +77,7 @@ impl EvidenceReferenceCategory {
         match self {
             Self::Present => "present",
             Self::Missing => "missing",
+            Self::OutsideInventory => "outside_inventory",
             Self::InvalidLocalPath => "invalid_local_path",
             Self::NotLocal => "not_local",
             Self::UnknownPrefix => "unknown_prefix",

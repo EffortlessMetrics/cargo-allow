@@ -3,10 +3,16 @@ use allow_inventory::InventorySource;
 use allow_match::{CheckMode, evaluate};
 use std::fs;
 
-use crate::{compat_test_support::migrate_fixture_dir, load_compat_world};
+use crate::{
+    compat_test_support::{MATCH_AS_OF, migrate_fixture_dir},
+    load_compat_world,
+};
 
 #[test]
 fn panic_compat_loads_no_panic_baseline_and_scans_source_tree_findings() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     let dir = migrate_fixture_dir();
     let policy_dir = dir.join("policy");
     let src_dir = dir.join("src");
@@ -40,10 +46,13 @@ count = 1
     )
     .unwrap_or_else(|err| std::panic::panic_any(format!("rust fixture write: {err}")));
 
-    let (_root, cfg, findings, inventory_facts) =
-        load_compat_world(Some(&dir), None, Some("panic"), false).unwrap_or_else(|err| {
-            std::panic::panic_any(format!("panic compat world loads: {err}"))
-        });
+    let crate::compat::CompatWorld {
+        cfg,
+        findings,
+        inventory_facts,
+        ..
+    } = load_compat_world(Some(&dir), None, Some("panic"), false)
+        .unwrap_or_else(|err| std::panic::panic_any(format!("panic compat world loads: {err}")));
     let outcomes = evaluate(
         &cfg,
         &findings,
@@ -71,6 +80,9 @@ count = 1
 
 #[test]
 fn no_panic_allowlist_compat_loads_policy_and_scans_panic_findings() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     let dir = migrate_fixture_dir();
     let policy_dir = dir.join("policy");
     let src_dir = dir.join("src");
@@ -107,16 +119,15 @@ callee = "Option/Result::unwrap"
     )
     .unwrap_or_else(|err| std::panic::panic_any(format!("rust fixture write: {err}")));
 
-    let (_root, cfg, findings, inventory_facts) =
-        load_compat_world(Some(&dir), None, Some("no-panic-allowlist"), false).unwrap_or_else(
-            |err| std::panic::panic_any(format!("no-panic allowlist world loads: {err}")),
-        );
-    let outcomes = evaluate(
-        &cfg,
-        &findings,
-        CheckMode::NoNew,
-        allow_core::SimpleDate::today_utc_approx(),
+    let crate::compat::CompatWorld {
+        cfg,
+        findings,
+        inventory_facts,
+        ..
+    } = load_compat_world(Some(&dir), None, Some("no-panic-allowlist"), false).unwrap_or_else(
+        |err| std::panic::panic_any(format!("no-panic allowlist world loads: {err}")),
     );
+    let outcomes = evaluate(&cfg, &findings, CheckMode::NoNew, MATCH_AS_OF);
 
     assert_eq!(inventory_facts.source, InventorySource::FilesystemFallback);
     assert!(inventory_facts.files_scanned.is_some());

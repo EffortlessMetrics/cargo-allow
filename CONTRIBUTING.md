@@ -35,7 +35,14 @@ above the declared `rust-version`; an older stable fails the build with a
 `rustc … is not supported` error rather than downloading the MSRV for you. CI
 proves the MSRV separately in its own job — see [SUPPORT.md](SUPPORT.md).
 
-Useful local commands:
+Building the workspace also needs a C toolchain for tree-sitter. For the
+repository checks, have Git, Bash and Python 3.11+ on PATH. Some test
+fixtures call `python` and others call `python3`. If only `python3` is
+available, activating a Python 3.11+ virtual environment provides both
+commands on Unix. These are contributor tools. Scanning a repository
+with the built CLI does not require its build tools.
+
+Run these commands from the checkout.
 
 ```bash
 cargo fmt --all --check
@@ -44,6 +51,33 @@ cargo test --workspace
 cargo run -p cargo-allow -- audit --format human
 cargo run -p cargo-allow -- check --mode no-new
 ```
+
+Before pushing, run `bash scripts/pre-push-meta-gate.sh` or `just pre-push`
+with a warm Cargo cache. It stops at the first failing check, names the
+matching CI step and prints a command to reproduce the failure. See
+[Local pre-push checks](docs/ci.md#local-pre-push-checks) for setup,
+which files count and how to handle stale evidence.
+
+### Choosing a local check
+
+[`just`](https://github.com/casey/just) is optional. Run `just --list` to
+see the recipes. Here are the usual starting points.
+
+| Goal | Recipe |
+| --- | --- |
+| Check one integration suite | `just test-one spec_precommit_conformance` |
+| Check binary unit tests | `just test-fast` |
+| Run the local checks that catch common CI failures | `just pre-push` |
+| Run formatting checks, Clippy, package and workspace tests, docs, audit and no-new | `just ci` |
+| Inspect a specific policy or alternate index selected by your environment | `just audit` or `just check` |
+
+`just ci` runs in the checkout containing the Justfile, even when invoked
+from a subdirectory. Its tests and reports use that checkout's ordinary
+index and policy selection. After the final steps, look in
+`target/cargo-allow/` for `audit.json`, `check.md` and `check.receipt.json`.
+A failing step stops the recipe, so check the exit status before relying
+on files from a previous run. Hosted CI also checks other platforms,
+package contents and the actual merge candidate.
 
 ## Changelog
 
@@ -68,11 +102,6 @@ See [Manage the Changelog](docs/how-to/manage-changelog.md#history-corpus-and-pr
 for the retained history corpus and isolated round-trip harness. Checking corpus
 currency is distinct from running that harness; neither establishes release
 qualification nor authorizes mutation of the live repository.
-
-If you have [`just`](https://github.com/casey/just) installed, `just ci` runs
-the same checks as the CI workflow (`just --list` shows the individual
-recipes). This is an optional convenience; `cargo` remains the source of truth
-for every command.
 
 Keep generated build output, cargo-allow review artifacts, backup files, and
 proposed policy drafts out of commits unless a PR explicitly promotes them to
@@ -152,11 +181,58 @@ cargo test -p cargo-allow --bins --locked
 cargo test -p cargo-allow --tests --locked
 ```
 
-The first command is the fast package proof for binary-unit, parser, rendering,
-schema, and command-unit tests. The second is the contract integration proof
-for real-binary, temporary-repository, lifecycle, saved-artifact, and
-first-hour targets. The hosted workflow retains both classes and the full
-workspace union; neither class is a replacement for the release gate.
+The first command runs the binary tests, including parser, rendering and
+schema checks. The second runs them again alongside the integration tests
+for temporary repositories, saved artifacts, lifecycle and first-hour use.
+Hosted CI retains both classes and the full workspace run. Release
+qualification still requires the complete gate.
+
+For a quick feedback loop, run one integration target by its file name
+under `crates/cargo-allow/tests/`, without the `.rs` extension. For example,
+to check staged snapshots, run this from the checkout.
+
+```bash
+just test-one spec_precommit_conformance
+```
+
+If you run tests from a Git hook or a shell with a custom index, use
+`just test-one <suite>`, `just test-fast`, `just test-contract` or `just test`.
+The test process starts without inherited Git repository or cargo-allow policy
+settings. `just ci` uses the same isolation for its whole run. `just pre-push`
+also resolves `origin/main` in this checkout. These
+commands leave the calling shell unchanged. Raw Cargo tests inherit your environment,
+including when the test calls the snapshot library in process. To run a
+focused test without Just, use a subshell in Bash or Git Bash.
+
+```bash
+(
+  unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
+  unset GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
+  unset GIT_CONFIG GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT GIT_IMPLICIT_WORK_TREE
+  unset GIT_GRAFT_FILE GIT_NO_REPLACE_OBJECTS GIT_REPLACE_REF_BASE GIT_PREFIX GIT_SHALLOW_FILE
+  unset CARGO_ALLOW_ROOT CARGO_ALLOW_CONFIG CARGO_ALLOW_MODE CARGO_ALLOW_QUIET
+  cargo test -p cargo-allow --locked --test spec_precommit_conformance
+)
+```
+
+When a test creates a Git repository, isolate both the setup commands and the
+CLI under test. A hook can pass `GIT_INDEX_FILE` to its children. Changing the
+current directory alone can still stage the fixture in the caller's index.
+`GIT_CONFIG` can also redirect writes to the caller's Git configuration.
+Use `support::isolated("git")` and `support::cargo_allow_command()`, or import
+[`isolated_command`](crates/cargo-allow/tests/support/isolated_command.rs)
+in a standalone test. The [shared builder](crates/cargo-allow/src/isolated_command.rs)
+also protects the RepoEdit parity fixture. Its synthetic Git commands
+ignore global and system configuration and the caller's template override.
+A fixture commit can run even if you sign your own commits. Set intentional
+overrides on the returned command or inside the temporary repository.
+
+For a cargo-allow unit test that reads Git or writes hooks in process, call
+[`reran_isolated()`](crates/cargo-allow/src/fixture_test_support.rs) before
+creating the fixture. Return early if it ran the test in a clean child.
+Changing the parent environment can affect tests running in parallel.
+The hook and inventory tests in that module exercise real fixtures under
+another repository's settings and verify that its files stay unchanged.
 
 If the change affects CLI output or source-tree posture, also run the relevant
 local `cargo run -p cargo-allow -- ...` command and include any generated
@@ -170,6 +246,12 @@ The source-exception posture guide in
 [`docs/how-to/review-pr-posture.md`](docs/how-to/review-pr-posture.md) is one
 review input; it is not a substitute for correctness, architecture,
 integration, test-oracle, security, simplification, or release review.
+
+For [directed review](.agents/skills/review-current-head/SKILL.md#directed-review),
+stay in the same active thread. Pause editing, work through the questions
+one at a time, and follow the evidence into the relevant owners and tests.
+Record the reviewer's relationship to the change. An author can carry out
+this review without claiming independent approval.
 
 A substantive review must:
 
@@ -197,8 +279,9 @@ substantive conversations are resolved with current-pair evidence, and all
 required checks are terminal and green or explicitly not applicable under
 repository policy. Pending, cancelled, stale, malformed, action-required, and
 silently skipped evidence are not green. Green CI alone is not merge readiness.
-Prefer a head-pinned merge and complete the post-merge main, issue, branch, and
-worktree reconciliation.
+Use the [native merge queue](docs/ci/merge-queue-cutover.md) with the reviewed
+head pinned. Check the actual merge group and reconcile the landing, main
+checks, issue, branch and worktree.
 
 ## Documentation
 

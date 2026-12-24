@@ -1,5 +1,5 @@
 use super::WorkItem;
-use super::worklist_actions::{proof_commands, suggested_actions_for_context};
+use super::worklist_actions::suggested_actions_for_outcome;
 use super::worklist_scoring::{
     exception_family, work_item_difficulty, work_item_kind_for_status, work_item_risk,
 };
@@ -14,6 +14,7 @@ pub(super) fn work_items_from_outcomes(
     outcomes: &[MatchOutcome],
 ) -> Vec<WorkItem> {
     work_items_from_outcomes_at(
+        Default::default(),
         cfg,
         findings,
         outcomes,
@@ -22,6 +23,7 @@ pub(super) fn work_items_from_outcomes(
 }
 
 pub(super) fn work_items_from_outcomes_at(
+    proofs: super::ProofCommands<'_>,
     cfg: &AllowConfig,
     findings: &[Finding],
     outcomes: &[MatchOutcome],
@@ -34,7 +36,7 @@ pub(super) fn work_items_from_outcomes_at(
         .filter_map(|outcome| {
             // Finding-level `New` (the broad-expiry re-raise) stays `new` in
             // the queue instead of collapsing into the entry-level `expired`
-            // annotation, so dispositions rank it as blocking (#4238).
+            // annotation. The lane determines whether it blocks (#4238).
             let status = allow_report::ledger_outcome_status(&projected_statuses, outcome);
             let actionable = outcome.status != MatchStatus::Matched
                 || matches!(status, MatchStatus::Expired | MatchStatus::ReviewDue);
@@ -42,7 +44,7 @@ pub(super) fn work_items_from_outcomes_at(
         })
         .enumerate()
         .map(|(index, (status, outcome))| {
-            work_item_from_outcome_with_status(index + 1, cfg, findings, outcome, status)
+            work_item_from_outcome_with_status(proofs, index + 1, cfg, findings, outcome, status)
         })
         .collect()
 }
@@ -54,10 +56,18 @@ fn work_item_from_outcome(
     findings: &[Finding],
     outcome: &MatchOutcome,
 ) -> WorkItem {
-    work_item_from_outcome_with_status(item_index, cfg, findings, outcome, outcome.status)
+    work_item_from_outcome_with_status(
+        Default::default(),
+        item_index,
+        cfg,
+        findings,
+        outcome,
+        outcome.status,
+    )
 }
 
 fn work_item_from_outcome_with_status(
+    proofs: super::ProofCommands<'_>,
     item_index: usize,
     cfg: &AllowConfig,
     findings: &[Finding],
@@ -81,7 +91,7 @@ fn work_item_from_outcome_with_status(
         finding.and_then(|finding| finding.source_package_name().map(ToOwned::to_owned));
     let exception_kind = work_item_exception_kind(finding, entry);
     let family = exception_family(finding, entry).map(ToOwned::to_owned);
-    let mut suggested_actions = suggested_actions_for_context(&kind, finding, entry);
+    let mut suggested_actions = suggested_actions_for_outcome(&kind, status, finding, entry);
     if let Some(package) = &source_package {
         suggested_actions.push(format!(
             "focus source-tree review on package `{package}` without assuming Cargo metadata"
@@ -102,6 +112,13 @@ fn work_item_from_outcome_with_status(
         risk: work_item_risk(&kind, status, finding, entry),
         difficulty: work_item_difficulty(&kind, finding, entry),
         status,
+        blocks_no_new: crate::check::check_outcome_fails(
+            outcome,
+            status,
+            findings,
+            cfg,
+            allow_match::CheckMode::NoNew,
+        ),
         allow_id: outcome.allow_id.clone(),
         candidate_ids: outcome.candidate_ids.clone(),
         finding_index: outcome.finding_index,
@@ -120,7 +137,7 @@ fn work_item_from_outcome_with_status(
             )
         },
         suggested_actions,
-        proof_commands: proof_commands(&kind, finding, entry),
+        proof_commands: proofs.for_outcome(&kind, finding, entry, Some(status)),
         ledger: WorkItemLedger::from_finding(finding),
         kind,
     }

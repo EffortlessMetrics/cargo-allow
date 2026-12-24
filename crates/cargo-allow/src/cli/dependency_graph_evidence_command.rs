@@ -125,7 +125,7 @@ pub(super) fn cmd_dependency_graph_evidence(
             )
         })?;
     } else {
-        println!("{rendered}");
+        crate::emit_text(None, &rendered)?;
     }
     Ok(())
 }

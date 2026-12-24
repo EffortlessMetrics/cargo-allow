@@ -419,6 +419,23 @@ class TransportTests(unittest.TestCase):
             COLLECT.owned_root(parent / "escape")
         self.assertEqual(target.read_bytes(), b"keep")
 
+    def test_fixture_commit_never_launches_background_maintenance(self):
+        # Observe the real Git child. A worker that outlives setup can remove
+        # objects/maintenance.lock between the two read-only snapshots.
+        root = self.root / "fixture"
+        (root / "src").mkdir(parents=True)
+        (root / "src/lib.rs").write_bytes(b"pub fn example() {}\n")
+        git = git_path()
+        env = COLLECT.child_environment(self.root / "home", git)
+        env["GIT_TRACE"] = "1"
+        store = COLLECT.Store(self.root / "observations")
+        COLLECT.setup_git(root, git, env, 15, store, "setup")
+        command = json.loads((store.root / "setup/git-2.json").read_bytes())
+        trace = (store.root / command["stderr"]["path"]).read_bytes()
+        self.assertIn(b"commit", trace)
+        self.assertNotIn(b"maintenance run --auto", trace)
+        self.assertFalse((root / ".git/objects/maintenance.lock").exists())
+
     def test_child_environment_is_explicit_without_mutating_parent(self):
         parent = dict(os.environ)
         env = COLLECT.child_environment(self.root / "home", git_path())
@@ -1646,6 +1663,26 @@ class NativeAdmissionTests(unittest.TestCase):
                 self.invalid(context, bundle, "inventory subject or scope")
             self.tearDown()
             self.setUp()
+
+    def test_rehashed_follow_ups_cannot_drop_or_replace_the_selected_policy(self):
+        # The context and retained argv pin the fixture policy independently
+        # of the summary. Recomputing the sidecar digests must not be enough
+        # to redirect either the worklist or the enforcing check.
+        for command in ("check", "audit"):
+            context, bundle = self.selected([f"A.{command}.new_finding"])
+            case = bundle["cases"][0]
+            original = self.read_member(case["summary"])
+            actions = ("primary_action", "next_proof") if command == "audit" else ("primary_action",)
+            for action in actions:
+                for replacement in ([], ["--config", "policy/other.toml"]):
+                    with self.subTest(command=command, action=action, replacement=replacement):
+                        summary = json.loads(original)
+                        args = summary[action]["args"]
+                        index = args.index("--config")
+                        self.assertEqual(args[index + 1], "policy/allow.toml")
+                        args[index:index + 2] = replacement
+                        self.replace_member(context, case, "summary", COLLECT.json_bytes(summary))
+                        self.invalid(context, bundle, "detail/summary")
 
     def test_rehashed_class_coverage_actions_effects_and_proof_contradictions(self):
         for key, value in [("result_class", "completed"), ("completeness", "partial"),

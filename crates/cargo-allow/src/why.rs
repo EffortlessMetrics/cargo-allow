@@ -5,6 +5,7 @@ use allow_core::{
 use allow_match::{CheckMode, evaluate, explain_match_failure, score_match};
 use allow_rust::RustFileScanOutcome;
 
+use crate::add::select_add_finding;
 use crate::{
     HumanJsonFormat, SourceTreeReportContext, current_dir, emit_text, load_world_for_path,
     load_world_from_resolved_policy_with_options, parse_kind_filter,
@@ -72,15 +73,14 @@ fn missing_evaluation_outcome_error(path: &std::path::Path, line: u32) -> CargoA
 /// The policy path the ranked add-receipt step would write, when that step is
 /// the promoted next action (#4393).
 ///
-/// The receipt route exists only for a `New` finding, and the scoped world
-/// already carries the policy identity in the root-relative normalized form
-/// the summary's write disclosures use. `None` for every other status leaves
-/// the promoted inspection decision read-only.
+/// Only unlinked new findings lead with a receipt. A linked finding that
+/// exceeded an occurrence limit or lost coverage at expiry leads with a
+/// read-only inspection of its entry.
 fn receipt_ledger_path(
     scoped_world: &crate::world::ScopedWorldContext,
-    status: MatchStatus,
+    outcome: &allow_core::MatchOutcome,
 ) -> Option<String> {
-    if status != MatchStatus::New {
+    if outcome.status != MatchStatus::New || outcome.allow_id.is_some() {
         return None;
     }
     scoped_world.2.clone()
@@ -128,6 +128,11 @@ pub(crate) fn cmd_why(args: &WhyArgs) -> CargoAllowResult<()> {
         &target_path,
     )?;
     let scoped_root = &scoped_world.0.root;
+    let scope = crate::core_command_summary::CommandScope {
+        root: scoped_root,
+        config: args.config.as_deref(),
+        include_untracked: args.include_untracked,
+    };
     let target_repo_path = crate::world::normalize_to_repo_relative(scoped_root, &target_path);
     if let Some(target_scan) = scoped_world.1.as_ref()
         && !matches!(target_scan, RustFileScanOutcome::Scanned)
@@ -154,7 +159,7 @@ pub(crate) fn cmd_why(args: &WhyArgs) -> CargoAllowResult<()> {
         );
         let summary = why_target_summary(
             &detail_json,
-            scoped_root,
+            scope,
             &source_context,
             &target_path_text,
             args.line,
@@ -174,11 +179,12 @@ pub(crate) fn cmd_why(args: &WhyArgs) -> CargoAllowResult<()> {
         emit_text(args.output.as_deref(), &text)?;
         return Ok(());
     }
-    let scoped_finding = crate::add::select_add_finding(
+    let scoped_finding = select_add_finding(
         &scoped_world.0.findings,
         parsed_kind,
         &target_repo_path,
         args.line,
+        scope,
     )?
     .1;
     // `select_add_finding` re-targets the nearest finding when the requested
@@ -257,7 +263,7 @@ pub(crate) fn cmd_why(args: &WhyArgs) -> CargoAllowResult<()> {
         ..
     } = selected_context;
     let (finding_index, finding) =
-        crate::add::select_add_finding(&findings, parsed_kind, &target_repo_path, args.line)?;
+        select_add_finding(&findings, parsed_kind, &target_repo_path, args.line, scope)?;
     let outcomes = evaluate(
         &cfg,
         &findings,
@@ -299,8 +305,7 @@ pub(crate) fn cmd_why(args: &WhyArgs) -> CargoAllowResult<()> {
             outcome: &outcome,
             candidates: &candidates,
         })?;
-        crate::write_file_no_overwrite(plan_path, &plan, false)
-            .map_err(crate::extraction_repo_edit_runtime::map_repo_edit_error)?;
+        crate::report_outputs::create(plan_path, &plan)?;
         written_plan_path = Some(plan_write_path(&root, plan_path));
     }
     let style = if matches!(args.format, HumanJsonFormat::Human) && args.output.is_none() {
@@ -317,25 +322,32 @@ pub(crate) fn cmd_why(args: &WhyArgs) -> CargoAllowResult<()> {
         finding,
         &outcome,
         &candidates,
-        scanner_completeness,
-        line_targeting,
+        WhyRenderMetadata {
+            scope: Some(scope),
+            scanner_completeness,
+            line_targeting,
+        },
     );
     // Common operator grammar (#3149). The detailed why artifact remains
     // authoritative; this projection is additive and derived from the same
     // in-memory evaluation without re-evaluating the finding.
     let summary = why_summary(
         &detail_json,
-        &root,
+        scope,
         &source_context,
         WhyFindingFacts {
             finding,
             outcome: &outcome,
+            linked_entry: outcome
+                .allow_id
+                .as_deref()
+                .and_then(|id| cfg.allow.iter().find(|entry| entry.id == id)),
             candidates: &candidates,
             queried_line: args.line,
             plan_path: written_plan_path,
-            receipt_ledger_path: receipt_ledger_path(&scoped_world, outcome.status),
+            receipt_ledger_path: receipt_ledger_path(&scoped_world, &outcome),
             inventory_facts,
-            calendar_expiry_blocks_no_new: cfg.requirements.calendar_expiry_blocks_no_new,
+            gate: crate::check::OutcomeGate::for_kind(&cfg, Some(finding.kind)),
         },
     )?;
     crate::core_command_router::write_summary_artifact(&root, &summary)?;
@@ -354,6 +366,7 @@ pub(crate) fn cmd_why(args: &WhyArgs) -> CargoAllowResult<()> {
                     style,
                     evaluation,
                     WhyRenderMetadata {
+                        scope: Some(scope),
                         scanner_completeness,
                         line_targeting,
                     },
@@ -371,6 +384,7 @@ pub(crate) fn cmd_why(args: &WhyArgs) -> CargoAllowResult<()> {
 struct WhyFindingFacts<'a> {
     finding: &'a Finding,
     outcome: &'a allow_core::MatchOutcome,
+    linked_entry: Option<&'a allow_core::AllowEntry>,
     candidates: &'a [WhyCandidate<'a>],
     queried_line: u32,
     /// Source-tree-relative path of the add-finding plan this run wrote.
@@ -379,8 +393,7 @@ struct WhyFindingFacts<'a> {
     /// write, when that step is the promoted next action (#4393).
     receipt_ledger_path: Option<String>,
     inventory_facts: crate::InventoryFacts,
-    /// Legacy calendar-expiry posture of the loaded policy (#4238).
-    calendar_expiry_blocks_no_new: bool,
+    gate: crate::check::OutcomeGate,
 }
 
 /// Build the common operator summary from the evaluation `why` already holds.
@@ -390,12 +403,12 @@ struct WhyFindingFacts<'a> {
 /// rescans source or re-evaluates the finding to describe itself.
 fn why_summary(
     detail_json: &str,
-    root: &std::path::Path,
+    scope: crate::core_command_summary::CommandScope<'_>,
     source_context: &SourceTreeReportContext,
     facts: WhyFindingFacts<'_>,
 ) -> CargoAllowResult<crate::core_command_summary::CoreCommandSummaryV1> {
     let semantic_identity =
-        crate::core_command_router::canonical_semantic_identity(detail_json, Some(root))?;
+        crate::core_command_router::canonical_semantic_identity(detail_json, Some(scope.root))?;
     let completeness = crate::core_command_router::summary_completeness(&facts.inventory_facts);
     let coverage_limitation = (completeness != effortless_repo_protocol::CompletenessV1::Complete)
         .then(|| crate::core_command_router::partial_coverage_reason(&facts.inventory_facts));
@@ -430,22 +443,24 @@ fn why_summary(
             .to_string(),
     );
 
-    let next = why_render::why_next_steps(facts.finding, facts.outcome, facts.candidates);
+    let next = why_render::why_next_steps(facts.finding, facts.outcome, facts.candidates)
+        .with_scope(Some(scope));
     crate::core_command_summary::core_command_summary_from_why(
         crate::core_command_summary::WhySummaryFactsV1 {
             tool_version: env!("CARGO_PKG_VERSION").to_string(),
             subject,
-            root_path: normalize_path(root),
+            scope,
             completeness,
             coverage_limitation,
             location,
             outcome_status: facts.outcome.status,
             matched_allow_id: facts.outcome.allow_id.clone(),
+            linked_entry: facts.linked_entry,
             near_miss_candidate_count: facts.candidates.len(),
             suggested_actions: next.suggested_actions,
             plan_path: facts.plan_path,
             receipt_ledger_path: facts.receipt_ledger_path,
-            calendar_expiry_blocks_no_new: facts.calendar_expiry_blocks_no_new,
+            gate: facts.gate,
             claim_boundary: effortless_repo_protocol::ClaimBoundaryV1::new(
                 "cargo-allow explained one source-tree finding against current source-exception ledger posture only",
             )
@@ -468,14 +483,14 @@ fn why_summary(
 
 fn why_target_summary(
     detail_json: &str,
-    root: &std::path::Path,
+    scope: crate::core_command_summary::CommandScope<'_>,
     source_context: &SourceTreeReportContext,
     target_path: &str,
     queried_line: u32,
     inventory_facts: crate::InventoryFacts,
 ) -> CargoAllowResult<crate::core_command_summary::CoreCommandSummaryV1> {
     let semantic_identity =
-        crate::core_command_router::canonical_semantic_identity(detail_json, Some(root))?;
+        crate::core_command_router::canonical_semantic_identity(detail_json, Some(scope.root))?;
     let completeness = crate::core_command_router::summary_completeness(&inventory_facts);
     let coverage_limitation = (completeness != effortless_repo_protocol::CompletenessV1::Complete)
         .then(|| crate::core_command_router::partial_coverage_reason(&inventory_facts));
@@ -506,19 +521,20 @@ fn why_target_summary(
         crate::core_command_summary::WhySummaryFactsV1 {
             tool_version: env!("CARGO_PKG_VERSION").to_string(),
             subject,
-            root_path: normalize_path(root),
+            scope,
             completeness,
             coverage_limitation: None,
             location,
             outcome_status: MatchStatus::New,
             matched_allow_id: None,
+            linked_entry: None,
             near_miss_candidate_count: 0,
             suggested_actions,
             plan_path: None,
             // The skipped-target route promotes repair/re-run steps, never the
             // add-receipt route, so no ledger write posture applies (#4393).
             receipt_ledger_path: None,
-            calendar_expiry_blocks_no_new: false,
+            gate: Default::default(),
             claim_boundary: effortless_repo_protocol::ClaimBoundaryV1::new(
                 "cargo-allow could not fully scan the selected source target, so no finding or add-finding plan was produced",
             )

@@ -74,7 +74,7 @@ additional required context until its obligation has a reviewed disposition.
 | Model-backed `ub-review.yml` / `review` | Actions job removed | Review and disposition remain in-session obligations under #3977/#4252/#4255. Missing, quota-limited or failed review is not clean. |
 | Feature-configuration full union and sensor-burden audit | Explicit `workflow_dispatch` only | Separate deep/audit requests; no recurring main proof or development-event bridge. |
 | Floor-receipt regeneration | Existing explicit dispatch | Existing exact-source regeneration purpose/owner retained. |
-| `release.yml`, `release-authorized.yml` | Existing tag/authorization-path triggers and release producers unchanged | Separate release authority, immutable versions, package/MSRV/platform/freeze requirements remain. |
+| `release.yml` | Existing tag trigger and release producer unchanged; the historical namespace file-push route is retired (#3734) | Separate release authority, immutable versions, package/MSRV/platform/freeze requirements remain. |
 | Campaign closeout issue guard | Existing issue-close observation | Does not request ordinary product qualification. |
 
 The queue result refuses missing, extra, malformed, failed, cancelled, skipped
@@ -161,6 +161,21 @@ proof custody are separate. Do not discard useful warm build state merely to
 mark a worker complete.
 
 ## Local validation
+
+Run these controls from the repository root with Python 3.11 or newer and
+Git. The queue checks need PyYAML. The dependency tests use Bash on Unix.
+
+```sh
+python3 scripts/test-ci-proof-route.py
+python3 scripts/test-merge-group-lifecycle.py
+python3 scripts/test-dependency-delta-inputs.py
+```
+
+The three suites build disposable Git histories. Their fixture commands ignore
+the caller's Git index, worktree and configuration and disable automatic
+maintenance for those commands. This keeps hooks from staging test files
+in the caller's index and avoids detached Git processes in containers. Normal
+Git commands and the production checks keep their own settings.
 
 `python3 scripts/test-merge-group-lifecycle.py` uses real temporary Git histories
 with a predecessor and candidate. It checks G versus bare H, exact checkout and

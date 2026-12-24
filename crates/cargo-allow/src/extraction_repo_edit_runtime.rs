@@ -18,7 +18,6 @@ use allow_policy::{
 use effortless_repo_edit::{SingleTargetApplyMode, SingleTargetApplyRequest, apply_single_target};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 static NEXT_ROOT_ID: AtomicU64 = AtomicU64::new(0);
@@ -39,7 +38,7 @@ pub(crate) struct RepoEditParityCase {
 /// Execute the live compatibility and direct authorities on equivalent roots.
 pub(crate) fn run_repo_edit_parity() -> CargoAllowResult<RepoEditParityRun> {
     let workspace = parity_workspace()?;
-    let result = run_cases(&workspace);
+    let result = crate::command_support::without_fixture_reports(|| run_cases(&workspace));
     let cleanup = fs::remove_dir_all(&workspace);
     result.and_then(|run| {
         cleanup.map_err(|error| {
@@ -431,14 +430,21 @@ fn add_command_case(workspace: &Path) -> CargoAllowResult<RepoEditParityCase> {
     )
     .map_err(io_error)?;
     fs::write(&old_policy, &initial).map_err(io_error)?;
-    git_fixture(&old_root, &["init"])?;
+    git_fixture(&old_root, &["init", "--template="])?;
+    git_fixture(&old_root, &["add", "policy/allow.toml", "src/lib.rs"])?;
     git_fixture(
         &old_root,
-        &["config", "user.email", "cargo-allow@example.invalid"],
+        &[
+            "-c",
+            "user.name=cargo-allow parity",
+            "-c",
+            "user.email=cargo-allow@example.invalid",
+            "commit",
+            "--no-gpg-sign",
+            "-m",
+            "parity fixture",
+        ],
     )?;
-    git_fixture(&old_root, &["config", "user.name", "cargo-allow parity"])?;
-    git_fixture(&old_root, &["add", "policy/allow.toml", "src/lib.rs"])?;
-    git_fixture(&old_root, &["commit", "-m", "parity fixture"])?;
 
     crate::add::cmd_add(&crate::add::parity_add_args(old_root.clone(), old_policy))?;
     let expected = expected_add_policy(&initial)?;
@@ -493,7 +499,11 @@ fn expected_add_policy(initial: &str) -> CargoAllowResult<String> {
 }
 
 fn git_fixture(root: &Path, args: &[&str]) -> CargoAllowResult<()> {
-    let output = Command::new("git")
+    // This repository is synthetic. A caller's index, object store, hooks
+    // and commit configuration must never receive the fixture writes.
+    let output = crate::isolated_command::isolated("git")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", root.join("absent-global-config"))
         .arg("-C")
         .arg(root)
         .args(args)
@@ -888,6 +898,9 @@ mod tests {
 
     #[test]
     fn repo_edit_runtime_covers_current_policy_cases() -> Result<(), String> {
+        if crate::fixture_test_support::reran_isolated() {
+            return Ok(());
+        }
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
         let registry_path = root.join("policy/extraction-parity.toml");
         let registry_text = fs::read_to_string(&registry_path)

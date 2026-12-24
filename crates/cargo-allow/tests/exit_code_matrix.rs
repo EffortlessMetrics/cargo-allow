@@ -5,12 +5,15 @@
 //!
 //! Focused test: self-contained subprocess helpers (no shared `tests/support`).
 
+#[path = "support/isolated_command.rs"]
+mod isolated_command;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 fn cargo_allow() -> Command {
-    Command::new(env!("CARGO_BIN_EXE_cargo-allow"))
+    isolated_command::isolated(env!("CARGO_BIN_EXE_cargo-allow"))
 }
 
 fn temp_root(label: &str) -> PathBuf {
@@ -126,6 +129,27 @@ fn exit_matrix_missing_required_clap_value_is_2() {
         .output()
         .unwrap_or_else(|err| std::panic::panic_any(format!("run missing mode value: {err}")));
     assert_exit("missing required clap value", &output, 2, "--mode");
+}
+
+/// A typo in a CI workflow `--mode` flag must be refused loudly with the
+/// documented Usage exit code, never silently downgraded to `no-new`. Both
+/// checks ride the shared `assert_exit` helper so the accepted-mode contract
+/// is asserted without a second exit-code reader.
+#[test]
+fn exit_matrix_unknown_check_mode_is_2() {
+    let output = cargo_allow()
+        .arg("check")
+        .arg("--mode")
+        .arg("no_new")
+        .output()
+        .unwrap_or_else(|err| std::panic::panic_any(format!("run unknown mode: {err}")));
+    assert_exit("unknown --mode value", &output, 2, "no_new");
+    assert_exit(
+        "unknown --mode names the accepted modes",
+        &output,
+        2,
+        "possible values: audit, no-new, strict, release",
+    );
 }
 
 #[test]
@@ -306,7 +330,7 @@ fn exit_matrix_diff_without_base_names_the_base_fix() {
     // auto-detection has nothing to find, so the missing-base error must
     // fire deterministically (an unresolved HEAD would be ambiguous).
     let git = |args: &[&str]| {
-        let out = std::process::Command::new("git")
+        let out = isolated_command::isolated("git")
             .arg("-c")
             .arg("user.email=exit-matrix@example.invalid")
             .arg("-c")

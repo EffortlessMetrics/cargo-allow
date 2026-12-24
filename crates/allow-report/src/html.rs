@@ -4,11 +4,14 @@ use crate::audit_remediation::audit_remediation_items;
 use crate::evidence_repair::{
     BROKEN_EVIDENCE_LINK_COMMAND, WEAK_EVIDENCE_REFERENCE_COMMAND, evidence_repair_queues,
 };
+use crate::report_text::{
+    REPORT_NON_MATCHED_OUTCOME_LIMIT, ordered_outcome_rows, policy_context_count_rows,
+    policy_review_step,
+};
 use crate::text::html_escape;
 use crate::{
     CLAIM_BOUNDARY_TEXT, FilePosture, ReportContext, ReviewSignals, STATUS_COUNT_ORDER, Summary,
-    audit_review_queue, baseline_debt_count, broken_evidence_link_count, non_rust_file_rows,
-    policy_missing_evidence_count, render_source_inventory_html, weak_evidence_reference_count,
+    audit_review_queue, non_rust_file_rows, render_source_inventory_html,
 };
 
 pub fn render_html(
@@ -33,6 +36,25 @@ pub fn render_html_with_context(
     failed: bool,
     context: ReportContext<'_>,
 ) -> String {
+    render_html_with_guidance(
+        command,
+        findings,
+        outcomes,
+        failed,
+        context,
+        crate::ReportGuidance::default(),
+    )
+}
+
+/// Render HTML output using the observed gate failures and selected next step.
+pub fn render_html_with_guidance(
+    command: &str,
+    findings: &[Finding],
+    outcomes: &[MatchOutcome],
+    failed: bool,
+    context: ReportContext<'_>,
+    guidance: crate::ReportGuidance<'_>,
+) -> String {
     let summary = Summary::from_outcomes(outcomes);
     let mut out = String::new();
     out.push_str("<!doctype html>\n<html lang=\"en\">\n<head>\n");
@@ -48,7 +70,14 @@ pub fn render_html_with_context(
         "<p class=\"status {}\">Result: {}</p>\n",
         if failed { "failed" } else { "passed" },
         if failed {
-            "failed".to_string()
+            match crate::report_text::check_failure_reason(
+                &summary,
+                &context,
+                guidance.outcome_failures,
+            ) {
+                Some(reason) => format!("failed ({})", html_escape(&reason)),
+                None => "failed".to_string(),
+            }
         } else {
             crate::contracts::passed_result_label(context.enforcement)
         }
@@ -70,16 +99,41 @@ pub fn render_html_with_context(
     }
     out.push_str("<h2>Status Counts</h2>\n");
     render_status_count_table_html(&summary, context, &mut out);
-    if command != "audit" {
+    if command == "check" && context.inventory.is_staged() {
+        out.push_str(&format!("<p>{}</p>\n", crate::contracts::STAGED_REVIEW));
+    }
+    if let Some(step) = guidance.next_step {
+        out.push_str(&format!(
+            "<p>Next step: <code>{}</code></p>\n",
+            html_escape(step)
+        ));
+    } else if context.uses_worktree_roadmap(command) {
         let signals = ReviewSignals::from_summary(&summary, context);
         render_evidence_repair_queues_html(&summary, signals, &mut out);
     }
     if command == "audit" {
         render_source_inventory_html(findings, outcomes, &mut out);
-        render_audit_summary_html(&summary, outcomes, context, &mut out);
+        render_audit_summary_html(
+            &summary,
+            outcomes,
+            context,
+            guidance.next_step.is_none(),
+            &mut out,
+        );
     }
     render_non_rust_html(findings, outcomes, &mut out);
-    render_non_matched_html(outcomes, &mut out);
+    if let Some(legacy) = context.legacy_compatibility_for(command) {
+        legacy.push_html(&mut out);
+    }
+    let rows = ordered_outcome_rows(
+        outcomes.iter().enumerate(),
+        command,
+        failed,
+        false,
+        &context,
+        guidance,
+    );
+    render_non_matched_html(rows, &mut out);
     out.push_str("<h2>Claim Boundary</h2>\n");
     out.push_str(&format!(
         "<p class=\"claim\">{}</p>\n",
@@ -108,34 +162,11 @@ fn render_status_count_table_html(summary: &Summary, context: ReportContext<'_>,
     out.push_str("</tbody></table>\n");
 }
 
-fn policy_context_count_rows(
-    summary: &Summary,
-    context: ReportContext<'_>,
-) -> Vec<(&'static str, usize)> {
-    let mut rows = Vec::new();
-    let baseline_debt = baseline_debt_count(summary, context);
-    if baseline_debt > summary.count(MatchStatus::BaselineDebt) {
-        rows.push(("policy_baseline_debt", baseline_debt));
-    }
-    let policy_missing_evidence = policy_missing_evidence_count(summary, context);
-    if policy_missing_evidence > summary.count(MatchStatus::EvidenceMissing) {
-        rows.push(("policy_missing_evidence", policy_missing_evidence));
-    }
-    let broken_evidence_links = broken_evidence_link_count(context);
-    if broken_evidence_links > 0 {
-        rows.push(("broken_evidence_links", broken_evidence_links));
-    }
-    let weak_evidence_references = weak_evidence_reference_count(context);
-    if weak_evidence_references > 0 {
-        rows.push(("weak_evidence_references", weak_evidence_references));
-    }
-    rows
-}
-
 fn render_audit_summary_html(
     summary: &Summary,
     outcomes: &[MatchOutcome],
     context: ReportContext<'_>,
+    default_guidance: bool,
     out: &mut String,
 ) {
     let signals = ReviewSignals::from_summary(summary, context);
@@ -174,25 +205,35 @@ fn render_audit_summary_html(
         ));
     }
     out.push_str("</tbody></table>\n");
-    if signals.review_items == 0 {
-        out.push_str("<p>Recommended next step: keep <code>cargo-allow check --mode no-new</code> in CI.</p>\n");
-    } else if queue.is_empty() && signals.broken_evidence_links > 0 {
-        out.push_str(&format!("<p>Recommended next step: run <code>{}</code> to repair broken local evidence/link references.</p>\n", html_escape(BROKEN_EVIDENCE_LINK_COMMAND)));
-    } else if queue.is_empty()
-        && signals.policy_missing_evidence > summary.count(MatchStatus::EvidenceMissing)
-    {
-        out.push_str("<p>Recommended next step: run <code>cargo-allow worklist --format json</code> to route retained entries with no evidence references; add <code>--missing-evidence</code> to focus that queue.</p>\n");
-    } else if queue.is_empty() && signals.weak_evidence_references > 0 {
-        out.push_str(&format!("<p>Recommended next step: run <code>{}</code> to replace unstructured or unknown-prefix evidence/link references.</p>\n", html_escape(WEAK_EVIDENCE_REFERENCE_COMMAND)));
-    } else if queue.is_empty() && signals.baseline_debt > 0 {
-        out.push_str("<p>Recommended next step: run <code>cargo-allow worklist --format json</code> to review generated baseline debt.</p>\n");
-    } else {
-        out.push_str(
-            "<p>Recommended next step: review the queue below before tightening policy.</p>\n",
-        );
+    if default_guidance {
+        if signals.review_items == 0 {
+            out.push_str("<p>Recommended next step: keep <code>cargo-allow check --mode no-new</code> in CI.</p>\n");
+        } else if queue.is_empty() && signals.broken_evidence_links > 0 {
+            out.push_str(&format!("<p>Recommended next step: run <code>{}</code> to repair broken local evidence/link references.</p>\n", html_escape(BROKEN_EVIDENCE_LINK_COMMAND)));
+        } else if queue.is_empty()
+            && signals.policy_missing_evidence > summary.count(MatchStatus::EvidenceMissing)
+        {
+            out.push_str("<p>Recommended next step: run <code>cargo-allow worklist --format json</code> to route retained entries with no evidence references; add <code>--missing-evidence</code> to focus that queue.</p>\n");
+        } else if queue.is_empty() && signals.weak_evidence_references > 0 {
+            out.push_str(&format!("<p>Recommended next step: run <code>{}</code> to replace unstructured or unknown-prefix evidence/link references.</p>\n", html_escape(WEAK_EVIDENCE_REFERENCE_COMMAND)));
+        } else if queue.is_empty() && signals.baseline_debt > 0 {
+            out.push_str("<p>Recommended next step: run <code>cargo-allow worklist --format json</code> to review generated baseline debt.</p>\n");
+        } else if queue.is_empty()
+            && let Some((command, purpose)) = policy_review_step(signals)
+        {
+            out.push_str(&format!(
+                "<p>Recommended next step: run <code>{}</code> to {}.</p>\n",
+                html_escape(command),
+                html_escape(purpose)
+            ));
+        } else {
+            out.push_str(
+                "<p>Recommended next step: review the queue below before tightening policy.</p>\n",
+            );
+        }
+        render_audit_remediation_roadmap_html(summary, signals, out);
+        render_evidence_repair_queues_html(summary, signals, out);
     }
-    render_audit_remediation_roadmap_html(summary, signals, out);
-    render_evidence_repair_queues_html(summary, signals, out);
     if !queue.is_empty() {
         out.push_str("<h2>Audit Review Queue</h2>\n<ul>\n");
         for outcome in queue {
@@ -301,31 +342,27 @@ fn render_non_rust_html(findings: &[Finding], outcomes: &[MatchOutcome], out: &m
     }
 }
 
-fn render_non_matched_html(outcomes: &[MatchOutcome], out: &mut String) {
-    let non_matched_total = outcomes
-        .iter()
-        .filter(|outcome| outcome.status != MatchStatus::Matched)
-        .count();
+fn render_non_matched_html<'a>(
+    rows: impl ExactSizeIterator<Item = (MatchStatus, &'a str)>,
+    out: &mut String,
+) {
+    let non_matched_total = rows.len();
     if non_matched_total == 0 {
         return;
     }
     out.push_str("<h2>Non-matched Outcomes</h2>\n<ul>\n");
-    for outcome in outcomes
-        .iter()
-        .filter(|outcome| outcome.status != MatchStatus::Matched)
-        .take(100)
-    {
+    for (status, message) in rows.take(REPORT_NON_MATCHED_OUTCOME_LIMIT) {
         out.push_str(&format!(
             "<li><code>{}</code>: {}</li>\n",
-            outcome.status.as_str(),
-            html_escape(&outcome.message)
+            status.as_str(),
+            html_escape(message)
         ));
     }
     out.push_str("</ul>\n");
-    if non_matched_total > 100 {
+    if non_matched_total > REPORT_NON_MATCHED_OUTCOME_LIMIT {
         out.push_str(&format!(
             "<p class=\"claim\">{} more non-matched outcomes omitted from HTML report.</p>\n",
-            non_matched_total - 100
+            non_matched_total - REPORT_NON_MATCHED_OUTCOME_LIMIT
         ));
     }
 }

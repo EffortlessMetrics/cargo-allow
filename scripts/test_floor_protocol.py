@@ -47,18 +47,23 @@ from pathlib import Path
 import shutil
 import sys
 
-def invoke(program, arguments):
+def invoke(program, arguments, env=None):
+    environment = os.environ if env is None else env
     case = json.loads(Path(os.environ["FLOOR_PROTOCOL_CASE_FILE"]).read_text())
     executable = program
     program = Path(program).name.removesuffix(".exe")
     with Path(case["calls"]).open("a", encoding="utf-8") as output:
         output.write(json.dumps({"program": program, "arguments": arguments,
                                  "executable": executable,
+                                 "build_commit": environment.get("CARGO_ALLOW_BUILD_COMMIT"),
                                  "projected": Path("target/floor-proof/product-workspace-identity.json").exists(),
                                  "rustc": os.environ.get("RUSTC"),
                                  "rustdoc": os.environ.get("RUSTDOC")}) + "\n")
+    moved = Path("target/floor-proof/fixture-head-moved")
     if program == "git":
         if arguments == ["rev-parse", "HEAD"]:
+            if moved.exists():
+                return 0, "4" * 40 + "\n", ""
             derived = Path("target/floor-proof/fixture-derived").exists()
             return 0, ("2" if derived else "1") * 40 + "\n", ""
         if arguments == ["branch", "--show-current"]:
@@ -98,6 +103,9 @@ def invoke(program, arguments):
                        if Path(relative).read_bytes() != (fixture / relative).read_bytes()]
             return 0, "\0".join(changed) + ("\0" if changed else ""), ""
         if arguments == ["rev-parse", "HEAD^{tree}"]:
+            if (case.get("move_after") == "derivation"
+                    and Path("target/floor-proof/fixture-derived").exists()):
+                moved.touch()
             return 0, "3" * 40 + "\n", ""
         if arguments[:3] == ["worktree", "add", "--detach"]:
             destination = Path(arguments[3]).resolve()
@@ -169,6 +177,13 @@ def invoke(program, arguments):
             expected = [value for name in case["skips"] + case["workspace_tests"] for value in ("--skip", name)]
             if "--" not in arguments or arguments[arguments.index("--") + 1:] != expected:
                 return 39, "", "simulated retained-output skip contract mismatch"
+        if arguments[0] == case.get("move_after"):
+            moved.touch()
+        if arguments[0] == "check" and case.get("change_identity"):
+            identity = Path("target/floor-proof/source-identity.json")
+            subject = json.loads(identity.read_text(encoding="utf-8"))
+            subject[case["change_identity"]] = "4" * 40
+            identity.write_text(json.dumps(subject), encoding="utf-8")
         failed = arguments[0] == case.get("fail_class")
         return (41 if failed else 0), "", ("simulated class failure" if failed else "")
     return 70, "", "unexpected simulated command: " + program + " " + repr(arguments)
@@ -188,7 +203,7 @@ class SubprocessError(Exception):
     pass
 
 def run(arguments, check=False, **options):
-    status, output, error = invoke(arguments[0], list(arguments[1:]))
+    status, output, error = invoke(arguments[0], list(arguments[1:]), options.get("env"))
     if check and status:
         raise SubprocessError(error)
     return SimpleNamespace(returncode=status, stdout=output, stderr=error)
@@ -211,7 +226,7 @@ class FloorProtocolTests(unittest.TestCase):
 
     def run_producer(
         self, floor="0.2", *, overrides=None, product="cargo-allow",
-        classes="check,test,package", extra_floor=False,
+        classes="check,test,package", extra_floor=False, rust_source=False,
     ):
         self.sequence += 1
         run_root = self.root / str(self.sequence)
@@ -243,10 +258,17 @@ class FloorProtocolTests(unittest.TestCase):
         }
         if extra_floor:
             manifests["fixture-helper"] += 'second = "0.3"\n'
+        manifests["fixture-helper"] += (
+            "[target.'cfg(unix)'.dependencies]\nunix-only = \"9.1\"\n"
+        )
         for name, body in manifests.items():
             member = fixture / "crates" / name
             member.mkdir(parents=True)
             (member / "Cargo.toml").write_text(body, encoding="utf-8", newline="\n")
+        if rust_source:
+            source = fixture / "crates" / "fixture-helper" / "src" / "lib.rs"
+            source.parent.mkdir()
+            source.write_text("pub fn fixture() {}\n", encoding="utf-8")
         (fixture / "Cargo.lock").write_text(
             'version = 4\n[[package]]\nname = "enabled"\nversion = "0.1.0"\n'
             'source = "registry+https://github.com/rust-lang/crates.io-index"\n',
@@ -294,6 +316,7 @@ class FloorProtocolTests(unittest.TestCase):
             "CI_PROOF_MSRV": "1.95", "CI_PROOF_PRODUCT": product, "CI_PROOF_CLASSES": classes,
             "CARGO_NET_OFFLINE": "true", "CARGO_HOME": str(run_root / "empty-cargo-home"),
             "RUSTC": str(run_root / "forbidden-real-rustc"),
+            "CARGO_ALLOW_BUILD_COMMIT": "f" * 40,
         })
         if case.get("require_bound_tools"):
             environment.pop("RUSTC", None)
@@ -320,7 +343,7 @@ class FloorProtocolTests(unittest.TestCase):
     def test_receipt_binds_the_product_projected_derived_commit(self):
         for floor in ("0.1", "0.2"):
             with self.subTest(floor=floor):
-                result, calls, receipt, _ = self.run_producer(floor=floor)
+                result, calls, receipt, _ = self.run_producer(floor=floor, rust_source=True)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 subject = next(text for text in receipt["limitations"]
                                if text.startswith("local floor subject:"))
@@ -333,6 +356,47 @@ class FloorProtocolTests(unittest.TestCase):
                 commits = [call for call in calls if call["program"] == "git"
                            and "commit" in call["arguments"]]
                 self.assertEqual(len(commits), 1)
+                provenance = receipt["execution_provenance"]
+                self.assertEqual(provenance["source_commit"], "2" * 40)
+                self.assertEqual(provenance["source_tree"], "3" * 40)
+                builds = [(call["arguments"][0], call["build_commit"]) for call in calls
+                          if call["program"] == "cargo" and call["arguments"][0] in ("check", "test", "package")]
+                self.assertEqual(builds, [
+                    ("test", "1" * 40),  # original-workspace preflight
+                    ("check", "2" * 40), ("test", "2" * 40), ("package", "2" * 40),
+                ])
+
+    def test_package_only_labels_the_derived_subject_without_claiming_a_binary(self):
+        result, calls, receipt, _ = self.run_producer(classes="package", rust_source=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        [package] = floor_classes(calls)
+        self.assertEqual(package[0], "package")
+        self.assertIn("--no-verify", package)
+        provenance = receipt["execution_provenance"]
+        self.assertEqual(provenance["source_commit"], "2" * 40)
+        self.assertIsNone(provenance["executable_path"])
+        self.assertIsNone(provenance["executable_digest"])
+        self.assertEqual([call["build_commit"] for call in calls if call["program"] == "cargo"
+                          and call["arguments"][0] == "package"], ["2" * 40])
+
+    def test_changed_floor_subject_stops_before_the_next_class_or_receipt(self):
+        for change, expected in (
+            ({"move_after": "derivation"}, []),
+            ({"move_after": "check"}, ["check"]),
+            ({"move_after": "test"}, ["check", "test"]),
+            ({"move_after": "package"}, ["check", "test", "package"]),
+            ({"move_after": "check", "fail_class": "check"}, ["check"]),
+            ({"change_identity": "source_commit"}, ["check"]),
+            ({"change_identity": "derived_commit"}, ["check"]),
+            ({"change_identity": "derived_tree"}, ["check"]),
+        ):
+            with self.subTest(change=change):
+                result, calls, receipt, path = self.run_producer(overrides=change)
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertIn("differs from the derived floor commit", result.stderr)
+                self.assertEqual([args[0] for args in floor_classes(calls)], expected)
+                self.assertIsNone(receipt)
+                self.assertFalse(path.with_suffix(".selection.md").exists())
 
     def test_failed_source_derivation_prevents_classes_and_receipt(self):
         failures = {
@@ -377,6 +441,8 @@ class FloorProtocolTests(unittest.TestCase):
                 self.assertEqual(receipt["rows"][0]["result"], "proven")
                 self.assertEqual(receipt["toolchain"], "1.95.2")
                 self.assertEqual(receipt["target"], "host:x86_64-pc-windows-msvc")
+                self.assertIn("fixture-helper target.cfg(unix).dependencies.unix-only",
+                              " ".join(receipt["limitations"]))
                 classes = floor_classes(calls)
                 self.assertEqual([arguments[0] for arguments in classes], ["check", "test", "package"])
                 for arguments in classes:
@@ -483,6 +549,8 @@ class FloorProtocolTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertFalse(any("--bin" in call["arguments"] for call in calls))
         self.assertEqual([arguments[0] for arguments in floor_classes(calls)], ["check"])
+        self.assertEqual([call["build_commit"] for call in calls if call["program"] == "cargo"
+                          and call["arguments"][0] == "check"], ["2" * 40])
         self.assertFalse(any("topology preflight" in text for text in receipt["limitations"]))
         self.assertNotIn("Original-workspace topology preflight",
                          receipt_path.with_suffix(".selection.md").read_text(encoding="utf-8"))

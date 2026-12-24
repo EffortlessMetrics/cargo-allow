@@ -13,11 +13,13 @@ This guide supplies the source-exception posture dimension only.
 
 ## Generate the Summary
 
-Run the reviewer-facing Markdown summary against the intended base:
+Fetch the intended base and check out the PR commit. The examples use
+`--head HEAD` to compare the committed snapshots. Omitting `--head`
+evaluates the current tracked worktree, including unstaged edits.
 
 ```bash
 cargo-allow diff \
-  --base origin/main \
+  --base origin/main --head HEAD \
   --format markdown \
   --output target/cargo-allow/pr-summary.md
 ```
@@ -26,14 +28,18 @@ For automation, save the JSON report:
 
 ```bash
 cargo-allow diff \
-  --base origin/main \
+  --base origin/main --head HEAD \
   --format json \
   --output target/cargo-allow/diff.json
 ```
 
 ## Read Net Posture First
 
-Start with `diff.net_posture` or the Markdown `Net posture` row:
+Check the command exit and the revisions first. On current source builds,
+require a `complete` result class in Markdown or in the JSON field
+`diff.diff_analysis.result_class`. A partial scan can hide movement. Read
+[net posture](../pr-posture.md#net-posture) in `diff.net_posture` or the
+Markdown summary.
 
 - `worse`: block until current failures or failing policy changes are fixed,
   narrowed, or receipted.
@@ -48,12 +54,11 @@ compiler, build, unsafe-proof, test-adequacy, or coverage claim.
 
 ## Check Source Findings
 
-Use `new_findings` and `removed_findings` to separate attention from cleanup.
-
-New source findings mean the PR introduced an unreceipted source exception in
-the scanned inventory. Review whether the finding should be removed, narrowed,
-or intentionally receipted with owner, reason, classification, lifecycle, and
-evidence.
+Read `diff.summary.new_findings` and `diff.summary.removed_findings` as
+changes to the scanned inventory. A newly introduced finding can already
+have a receipt in the PR. Check `diff.summary.current_failures` and the
+head `outcomes` to identify unreceipted findings. Review any added receipt
+for scope, owner, reason, classification, lifecycle and evidence.
 
 Removed source findings are usually improvements. Confirm they were removed by
 the PR and not hidden by a broader ignored path or weaker policy.
@@ -76,18 +81,17 @@ Read policy sections in this order:
 2. `Policy Review Required`
 3. `Policy Improvements`
 
-Failing policy changes include scope broadening, selector precision loss,
-occurrence-limit loosening, typed evidence removal, owner or reason removal,
-baseline-debt normalization, requirement loosening, and new ignored inventory
-scope.
+Read the severity on each row in `diff.policy_changes`. For example,
+broadening the scope, loosening an occurrence limit, removing typed
+evidence or introducing `baseline_debt` fails. Retargeting a selector
+at equal precision or extending a review date calls for review.
 
-Review-required changes include equal-precision retargeting, metadata changes,
-lifecycle extensions, generated scope changes, and weak evidence or
-traceability changes that cannot be validated locally.
-
-Improvements include narrowed scope, increased selector precision, tightened
-limits, added typed evidence, restored owner or reason fields, and reduced
-generated `baseline_debt`.
+When an existing entry moves from `baseline_debt` to a reviewed
+classification, `baseline_debt_normalized` counts as an improvement.
+Check the actual selector, owner, rationale, lifecycle and evidence before
+accepting it. A classification edit alone cannot show who reviewed the
+exception. [Policy weakening](../policy-weakening.md) explains how to read
+a change that produces several rows.
 
 ## Check Structural Deltas
 
@@ -156,9 +160,73 @@ cargo-allow explain allow-0042 --format json
 cargo-allow worklist --allow-id allow-0042 --format json
 ```
 
+### Trace a new finding to its cause
+
+On a clean checkout of the PR, use the same policy and inventory as the
+failed check. The worklist ranks items by risk, so an advisory item can
+appear first. To see the new findings, run
+
+```bash
+cargo-allow worklist --status new --format json
+```
+
+Read `work_items[].kind`, `path` and `allow_id` together. When an ID is
+present, inspect that entry before adding another. Replace `allow-0042`
+with the reported ID.
+
+```bash
+cargo-allow explain allow-0042
+cargo-allow diff --base origin/main --head HEAD --format json
+```
+
+- For `occurrence_limit_exceeded`, compare `current_matches` with
+  `occurrence_limit` in `explain`. The reported location can be unchanged.
+  If a rule covers one file and `generated/a.txt` starts matching before
+  `generated/z.txt` in scan order, the check flags `z.txt`. Look for
+  `change = "new"` in `diff.finding_changes` to find `a.txt`. Review
+  source and policy changes across the selector before raising the limit.
+- A `new_unreceipted_finding` can still carry the ID of an expired broad
+  entry. Check its expiry and scope. Remove the source exception where
+  possible, or review a narrower entry with current evidence.
+
+The command summary describes the listed items. A filtered or paged
+worklist can omit a blocker. A stale entry can block when the policy sets
+`stale_entries_fail`, and a broken local evidence link can block even on
+a shadow lane. Use the original check to verify the whole gate, including
+any `--deny` flags.
+
+A failing comparison can exit with status 1 and still produce a complete
+report. Check `diff.diff_analysis.result_class` before relying on the rows.
+
+### Inspect a review item when every finding matches
+
+Compare the report's `trend` with the check receipt's `advisory` object.
+Both include review items that have no source location to fix.
+
+- `occurrence_headroom` means a matched entry has unused capacity. Run
+  `cargo-allow worklist --item-kind occurrence_headroom --format json`
+  to review whether the limit can be lowered.
+- `mirror_divergence` means a mirror differs from its canonical ledger
+  or could not be read during an active drain window. Run
+  `cargo-allow worklist --item-kind mirror_divergence --format json`
+  to identify the ledgers and the repair. After the window expires,
+  `counts.blocking_divergence` in the check receipt explains the failure.
+
+Keep the same repository and policy selection for these commands.
+`check --deny` uses fields present in `advisory` for that run. The two
+fields above are omitted at zero. Passing an absent field to `--deny`
+is a usage error. Use `check --help` for the field names.
+
 ## Close the Review
 
-Accept the PR posture only when the remaining claim is precise:
+Use a clean checkout of the selected PR commit. Check that
+`git rev-parse HEAD` matches its SHA and `git status --porcelain` is
+empty. The default check reads working files, including unstaged edits.
+
+Run `cargo-allow check --mode no-new --format json` with the same policy
+and inventory. A shadow or advisory lane can report a new finding and
+still pass. Require a passing check, complete coverage of the selected
+inventory and `summary.new = 0` before making this claim.
 
 ```text
 No new unreceipted findings were found in scanned source-tree inventory.

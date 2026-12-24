@@ -539,6 +539,9 @@ fn migrate_external_final_recheck_rejects_file_to_directory_substitution() {
 
 #[test]
 fn migrate_repo_policy_writes_json_summary_with_inventory_context() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     let dir = migrate_fixture_dir();
     let policy_dir = dir.join("policy");
     fs::create_dir_all(&policy_dir)
@@ -893,6 +896,9 @@ fn migrate_from_uses_explicit_root_for_evidence_diagnostics() {
 
 #[test]
 fn migrate_from_infers_root_for_evidence_diagnostics() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     let dir = migrate_fixture_dir();
     let docs_dir = dir.join("docs/safety");
     fs::create_dir_all(&docs_dir)

@@ -20,7 +20,6 @@ mod json_assertions;
 mod support;
 
 use std::fs;
-use std::process::Command;
 
 use json_assertions::assert_json_str;
 use support::{
@@ -104,7 +103,7 @@ priority = 10
 }
 
 fn git(root: &std::path::Path, args: &[&str]) {
-    let output = Command::new("git")
+    let output = support::isolated("git")
         .arg("-C")
         .arg(root)
         .args(args)
@@ -143,6 +142,216 @@ fn tracked_fixture(label: &str, registry_text: Option<&str>) -> std::path::PathB
     git(&root, &["add", "-A"]);
     git(&root, &["commit", "-m", "fixture"]);
     root
+}
+
+fn matched_policy() -> String {
+    policy()
+        .replace(
+            "2026-08-01",
+            &allow_core::SimpleDate::today_utc_approx()
+                .add_days(60)
+                .to_string(),
+        )
+        .replace("reason =", "evidence = [\"test:registry\"]\nreason =")
+}
+
+#[test]
+fn failed_check_points_to_the_registry_even_if_every_finding_matched()
+-> Result<(), Box<dyn std::error::Error>> {
+    let root = tracked_fixture("registry-guidance", Some(&registry("source-policy")));
+    fs::write(root.join("policy/allow.toml"), matched_policy())?;
+    for format in ["human", "markdown", "html", "json"] {
+        let sidecar = root.join(format!("target/{format}.summary.json"));
+        let result = cargo_allow_command()
+            .current_dir(&root)
+            .args([
+                "check",
+                "--mode",
+                "no-new",
+                "--format",
+                format,
+                "--command-summary-output",
+            ])
+            .arg(&sidecar)
+            .output()?;
+        let summary: serde_json::Value = serde_json::from_slice(&fs::read(sidecar)?)?;
+        let text = std::str::from_utf8(&result.stdout)?;
+        if result.status.code() != Some(1)
+            || !summary
+                .pointer("/reason/message")
+                .and_then(serde_json::Value::as_str)
+                .is_some_and(|reason| reason.contains("federation configuration"))
+            || !summary
+                .pointer("/primary_action/title")
+                .and_then(serde_json::Value::as_str)
+                .is_some_and(|title| title.contains(".allow/config.toml"))
+            || summary
+                .pointer("/primary_action/program")
+                .is_some_and(serde_json::Value::is_string)
+        {
+            return Err(format!("missing registry decision for {format}: {summary}").into());
+        }
+        if format == "json" {
+            let report: serde_json::Value = serde_json::from_str(text)?;
+            for field in ["/summary/matched", "/summary/outcomes"] {
+                if report.pointer(field).and_then(serde_json::Value::as_u64) != Some(2) {
+                    return Err(format!("expected two matched rows at {field}").into());
+                }
+            }
+        } else if !text.contains("federation configuration invalid")
+            || !text.contains(".allow/config.toml")
+            || text.contains("cargo-allow worklist")
+        {
+            return Err(format!("misleading {format} report: {text}").into());
+        }
+    }
+    remove_temp_root(root);
+    Ok(())
+}
+
+#[test]
+fn advisory_commands_cannot_turn_invalid_discovery_into_a_passing_override()
+-> Result<(), Box<dyn std::error::Error>> {
+    use serde_json::Value;
+
+    for invalid in [true, false] {
+        let registry_text = if invalid {
+            registry("duplicate")
+        } else {
+            valid_registry().to_owned()
+        };
+        let root = tracked_fixture("follow-up-registry", Some(&registry_text));
+        fs::write(root.join("policy/allow.toml"), matched_policy())?;
+        git(&root, &["add", "policy/allow.toml"]);
+        git(&root, &["commit", "-m", "match both files"]);
+        let baseline = cargo_allow_command()
+            .current_dir(&root)
+            .args(["check", "--mode", "no-new"])
+            .output()?;
+        if baseline.status.code() != Some(i32::from(invalid)) {
+            return Err(format!("unexpected no-new baseline: {baseline:?}").into());
+        }
+        for command in [
+            &["audit"] as &[&str],
+            &["diff", "--base", "HEAD"],
+            &["diff", "--base", "HEAD", "--head", "HEAD"],
+        ] {
+            for explicit in [false, true] {
+                let sidecar = root.join("target/follow-up.json");
+                let mut run = cargo_allow_command();
+                run.current_dir(&root).args(command);
+                if explicit {
+                    run.args(["--config", "policy/allow.toml"]);
+                }
+                let result = run.arg("--command-summary-output").arg(&sidecar).output()?;
+                assert_status("read-only comparison or audit", &result, true);
+                let summary: Value = serde_json::from_slice(&fs::read(&sidecar)?)?;
+                fs::remove_file(sidecar)?;
+                let proof = summary.get("next_proof").filter(|value| !value.is_null());
+                if !explicit && (invalid || command.contains(&"--head")) {
+                    let decision = if command == ["audit"] {
+                        if summary.get("posture").and_then(Value::as_str) != Some("advisory")
+                            || proof.is_some()
+                        {
+                            return Err(format!("expected an advisory audit: {summary}").into());
+                        }
+                        summary
+                            .get("primary_action")
+                            .ok_or("missing primary action")?
+                    } else {
+                        proof.ok_or("missing next proof")?
+                    };
+                    let title = decision
+                        .get("title")
+                        .and_then(Value::as_str)
+                        .ok_or("missing decision title")?;
+                    if decision.get("kind").and_then(Value::as_str) != Some("decision")
+                        || decision
+                            .get("program")
+                            .is_some_and(|value| !value.is_null())
+                        || (command != ["audit"] && !title.contains("CARGO_ALLOW_CONFIG unset"))
+                        || !title.contains(".allow/config.toml")
+                        || !std::str::from_utf8(&result.stdout)?.contains(".allow/config.toml")
+                    {
+                        return Err(format!("unsafe {command:?} follow-up: {summary}").into());
+                    }
+                } else {
+                    let args: Vec<String> = serde_json::from_value(
+                        proof
+                            .and_then(|value| value.get("args"))
+                            .ok_or("missing proof arguments")?
+                            .clone(),
+                    )?;
+                    let check = cargo_allow_command()
+                        .current_dir(&root)
+                        .env("CARGO_ALLOW_CONFIG", "policy/missing.toml")
+                        .args(&args)
+                        .output()?;
+                    if args.first().map(String::as_str) != Some("check") || !check.status.success()
+                    {
+                        return Err(
+                            format!("lost policy for {command:?}: {args:?} {check:?}").into()
+                        );
+                    }
+                }
+            }
+        }
+        remove_temp_root(root);
+    }
+    Ok(())
+}
+
+#[test]
+fn emitted_reports_keep_the_registry_decision_even_without_a_sidecar()
+-> Result<(), Box<dyn std::error::Error>> {
+    let root = tracked_fixture("registry-reports", Some(&registry("duplicate")));
+    fs::write(root.join("policy/allow.toml"), matched_policy())?;
+    git(&root, &["add", "policy/allow.toml"]);
+    git(&root, &["commit", "-m", "match both files"]);
+
+    for (label, args, code) in [
+        ("audit", &["audit"] as &[&str], 0),
+        ("gate", &["check", "--mode", "no-new"], 1),
+        (
+            "silent",
+            &["check", "--mode", "no-new", "--receipt", "target/gate.json"],
+            1,
+        ),
+        ("worktree", &["diff", "--base", "HEAD"], 0),
+        (
+            "revisions",
+            &["diff", "--base", "HEAD", "--head", "HEAD"],
+            0,
+        ),
+    ] {
+        let dir = root.join("target").join(label);
+        let output = cargo_allow_command()
+            .current_dir(&root)
+            .args(args)
+            .args(["--emit", "markdown,html", "--artifact-dir"])
+            .arg(&dir)
+            .output()?;
+        if output.status.code() != Some(code) || (label == "silent" && !output.stdout.is_empty()) {
+            return Err(format!("incorrect {label} outcome: {output:?}").into());
+        }
+        let command = *args.first().ok_or("missing command")?;
+        for name in ["markdown.md", "html.html"] {
+            let report = fs::read_to_string(dir.join(format!("{command}-{name}")))?;
+            if !report.contains(".allow/config.toml")
+                || !report.contains(if command == "diff" {
+                    "CARGO_ALLOW_CONFIG unset"
+                } else {
+                    "Review .allow/config.toml"
+                })
+                || report.contains("cargo-allow worklist")
+                || (command == "check" && !report.contains("federation configuration invalid"))
+            {
+                return Err(format!("{label} lost registry guidance in {name}").into());
+            }
+        }
+    }
+    remove_temp_root(root);
+    Ok(())
 }
 
 #[test]

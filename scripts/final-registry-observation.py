@@ -66,7 +66,7 @@ SELECTION: tuple[tuple[str, str, str, str], ...] = (
     ("allow-policy-legacy", "allow-policy-legacy", "0.2.0", "cargo-allow"),
     ("repo-protocol", "effortless-repo-protocol", "0.1.0", "shared"),
     ("repo-snapshot", "effortless-repo-snapshot", "0.1.0", "shared"),
-    ("repo-edit", "effortless-repo-edit", "0.1.0", "shared"),
+    ("repo-edit", "effortless-repo-edit", "0.1.1", "shared"),
     ("allow-diff", "allow-diff", "0.2.0", "cargo-allow"),
     ("cargo-allow", "cargo-allow", "0.2.0", "cargo-allow"),
 )
@@ -184,10 +184,17 @@ def crate_url(name: str) -> str:
     return f"{API_BASE}/{quote(name, safe='')}"
 
 
-def parse_version_payload(payload: Any, expected_version: str) -> dict[str, Any]:
+def parse_version_payload(
+    payload: Any, expected_name: str, expected_version: str
+) -> dict[str, Any]:
     if not isinstance(payload, dict) or not isinstance(payload.get("version"), dict):
         raise ValueError("missing_version_object")
     version = payload["version"]
+    # crates.io version payloads carry the owning crate; older fixture
+    # responses in current-main consumers omit it. Reject a present conflict
+    # while preserving compatibility with those responses.
+    if "crate" in version and version.get("crate") != expected_name:
+        raise ValueError("unexpected_crate_name")
     if version.get("num") != expected_version:
         raise ValueError("unexpected_version")
     checksum = version.get("checksum")
@@ -329,7 +336,7 @@ def observe_version(name: str, version: str) -> tuple[dict[str, Any], dict[str, 
     """Observe exact version state and return typed response plus evidence row."""
     exact = fetch_endpoint(
         version_url(name, version),
-        lambda payload: parse_version_payload(payload, version),
+        lambda payload: parse_version_payload(payload, name, version),
     )
     name_probe: dict[str, Any] | None = None
     if exact["outcome"] == "found":

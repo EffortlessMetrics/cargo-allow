@@ -1,6 +1,4 @@
-use allow_core::{
-    CargoAllowError, CargoAllowErrorKind, CargoAllowResult, FindingKind, normalize_path,
-};
+use allow_core::{CargoAllowError, CargoAllowErrorKind, CargoAllowResult, FindingKind};
 use allow_inventory::{InventoryOptions, inventory, resolve_source_tree_root};
 use allow_policy::import_bespoke_ledger_at;
 use allow_report::MigrateBaselineDebtProjection;
@@ -51,7 +49,7 @@ pub(super) fn load_single_file_migration_config(
                 SingleFileMigrationSource::BespokeLedger => "bespoke".to_string(),
                 SingleFileMigrationSource::LegacyOrCanonical => "from".to_string(),
             },
-            input_path: normalize_path(from),
+            input_path: allow_report::source_tree_path_text(from),
             legacy_source_files: match source {
                 SingleFileMigrationSource::BespokeLedger => vec![
                     from.file_name()
@@ -82,12 +80,26 @@ fn load_single_file_policy(
     ))
 }
 
+/// A directory named policy selects its own parent when no explicit
+/// root is given. In that case the directory was already caller-relative
+/// and must not be joined to the inferred root a second time.
+pub(super) fn repo_policy_directory(
+    explicit_root: Option<&Path>,
+    repo_policy: &Path,
+) -> CargoAllowResult<PathBuf> {
+    if explicit_root.is_none() && repo_policy.ends_with("policy") {
+        return Ok(current_dir()?.join(repo_policy));
+    }
+    let root = repo_policy_source_tree_root(explicit_root, repo_policy)?;
+    Ok(root_relative_path(&root, repo_policy))
+}
+
 pub(super) fn load_repo_policy_migration_config(
     explicit_root: Option<&Path>,
     repo_policy: &Path,
 ) -> CargoAllowResult<MigrationLoad> {
     let root = repo_policy_source_tree_root(explicit_root, repo_policy)?;
-    let repo_policy = root_relative_path(&root, repo_policy);
+    let repo_policy = repo_policy_directory(explicit_root, repo_policy)?;
     let inventory = inventory(&root, &InventoryOptions::default())?;
     let inventory_source = inventory.source;
     let files_scanned = inventory.files.len();
@@ -114,7 +126,7 @@ pub(super) fn load_repo_policy_migration_config(
             inventory_completeness: Some(inventory_completeness.clone()),
             repository_identity: Some(repository_identity.clone()),
             input_kind: "repo_policy".to_string(),
-            input_path: normalize_path(&repo_policy),
+            input_path: allow_report::source_tree_path_text(&repo_policy),
             legacy_source_files,
             baseline_debt_projection: baseline_debt_projection(&legacy_compat_kinds),
             legacy_compat_kinds,
@@ -125,7 +137,7 @@ pub(super) fn load_repo_policy_migration_config(
     })
 }
 
-fn repo_policy_source_tree_root(
+pub(super) fn repo_policy_source_tree_root(
     explicit_root: Option<&Path>,
     repo_policy: &Path,
 ) -> CargoAllowResult<PathBuf> {
@@ -200,25 +212,19 @@ mod tests {
     }
 
     #[test]
-    fn load_bespoke_ledger_migration_reports_location_drift_without_failing_no_new() {
-        use allow_core::{Finding, MatchStatus, Span, StructuralIdentity};
+    fn load_bespoke_ledger_migration_reports_location_drift_without_failing_no_new()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use allow_core::{Finding, MatchStatus, SimpleDate, Span, StructuralIdentity};
         use std::path::PathBuf;
 
         let root = unique_test_dir("migrate-load-bespoke-drift");
         let from = root.join("bespoke-drift.toml");
         let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../../tests/fixtures/migration/bespoke-ledger-advisory-drift-v1.toml");
-        let text = fs::read_to_string(&fixture).unwrap_or_else(|err| {
-            std::panic::panic_any(format!("read bespoke advisory drift fixture: {err}"))
-        });
-        fs::write(&from, text).unwrap_or_else(|err| {
-            std::panic::panic_any(format!("write bespoke drift ledger: {err}"))
-        });
-
-        let migration =
-            load_single_file_migration_config(Some(&root), &from).unwrap_or_else(|err| {
-                std::panic::panic_any(format!("load bespoke drift migrate: {err}"))
-            });
+        fs::write(&from, fs::read_to_string(fixture)?)?;
+        let migration = load_single_file_migration_config(Some(&root), &from);
+        remove_test_dir(&root);
+        let migration = migration?;
 
         let finding = Finding {
             kind: FindingKind::Panic,
@@ -239,27 +245,44 @@ mod tests {
             ledger: None,
         };
 
-        let outcomes = allow_match::evaluate(
-            &migration.cfg,
-            std::slice::from_ref(&finding),
-            allow_match::CheckMode::NoNew,
-            allow_core::SimpleDate::today_utc_approx(),
-        );
-
-        let drift = outcomes
-            .iter()
-            .find(|outcome| outcome.status == MatchStatus::LocationDrift)
-            .unwrap_or_else(|| std::panic::panic_any("expected location_drift outcome"));
-        assert!(drift.message.contains("last_seen changed from 14:8"));
-        assert!(
-            !allow_match::CheckMode::NoNew.fails(drift.status),
-            "location drift should remain advisory in no-new mode"
-        );
-        remove_test_dir(&root);
+        // The fixture's review date is inclusive. Once due, review takes
+        // precedence over location drift. Both are advisory in no-new mode.
+        let review_after = SimpleDate {
+            year: 2026,
+            month: 12,
+            day: 18,
+        };
+        let mode = allow_match::CheckMode::NoNew;
+        for (as_of, expected) in [
+            (review_after.add_days(-1), MatchStatus::LocationDrift),
+            (review_after, MatchStatus::ReviewDue),
+            (review_after.add_days(1), MatchStatus::ReviewDue),
+        ] {
+            let outcomes =
+                allow_match::evaluate(&migration.cfg, std::slice::from_ref(&finding), mode, as_of);
+            let outcome = outcomes
+                .iter()
+                .find(|outcome| outcome.finding_index == Some(0))
+                .ok_or("missing outcome for the migrated finding")?;
+            if outcome.status != expected || mode.fails(outcome.status) {
+                return Err(
+                    format!("expected advisory {expected:?} on {as_of}, got {outcome:?}").into(),
+                );
+            }
+            if expected == MatchStatus::LocationDrift
+                && !outcome.message.contains("last_seen changed from 14:8")
+            {
+                return Err(format!("missing original location in {}", outcome.message).into());
+            }
+        }
+        Ok(())
     }
 
     #[test]
     fn load_single_file_migration_config_call_presence_observer() {
+        if crate::fixture_test_support::reran_isolated() {
+            return;
+        }
         let root = unique_test_dir("migrate-load-single");
         let canonical_root = root
             .canonicalize()
@@ -289,12 +312,18 @@ mod tests {
             "single-file migration should report inventory file count"
         );
         assert_eq!(migration.context.input_kind, "from");
-        assert_eq!(migration.context.input_path, normalize_path(&from));
+        assert_eq!(
+            migration.context.input_path,
+            allow_core::normalize_path(&from)
+        );
         remove_test_dir(&root);
     }
 
     #[test]
     fn load_repo_policy_migration_config_call_presence_observer() {
+        if crate::fixture_test_support::reran_isolated() {
+            return;
+        }
         let root = unique_test_dir("migrate-load-repo-policy");
         let canonical_root = root
             .canonicalize()
@@ -335,7 +364,7 @@ mod tests {
         assert_eq!(migration.context.input_kind, "repo_policy");
         assert_eq!(
             migration.context.input_path,
-            normalize_path(canonical_root.join("policy"))
+            allow_core::normalize_path(canonical_root.join("policy"))
         );
         remove_test_dir(&root);
     }

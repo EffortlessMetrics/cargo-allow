@@ -14,7 +14,14 @@ pub(super) fn list_rows(
     findings: &[Finding],
     outcomes: &[MatchOutcome],
 ) -> Vec<ListRow> {
-    list_rows_with_source_tree_files(root, cfg, findings, outcomes, None)
+    list_rows_with_source_tree_files(
+        root,
+        cfg,
+        findings,
+        outcomes,
+        None,
+        SimpleDate::today_utc_approx(),
+    )
 }
 
 pub(super) fn list_rows_with_source_tree_files(
@@ -23,8 +30,9 @@ pub(super) fn list_rows_with_source_tree_files(
     findings: &[Finding],
     outcomes: &[MatchOutcome],
     evidence_source_tree_files: Option<&BTreeSet<String>>,
+    today: SimpleDate,
 ) -> Vec<ListRow> {
-    let today = SimpleDate::today_utc_approx();
+    let by_id = allow_report::ledger_outcomes_by_allow_id(outcomes);
     cfg.allow
         .iter()
         .map(|entry| {
@@ -33,13 +41,13 @@ pub(super) fn list_rows_with_source_tree_files(
                 entry,
                 evidence_source_tree_files,
             );
-            let entry_outcomes = outcomes
-                .iter()
-                .filter(|outcome| outcome.allow_id.as_deref() == Some(entry.id.as_str()))
-                .collect::<Vec<_>>();
+            let entry_outcomes = by_id
+                .get(entry.id.as_str())
+                .map(Vec::as_slice)
+                .unwrap_or_default();
             ListRow {
                 id: entry.id.clone(),
-                status: allow_report::ledger_read_state(entry, &entry_outcomes, today).status,
+                status: allow_report::ledger_read_state(entry, entry_outcomes, today).status,
                 matches: entry_outcomes
                     .iter()
                     .filter(|outcome| outcome.finding_index.is_some())

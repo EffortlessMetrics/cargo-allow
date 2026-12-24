@@ -31,6 +31,20 @@ artifact SHA-256 digests, so a same-size substitution also refuses. Derived hook
 overhead remains signed. These are targeted contract checks, not full JSON
 Schema validation.
 
+The `why_fast_path` sample queries a matched release script at line 1.
+Its selector glob requires `full_fallback` evaluation, as in the historical
+sample. In a disposable clone, the harness stages `scripts/perf-why-release-probe.sh`
+and leaves a synthetic allowance in `policy/allow.toml` as an unstaged working-tree
+edit. Neither change is in the measured `HEAD`. Setup and the timed command use
+the same private home and isolated Git configuration. They retain the caller's
+executable and library search paths and explicit CLI settings such as
+`CARGO_ALLOW_REDACT_IDENTITY`. The receipt's repository counts describe the
+source checkout.
+The fixture allowance expires on 9999-12-31 and remains active on that day.
+Clone and fixture setup are outside the timer. Earlier receipts measured the
+live release-install allowance on a warmed checkout. Timings from the fresh
+clone can differ because of filesystem cache state.
+
 The current hosted matrix requires 22 samples: 2 cold, 4 warm, 6 targeted,
 6 agent-loop, 1 cadence, 2 delta and 1 incremental rows. Its explicit cache
 modes are 3 on and 1 off; the other 18 rows do not explicitly select a cache
@@ -107,6 +121,26 @@ Cygwin retain literal `.exe` selection for Windows-native path consumers.
 PROFILE=release CARGO_ALLOW_BIN=target/release/cargo-allow bash scripts/perf-budget-smoke.sh
 ```
 
+To compare builds, run the following from the repository root. Use a
+fresh label for each run, for example `before` and `after`. The explicit
+binary path matters if Cargo uses a custom target directory. The harness
+otherwise looks in the checkout's `target/release` for a release build.
+
+```bash
+label=before
+build_dir="$PWD/target/build-$label"
+cargo build --locked --release -p cargo-allow --bin cargo-allow --target-dir "$build_dir" &&
+  PROFILE=release CARGO_ALLOW_BIN="$build_dir/release/cargo-allow" \
+  OUTPUT_DIR="$PWD/target/perf-$label" bash scripts/perf-budget-smoke.sh
+```
+
+Compare the two receipts' `binary.sha256`, `repository.commit` and
+`samples` fields. Keep the measurements inside the checkout while running.
+An external `OUTPUT_DIR` can pass the first audit and then fail at
+`warm_check`. The check requires its report and receipt to stay inside
+the selected source tree. To archive a successful run elsewhere, copy the
+whole output directory so the receipt's relative artifact paths still work.
+
 Each measured command must remain at or below the conservative 60,000 ms
 catastrophic-regression ceiling. Advisory product targets below are tracked
 separately and are not asserted by this harness. Per-sample payload byte
@@ -140,7 +174,7 @@ Initial targets (revised per the 2026-10-16 hosted re-baseline, #4495/#4496):
 
 | Budget | Target | Rationale |
 | --- | ---: | --- |
-| `why` on one finding | < 2,000 ms (re-baselined from < 500 ms) | hosted release measures 1,173 ms; the fast path skips the tree walk but still loads the ledger and scans one file |
+| `why` on one finding | < 2,000 ms (re-baselined from < 500 ms) | historical hosted sample measured 1,173 ms; this matched release-script fixture requires full evaluation |
 | `check --mode no-new` (this repo) | < 5,000 ms | met on the hosted reference (4,509 ms) |
 | One-file incremental | < 2,000 ms (0.3 aspiration) | not met at self-hosted scale; matching, not parsing, dominates — see the #4339 section |
 
@@ -180,7 +214,7 @@ it. One pass per sample; the retained receipt ships with the CI run.
 | `worklist --format json` (targeted) | 1,620 ms | < 4,000 ms | < 8,000 ms |
 | `agent_loop_worklist` (in-loop) | 4,817 ms | < 8,000 ms (retained) | < 8,000 ms |
 | `why --plan` on one new finding | 126 ms | < 2,000 ms (retained) | < 2,000 ms |
-| `why` fast path | 1,173 ms | < 2,000 ms (re-baselined) | < 500 ms (0.2.0 aspiration) |
+| Targeted `why` (matched release script) | 1,173 ms | < 2,000 ms (re-baselined) | < 500 ms (0.2.0 aspiration) |
 | `add --from-plan --update` | 1,078 ms | < 6,000 ms (re-baselined) | < 12,000 ms |
 | `check --mode no-new` (warm) | 4,509 ms | < 5,000 ms — now met on the hosted reference | < 5,000 ms |
 | `audit --format json` (warm) | 1,757 ms | < 4,000 ms (re-baselined) | < 8,000 ms |
@@ -219,7 +253,7 @@ captured stdout of both paired hooks samples; advisory targets are not.
 | Full `check --format json` report | 8,388,608 B | read the receipt or command summary for a bounded gate result | 7,124,531 B (2026-10-10 Linux observation below) |
 | `check` receipt | 16,384 B | 65,536 B | 9,520 B |
 | Paired `hooks_wrapped_check` / `hooks_bare_check` captured stdout | 524,288 B each | 65,536 B | hosted receipt (human check output, not the JSON receipt) |
-| `why.json` (fast path, matched) | 8,192 B | 65,536 B | 3,165 B |
+| `why.json` (targeted, matched) | 8,192 B | 65,536 B | 3,165 B |
 | `why --plan` plan artifact | 12,288 B | 65,536 B | 7,328 B |
 | `add` summary JSON | 4,096 B | 65,536 B | 2,448 B |
 | `--command-summary-output` (any supported command) | 4,096 B | ≤ 4,096 B (already compliant) | 2,099–2,901 B |
@@ -343,26 +377,101 @@ The `audit`/`check` cost is dominated by:
 3. File classification of every non-Rust file
 4. Findings × entries matching (O(n×m))
 
-The `why` fast path (#2425) eliminates items 1-3 for one-file questions.
+The `why` fast path (#2425) eliminates items 1-3 when locality is proven. The matched release-script
+benchmark records `evaluation.scope = full_fallback` and includes the repository scan.
 Future optimization targets: bucket policy entries by kind/family/path before
 matching, compile globs once, and add bounded parallelism for independent file
 parses.
 
 ## Persistent scan facts (#2571)
 
-`check` persists parsed Rust scan facts under
-`target/cargo-allow/cache/`, keyed by the SHA-256 of the exact text the
-scanner evaluated. A warm invocation skips the tree-sitter parse for
-unchanged files; invalidation is content-exact, so preserved mtimes cannot
-mask changed content and mtime churn alone never changes results. Entries
-are bound to a scanner generation (crate version plus scanner semantic epoch);
-an accidentally corrupted or truncated store fails open to an ordinary cold
-scan, and skipped files are never persisted. The checksum detects corruption
-and truncation; it is not an authenticity or anti-tamper mechanism.
+Ordinary source-tree checks can reuse Rust syntax facts from
+`target/cargo-allow/cache/`. Run `cargo-allow check --persistent-cache off`
+to skip both reading and writing that store. This option applies to the
+working tree. Staged checks and the spec-system profile reject it.
 
-Claim boundary: the cache is trusted-local *performance state*, not authority.
-Every durable entry is re-validated against the current file digest before
-use; failed validation or decode falls back to ordinary scanning. The
-checksum detects accidental corruption and truncation but is not an
-authenticity mechanism. It lives under `target/`, is never part of the
-source-tree inventory, and every failure path degrades to ordinary scanning.
+Keep this directory local, disposable and untracked. The CLI excludes it
+from inventory. It scans in memory if the directory overlaps a tracked
+path or Git metadata, or if it cannot verify Git ownership. This includes
+files tracked by an enclosing checkout and deleted locally. A warning goes
+to stderr. If you see
+`unrecognized_cache_file`, inspect the directory for a policy, other user
+file or damaged header. Move your inputs outside the cache before retrying.
+The CLI leaves unrecognized contents in place and proceeds in memory.
+The checksum detects accidental corruption. Only use a cache whose writers
+you trust.
+
+An interrupted writer can leave a file named
+`scan-cache.v2.bin.tmp-<pid>-<counter>`. Cleanup considers only this exact
+name pattern after an hour. It checks age and contents on the same open
+file and verifies its identity before removal. The file must be empty or
+have a recognizable store header. A saved copy with another suffix stays
+in place. Keep your files outside the cache, even if they are empty.
+
+The library's `ScanCache::scan_file` keeps facts in the current process.
+`scan_file_with_store` can also reuse them across processes. Both read each
+file within the scanner's size limit and hash the UTF-8 text after removing
+a leading BOM. Reuse requires the same path, text digest and identity
+redaction mode. A skipped input evicts old facts. The CLI still evaluates
+inventory, evidence, lifecycle, selectors and occurrence limits on each run.
+
+When a Rust file is skipped, read the warning on stderr. For example, a file
+over the size limit reports its byte count and the cap. Invalid UTF-8 reports
+the decoding error. Disabling persistent caching keeps the same diagnostic.
+In a partial scan, a skipped file can still contain findings.
+
+For example, if the warning names a tracked `src/lib.rs`, run this from
+the repository root. If the check selected a policy with `--config`, pass
+that same option and path to `why` as well.
+
+```sh
+cargo-allow why --kind panic --path src/lib.rs --line 1 --format json
+```
+
+Read `target.status` and `target.reason` when the status is `skipped`.
+A successful `why` means the inspection completed. In this case it could
+not evaluate the requested line. The enforcing `check --mode no-new`
+fails on incomplete coverage even if no findings are listed. Correct the
+encoding or split an oversized source, then rerun the original check.
+Its JSON report counts skipped Rust files in `rust_scanner.files_skipped`.
+
+**Changing the scanner.** The author of a change to findings, identity or
+parse status must bump the semantic epoch in
+[`scan_cache_generation`](../crates/allow-rust/src/lib.rs), even between
+releases. The generation also records the crate version, syntax feature,
+grammar metadata and ABI, and the source read limit in bytes. Bump the epoch
+when a grammar's behavior changes under unchanged metadata. Update the
+previous-epoch fixture in `scanner_generation_change_invalidates_every_entry`.
+
+### How to check reuse
+
+| Question | Reproducible check | Scope |
+|---|---|---|
+| Was parsing actually skipped? | `persistent_store_round_trips_findings_across_instances` | Test counters distinguish a parse, a reopened-store hit and a memory hit. They do not measure elapsed time. |
+| Can a timestamp hide an edit? | `memory_scans_revalidate_equal_length_edits_even_after_a_durable_scan`, `preserved_mtime_cannot_mask_changed_content`, `mtime_churn_without_content_change_keeps_facts_valid` | Equal-size edit, timestamp-only change and unreadable replacement. |
+| Do skipped files keep their reasons? | `cached_scan_exposes_typed_status_for_each_rust_file` | Compare findings, statuses and read errors for a mix of readable, missing, oversized, non-UTF-8 and malformed sources. |
+| Does the gate explain a skipped source? | `skipped_rust_keeps_its_reason_across_cache_modes` | Replace a warm source with invalid UTF-8 and then an oversized file. Compare the warning with the reason in `why` and check for the original finding after repair. |
+| Can stale identities leak? | `redaction_cache_cli`, `scanner_generation_change_invalidates_every_entry` | Both redaction directions and a changed epoch at the same crate version. |
+| Does the gate agree across processes? | `persistent_cache_cli` | Compare exit status, ordered findings, inventory, outcomes and receipt fields except run ID and start time across cold, warm, removed and off runs. Tighten and restore an occurrence limit. |
+| Can a cached fact outlive its path or evidence? | `persistent_cache_cli` | Rename, untrack and re-add the source. Separately, leave Rust and policy bytes alone and change only whether the referenced document is in Git. The matched finding stays matched while the evidence gate blocks, passes and blocks again. |
+| Will the CLI touch a tracked cache? | `tracked_scan_cache_is_neither_replaced_nor_restored` | Staged store, alternate index and a tracked file deleted from the working tree. |
+| Can the cache write inside Git metadata or an outer checkout's tracked paths? | `a_separate_git_directory_must_not_become_a_scan_cache`, `a_nested_scan_must_respect_the_outer_index` | A redirected Git directory and a deleted file owned by an enclosing checkout. Both scans keep the expected finding without creating the store or lock. |
+| What about an untracked policy? | `a_cache_filename_does_not_grant_permission_to_replace_a_selected_policy` | An explicit policy at a store, lock or stale temporary path must survive two scans unchanged. |
+| What happens on failure? | `persistent_scan_cache`, `scan_cache_store`, `world::tests` | Skips, corrupt and oversized stores, stale temporary files, contending writers and admission fallback. |
+| Can a named pipe stall cache access on Unix? | `cache_opens_do_not_wait_for_a_fifo_writer` | A child checks the header, bounded read and identity paths without a writer. The parent enforces a deadline and verifies the pipe survives. |
+| Can a writer recover after a process exits mid-flush? | `killed_lock_holder_releases_os_lock`, `killed_child_after_temp_sync_preserves_destination_and_allows_next_flush` | A killed helper releases its lock. Interrupting a flush after temp-file sync leaves the old store intact and the next writer can persist a new entry. |
+| Which paths can use persistence? | `cache_root_alias` | The suite checks aliases above the repository, in-root redirects, and changes of root and destination identity. It includes a hosted macOS temp-root check and a Windows junction case. See the [platform limits](dogfood/root-bound-scan-cache-safety-analysis.md#prevention-and-detection-boundary) and [CI coverage](ci.md) from #3915. |
+| Does this improve latency? | `PROFILE=release bash scripts/perf-budget-smoke.sh` | Separate cold, warm, disabled and one-file-edit observations. The host and filesystem cache matter. The two-second aspiration remains under #2514. |
+
+Run the focused tests from the workspace root.
+
+```sh
+cargo test --locked -p allow-rust --lib
+cargo test --locked -p cargo-allow --bins world::tests
+cargo test --locked -p cargo-allow --test persistent_cache_cli --test redaction_cache_cli
+```
+
+These checks exercise a source build. For #2571, record the exact run,
+platform and toolchain for each result. Passing on one filesystem gives no
+guarantee for other mount layouts. Replaying the same cases with an installed
+binary on each supported platform requires separate release evidence.

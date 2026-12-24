@@ -1,0 +1,35 @@
+{
+  "schema_id": "cargo-allow.review-disposition.v1",
+  "schema_version": 1,
+  "repository": "EffortlessMetrics/cargo-allow",
+  "pr_number": 4889,
+  "base_ref": "main",
+  "base_sha": "b0944f2aaecbf5a1bd80df01e5d52e06c5ef5eab",
+  "head_ref": "fix/3768-evidence-references",
+  "head_sha": "ce7c1f47fd64845340ce6730938e1a60de1bc8e7",
+  "merge_base": "89d2755b043ca6137067ebdae061f963df8bc40b",
+  "reviewed_diff_digest": "sha256:v2:831700c0f51fa1b9586d4c95c1bb2fa7208230c645edc2007dfb32f98b79c2aa",
+  "review_protocol": "review-current-head-gen1",
+  "actor_class": "same_maintainer",
+  "reviewer_identity": "Codex, author-side directed review in this thread. Source edits paused during review.",
+  "independent_review": "not_retained",
+  "claimed_verdict": "review_clean",
+  "findings": [],
+  "threads_inspected": [
+    "People triaging a passing no-new check can still find weak or absent references. I reviewed the complete ledger and guide diff, traced entry validation, evidence diagnostics and the worklist, and checked all nine documented commands on the merged source tree without editing policy.",
+    "I compared 1,168 parsed entries. Exactly seven evidence fields and seven links fields changed. The 13 URLs survive as comments beside matching typed references. All selectors, limits, classifications, owners and dates are identical. Neither the scanner nor any release or approval control changed.",
+    "I checked the five distinct GitHub comments against their original issue URLs. Commit e6cd32e6 in #4649 introduced the six checksum and worklist files. Commit 0dc54791 in #3844 added the digest fixture. I checked the local test paths. A typed issue is a reference, not proof that the scanner contacted GitHub or ran the test.",
+    "A raw URL, a note and links alone each failed an evidence_required fixture. A typed issue passed, and a missing local document remained broken. I also verified that the baseline placeholder stays visible as debt and that strict, release and deny-expired paths still reject the expired case.",
+    "The three queues went from 13 weak, one missing and zero broken to zero in each. The comparison with --require-change-note classified 27 changes as improvements with no review items, policy failures or missing notes. On the integrated tree, no-new reported 17,736 findings, zero new and zero expired.",
+    "I checked Gemini’s submitted review, no inline threads and both Conversation posts. Codecov reported coverage. A CodeRabbit rate limit supplies no review evidence. No actionable finding remains.",
+    "Run 50758401751 passed all 32 applicable jobs on the submitted source preview, with only queue qualification skipped. The separate readiness check failed because the pair had no retained disposition. GitHub still shows the old source preview on 89d2755b. I verified the full comparison against live main and tested the resulting tree f3127905dee8dc419e93b1743688a0b8927f72f8.",
+    "I found no blocking issue in same-maintainer review of ce7c1f47fd64845340ce6730938e1a60de1bc8e7 against b0944f2aaecbf5a1bd80df01e5d52e06c5ef5eab, merge base 89d2755b043ca6137067ebdae061f963df8bc40b. This verdict covers the two-file repair. The evidence commit and queue require their own checks."
+  ],
+  "required_ci": {
+    "owner": "The delivery lead checks the admission head and the native queue candidate separately.",
+    "observation_ref": "https://github.com/EffortlessMetrics/cargo-allow/actions/runs/50758401751"
+  },
+  "evidence_class": "current_observation",
+  "scope_claim_boundary": "pull-request:4889",
+  "reviewed_at_utc": "2026-12-21T10:09:32Z"
+}

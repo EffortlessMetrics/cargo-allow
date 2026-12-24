@@ -193,6 +193,9 @@ struct CountingSubjectInputs {
 }
 
 impl CountingSubjectInputs {
+    const COMMIT: &'static str = "committed-subject";
+    const TREE: &'static str = "committed-tree";
+
     fn committed() -> std::collections::BTreeMap<&'static str, &'static str> {
         std::collections::BTreeMap::from([
             (
@@ -246,8 +249,8 @@ impl subject::SubjectInputs for CountingSubjectInputs {
                     "H Cargo.toml\0"
                 }
             }
-            ["rev-parse", "HEAD"] => "committed-subject",
-            ["rev-parse", "HEAD^{tree}"] => "committed-tree",
+            ["rev-parse", "HEAD"] => Self::COMMIT,
+            ["rev-parse", "HEAD^{tree}"] => Self::TREE,
             ["log", "-1", "--format=%cI"] => "2026-09-13T00:00:00Z",
             ["show", blob] => {
                 let path = blob
@@ -413,6 +416,55 @@ fn collector_rejects_dirty_or_hidden_subject_before_working_reads()
                 inputs.reads
             )
             .into());
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn package_and_rollback_evidence_expire_when_the_support_ruling_changes()
+-> Result<(), Box<dyn std::error::Error>> {
+    use subject::{FreezeEvidenceRole, SubjectIdentity, bind_evidence};
+
+    let subject = SubjectIdentity::collect(&mut CountingSubjectInputs::clean(), "0.2.0")?;
+    for role in [
+        FreezeEvidenceRole::PackageDocs,
+        FreezeEvidenceRole::UpgradeRollback,
+    ] {
+        let mut evidence = serde_json::json!({
+            "basis": {
+                "commit": CountingSubjectInputs::COMMIT, "tree": CountingSubjectInputs::TREE,
+                "cargo_lock_sha256": subject.cargo_lock_digest,
+                "topology_sha256": subject.topology_digest,
+                "release_identity": {"version": "0.2.0"}
+            },
+            "candidate": {"version": "0.2.0"},
+            "result": "Passed"
+        });
+        for digest in [
+            None,
+            Some("sha256:v1:0000000000000000000000000000000000000000000000000000000000000000"),
+            Some(allow_report::SUPPORT_POLICY_DECISION_DIGEST),
+        ] {
+            if let Some(digest) = digest {
+                evidence
+                    .as_object_mut()
+                    .ok_or("expected a receipt object")?
+                    .insert("support_policy_digest".into(), digest.into());
+            }
+            let failures = bind_evidence(&subject, role, &evidence)
+                .into_iter()
+                .filter(|note| note.starts_with("fail:"))
+                .collect::<Vec<_>>();
+            let current = digest == Some(allow_report::SUPPORT_POLICY_DECISION_DIGEST);
+            let matches = match failures.as_slice() {
+                [] => current,
+                [failure] => !current && failure.contains("support policy digest"),
+                _ => false,
+            };
+            if !matches {
+                return Err(format!("{role:?} digest {digest:?} got {failures:?}").into());
+            }
         }
     }
     Ok(())

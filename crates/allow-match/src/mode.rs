@@ -1,4 +1,8 @@
-use allow_core::MatchStatus;
+use allow_core::{CargoAllowError, CargoAllowErrorKind, CargoAllowResult, MatchStatus};
+
+/// Every mode string the CLI and `workspace.default_mode` accept, in the
+/// order the CLI value parser documents them.
+pub const ACCEPTED_MODE_STRINGS: [&str; 4] = ["audit", "no-new", "strict", "release"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CheckMode {
@@ -9,12 +13,27 @@ pub enum CheckMode {
 }
 
 impl CheckMode {
-    pub fn parse(input: &str) -> Self {
+    /// Parse one mode string, failing closed on anything unrecognised.
+    ///
+    /// An unknown string is a [`CargoAllowErrorKind::Usage`] error naming the
+    /// accepted modes. It must never fall back to another mode: a fallback
+    /// would let a programmatic caller silently run a weaker gate than it
+    /// asked for. The CLI value parser and `workspace.default_mode` validation
+    /// both reject unknown values before this point, so this is the guard for
+    /// callers that bypass them, not a live CLI escape.
+    pub fn parse(input: &str) -> CargoAllowResult<Self> {
         match input {
-            "strict" => Self::Strict,
-            "release" => Self::Release,
-            "audit" => Self::Audit,
-            _ => Self::NoNew,
+            "strict" => Ok(Self::Strict),
+            "release" => Ok(Self::Release),
+            "audit" => Ok(Self::Audit),
+            "no-new" => Ok(Self::NoNew),
+            unknown => Err(CargoAllowError::with_kind(
+                CargoAllowErrorKind::Usage,
+                format!(
+                    "unknown check mode `{unknown}`; accepted modes: {}",
+                    ACCEPTED_MODE_STRINGS.join(", ")
+                ),
+            )),
         }
     }
 

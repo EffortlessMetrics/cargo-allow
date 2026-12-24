@@ -17,14 +17,20 @@ Troubleshooting: [Troubleshoot cargo-allow](how-to/troubleshoot-cargo-allow.md).
 Rollback: [Rollback cargo-allow adoption](how-to/rollback-cargo-allow-adoption.md).
 
 The examples install and run the standalone `cargo-allow` binary before
-scanning. They pin the published crates.io release by default:
+scanning. Because no published build carries the 0.2 artifact-emission
+surface yet, they pin a source-candidate commit by default:
 
 ```bash
-cargo install cargo-allow --version 0.1.11 --locked
+cargo install cargo-allow \
+  --git https://github.com/EffortlessMetrics/cargo-allow \
+  --rev 65d76b1494656904c8ce30cf518f2e5bf85a6911 \
+  --locked
 ```
 
-If you are testing an unreleased branch, replace only the install step with a
-Git source such as:
+For the published 0.1.11 surface only, the crates.io pin is
+`cargo install cargo-allow --version 0.1.11 --locked`. If you are testing
+an unreleased branch, replace only the install step with a Git source such
+as:
 
 ```bash
 cargo install --git https://github.com/EffortlessMetrics/cargo-allow cargo-allow --locked
@@ -39,13 +45,67 @@ scan should remain usable even when the checked-out repository does not build.
 
 ## Repository CI
 
-Ordinary repository qualification runs only for the native merge queue's actual
-G. Development checks and H review/authorization run in the owning session;
-Draft, Ready and other PR activity launch no Actions. See the
-[queue source/settings cutover](ci/merge-queue-cutover.md) for required-context
-mapping, activation holds, proof identity and protected landing readback. The
-copyable product-adoption examples below retain their separate consumer purpose.
+### Local pre-push checks
 
+From a cargo-allow **source checkout**, run the local checks before opening
+or updating a PR. This is an optional contributor command. It runs repository
+builds and tests, so use it only in a trusted checkout. It installs no hook.
+
+```bash
+# Preparation requires access to the remote and the Cargo registry.
+git fetch origin main
+cargo fetch --locked
+
+# Repeat offline after edits. Equivalent shortcut: just pre-push
+bash scripts/pre-push-meta-gate.sh
+```
+
+Install Git, Bash, Python 3.11+ and stable Rust with rustfmt and Clippy
+first. The script prints the selected Rust version and pins the local
+`origin/main` commit once per run. It never fetches. Refresh the remote
+reference yourself when main moves. Stage new files with `git add -- <path>`
+so the tracked inventory sees them. Edits to tracked files are read from
+the **working tree**, including unstaged edits. Check `git status` before
+pushing to ensure the changes you tested will be in the commit.
+
+The gate clears Git's repository-local settings before resolving the base,
+including inherited worktree, index, object-store and configuration overrides.
+It also clears cargo-allow root, config,
+mode and quiet overrides. This keeps a hook or another checkout from selecting
+the wrong files. The calling shell keeps its settings. For a focused test in
+the same situation or a broader `just ci` run, see
+[Choosing a local check](../CONTRIBUTING.md#choosing-a-local-check).
+Standalone `just audit` and `just check` keep the caller's settings.
+
+| Hosted step | Local coverage |
+| --- | --- |
+| `pregate` | Merge-group checkout refs, formatting, the no-new guard and the four retained dependency-floor receipts |
+| `package-smoke` | Recompute the package candidate baseline without packaging |
+| `test` | Source-tree no-exec invariant, workflow construction, release identity consumers, release-set Clippy across all targets, Changie lint and the change-note check against the pinned base |
+| `proof-route` | Check script classifications and CI routing rules using local fixtures |
+
+The first failure prints the matching CI step, its output and a reproduction
+command. For a missing cache entry, run `cargo fetch --locked` while online.
+If Rust sources, manifests or the lockfile changed, follow the
+[direct-floor proof procedure](ci/direct-floor-proof.md) to regenerate and
+review stale receipts against the actual source. For package drift, review
+the derived candidate against the committed baseline before updating it.
+Neither check rewrites evidence.
+
+Workflow syntax normally stays in CI. To include the existing offline
+syntax check, set `ACTIONLINT_BIN` to the absolute path of an already
+verified version of actionlint matching the pin in
+[`check-workflow-syntax.sh`](../scripts/check-workflow-syntax.sh).
+Run `python3 scripts/test-pre-push-meta-gate.py` after editing the mirror.
+
+### Hosted checks
+
+[`ci.yml`](../.github/workflows/ci.yml) runs on PR open, synchronize and
+reopen events (including drafts), pushes to main and merge-group requests.
+The local check uses your installed toolchain and a working tree. Hosted
+qualification covers the actual merge group, the full test matrix and
+packaged artifacts. See the [queue cutover guide](ci/merge-queue-cutover.md)
+for required contexts and how to verify the landing.
 
 cargo-allow's own GitHub Actions workflow is split into product-scoped lanes
 (#3358) so one product's experimental failure cannot block an unrelated
@@ -78,13 +138,15 @@ prose under `docs/` that narrows. Markdown a guarded `test` step reads
 is pinned in `scripts/ci-proof-route.py` and stays source, so a change
 to that file is not `docs_only` and the heavy `test` steps still run.
 `scripts/test-ci-proof-route.py` fails when a guarded step reads a
-`docs/*.md` path the pin does not name. That recompute is the 73-path
+`docs/*.md` path the pin does not name. That recompute is the 74-path
 markdown pin. `docs/ci.md` stays on that pin because guarded tests embed
 it. The 92-path fold is not restored: a counted equality set that lists
 architecture docs fails again when the next reader appears. A companion
 set, checked in `path_kind` before the docs rule and before `ROOT_DOCS`,
-holds repository-root markdown embedded with `include_str!` (`README.md`
-and `SUPPORT.md`). The config scan still reads
+holds repository-root markdown embedded with `include_str!`. It includes
+`CHANGELOG.md`, `README.md`, `SECURITY.md` and `SUPPORT.md`. The support
+matrix tests read these files and `docs/release/README.md` directly.
+The config scan still reads
 `policy/product-move-ledger.toml`
 (`projection = "docs/architecture/product-move-map.md"`) and
 `policy/extraction-parity.toml`, and it still fails when that projection
@@ -102,16 +164,17 @@ unread prose sample. A guarded test can also pass a `docs/*.md` literal,
 or a same-file `&str` constant, to a function whose body does
 `fs::read_to_string(root.join(param))` or `fs::read` of that join.
 `scripts/test-ci-proof-route.py` derives that helper form. Paths the
-73-path pin and the root companion do not already name stay in
+74-path pin and the root companion do not already name stay in
 `HELPER_CONSUMED_MARKDOWN`: `docs/how-to/run-changie-sensor.md`,
-`docs/release/README.md`, `docs/release/0.1.10.md`, and
-`docs/release/0.1.11.md`. `docs/how-to/run-changie-sensor.md` forces a
-wide plan. The same audit found no helper read of `docs/templates/*.md`,
+`docs/release/0.1.10.md` and `docs/release/0.1.11.md`.
+`docs/how-to/run-changie-sensor.md` forces a wide plan. The same audit
+found no helper read of `docs/templates/*.md`,
 `docs/identity.md`, `docs/design.md`, `docs/adr/README.md`, or
 `docs/source-of-truth/README.md`. Other `docs/release/*.md` files a
-guarded test reads, including `docs/release/0.2.0.md` and
-`docs/release/github/v0.2.0.md`, stay on the 73-path pin. A new helper
-literal fails that recompute until the pin names it. `.changes/` stays source: `.changie.yaml` sets
+guarded test reads, including `docs/release/README.md`,
+`docs/release/0.2.0.md` and `docs/release/github/v0.2.0.md`, stay on the
+74-path pin. A new helper literal fails that recompute until the pin
+names it. `.changes/` stays source because `.changie.yaml` sets
 `changesDir: .changes`, and the guarded Changie sensor self-dogfood step
 lints that tree, so a fragment-only diff is not `docs_only`.
 The feature-configuration matrix,
@@ -160,8 +223,9 @@ narrow plan. A skipped `package-smoke` does not skip `test`. A successful `docs_
 plan skips the heavy steps inside `test`. Those steps keep `success()`,
 so an earlier failure in `test` still stops the later ones. A diff that
 includes pinned machine-consumed markdown, a companion indirect reader, a helper-mediated markdown path, any `docs/architecture/*.md` path, or a `.changes/` path is not
-`docs_only`, and the heavy steps run. The inventory guard, fmt,
-audit, no-new, and the change-note guard still run. `docs_only`
+`docs_only`, and the heavy steps run. Even on `docs_only`, `test` keeps
+[the schema catalog check](schemas/README.md#how-to-resolve-a-schema), the
+inventory guard, fmt, audit, no-new and the change-note guard. `docs_only`
 and `test_only` leave the cutover receipt restore and status unrun,
 because those receipts are produced only by `package-smoke`. The
 change-note guard stays in `test` and runs whenever `test` runs. A
@@ -178,6 +242,20 @@ plan. The release graph is not a ruleset context.
 `package-smoke` stays for a ledger narrow plan and for every wide plan.
 It does not run for `docs_only` or `test_only`.
 
+The `test` job also checks relative links and images in tracked Markdown
+at the repository root and under `docs/`, including on narrow plans.
+Run `python3 -B scripts/test-doc-links.py` from the repository root with
+Python 3.9+ and `rustdoc` on PATH. Stage new files in this checkout's
+normal index so Git can see them. The check ignores repository and index
+overrides from a calling hook and reads the working copies of tracked files.
+The check renders Markdown in a temporary directory, skips external URLs
+and checks each relative path against tracked files and directories.
+For Markdown targets it checks fragments against heading text using
+GitHub-style slugs and duplicate suffixes, plus explicit HTML anchors.
+It does not fetch URLs, run code examples or verify the claims on a page.
+If a link fails, open the reported source, resolve the path from that
+file's directory and check the destination heading for a rename.
+
 Measurement receipts in `docs/ci/receipts/` are admitted one file at a time.
 Each has an exact-path `non_rust_file` allow in `policy/allow.toml`.
 `allow-11245` names
@@ -188,6 +266,91 @@ so the change-note guard also requires a revision note. Receipt JSON stays
 source, so a receipt pull request stays wide. Issue #4332 accepts a receipt
 or a run record for the docs-only measurement. A docs-only pull request's
 own narrow run is admissible evidence for that record.
+
+### Reading event-specific decisions
+
+The `ci-proof-plan` artifact records which jobs apply to this event.
+Check both the plan and the actual results before relying on an earlier run.
+
+| Job or check | Pull request | Merge group | Push to main | Manual CI run |
+| --- | --- | --- | --- | --- |
+| `queue-qualification` | Out of scope | Runs | Out of scope | Out of scope |
+| `frozen-subject-lock` | Runs | Runs | Out of scope | Out of scope |
+| `review-readiness` | Runs | Runs | Refreshes open PRs | Out of scope |
+
+When a PR update adds only review records, the router can reuse proof
+for the same source and base. The earlier CI, review publisher and lock
+runs must all come from a pull request. The earlier wide PR plan must
+list every lane once and mark only `queue-qualification` as
+`not_applicable`. GitHub must show that job as skipped.
+
+The review publisher must succeed. There must be exactly one
+`review-readiness` check on the earlier commit, published by GitHub
+Actions with a successful result. CI runs the full checks if the review
+is neutral, a platform is missing or skipped, or the earlier plan
+expected the queue job to run.
+
+Each workflow must supply its jobs from one run attempt on that commit.
+The plan archive must match the CI run, commit and GitHub artifact
+digest. A partial rerun that mixes attempts keeps the full checks.
+In a chain of review updates, each plan must identify the same base and
+source paths.
+
+The [merge queue](ci/merge-queue-cutover.md) always qualifies its own commit.
+
+#### Why a passing job can report a release mismatch
+
+A green `release-rehearsal-required` job confirms that CI followed the
+release-impact decision for the expected commits. Inspect the rehearsal
+result separately. For example, `aggregate` can be `passed` while
+`harness_aggregate_status` is `Mismatch` and the `shared_prerequisites`
+phase needs attention.
+
+When the release jobs run, download the `release-rehearsal-required` and
+`release-rehearsal-observation` artifacts from the same run and attempt.
+Extract both JSON files into a fresh directory and run these commands there.
+
+```bash
+jq '{expected_base_sha, expected_head_sha, expected_merge_base_sha,
+     aggregate, failure_reasons, rehearsal_required, rehearsal_outcome,
+     harness_aggregate_status}' release-rehearsal-required.json
+jq '{base_sha, head_sha, merge_base_sha, outcome, harness_commit_sha,
+     harness_aggregate_status, harness_phase_statuses}' release-rehearsal-observation.json
+```
+
+Match the base, head and merge base to the run under review. If
+`rehearsal_required` is true, check for `executed`, verify the harness
+commit against the head and investigate any incomplete or mismatched
+phases before claiming readiness. If false, a passing routing result
+can record that no rehearsal was needed. Neither result authorizes a release.
+
+#### When the queue still expects `review-readiness`
+
+If GitHub refuses an entry even though the required check passed, first
+confirm the PR head and whether it is already queued. For an unqueued
+head, substitute its full SHA below. These read-only GitHub CLI commands
+use a previously refused head from #4890 as an example.
+
+```bash
+repo=EffortlessMetrics/cargo-allow
+sha=ba1c8c4f6f8f4199454adb2b614bd4a830ee134d
+gh api --paginate "repos/$repo/commits/$sha/check-runs?check_name=review-readiness&filter=all&per_page=100" \
+  --jq '.check_runs[] | [.check_suite.id, .id, .conclusion, .html_url] | @tsv'
+gh api --paginate "repos/$repo/actions/runs?head_sha=$sha&per_page=100" \
+  --jq '.workflow_runs[] | [.check_suite_id, .path, .event, .conclusion, .html_url] | @tsv'
+```
+
+Match the suite IDs in the first column. On #4890 the check belonged to
+an older run of a workflow that ran again on that SHA. A title or body
+edit can start a new publisher without updating the readiness check.
+Treat the suite match as a diagnostic clue. A green check alone cannot
+confirm queue admission.
+
+Where possible, finish description edits before publishing the final
+review record. Mark the PR ready only after a clean review. If the queue
+still refuses the entry, recheck the current head, base, review and
+required results. A new review record needs fresh checks on its own
+commit. Use the protected queue with that exact SHA and verify the entry.
 
 ### Measured lane reduction
 
@@ -326,7 +489,80 @@ This is reviewer guidance for source-syntax and policy-ledger posture. It does
 not claim macro expansion, type information, build awareness, proof adequacy, or
 coverage.
 
+### Why review readiness can change after a push
+
+A push to `main` rechecks every open PR. The job can start or retry after
+you have reviewed a newer head. For each PR, the
+[review publisher](../scripts/project-review-readiness.sh) reads the live
+base and head and checks the merge base and diff digest again. It reads
+the review records from the fetched **PR head**. The push checkout supplies
+the publisher and projector. The job never checks out the PR to read its
+records.
+
+Keep the disposition in a regular JSON file directly under
+`.allow/review-dispositions/`. Use one JSON object per file and a full
+commit ID in `head_sha`. A branch name such as `main` can move and cannot
+identify the reviewed source. The push reader rejects links and checks
+the entire list before copying files. Each record can be at most 8 MiB.
+The per-PR limits are 4,096 records, 32 MiB of record contents and 4 MiB
+of tree listing. Two names for one blob count twice. For large failures,
+the check shows counts and up to two example paths per group. Projected
+reasons longer than 8,192 characters carry a shortening notice. The pair
+and verdict stay visible.
+
+An over-limit ledger or a missing, stale, malformed or ambiguous review
+fails the PR check. Run `git ls-tree -l <head-sha> -- .allow/review-dispositions/`
+to check sizes and find the path for a temporary name like
+`record-2-<object-id>.json`. Compare the base, merge base and digest in the check summary
+with the reviewed pair. If the source or base moved, review the new pair
+and retain the updated decision. A fresh record alone cannot make a stale
+review current.
+
+A green push job means the publisher completed its work. Check the
+`review-readiness` result on the exact PR head before enqueue. If the
+publisher could not read the inputs or observed the PR changing, it can
+leave an older check in place. An incomplete tree listing or a blob whose
+length differs from its tree entry also stops publication for that PR.
+Verify the current head and the most recent publisher run before relying
+on the result.
+
+To check both parts locally without writing a GitHub check, run the
+adapter tests and the digest test. The first uses stubbed services. The
+second makes commits in a temporary repository, with Git's repository
+settings cleared so that a hook cannot redirect writes into your checkout.
+
+```bash
+bash scripts/test-project-review-readiness.sh
+bash scripts/test-review-readiness-digest-stability.sh
+```
+
 ## Mainline
+
+The `dependency-graph-delta` job compares the commit before a push to the
+commit that landed. Pull requests and merge groups use their own event bases.
+If no manifest, lockfile, topology, feature or dependency policy changed,
+the job reports `not applicable` and skips the upload. For a changed input,
+download the `dependency-graph-delta` artifact to review the JSON delta
+and Markdown evidence summary.
+
+The PR job takes its comparison script from the same merge commit as the
+workflow. For an older branch, GitHub can test a merge with a newer `main`
+while the event still names an earlier comparison base. The job verifies
+the exact merge checkout, the submitted head as its second parent, and
+the event base as the first parent or one of its ancestors. It then runs
+the script at the submitted head against the original event base. This
+keeps changes made only on `main` out of the PR report. A merge group
+compares its base with the entire queued change.
+
+For a single-commit push, check out the landed commit and replay the job locally.
+
+```bash
+GITHUB_BASE_SHA="$(git rev-parse HEAD^)" bash scripts/check-dependency-graph-delta.sh
+```
+
+For multiple commits, set `GITHUB_BASE_SHA` to the push event's `before` SHA.
+A local run without a base uses the merge base with `origin/main`, which may
+already point to the same commit.
 
 Use the check workflow on `main`:
 
@@ -419,10 +655,10 @@ three selected shared rows from the V2 topology and enforces a shared-first,
 commit/tree/topology-bound read-only registry preflight proving
 `AlreadyPublishedExact` and checksum equality. A missing or malformed result
 fails closed. With that precondition
-satisfied, the expected missing uploads are the ten cargo-allow-family rows. The separate
-[authorized namespace workflow](../.github/workflows/release-authorized.yml)
-publishes twelve `0.1.0` namespace rows and deliberately does not trigger the
-cargo-allow tag rail.
+satisfied, the expected missing uploads are the ten cargo-allow-family rows.
+The distinct publication of twelve `0.1.0` namespace rows is historical
+([reconciliation](release/README.md#historical-namespace-publication)).
+No main push can authorize or restart it.
 
 See [Release Operations](release/README.md) for Trusted Publishing setup, manual
 dry-run via workflow dispatch, and the manual publish fallback.

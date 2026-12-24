@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
 """Package-byte authority verifier and cross-producer proof (#4304).
 
-The candidate package authority accepts a `.crate` only when its
-`.cargo_vcs_info.json` binds the exact frozen Git head and explicitly records a
-clean worktree. The same verifier is used by the production package-set script
-and by these real Cargo packaging controls.
+Local archives must bind the clean frozen Git head. Selected published
+prerequisites retain their original clean Git metadata and are verified
+against the exact checksum of the entire registry archive.
 """
 
 import argparse
+import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -18,6 +19,7 @@ import tempfile
 import unittest
 from io import BytesIO
 from pathlib import Path
+from unittest import mock
 
 REPO = Path(__file__).resolve().parent.parent
 LIFECYCLE = REPO / "scripts" / "candidate-harness-owned-dir.py"
@@ -162,8 +164,25 @@ def read_vcs_info(archive, prefix):
     return info
 
 
-def verify_archive(archive, prefix, expected_head):
+def verify_archive(archive, prefix, expected_head, *, candidate=False):
     """Require the exact Git subject and Cargo's canonical clean posture."""
+    published = None
+    if candidate:
+        from exact_candidate_package_identity import load_publisher
+
+        publisher = load_publisher()
+        _, rows = publisher.load_rows(publisher.DEFAULT_TOPOLOGY, "cargo-allow")
+        selected = [
+            row for row in rows
+            if prefix == f"{row['cargo_package_name']}-{row['package_version']}"
+        ]
+        if len(selected) != 1 or Path(archive).name != f"{prefix}.crate":
+            raise ValueError(f"archive {prefix} is outside the selected candidate")
+        pin = publisher.registry_pin(selected[0])
+        if pin is not None:
+            if "sha256:" + publisher.sha256_file(Path(archive)) != pin:
+                raise ValueError(f"{prefix} differs from retained registry checksum")
+            published = selected[0]["cargo_package_name"]
     info = read_vcs_info(archive, prefix)
     git = info.get("git")
     if not isinstance(git, dict):
@@ -172,7 +191,10 @@ def verify_archive(archive, prefix, expected_head):
     sha = git.get("sha1")
     if not isinstance(sha, str) or not sha:
         raise ValueError("missing git.sha1 in .cargo_vcs_info.json")
-    if sha != expected_head:
+    if published is not None:
+        if not re.fullmatch("[0-9a-f]{40}", sha) or info.get("path_in_vcs") != f"crates/{published}":
+            raise ValueError(f"{prefix} has invalid registry Git metadata")
+    elif sha != expected_head:
         raise ValueError(f"git.sha1 {sha} does not match frozen subject {expected_head}")
 
     dirty = git.get("dirty", False)
@@ -214,10 +236,11 @@ def verifier_cli(argv):
     parser.add_argument("--archive", required=True)
     parser.add_argument("--prefix", required=True)
     parser.add_argument("--expected-head", required=True)
+    parser.add_argument("--candidate", action="store_true")
     args = parser.parse_args(argv)
     try:
-        info = verify_archive(args.archive, args.prefix, args.expected_head)
-    except ValueError as error:
+        info = verify_archive(args.archive, args.prefix, args.expected_head, candidate=args.candidate)
+    except (OSError, ValueError) as error:
         print(f"package-byte-authority: error: {error}", file=sys.stderr)
         return 1
     print(
@@ -230,6 +253,39 @@ def verifier_cli(argv):
 
 
 class PackageByteAuthorityTests(unittest.TestCase):
+    def test_published_archives_require_the_pin_even_at_the_checkout_head(self):
+        from exact_candidate_package_identity import load_publisher
+
+        publisher = load_publisher()
+        _, rows = publisher.load_rows(publisher.DEFAULT_TOPOLOGY, "cargo-allow")
+        with tempfile.TemporaryDirectory() as root:
+            for row in (item for item in rows if item["product_family"] == "shared"):
+                name = row["cargo_package_name"]
+                prefix = f"{name}-{row['package_version']}"
+                archive = Path(root) / f"{prefix}.crate"
+                published = row["publication_state"] == "Published"
+                sha = "1" * 40
+                data = json.dumps({"git": {"sha1": sha}, "path_in_vcs": f"crates/{name}"}).encode()
+                with tarfile.open(archive, "w:gz") as tar:
+                    member = tarfile.TarInfo(f"{prefix}/.cargo_vcs_info.json")
+                    member.size = len(data)
+                    tar.addfile(member, BytesIO(data))
+                if published:
+                    row["expected_registry_checksum"] = "sha256:" + hashlib.sha256(archive.read_bytes()).hexdigest()
+                with self.subTest(name=name), \
+                        mock.patch("exact_candidate_package_identity.load_publisher", return_value=publisher), \
+                        mock.patch.object(publisher, "load_rows", return_value=({}, rows)):
+                    verify_archive(archive, prefix, sha, candidate=True)
+                    other = "2" * 40
+                    if published:
+                        verify_archive(archive, prefix, other, candidate=True)
+                        archive.write_bytes(archive.read_bytes() + b"changed")
+                        with self.assertRaisesRegex(ValueError, "registry checksum"):
+                            verify_archive(archive, prefix, sha, candidate=True)
+                    else:
+                        with self.assertRaisesRegex(ValueError, "frozen subject"):
+                            verify_archive(archive, prefix, other, candidate=True)
+
     def test_snapshot_packaging_omits_vcs_info_and_is_rejected(self):
         """Sensitivity control: bare snapshots cannot prove the Git subject."""
         head = run(["git", "-C", str(REPO), "rev-parse", "HEAD"])

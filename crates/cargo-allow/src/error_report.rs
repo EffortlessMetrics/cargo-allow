@@ -16,12 +16,12 @@ use std::io::{self, Write};
 /// operator the next safe step. Messages that already carry a `Next:` line
 /// (for example located policy parse repairs) keep theirs and gain no second.
 pub(crate) fn format_cli_error(err: &CargoAllowError) -> String {
-    // When a typed next step is present it replaces any message-carried
-    // `Next:` line: the diagnosis is the message up to that line, so the
-    // rendered report still carries exactly one Next (#4488).
-    let diagnosis = match err.next_step() {
-        Some(_) => err.message().split("\nNext:").next().unwrap_or(""),
-        None => err.message(),
+    // A quoted argument or path can contain "Next:" inside the diagnosis.
+    // Only a separate line carries a remedy. A typed action replaces it.
+    let embedded = err.message().split_once("\nNext:");
+    let diagnosis = match (err.next_step(), embedded) {
+        (Some(_), Some((text, _))) => text,
+        _ => err.message(),
     };
     let mut out = format!("error[{}]: {}", err.code(), diagnosis);
     let mut current = err.source();
@@ -41,7 +41,7 @@ pub(crate) fn format_cli_error(err: &CargoAllowError) -> String {
     if let Some(next_step) = err.next_step() {
         out.push_str("\nNext: ");
         out.push_str(next_step);
-    } else if !err.message().contains("Next:") {
+    } else if embedded.is_none() {
         out.push_str("\nNext: ");
         out.push_str(next_action_for_kind(err.kind()));
     }
@@ -59,7 +59,7 @@ fn next_action_for_kind(kind: allow_core::CargoAllowErrorKind) -> &'static str {
             "review the command syntax with `cargo-allow <command> --help`, correct the options, and retry."
         }
         InvalidConfig => {
-            "run `cargo-allow init` to create a starter policy or pass `--config <path>` to an existing cargo-allow policy, then retry."
+            "verify the selected repository, configuration path and options, then retry."
         }
         InvalidPolicy => {
             "repair the policy entry or value at the reported location (see docs/error-codes.md), then retry."
@@ -71,7 +71,7 @@ fn next_action_for_kind(kind: allow_core::CargoAllowErrorKind) -> &'static str {
             "check the named source file is readable source-tree text, then retry; run `cargo-allow doctor` if the inventory looks wrong."
         }
         PolicyViolation => {
-            "run `cargo-allow worklist --format json` to see the blocking items, receipt or narrow them, then re-run the gate."
+            "review the reported findings and evidence in the selected inventory before rerunning the gate."
         }
         Artifact => {
             "check the output path is writable and its parent directory exists, then retry."
@@ -161,6 +161,28 @@ mod tests {
     }
 
     #[test]
+    fn inline_next_marker_preserves_the_diagnosis_and_action() -> Result<(), String> {
+        let message = "cannot read Next:notes.txt";
+        let err = CargoAllowError::with_kind(CargoAllowErrorKind::Inventory, message);
+        let generic = next_action_for_kind(err.kind());
+        let specific = "check the selected checkout and retry.";
+        for (error, step) in [
+            (err, generic),
+            (
+                CargoAllowError::with_kind(CargoAllowErrorKind::Inventory, message)
+                    .with_next_step(specific),
+                specific,
+            ),
+        ] {
+            let report = format_cli_error(&error);
+            if report != format!("error[E0004_INVENTORY]: {message}\nNext: {step}") {
+                return Err(report);
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
     fn format_cli_error_prefers_typed_next_step() {
         // #4488: the typed remedy wins over both the message-carried and the
         // per-kind generic guidance, and renders exactly one Next line.
@@ -196,12 +218,14 @@ mod tests {
     }
 
     #[test]
-    fn format_cli_error_skips_duplicate_io_from_conversion() {
+    fn format_cli_error_skips_duplicate_io_from_conversion() -> Result<(), String> {
         let err: CargoAllowError =
             std::io::Error::new(std::io::ErrorKind::NotFound, "policy missing").into();
-        assert_eq!(
-            format_cli_error(&err),
-            "error[E0002_INVALID_CONFIG]: policy missing\nNext: run `cargo-allow init` to create a starter policy or pass `--config <path>` to an existing cargo-allow policy, then retry."
-        );
+        let actual = format_cli_error(&err);
+        let expected = "error[E0002_INVALID_CONFIG]: policy missing\nNext: verify the selected repository, configuration path and options, then retry.";
+        if actual != expected {
+            return Err(actual);
+        }
+        Ok(())
     }
 }

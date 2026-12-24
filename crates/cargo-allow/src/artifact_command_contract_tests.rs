@@ -147,7 +147,7 @@ fn command_json_artifact_renderers_emit_parseable_v1_contracts() {
         queues.iter().any(|queue| {
             queue.get("unsafe_command").and_then(Value::as_str)
                 == Some(
-                    "cargo-allow worklist --item-kind broken_evidence_link --kind unsafe --format json",
+                    "cargo-allow worklist --item-kind broken_evidence_link --kind unsafe --format json --config policy/allow.toml",
                 )
         }),
         "migrate sample should route unsafe broken evidence"
@@ -156,7 +156,7 @@ fn command_json_artifact_renderers_emit_parseable_v1_contracts() {
         queues.iter().any(|queue| {
             queue.get("unsafe_command").and_then(Value::as_str)
                 == Some(
-                    "cargo-allow worklist --item-kind weak_evidence_reference --kind unsafe --format json",
+                    "cargo-allow worklist --item-kind weak_evidence_reference --kind unsafe --format json --config policy/allow.toml",
                 )
         }),
         "migrate sample should route unsafe weak evidence"

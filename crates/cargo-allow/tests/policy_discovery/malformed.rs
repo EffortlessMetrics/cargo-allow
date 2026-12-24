@@ -185,17 +185,6 @@ impl Fixture {
 
     fn run(&self, operation: &str, explicit: Option<&str>) -> TestResult<Output> {
         let mut command = super::cargo_allow_command();
-        // Keep fixture-owned CLI Git probes bound to this temporary root.
-        for key in [
-            "GIT_DIR",
-            "GIT_WORK_TREE",
-            "GIT_INDEX_FILE",
-            "GIT_COMMON_DIR",
-            "GIT_OBJECT_DIRECTORY",
-            "GIT_ALTERNATE_OBJECT_DIRECTORIES",
-        ] {
-            command.env_remove(key);
-        }
         command
             .current_dir(&self.root)
             .arg(operation)
@@ -305,10 +294,22 @@ impl Fixture {
     fn require_missing_policy(&self, foreign: bool) -> TestResult {
         let output = self.run("check", None)?;
         let stderr = String::from_utf8_lossy(&output.stderr);
+        let mut next = stderr
+            .lines()
+            .filter_map(|line| line.strip_prefix("Next: "));
+        let advice = next.next().ok_or("missing policy recovery advice")?;
+        let expected = if foreign {
+            !stderr.contains("cargo-allow init")
+        } else {
+            stderr.matches("cargo-allow init").count() == 1
+                && advice.contains("cargo-allow init --dry-run --root ")
+        };
         require(
             output.status.code() == Some(1)
                 && stderr.contains("error[E0002_INVALID_CONFIG]")
-                && stderr.contains("cargo-allow init")
+                && next.next().is_none()
+                && advice.contains("--config")
+                && expected
                 && stderr.contains("skipped 1 foreign-dialect candidate") == foreign
                 && !stderr.contains("E0003_INVALID_POLICY"),
             format!("valid foreign or absent policy changed classification: {output:?}"),

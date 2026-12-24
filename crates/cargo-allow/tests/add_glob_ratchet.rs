@@ -1,17 +1,16 @@
 //! #2056: `add --glob` pins the in-scope occurrence count as `occurrence_limit`
 //! so a broad baseline is a true ratchet floor — the N+1th in-scope occurrence
 //! fails `check --mode no-new`.
-//!
-//! Focused test: inlines its own subprocess helpers (version_output /
-//! policy_discovery / check_output_path_containment convention) and does not
-//! pull in the shared `tests/support` module.
+
+#[path = "support/isolated_command.rs"]
+mod isolated_command;
 
 use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
 
 fn cargo_allow_command() -> Command {
-    Command::new(env!("CARGO_BIN_EXE_cargo-allow"))
+    isolated_command::isolated(env!("CARGO_BIN_EXE_cargo-allow"))
 }
 
 fn temp_root(label: &str) -> PathBuf {

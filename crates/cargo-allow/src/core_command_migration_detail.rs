@@ -358,6 +358,16 @@ pub(super) fn project(
     }
 }
 
+// The accepted collector supplies each fixture policy explicitly. Keep
+// the local invocation distinct from the portable subject and plan.
+fn command_scope(context: &CaseContext) -> crate::core_command_summary::CommandScope<'_> {
+    crate::core_command_summary::CommandScope {
+        root: Path::new(&context.root),
+        config: context.config_path.as_deref().map(Path::new),
+        include_untracked: context.argv.iter().any(|arg| arg == "--include-untracked"),
+    }
+}
+
 fn adoption(
     spec: &CaseSpec,
     fixture: &FixtureSpec,
@@ -487,7 +497,10 @@ fn adoption(
         expected == *plan,
         "adoption actions/disposition/effects contradict the native plan projection",
     )?;
-    let summary = crate::core_command_summary::core_command_summary_from_adoption_plan(plan)?;
+    let summary = crate::core_command_summary::core_command_summary_from_adoption_plan(
+        plan,
+        command_scope(context),
+    )?;
     let exit_code = match plan.bootstrap_disposition {
         allow_report::BootstrapDisposition::PartialInventory
         | allow_report::BootstrapDisposition::InvalidPolicy
@@ -642,7 +655,7 @@ fn doctor(
     )?;
     let summary = crate::doctor::doctor_summary(
         report,
-        root,
+        command_scope(context),
         &source_context,
         crate::doctor::DoctorSetupFacts {
             config_present: detail.config.found,
@@ -852,7 +865,8 @@ fn report(
         "report roadmap or repair queues contradict the native typed projection",
     )?;
     validate_source_inventory(&detail, &outcomes)?;
-    let advisory_count = crate::core_command_router::report_advisory_count(&outcomes, evidence);
+    let advisory_count =
+        allow_report::Summary::from_outcomes(&outcomes).review_item_count(report_context);
     let text = std::str::from_utf8(bytes).map_err(|error| error.to_string())?;
     let identity = crate::core_command_router::canonical_semantic_identity(text, None)
         .map_err(|error| error.to_string())?;
@@ -864,7 +878,17 @@ fn report(
     let summary = crate::core_command_router::build_report_summary_from_facts(
         crate::core_command_router::ReportSummaryFacts {
             command: &spec.command,
-            root,
+            scope: command_scope(context),
+            selection: crate::reporting::ReportSelection {
+                // Both readers verify the retained argv and this path against
+                // the pinned fixture before projecting the follow-up commands.
+                policy: if fixture_config.is_none() {
+                    crate::reporting::ReportPolicy::Missing
+                } else {
+                    crate::reporting::ReportPolicy::Canonical
+                },
+                ..Default::default()
+            },
             inventory_facts: facts,
             failed: detail.failed,
             advisory_count,

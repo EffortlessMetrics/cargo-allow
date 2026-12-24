@@ -99,18 +99,18 @@ pub(super) fn cmd_workflow_security(args: &WorkflowSecurityArgs) -> CargoAllowRe
     let report = evaluate_workflow_security_run(&tool_run, &inventory, &exceptions, &today);
     match evaluate.format {
         WorkflowSecurityOutputFormat::Json => {
-            println!(
-                "{}",
-                render_workflow_security_json(&report).map_err(|error| {
+            crate::emit_text(
+                None,
+                &render_workflow_security_json(&report).map_err(|error| {
                     CargoAllowError::with_kind(
                         CargoAllowErrorKind::InstrumentFailure,
                         format!("report serialization: {error}"),
                     )
-                })?
-            );
+                })?,
+            )?;
         }
         WorkflowSecurityOutputFormat::Human => {
-            println!("{}", render_workflow_security_human(&report));
+            crate::emit_text(None, &render_workflow_security_human(&report))?;
         }
     }
 
@@ -163,6 +163,9 @@ mod tests {
 
     #[test]
     fn evaluate_exits_zero_for_completed_advisory_runs() {
+        if crate::fixture_test_support::reran_isolated() {
+            return;
+        }
         // Advisory: a completed run — clean or with open findings —
         // exits zero. Only an instrument failure blocks.
         let root = workspace_root();

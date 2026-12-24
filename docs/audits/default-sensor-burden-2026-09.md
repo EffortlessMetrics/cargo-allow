@@ -1,5 +1,33 @@
 # Default sensor burden audit — 2026-09 (#3883)
 
+## Reading the September measurements with 0.2
+
+The original results below describe the recorded September commit.
+**The 0.2.x defaults stay broad.** The [decision record](../decisions/DECISION-0001-default-sensor-profile.md)
+separates that choice from a proposed smaller profile for 0.3.
+
+The current harness distinguishes an empty ledger from the starter ledger
+written by `init`. It checks each command's exit status and JSON report.
+The small library has three findings under both policies. With no entries
+all three are new. After `init` the policy covers its own path and two
+findings remain new. The eight-file project has nine findings and eight
+are new. Both samples are synthetic.
+
+The harness saves a separate proposal under `target/`. Each draft includes
+a record for its own path. That path is untracked, so the check can pass
+with one stale entry. In the larger fixture, the proposed ten entries
+include eight temporary debt entries and two policy-file records. Adding
+an `unwrap` or tracking a new Markdown note then causes exactly one new
+finding. Removing each change restores the original counts.
+
+Build the binary and use the [replay instructions](#replay) below. Read
+`starter_policy_new`, `candidate_stale`, and the proposal counts separately.
+The receipt records the executable checksum and whether tracked files
+changed relative to HEAD. The harness removes its private fixture roots.
+Use a clean checkout for results attributable to a specific commit.
+
+## Original measurement
+
 Measured audit of the current default sensor and policy burden, feeding the
 `CargoAllowDefaultSensorProfileV1` decision ([#3884](https://github.com/EffortlessMetrics/cargo-allow/issues/3884))
 and the onboarding surface work ([#3882](https://github.com/EffortlessMetrics/cargo-allow/issues/3882)),
@@ -191,5 +219,12 @@ bash scripts/audit-default-sensor-burden.sh
 ```
 
 The receipt at `target/sensor-burden/default-sensor-burden.receipt.json`
-records subject identities, per-family counts, scenario posture, and any
-invariant failure; the harness exits non-zero on invariant failure.
+records the source commit, tracked changes, binary checksum, per-family
+counts and outcomes. Set `WORK_DIR` to choose a different output directory.
+The harness creates its synthetic repositories in a private subdirectory
+and cleans them up when it exits.
+
+A failed command or an unexpected finding stops the run with a diagnostic
+and leaves any previous receipt intact. Check the exit status before using
+a receipt, especially when reusing an output directory. CI uploads only
+after the current measurement succeeds.

@@ -16,6 +16,28 @@ fn new_defaults_to_unknown_kind() {
 }
 
 #[test]
+fn stale_input_is_explicit_and_survives_error_context() -> Result<(), String> {
+    let usage = CargoAllowError::with_kind(CargoAllowErrorKind::Usage, "stale input");
+    if usage.is_stale_input() || CargoAllowError::new("stale input").is_stale_input() {
+        return Err("error text alone cannot establish staleness".into());
+    }
+    let stale = usage
+        .with_stale_input()
+        .with_message_prefix("add: ")
+        .with_next_step("review the current findings");
+    if !stale.is_stale_input() || stale.code() != "E0001_USAGE" {
+        return Err(format!(
+            "error context lost the usage code or staleness: {stale:?}"
+        ));
+    }
+    let wrapped = stale.with_kind_preserving_metadata(CargoAllowErrorKind::Artifact);
+    if !wrapped.is_stale_input() || wrapped.kind() != CargoAllowErrorKind::Artifact {
+        return Err(format!("unexpected reclassification: {wrapped:?}"));
+    }
+    Ok(())
+}
+
+#[test]
 fn with_kind_sets_structured_kind() {
     let err = CargoAllowError::with_kind(CargoAllowErrorKind::InvalidPolicy, "missing owner");
     assert_eq!(err.kind(), CargoAllowErrorKind::InvalidPolicy);

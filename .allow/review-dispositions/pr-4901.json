@@ -1,0 +1,35 @@
+{
+  "schema_id": "cargo-allow.review-disposition.v1",
+  "schema_version": 1,
+  "repository": "EffortlessMetrics/cargo-allow",
+  "pr_number": 4901,
+  "base_ref": "main",
+  "base_sha": "4b8213fa8cadb0e01712f4f2e096d4ce1826e343",
+  "head_ref": "codex/support-02",
+  "head_sha": "cbd069dfa3457bfa3ead3e276fb63e95d26cafed",
+  "merge_base": "4b8213fa8cadb0e01712f4f2e096d4ce1826e343",
+  "review_protocol": "review-current-head-gen1",
+  "scope_claim_boundary": "pull-request:4901",
+  "reviewed_diff_digest": "sha256:v2:d9bffa906b976634709f07c55dff0cfa138209932b71b7a25a5696c0455d2072",
+  "actor_class": "same_maintainer",
+  "reviewer_identity": "Codex, same-thread directed author review. I stopped editing to inspect the live source, callers, test results and limits. No independent review is claimed.",
+  "independent_review": "not_retained",
+  "claimed_verdict": "review_clean",
+  "findings": [],
+  "threads_inspected": [
+    "Intent. Checked the 46 paths against #3777, #3795 and #3796. SECURITY.md keeps the email and GitHub private routes and removes response, assessment, mitigation and disclosure deadlines. Checked the stable 0.1.11 window, RC.1 history, rollback limits, conditional Linux GNU and Windows MSVC targets, macOS CI scope, Rust minimum and notice across the READMEs, changelog, support matrix, package reference, runbook and release notes. The installed binary reports cargo-allow 0.2.0. That version string cannot prove promotion.",
+    "Counterexample. In a disposable copy of cbd069df, replaced best effort with 48_hours. The Python projection refused the stale digest. After recomputing the digest and committing just that change in the private fixture, the producer returned the new value, but the installed release-freeze compose exited 1 at the independent #3777 check and produced no output. A dirty copy was also rejected. The unchanged source passed selection, then stopped on the missing registry checksum for effortless-repo-edit 0.1.1. Its generic external-tool hint is unrelated to this cause and warrants a separate CLI follow-up.",
+    "Consumers. The Rust digest covers the typed flat table and verifies the selected and excluded rows. load_selection compares the committed matrix with the worktree. Package docs and rollback compute the projection through one helper, including the MSRV check. Historical receipts still parse, but an absent, malformed or stale support digest fails current admission. The graph binds both selection and decision. The real selection replaces a two-row test substitute. The test now calls the crate-local binding helper with a subject collected through the same fixture as the sibling tests. All six combinations remain covered.",
+    "Risk. Verified the selection and both producers remain covered by the subject lock and CI. The policy entry covers only scripts/release_support_policy.py by fingerprint and path. Existing limits and dates did not change. The no-new run checked 2,754 files with zero new. Working and committed diffs agree on 30 additions, five removals, one policy review item and zero violations.",
+    "Scope. One decision owner in allow-report and one shared Python projection keep promises separate from observed evidence. The reference reflects the registry token and provenance mechanisms in release.yml. Neither a new archive channel nor support for experimental tools is implied. The policy requires current install evidence before a release can claim platform coverage.",
+    "Repair. The sole review thread PRRT_kwDOSnyN3s7IsctY requested the sibling test module. Verified 8226db9d, reply 5049378073 and resolution. Verified the three documentation changes against the generated changelog, both link contexts and the existing maintenance anchor. No additional blocking findings in reviews or conversation. No credit for the quota response.",
+    "Proof. Rust 1.95 formatting, Clippy, 86 freeze and 26 support tests passed. The earlier producer fixtures remain applicable. The repaired Rust sources, manifests and lock match all eight original floor files from archive 17793895624, covering 36 direct dependency floors and eight rejection controls. The isolated 1.95 installation on 8226db9d passed 15 steps, 64 fixture commands and all three reference comparisons. The separate command-case captures still report incomplete coverage. Full pre-push checks passed on cbd069df.",
+    "Decision. Preview 597d1ff7 has the same tree as cbd069df. The earlier review fails projection on this source because the head and reviewed digest moved. No blocking finding on the repaired pair. Recheck the replacement disposition as the sole delta, all current feedback, required checks and native group before landing. Reopen on any changed source, material finding or contrary evidence. No independent or release qualification is claimed."
+  ],
+  "evidence_class": "current_observation",
+  "required_ci": {
+    "owner": "The delivery lead verifies the subsequent review-only delta, all four admission checks and the native merge group separately, then compares the landed tree and follows its main replay. No release action.",
+    "observation_ref": "https://github.com/EffortlessMetrics/cargo-allow/actions/runs/51648279014"
+  },
+  "reviewed_at_utc": "2026-12-24T18:59:08Z"
+}

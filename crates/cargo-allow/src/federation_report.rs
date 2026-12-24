@@ -1,11 +1,54 @@
-use allow_policy::federation::FederationEvaluation;
+use allow_policy::federation::{FederationEvaluation, FederationRegistryValidity, PrecedenceTier};
 use allow_report::{
     FederationDivergenceKindCount, FederationDivergenceRecordSummary, FederationDivergenceSummary,
     FederationReportContext, LedgerContributorSummary,
 };
 use std::collections::BTreeMap;
 
+/// Inputs to the federation gate, shared by the check and its suggested
+/// follow-ups. Advice must not turn discovery fallback into a CLI override.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct FederationGate {
+    pub(crate) registry_invalid: bool,
+    pub(crate) blocking_divergences: usize,
+    advisory_divergences: usize,
+}
+
+impl FederationGate {
+    pub(crate) fn from_evaluation(evaluation: &FederationEvaluation) -> Self {
+        Self {
+            registry_invalid: evaluation.precedence_applied == PrecedenceTier::DiscoveryFallback
+                && evaluation.registry_validity == FederationRegistryValidity::Invalid,
+            blocking_divergences: evaluation
+                .divergences
+                .iter()
+                .filter(|record| record.kind.is_blocking())
+                .count(),
+            advisory_divergences: allow_policy::mirror_divergence_advisory_count(evaluation),
+        }
+    }
+
+    pub(crate) fn apply_to(&self, context: &mut allow_report::ReportContext<'_>) {
+        context.federation_registry_invalid = self.registry_invalid;
+        context.mirror_divergence_entries =
+            (self.advisory_divergences > 0).then_some(self.advisory_divergences);
+        context.blocking_divergence_entries =
+            (self.blocking_divergences > 0).then_some(self.blocking_divergences);
+    }
+
+    pub(crate) fn failure(&self) -> Option<&'static str> {
+        if self.registry_invalid {
+            Some("federation configuration invalid in .allow/config.toml")
+        } else if self.blocking_divergences > 0 {
+            Some("blocking divergence between registered ledgers")
+        } else {
+            None
+        }
+    }
+}
+
 pub(crate) struct FederationReportBundle {
+    pub(crate) gate: FederationGate,
     ids: Vec<String>,
     paths: Vec<String>,
     roles: Vec<String>,
@@ -31,6 +74,7 @@ pub(crate) struct FederationReportBundle {
 impl FederationReportBundle {
     pub(crate) fn from_evaluation(evaluation: &FederationEvaluation) -> Self {
         let mut bundle = Self {
+            gate: FederationGate::from_evaluation(evaluation),
             ids: Vec::with_capacity(evaluation.ledger_contributors.len()),
             paths: Vec::with_capacity(evaluation.ledger_contributors.len()),
             roles: Vec::with_capacity(evaluation.ledger_contributors.len()),
@@ -92,25 +136,11 @@ impl FederationReportBundle {
         bundle
     }
 
-    pub(crate) fn mirror_divergence_advisory_count(&self) -> usize {
-        self.divergence_kinds
-            .iter()
-            .filter(|kind| matches!(kind.as_str(), "mirror_divergence" | "mirror_stale"))
-            .count()
-    }
-
     /// Count of blocking divergences (`drain_expired`). These fail the run, so
     /// the receipt records them separately from the advisory mirror count
     /// rather than leaving the operator to read a zero while CI fails (#1945).
-    pub(crate) fn blocking_divergence_count(&self) -> usize {
-        self.divergence_kinds
-            .iter()
-            .filter(|kind| kind.as_str() == "drain_expired")
-            .count()
-    }
-
     pub(crate) fn has_blocking_divergence(&self) -> bool {
-        self.blocking_divergence_count() > 0
+        self.gate.blocking_divergences > 0
     }
 
     /// True when a parsed `.allow/config.toml` registry failed validation and
@@ -123,7 +153,7 @@ impl FederationReportBundle {
     /// This matches `doctor`, which only flags the invalid registry at
     /// `discovery_fallback` precedence.
     pub(crate) fn registry_invalid_fallback(&self) -> bool {
-        self.precedence_applied == "discovery_fallback" && self.registry_validity == "invalid"
+        self.gate.registry_invalid
     }
 
     pub(crate) fn with_context<R>(&self, f: impl FnOnce(FederationReportContext<'_>) -> R) -> R {

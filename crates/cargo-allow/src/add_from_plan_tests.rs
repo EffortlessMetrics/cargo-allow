@@ -154,10 +154,10 @@ fn matching_plan_and_bindings() -> (LoadedPlan, PlanFindingBindings) {
         claim_boundary: json!(["source_syntax_only"]),
         scanner_limitations: json!(["rustc_not_invoked"]),
         inventory: json!({"scope": "source_tree", "scanner": "source_syntax", "source": "git_tracked"}),
-        evaluation: json!({
+        evaluation: Some(json!({
             "result_class": "exact_scoped", "scanner_completeness": "complete",
             "scope": "scoped", "locality": "proven", "reasons": [],
-        }),
+        })),
         command: "why".to_string(),
         repository: LoadedRepository {
             identity: DIGEST_A.to_string(),
@@ -181,6 +181,8 @@ fn matching_plan_and_bindings() -> (LoadedPlan, PlanFindingBindings) {
         },
         outcome: LoadedOutcome {
             status: "new".to_string(),
+            allow_id: Value::Null,
+            message: json!("unreceipted panic.unwrap"),
         },
         candidates: json!([]),
         required_fields: json!(["owner", "reason"]),
@@ -255,7 +257,7 @@ fn each_binding_drift_is_rejected_without_ok() {
         let (mut plan, bindings) = matching_plan_and_bindings();
         mutation(&mut plan);
         assert!(
-            verify_bindings(&plan, &bindings, "/repo").is_err(),
+            verify_bindings(&plan, &bindings, "/repo").is_err_and(|e| e.is_stale_input()),
             "{label} drift must be rejected"
         );
     }
@@ -264,6 +266,18 @@ fn each_binding_drift_is_rejected_without_ok() {
 #[test]
 fn unsupported_generations_are_rejected() {
     let cases: Vec<(&str, PlanMutation)> = vec![
+        ("repository digest", |p| p.repository.identity.clear()),
+        ("inventory digest", |p| {
+            p.inventory_basis_identity = "sha256:v1:invalid".into()
+        }),
+        ("policy digest", |p| {
+            p.policy.digest = DIGEST_A.to_uppercase()
+        }),
+        ("finding digest", |p| p.finding.digest.push('0')),
+        ("source file digest", |p| {
+            p.finding.source_file_digest = "a".repeat(64)
+        }),
+        ("empty finding path", |p| p.finding.path.clear()),
         ("schema id", |p| {
             p.schema_id = "cargo-allow.other.v1".to_string()
         }),
@@ -278,7 +292,7 @@ fn unsupported_generations_are_rejected() {
         let (mut plan, _bindings) = matching_plan_and_bindings();
         mutation(&mut plan);
         assert!(
-            validate_plan_generation(&plan).is_err(),
+            validate_plan_generation(&plan).is_err_and(|e| !e.is_stale_input()),
             "{label} must be rejected"
         );
     }
@@ -323,10 +337,8 @@ fn full_schema_valid_plan() -> Value {
     })
 }
 
-/// The display/metadata fields the schema requires but the applier never reads.
-/// #4605 enforces their presence so the acceptance contract matches the
-/// published schema.
-const REQUIRED_BUT_UNREAD_PLAN_FIELDS: [&str; 7] = [
+/// Display fields required by the v1 envelope (#4605).
+const REQUIRED_METADATA_FIELDS: [&str; 7] = [
     "tool_version",
     "claim_boundary",
     "scanner_limitations",
@@ -351,7 +363,30 @@ fn strict_parse_accepts_a_full_plan_and_rejects_malformed_input() -> Result<(), 
     validator
         .validate(&full_plan)
         .map_err(|error| format!("the positive-control plan must be schema-valid: {error}"))?;
-    assert!(parse_plan_strict(full_plan.to_string().as_bytes()).is_ok());
+    let parsed =
+        parse_plan_strict(full_plan.to_string().as_bytes()).map_err(|error| error.to_string())?;
+    validate_plan_generation(&parsed).map_err(|error| error.to_string())?;
+    validate_recorded_finding(&parsed.finding).map_err(|error| error.to_string())?;
+    if parse_plan_strict(format!("{full_plan} {{}}").as_bytes()).is_ok() {
+        return Err("second JSON document after a valid plan was ignored".to_string());
+    }
+
+    for nullable in ["family", "line", "column"] {
+        let mut plan = full_plan.clone();
+        let finding = plan
+            .get_mut("finding")
+            .and_then(Value::as_object_mut)
+            .ok_or("finding")?;
+        finding.remove(nullable);
+        if parse_plan_strict(plan.to_string().as_bytes()).is_ok() {
+            return Err(format!("missing finding.{nullable} treated as null"));
+        }
+        plan.get_mut("finding")
+            .and_then(Value::as_object_mut)
+            .ok_or("finding")?
+            .insert(nullable.to_string(), Value::Null);
+        parse_plan_strict(plan.to_string().as_bytes()).map_err(|error| error.to_string())?;
+    }
 
     // Not JSON at all.
     assert!(parse_plan_strict(b"not a plan").is_err());
@@ -419,11 +454,9 @@ fn unknown_top_level_field_is_rejected_as_usage_naming_the_field() {
 }
 
 #[test]
-fn every_required_but_unread_field_is_enforced_by_the_parser() {
-    // #4605: the schema's required list binds the applier even for fields the
-    // transaction never consults. A plan stripped of any one of them is
-    // schema-invalid and must fail the parse as a missing required field.
-    for field in REQUIRED_BUT_UNREAD_PLAN_FIELDS {
+fn the_parser_requires_each_display_field_even_when_its_contents_are_unused() {
+    // The parser checks presence before the generation check inspects types.
+    for field in REQUIRED_METADATA_FIELDS {
         let mut stripped = full_schema_valid_plan();
         stripped
             .as_object_mut()
@@ -506,6 +539,34 @@ fn enrich_with_regen_hint_appends_plan_regeneration_command() {
         message.contains("already exists and add-finding plans are never overwritten"),
         "regeneration hint should state why a fresh path is required: {message}"
     );
+}
+
+#[test]
+fn recovery_depends_on_the_comparison_even_with_identical_diagnostics() -> Result<(), String> {
+    let (plan, bindings) = matching_plan_and_bindings();
+    let recover = |error| {
+        enrich_with_regen_hint(
+            error,
+            Path::new("plan.json"),
+            &plan.finding,
+            &bindings,
+            RegenHintContext {
+                root: Path::new("/repo"),
+                policy_path: Path::new("/repo/policy/allow.toml"),
+                finding_path: Path::new("src/lib.rs"),
+                include_untracked: false,
+            },
+        )
+    };
+
+    let reason = "policy changed since the plan was generated";
+    if recover(rejected(reason)).next_step().is_some() {
+        return Err("words in a malformed plan triggered regeneration".to_string());
+    }
+    if recover(stale(reason)).next_step().is_none() {
+        return Err("verified drift lost its regeneration hint".to_string());
+    }
+    Ok(())
 }
 
 #[test]
@@ -900,7 +961,7 @@ fn from_plan_fixture_dir() -> std::path::PathBuf {
 }
 
 fn git(root: &std::path::Path, args: &[&str]) {
-    let mut cmd = std::process::Command::new("git");
+    let mut cmd = crate::repository_environment::isolated("git");
     cmd.arg("-C").arg(root);
     if args == ["init"] {
         cmd.args(["init", "--template="]);
@@ -976,6 +1037,9 @@ fn from_plan_replay_args(root: &std::path::Path, plan_path: std::path::PathBuf) 
 
 #[test]
 fn replayed_from_plan_rejection_does_not_advise_a_doomed_regen() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     // The #4364 loop: plan -> apply -> replay the same `add --from-plan`. The
     // replay is rejected because the finding is already receipted, and the
     // rejection must not suggest a `why --plan` regeneration that can never

@@ -1,6 +1,9 @@
+#[path = "support/isolated_command.rs"]
+mod isolated_command;
+
 use std::fs;
 use std::path::Path;
-use std::process::{Command, Output};
+use std::process::Output;
 
 /// The passing result line must state the mode that produced it (#2832).
 ///
@@ -10,7 +13,7 @@ use std::process::{Command, Output};
 /// exercised, so a fix that covered one branch could regress the other
 /// unnoticed.
 fn run(root: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_cargo-allow"))
+    isolated_command::isolated(env!("CARGO_BIN_EXE_cargo-allow"))
         .current_dir(root)
         .args(args)
         .output()
@@ -18,7 +21,7 @@ fn run(root: &Path, args: &[&str]) -> Output {
 }
 
 fn git_add(root: &Path) {
-    let out = Command::new("git")
+    let out = isolated_command::isolated("git")
         .current_dir(root)
         .args(["add", "."])
         .output()
@@ -50,7 +53,7 @@ fn fixture(label: &str) -> std::path::PathBuf {
         vec!["config", "user.email", "t@example.invalid"],
         vec!["config", "user.name", "cargo-allow test"],
     ] {
-        let out = Command::new("git")
+        let out = isolated_command::isolated("git")
             .current_dir(&root)
             .args(&args)
             .output()
@@ -64,10 +67,8 @@ fn fixture(label: &str) -> std::path::PathBuf {
     );
     git_add(&root);
 
-    // The policy file `init` just wrote is itself a tracked non-Rust file, so
-    // it needs a receipt before `--mode no-new` can reach a pass. Without it
-    // the enforcing branch never renders and this file would only ever
-    // exercise the advisory one.
+    // init receipts the policy itself. A second, broader entry gives us a
+    // stale receipt and a passing no-new check with outstanding review work.
     let receipt = run(
         &root,
         &[
@@ -109,6 +110,135 @@ fn an_enforcing_pass_and_an_advisory_pass_are_labelled_differently() {
     assert!(audited.contains("passed (advisory)"), "audit is advisory");
 
     let _ = fs::remove_dir_all(&root);
+}
+
+/// The gate decision and the presence of findings are independent (#4477).
+/// Keep the same findings while changing only the enforcement policy.
+#[test]
+fn enforcing_stdout_leads_with_the_gate_decision() -> Result<(), Box<dyn std::error::Error>> {
+    let root = fixture("verdict");
+    let passing = "Outcome: passed — advisory findings remain";
+    let failing = "Outcome: failed — blocking findings";
+    let advisory = "Outcome: findings (advisory)";
+    let cases: &[(&[&str], i32, &str, &str)] = &[
+        (
+            &["check", "--mode", "no-new"],
+            0,
+            passing,
+            "passed (enforcing)",
+        ),
+        (
+            &["check", "--mode", "no-new", "--quiet"],
+            0,
+            passing,
+            "passed (enforcing)",
+        ),
+        (
+            &[
+                "check",
+                "--mode",
+                "no-new",
+                "--staged",
+                "--phase",
+                "precommit",
+            ],
+            0,
+            passing,
+            "passed (enforcing)",
+        ),
+        (
+            &["check", "--mode", "no-new", "--deny", "stale"],
+            1,
+            failing,
+            "failed (stale, denied)",
+        ),
+        (&["check", "--mode", "strict"], 1, failing, "failed"),
+        (&["check", "--mode", "release"], 1, failing, "failed"),
+        (
+            &["check", "--mode", "audit"],
+            0,
+            advisory,
+            "passed (advisory)",
+        ),
+        (&["audit"], 0, advisory, "passed (advisory)"),
+    ];
+    for &(args, exit, opening, result) in cases {
+        let output = run(&root, args);
+        let text = stdout_of(&output);
+        // A passing check can leave stale entries to review. Worklist
+        // reads the working tree, which may differ from the Git index.
+        let guidance = if args.contains(&"--staged") {
+            text.contains("\nNext: Review the source and policy in the Git index\n")
+                && text.contains("git_index_staged_candidate")
+                && !text.contains("cargo-allow worklist")
+        } else {
+            text.contains("\nNext: cargo-allow worklist ")
+        };
+        if output.status.code() != Some(exit)
+            || text.lines().next() != Some(opening)
+            || !guidance
+            || !text.contains("\nNot proven: ")
+            || !text.contains(&format!("\nResult: {result}"))
+        {
+            return Err(format!("{args:?} expected exit {exit}, {opening}, result {result}, guidance and claim boundary. Got {output:?}").into());
+        }
+    }
+    fs::remove_dir_all(root)?;
+    Ok(())
+}
+
+#[test]
+fn verdict_is_stdout_only_and_keeps_the_advisory_summary() -> Result<(), Box<dyn std::error::Error>>
+{
+    let root = fixture("artifacts");
+    let check = |extra: &[&str]| {
+        let mut args = vec![
+            "check",
+            "--mode",
+            "no-new",
+            "--command-summary-output",
+            "summary.json",
+        ];
+        args.extend_from_slice(extra);
+        run(&root, &args)
+    };
+    let human = check(&[]);
+    let sidecar = fs::read(root.join("summary.json"))?;
+    let summary: serde_json::Value = serde_json::from_slice(&sidecar)?;
+    if !human.status.success()
+        || !stdout_of(&human).starts_with("Outcome: passed — advisory findings remain\n")
+        || summary.get("result_class").and_then(|v| v.as_str()) != Some("findings")
+        || summary.get("posture").and_then(|v| v.as_str()) != Some("advisory")
+    {
+        return Err(format!("expected a pass with advisory findings: {human:?}, {summary}").into());
+    }
+
+    fs::remove_file(root.join("summary.json"))?;
+    let saved = check(&["--output", "report.txt"]);
+    let report = fs::read_to_string(root.join("report.txt"))?;
+    if !saved.status.success()
+        || !saved.stdout.is_empty()
+        || !report.starts_with("Outcome: findings (advisory)\n")
+        || fs::read(root.join("summary.json"))? != sidecar
+    {
+        return Err(format!("saved report or summary changed: {saved:?}, {report}").into());
+    }
+
+    fs::remove_file(root.join("summary.json"))?;
+    let json = check(&["--format", "json"]);
+    let detail: serde_json::Value = serde_json::from_slice(&json.stdout)?;
+    if !json.status.success()
+        || detail.get("status").and_then(|v| v.as_str()) != Some("passed")
+        || detail.pointer("/summary/stale").and_then(|v| v.as_u64()) != Some(1)
+        || fs::read(root.join("summary.json"))? != sidecar
+    {
+        return Err(format!(
+            "expected the same summary and a passing JSON report with one stale entry: {detail}"
+        )
+        .into());
+    }
+    fs::remove_dir_all(root)?;
+    Ok(())
 }
 
 /// Markdown and HTML must agree with human output. They previously carried

@@ -54,6 +54,7 @@
 | allow-rust | allow-rust.default | allow-core | normal | false |  | used | retain_with_evidence | implicit retain: exact reference evidence exists in the scanned inputs, so no reviewed row is required |
 | allow-rust | allow-rust.default | proptest | dev | false |  | used | retain_with_evidence | implicit retain: exact reference evidence exists in the scanned inputs, so no reviewed row is required |
 | allow-rust | allow-rust.default | rayon | normal | false |  | used | retain_with_evidence | implicit retain: exact reference evidence exists in the scanned inputs, so no reviewed row is required |
+| allow-rust | allow-rust.default | rustix | target_specific | true | cfg(unix) | used | retain_with_evidence | implicit retain: exact reference evidence exists in the scanned inputs, so no reviewed row is required |
 | allow-rust | allow-rust.default | same-file | normal | false |  | used | retain_with_evidence | implicit retain: exact reference evidence exists in the scanned inputs, so no reviewed row is required |
 | allow-rust | allow-rust.default | toml | normal | false |  | used | retain_with_evidence | implicit retain: exact reference evidence exists in the scanned inputs, so no reviewed row is required |
 | allow-rust | allow-rust.default | tree-sitter | optional_normal | true |  | used | retain_with_evidence | implicit retain: exact reference evidence exists in the scanned inputs, so no reviewed row is required |
@@ -96,6 +97,7 @@
 | cargo-proof | cargo-proof.default | sha2 | normal | false |  | used | retain_with_evidence | implicit retain: exact reference evidence exists in the scanned inputs, so no reviewed row is required |
 | cargo-proof | cargo-proof.default | toml | normal | false |  | used | retain_with_evidence | implicit retain: exact reference evidence exists in the scanned inputs, so no reviewed row is required |
 | effortless-repo-edit | effortless-repo-edit.default | sha2 | normal | false |  | used | retain_with_evidence | implicit retain: exact reference evidence exists in the scanned inputs, so no reviewed row is required |
+| effortless-repo-edit | effortless-repo-edit.default | winapi-util | target_specific | false | cfg(windows) | used | retain_with_evidence | implicit retain: exact reference evidence exists in the scanned inputs, so no reviewed row is required |
 | effortless-repo-protocol | effortless-repo-protocol.default | serde | normal | false |  | used | retain_with_evidence | implicit retain: exact reference evidence exists in the scanned inputs, so no reviewed row is required |
 | effortless-repo-protocol | effortless-repo-protocol.default | serde_json | dev | false |  | used | retain_with_evidence | implicit retain: exact reference evidence exists in the scanned inputs, so no reviewed row is required |
 | effortless-repo-protocol | effortless-repo-protocol.default | serde_json | normal | false |  | used | retain_with_evidence | implicit retain: exact reference evidence exists in the scanned inputs, so no reviewed row is required |

@@ -1,5 +1,8 @@
 # Direct-floor evidence regeneration
 
+If a pull request reports stale dependency evidence, start with the
+[runner instructions](#local-environment-limitation-and-runner-based-regeneration).
+
 The contract is tracked in [#3903](https://github.com/EffortlessMetrics/cargo-allow/issues/3903),
 with the regeneration repair in [#4166](https://github.com/EffortlessMetrics/cargo-allow/issues/4166).
 The producer is `scripts/proof-direct-floors.sh`; the static observer is
@@ -38,6 +41,21 @@ are excluded. The `dep:` namespace suppresses implicit activation, following
 The producer and static observer use manifest data only for this
 selection. This does not add Cargo metadata, compiler execution, or dependency
 resolution to a cargo-allow source-tree scan.
+
+The same rules apply to normal and build dependencies in target tables.
+The collector uses its observed proof host. It accepts literal triples,
+`cfg(unix)` and `cfg(windows)` for Linux, macOS and Windows hosts. A new
+predicate or an unknown host family stops selection until both the producer
+and static observer understand it. The receipt names declarations excluded
+by the target. Cargo may still resolve those packages into the workspace lock.
+Lockfile presence alone cannot certify a floor.
+
+The repository's drift checks require the regeneration runner's exact
+`host:x86_64-unknown-linux-gnu` target on every reader platform. For example,
+Windows contributors verify the retained Linux proof with `rustix` selected.
+A local Windows run selects `winapi-util` and provides separate evidence.
+Changing the retained host requires updating `RETAINED_HOST`, its selection
+tests and the four proofs together.
 
 The collector validates the observed `rustc -vV` and `cargo -vV` stable releases
 against the requested MSRV. It explicitly passes the observed Rust host triple
@@ -82,7 +100,9 @@ against the floor candidate: original-lock topology success is **not** floor
 compatibility proof. A `check`-only selection adds no topology-test preflight.
 See [#4283](https://github.com/EffortlessMetrics/cargo-allow/issues/4283).
 
-Separately, during regeneration the test class excludes five retained-output graders that
+## Check the replacement receipts
+
+During regeneration the test class excludes five retained-output graders that
 would otherwise grade the old receipts while their replacements are being
 produced. Their exact names are recorded in `commands`. Synthetic drift and
 proof-law tests and ordinary product tests remain enabled. After collecting
@@ -103,17 +123,49 @@ floors, targets, roots, or dispositions to satisfy freshness checks.
 
 ## Local environment limitation and runner-based regeneration
 
-Regeneration is a runner-backed operation. The proof's fixture suites require a
-bash + `python3` dispatch environment that local Windows Git Bash hosts do not
-provide (#4493): locally the suites fail (python3 gate, empty-PATH child
-dispatch, and Windows symlink-privilege errors), which stalls receipt
-regeneration on Windows development machines without indicating a product
-defect. Regenerate receipts with the dispatchable
-`floor-receipt-regeneration` workflow on a runner (inputs: the ref to
-regenerate on and the product list; cargo-allow proves check/test/package,
-advisory products check-only), then retain the uploaded
-`docs/ci/receipts/` artifacts into the branch through the normal review flow.
-Do not hand-repair receipt digests to substitute for a runner proof.
+Use the [floor receipt workflow](../../.github/workflows/floor-receipt-regeneration.yml)
+when a Rust source file under `crates/`, a manifest or `Cargo.lock` has
+changed. Even a test-only Rust edit can invalidate all four receipts.
+On Windows, the Linux runner also avoids local Git Bash limitations with
+Python child processes and symlinks ([#4493](https://github.com/EffortlessMetrics/cargo-allow/issues/4493)).
+
+1. Commit the source and push it to a branch in this repository. Copy its
+   full commit SHA with `git rev-parse HEAD`.
+2. In GitHub Actions, open **floor-receipt-regeneration** and choose **Run
+   workflow**. Use `main` for the workflow definition. Paste the commit SHA
+   into the **ref** input to select the source. Leave **products** at its
+   default to regenerate all four. For a focused run, enter each desired
+   product once, for example `shared,cargo-proof`.
+3. Open **Floor proofs for** the selected SHA. On success, download
+   `regenerated-floor-receipts-<SHA>` into a new directory. Expect exactly
+   one JSON receipt and one `.selection.md` companion per requested product.
+   A subset run covers only the selected products. For a branch or tag,
+   the run title shows the requested ref and the archive name uses the
+   commit SHA from checkout. If the ref is blank or differs after trimming,
+   the proof will refuse to start. Paste a full SHA without extra spaces.
+4. Check that each companion names the commit and product you selected.
+   Match its receipt SHA-256 to the downloaded JSON bytes. Copy only the
+   verified pairs into `docs/ci/receipts/` on the selected branch. Run the
+   [checks for replacement receipts](#check-the-replacement-receipts), inspect
+   the diff and commit the receipts for review. If a proof input has
+   changed, collect again on the new source.
+
+The equivalent GitHub CLI dispatch works in PowerShell and Bash from the
+repository root. Find the run ID in the row for the commit you selected.
+
+```sh
+gh workflow run floor-receipt-regeneration.yml --ref main -f ref="$(git rev-parse HEAD)"
+gh run list --workflow floor-receipt-regeneration.yml --limit 5
+```
+
+Replace `RUN_ID` with that ID. Wait for `gh run watch RUN_ID --exit-status`
+to succeed before using `gh run download RUN_ID --dir target/floors-RUN_ID`.
+Use an empty destination each time, including after a rerun.
+
+A failed attempt can upload `floor-receipt-diagnostics-<SHA>` for debugging.
+Never copy those files into the retained set. If no current file was produced,
+there is no archive. Check the first failing product's log and correct the
+cause before retrying. The workflow never pushes changes.
 
 ## Retained execution
 
@@ -134,15 +186,28 @@ controls do not compile packages or establish real floor compatibility.
 The same command runs real-Git derived-source controls for projected-manifest-
 plus-lock changes, projection-only derivations, attached checkouts, and rejected
 source/index changes. The producer simulation separately rejects derivation
-failure before any class runs. The default suite also runs the actual rehearsal's
-strict checkout admission against the derived-source fixture and all 36
-`TestRehearsalSubjectBinding` controls. The focused derived-source/admission check
-can be run separately:
+failure before any class runs. It records the commit passed to each Cargo
+invocation, then simulates a changed checkout or identity between classes.
 
-`python scripts/test_floor_source_identity.py --rehearsal-script scripts/release-rehearsal.py`.
+To run only the collector tests on Linux, use
+`python3 scripts/test_floor_protocol.py --bash "$(command -v bash)"`.
 
-This reproduces the original scratch files plus the projected root manifest and
-floor lock, requires their rejection, and then admits only the bounded derived subject.
+The full protocol suite also checks which checkout the rehearsal accepts
+and where it can write receipts. Run either group from the repository root
+to investigate a failure.
+
+```bash
+# Check the collector's derived checkout against the rehearsal.
+python3 scripts/test_floor_source_identity.py --rehearsal-script scripts/release-rehearsal.py
+
+# Check source identity and receipt output handling.
+python3 scripts/test-release-rehearsal.py TestRehearsalSubjectBinding TestReceiptOutput
+```
+
+The first command recreates the scratch files, projected root manifest and
+floor lock. It verifies that the rehearsal rejects the dirty checkout and
+accepts the clean derived commit.
+
 Selecting an older rehearsal script without strict admission fails explicitly.
 The subject-binding controls reject foreign commits and staged, hidden, ignored,
 or untracked source, including changes observed after mocked phases. Admission
@@ -198,15 +263,18 @@ disables inherited compiler wrappers before running each proof class.
 
 | Product | Proven / observed direct floors | Executed classes | Selection evidence |
 | --- | ---: | --- | --- |
-| cargo-allow | 15 / 15 | check, test, single allow-core archive sample | [companion](receipts/direct-floor-proof-cargo-allow-v1.selection.md) |
+| cargo-allow | 16 / 16 | check, test, single allow-core archive sample | [companion](receipts/direct-floor-proof-cargo-allow-v1.selection.md) |
 | shared | 6 / 6 | check only, advisory | [companion](receipts/direct-floor-proof-shared-v1.selection.md) |
 | cargo-intent | 7 / 7 | check only, advisory | [companion](receipts/direct-floor-proof-cargo-intent-v1.selection.md) |
 | cargo-proof | 7 / 7 | check only, advisory | [companion](receipts/direct-floor-proof-cargo-proof-v1.selection.md) |
 
 The cargo-allow check, test, and single-package archive classes completed
-successfully. Its receipt proves the activated yaml-rust2 floor at 0.13.0;
-the companion retains the `allow-files/changie -> allow-files/dep:yaml-rust2`
-activation witness. Advisory outcomes remain visible in their own rows and
+successfully. The companion records how `allow-files/changie` enables
+`yaml-rust2` 0.13.0 and how the Unix cache selects `rustix` 1.1.6 through
+`allow-rust/default -> allow-rust/syntax -> allow-rust/dep:rustix`.
+The Linux receipts list the Windows-only `winapi-util` declarations under
+limitations. Verifying that floor requires a separate Windows run.
+Advisory outcomes remain visible in their own rows and
 do not become cargo-allow release gates.
 
 Five original-workspace topology tests passed before projection. Their
@@ -250,20 +318,72 @@ self-invalidates the proof; the manifests and `Cargo.lock`, already bound by
 Uncommitted working-tree Rust sources move the digest exactly like committed
 ones, matching the producer's clean-source admission.
 
-The drift evaluator enforces a present section: with equal manifest and lock
-digests, a selected-source mismatch still grades the receipt `stale`, so a
-Rust-source-only edit cannot inherit the earlier proof, and restoring the
-exact source (or regenerating on it) requalifies. A present-but-invalid row —
-empty identity fields, a non-canonical selected-source digest, or an
-executable path recorded without its canonical `sha256:v1:` digest — is a
-named `incomplete` failure, never a silent pass. Receipts predating the
-section stay decodable historical evidence valid for their recorded subject:
-they are graded on the fields they carry, no source movement is invented for
-them, and the missing section cannot manufacture missing current-source
-proof. The collector also exports `CARGO_ALLOW_BUILD_COMMIT` (the executed
-derived HEAD), `CARGO_ALLOW_BUILD_PROFILE`, and `CARGO_ALLOW_RUSTC_IDENTITY`
-while the proof classes compile, so binaries the proof builds record their
-compile-time provenance instead of leaving it unset. The four retained
-receipts include this section; their currentness still depends on the
-recorded input identities. Changes to the selected Rust sources, manifests,
-or lock inputs require new native producer execution.
+### Reading the source check
+
+Run `cargo run -p cargo-allow --locked -- min-version-drift check --format human`.
+Read each product’s verdict and reason. Only a non-current
+`cargo-allow` row blocks the check. The other three products are advisory.
+An unreadable file or invalid JSON stops the command before it can grade
+the evidence, even for an advisory product.
+
+To inspect one file, run this from the repository root. You can replace
+the path with a downloaded receipt before copying it into the checkout.
+
+```sh
+cargo run -p cargo-allow --locked -- min-version-drift evaluate \
+  --product cargo-allow \
+  --receipt docs/ci/receipts/direct-floor-proof-cargo-allow-v1.json \
+  --format human
+```
+
+`evaluate` reads only the file you name. Without `--receipt` or if the
+file is missing, the verdict is `unproven`. A relative receipt path starts
+in the current directory, even when `--root` selects a different source
+checkout. Use `check` to read all four receipts under that root.
+
+Once the MSRV, manifests, lockfile and recorded package roots match,
+the drift guard compares the source evidence.
+
+| Source evidence | Verdict and next step |
+| --- | --- |
+| Missing receipt provenance | `unproven`. Older receipts still decode for historical use. [Regenerate](#local-environment-limitation-and-runner-based-regeneration) to check the live tree. |
+| Missing live digest | `unproven`. The CLI computes this value. Library callers should derive it from the same checkout as the manifest and lock inputs. |
+| Invalid source identity, malformed digest or unpaired executable details | `incomplete`. Inspect the named field and collect fresh evidence. |
+| Different valid source digests | `stale`. Restore the exact sources or regenerate on the new commit. A Rust-only change can cause this. |
+| Matching valid source digests | The guard continues checking toolchain, target, coverage and row results. All checks must pass for `current`. |
+
+The commit and tree must both be full Git object IDs in the same format
+(40 or 64 lowercase hexadecimal digits). A branch name, abbreviated ID
+or all-zero placeholder cannot identify the build. Each receipt must
+also describe its source scope and exclusions with at least one nonblank
+entry in each list. Blank entries make the evidence incomplete.
+
+The guard checks these fields offline. It does not need the temporary
+Git objects in your checkout and cannot verify their contents from the
+IDs alone. Use the collector and its original run to verify what ran.
+
+### Which commit does the build use?
+
+The selected source and the temporary build have different commit IDs.
+The original-workspace preflight receives the selected source commit in
+`CARGO_ALLOW_BUILD_COMMIT`. After projection, the collector exports the
+derived commit to `cargo check`, `cargo test` and `cargo package`. That ID must
+match **Executed floor commit** in the companion and
+`execution_provenance.source_commit` in the JSON receipt. The compiler and
+profile are also available to the build through `CARGO_ALLOW_RUSTC_IDENTITY`
+and `CARGO_ALLOW_BUILD_PROFILE`.
+
+A package-only run keeps the `release` profile label for compatibility.
+Its `--no-verify` archive sample cannot establish that a binary was built.
+
+The collector compares the commit and tree with the identity file before
+the first floor command and after each command. A mismatch stops the run
+before writing a new receipt. Rerun on a fresh checkout and use a fresh output
+path. A previous file at the requested path can outlive a failed local run.
+
+Older collector revisions could pass the original commit to the floor build
+even when the receipt named the derived commit
+([#4214](https://github.com/EffortlessMetrics/cargo-allow/issues/4214)).
+The four retained receipts include provenance, but their presence alone
+cannot establish the build environment of a past run. Regenerate after
+changes to Rust sources, manifests or lock inputs.

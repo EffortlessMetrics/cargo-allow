@@ -235,7 +235,6 @@ offline_root="$(strip_cr "${offline_root}")"
 offline_token="$(strip_cr "${offline_token}")"
 install_root="${exact_parent}/install"
 receipt="${exact_parent}/exact-candidate-package-set.receipt.json"
-crate_set_fixture="${ROOT}/docs/dogfood/fixtures/release/candidate-crate-set.toml"
 schema_id="cargo-allow.exact-candidate-package-set.v1"
 crate_set_schema_id="cargo-allow.candidate-crate-set.v1"
 crates_path="${ROOT}/crates"
@@ -295,33 +294,10 @@ read_crate_version() {
   fi
 }
 
-mapfile -t crates < <(
-  python3 - "${crate_set_fixture}" <<'PY'
-import sys
-from pathlib import Path
-
-text = Path(sys.argv[1]).read_text(encoding="utf-8")
-in_list = False
-for line in text.splitlines():
-    stripped = line.strip().strip("\r")
-    if stripped.startswith("crates"):
-        in_list = True
-        continue
-    if in_list:
-        if stripped.startswith("]"):
-            break
-        if stripped.startswith('"'):
-            name = stripped.strip(",").strip('"').strip()
-            if name:
-                print(name)
-PY
-)
-# Bash on Windows may retain CR from pipes; normalize crate names.
-for i in "${!crates[@]}"; do
-  crates[$i]="${crates[$i]//$'\r'/}"
-done
-
-[[ "${#crates[@]}" -eq 13 ]] || fail "expected 13 crates from ${crate_set_fixture}, got ${#crates[@]}"
+# Check the reader's status before mapfile, which masks process-substitution failures.
+crate_names="$(python3 -B scripts/exact_candidate_package_identity.py)"
+[[ -n "${crate_names}" ]] || { echo "candidate crate selection produced no names" >&2; exit 1; }
+mapfile -t crates <<<"${crate_names}"
 
 version="$(read_workspace_version)"
 [[ -n "${version}" ]] || fail "could not read workspace.package.version"
@@ -344,6 +320,7 @@ mkdir -p "${packages_dir}" "${extracted_dir}" "${cargo_home}" "${target_dir}" "$
 if [[ "${SKIP_PACKAGE:-0}" == "1" ]]; then
   log "SKIP_PACKAGE=1; restoring prebuilt packages"
   cp "${staged[@]}" "${packages_dir}/"
+  python3 -B scripts/exact_candidate_package_identity.py --verify "${packages_dir}"
 else
   # Git-backed packaging only: the bare snapshot has no `.git`, so cargo
   # would omit `.cargo_vcs_info.json` and freeze different bytes than the
@@ -356,17 +333,16 @@ else
     || fail "packaging worktree head ${package_head} drifted from snapshot head ${snapshot_head}"
   log "packaging workspace crates with cargo package --workspace --locked (worktree at ${package_head})"
   package_flags=(--workspace --locked)
+  exclusions="$(python3 -B scripts/exact_candidate_package_identity.py --exclusions)"
+  while IFS= read -r name; do
+    [[ -z "${name}" ]] || package_flags+=(--exclude "${name}")
+  done <<<"${exclusions}"
   if [[ "${ALLOW_DIRTY:-0}" == "1" ]]; then
     package_flags+=(--allow-dirty)
     log "ALLOW_DIRTY=1; packaging with --allow-dirty"
   fi
-  ( cd "${package_root}" && cargo package "${package_flags[@]}" )
-  for crate in "${crates[@]}"; do
-    crate_version="$(read_crate_version "${crate}")"
-    src="${package_root}/target/package/${crate}-${crate_version}.crate"
-    [[ -f "${src}" ]] || fail "missing packaged crate ${src}"
-    cp "${src}" "${packages_dir}/"
-  done
+  ( cd "${package_root}" && cargo package "${package_flags[@]}" --target-dir "${package_root}/target" )
+  python3 -B scripts/exact_candidate_package_identity.py --stage "${package_root}/target/package" "${packages_dir}"
 fi
 
 sha256_file() {
@@ -400,25 +376,19 @@ for crate in "${crates[@]}"; do
   crate_file="${crate}-${crate_version}.crate"
   src="${packages_dir}/${crate_file}"
   [[ -f "${src}" ]] || fail "missing ${src}"
-  dest="${extracted_dir}/${crate}-${crate_version}"
-  mkdir -p "${dest}"
-  tar --force-local -xzf "${src}" -C "${extracted_dir}"
-  [[ -d "${dest}" ]] || fail "extract missing ${dest}"
-  assert_no_path_deps "${dest}" "${crate}"
-  # Package-byte authority: every frozen archive must carry the exact Git
-  # subject. A non-Git-backed `cargo package` omits `.cargo_vcs_info.json`
-  # and freezes different bytes than the publish path; fail closed here so
-  # neither a reverted producer nor prebuilt inputs can slip through.
-  # One authority validates fresh and restored archives against the
-  # exact frozen head. Cargo omits git.dirty when clean and emits true
-  # when dirty; a present non-boolean value also fails closed.
-  if ! python3 "${SCRIPT_ROOT}/scripts/test-package-byte-authority.py" verify-archive \
+  # Verify before extraction. Local archives bind the clean frozen head.
+  # Published dependencies bind their complete retained registry bytes.
+  if ! python3 -B scripts/test-package-byte-authority.py verify-archive --candidate \
     --archive "${src}" \
     --prefix "${crate}-${crate_version}" \
     --expected-head "${snapshot_head}" >/dev/null
   then
     fail "package-byte authority broken for ${crate_file}"
   fi
+  dest="${extracted_dir}/${crate}-${crate_version}"
+  tar --force-local -xzf "${src}" -C "${extracted_dir}"
+  [[ -d "${dest}" ]] || fail "extract missing ${dest}"
+  assert_no_path_deps "${dest}" "${crate}"
   digest="$(sha256_file "${src}")"
   size="$(wc -c <"${src}" | tr -d ' \r')"
   crate_records+=("${crate}|${crate_file}|${digest}|${size}|${crate}-${crate_version}")

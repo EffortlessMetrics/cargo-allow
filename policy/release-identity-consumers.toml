@@ -26,6 +26,28 @@ guard = "crates/cargo-allow/src/release_identity_denominator_tests.rs"
 scan_roots = ["scripts", ".github/workflows", "action.yml", ".changie.yaml"]
 
 [[consumers]]
+id = "pre-push-test-result-count"
+path = "scripts/pre-push-meta-gate.sh"
+role = "reject a successful Cargo filter that ran no passing Rust tests"
+disposition = "non-semantic-formatting"
+owner = "#4338"
+marker_classes = ["version-regex"]
+exact_counts = [{ class = "version-regex", count = 1 }]
+sites = ['^test result: ok\. [1-9][0-9]* passed']
+claim_boundary = "The pattern checks a positive test count in libtest output. It reads no version, tag, release channel or package identity."
+
+[[consumers]]
+id = "schema-catalog-document-suffix"
+path = "scripts/test-schema-catalog.py"
+role = "recognize a versioned local schema filename when checking its document URI"
+disposition = "non-semantic-formatting"
+owner = "#4341"
+marker_classes = ["version-regex"]
+exact_counts = [{ class = "version-regex", count = 1 }]
+sites = ['re.search(r"\.v\d+\.schema\.json$", name)']
+claim_boundary = "Matches a document suffix such as .v2.schema.json. It reads no Cargo version, tag or release channel."
+
+[[consumers]]
 id = "linux-gnu-candidate-abi-version"
 path = "scripts/linux-gnu-candidate.py"
 role = "numeric GNU libc ABI requirement comparison for the unpublished installed candidate"
@@ -320,9 +342,10 @@ id = "test-verify-crate-registry-version"
 path = "scripts/test-verify-crate-registry-version.sh"
 role = "registry version verification test"
 disposition = "historical-fixture-only"
-marker_classes = ["workspace-reader"]
-sites = ["workspace_version=\"$(awk '/^\\[workspace\\.package\\]/"]
-claim_boundary = "Reads the workspace version to build fixture expectations; fixtures only, not a release authority."
+marker_classes = ["workspace-reader", "prerelease-posture"]
+exact_counts = [{ class = "prerelease-posture", count = 1 }]
+sites = ["workspace_version=\"$(awk '/^\\[workspace\\.package\\]/", "stable with a newer prerelease"]
+claim_boundary = "Uses the workspace version in offline fixtures. The public crate response can name a newer prerelease while max_stable_version still selects the expected stable version. No publication claim follows from a fixture."
 
 [[consumers]]
 id = "perf-budget-smoke"
@@ -446,23 +469,13 @@ claim_boundary = "Parses changelog headings with an opaque version capture plus 
 id = "validate-upgrade-rollback-journey"
 path = "scripts/validate-upgrade-rollback-journey.py"
 role = "upgrade/rollback journey receipt validator"
-disposition = "deferred-with-named-owner"
-owner = "#2485"
-marker_classes = []
-sites = [
-  "re.fullmatch(r\"cargo-allow 0\\.1\\.11.*\"",
-  "re.fullmatch(r\"cargo-allow 0\\.2\\.0.*\"",
-]
-claim_boundary = "Hard-codes published/candidate version-prefix assumptions with wildcard tails that silently accept prerelease variants; replace with exact typed identity when the #2485 journey is refreshed."
-
-[[consumers]]
-id = "release-authorized-workflow"
-path = ".github/workflows/release-authorized.yml"
-role = "one-shot authorized publication workflow"
 disposition = "exact-value-pass-through"
 marker_classes = []
-sites = ["release/authorize-v0.2.0.json"]
-claim_boundary = "Validates an exact already-projected identity (the checked authorization artifact names the tag); update this row when the authorization target changes. Hard-coded per-release identity is the issue-selected design."
+sites = [
+  "EXPECTED_FROM_VERSION = \"cargo-allow 0.1.11\"",
+  "EXPECTED_CANDIDATE_VERSION = \"cargo-allow 0.2.0\"",
+]
+claim_boundary = "Compares receipt from/candidate/rollback version strings for exact equality against the declared 0.1.11 and 0.2.0 transition identities without wildcard tails or channel inference (#2485/#3853)."
 
 [[consumers]]
 id = "release-prep-rust-classifier"
@@ -491,12 +504,13 @@ role = "manifest selection and digest controls for direct-floor regeneration"
 disposition = "historical-fixture-only"
 owner = "#4166"
 marker_classes = ["workspace-reader"]
-exact_counts = [{ class = "workspace-reader", count = 3 }]
+exact_counts = [{ class = "workspace-reader", count = 4 }]
 sites = [
+  "def test_target_tables_follow_the_same_closure_and_conflict_rules(self):",
   "def test_digest_binds_declared_members_outside_crates_and_ignores_crlf(self):",
   "def test_forwarding_revisits_members_and_keeps_inactive_optional_out(self):",
 ]
-claim_boundary = "The workspace markers occur in synthetic manifests used to test dependency-feature selection and digest binding. The live-selection control reads direct dependency floors through the producer; this fixture driver never infers a product release version, tag, channel, or prerelease posture."
+claim_boundary = "The workspace markers occur in synthetic manifests used to test target and feature selection and digest binding. The live-selection control reads direct dependency floors through the producer. This fixture driver never infers a product release version, tag, channel, or prerelease posture."
 
 [[consumers]]
 id = "direct-floor-protocol-fixtures"

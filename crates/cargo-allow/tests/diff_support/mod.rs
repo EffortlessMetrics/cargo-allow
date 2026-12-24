@@ -1,6 +1,5 @@
 use std::fs;
 use std::path::Path;
-use std::process::Command;
 
 use allow_core::SimpleDate;
 use serde_json::Value;
@@ -101,7 +100,7 @@ callee = "unwrap"
 }
 
 pub fn git(root: &Path, args: &[&str]) {
-    let output = Command::new("git")
+    let output = crate::support::isolated("git")
         .arg("-C")
         .arg(root)
         .args(args)

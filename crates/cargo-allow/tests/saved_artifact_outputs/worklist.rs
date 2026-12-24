@@ -1,5 +1,107 @@
 use super::*;
 
+/// Keep the policy and reference fixed. Only file existence and Git tracking
+/// change, so a missing file and an untracked file cannot trade diagnoses.
+#[test]
+fn evidence_inventory_transitions_reach_the_cli_and_schemas()
+-> Result<(), Box<dyn std::error::Error>> {
+    use serde_json::Value;
+    use std::fs;
+
+    let fixture = SourceTreeFixture::new("evidence-inventory");
+    fixture.write_policy_with_broken_evidence();
+    fs::write(fixture.root.join("lib.rs"), "pub fn ok() {}\n")?;
+    commit_fixture_base(&fixture.root);
+
+    let run = |args: &[&str], exit| -> Result<Value, Box<dyn std::error::Error>> {
+        let mut command = support::cargo_allow_command();
+        command
+            .current_dir(&fixture.root)
+            .args(args)
+            .args(["--format", "json"]);
+        let output = repository_environment::isolate_repository(&mut command).output()?;
+        if output.status.code() != Some(exit) {
+            return Err(format!("{args:?} expected exit {exit}, got {output:?}").into());
+        }
+        Ok(serde_json::from_slice(&output.stdout)?)
+    };
+    let explain = ["explain", "allow-broken-evidence"];
+    let worklist = ["worklist", "--broken-evidence"];
+    let check = ["check", "--mode", "no-new", "--kind", "unsafe"];
+    let file = fixture.root.join("docs/missing-evidence.md");
+    let explain_schema: Value =
+        serde_json::from_str(include_str!("../../../../docs/schemas/explain.schema.json"))?;
+    let worklist_schema: Value = serde_json::from_str(include_str!(
+        "../../../../docs/schemas/worklist.schema.json"
+    ))?;
+    let explain_validator = jsonschema::validator_for(&explain_schema)?;
+    let worklist_validator = jsonschema::validator_for(&worklist_schema)?;
+    for (status, category) in [
+        ("local_file_missing", "missing"),
+        ("local_file_not_inventoried", "outside_inventory"),
+    ] {
+        if category == "outside_inventory" {
+            fs::create_dir_all(fixture.root.join("docs"))?;
+            fs::write(&file, "review notes")?;
+        }
+        let detail = run(&explain, 0)?;
+        let queue = run(&worklist, 0)?;
+        explain_validator
+            .validate(&detail)
+            .map_err(|e| e.to_string())?;
+        worklist_validator
+            .validate(&queue)
+            .map_err(|e| e.to_string())?;
+        for reference in [
+            detail.pointer("/evidence_references/0"),
+            queue.pointer("/work_items/0/evidence_reference"),
+        ] {
+            let reference = reference.ok_or("missing evidence diagnostic")?;
+            if reference.get("status").and_then(Value::as_str) != Some(status)
+                || reference.get("category").and_then(Value::as_str) != Some(category)
+            {
+                return Err(format!("expected {status} / {category}, got {reference}").into());
+            }
+        }
+        let report = run(&check, 1)?;
+        if report
+            .pointer("/summary/broken_evidence_links")
+            .and_then(Value::as_u64)
+            != Some(1)
+        {
+            return Err(format!("{status} must still fail the gate: {report}").into());
+        }
+    }
+
+    let local = run(
+        &["explain", "allow-broken-evidence", "--include-untracked"],
+        0,
+    )?;
+    if local
+        .pointer("/evidence_references/0/status")
+        .and_then(Value::as_str)
+        != Some("local_file_present")
+    {
+        return Err(format!("explicit local inspection missed existing evidence: {local}").into());
+    }
+    // Once tracked, the default view agrees and the broken-link gate clears.
+    fixture::git(&fixture.root, &["add", "--", "docs/missing-evidence.md"]);
+    let tracked = run(&explain, 0)?;
+    if tracked
+        .pointer("/evidence_references/0/status")
+        .and_then(Value::as_str)
+        != Some("local_file_present")
+        || run(&worklist, 0)?
+            .pointer("/summary/work_items")
+            .and_then(Value::as_u64)
+            != Some(0)
+    {
+        return Err(format!("tracked evidence still needs repair: {tracked}").into());
+    }
+    run(&check, 0)?;
+    Ok(())
+}
+
 #[test]
 fn saved_worklist_output_includes_broken_evidence_items() {
     let fixture = SourceTreeFixture::new("saved-worklist-broken-evidence");
@@ -45,14 +147,26 @@ fn saved_worklist_output_includes_broken_evidence_items() {
         value
             .pointer("/work_items/0/proof_commands/1")
             .and_then(serde_json::Value::as_str),
-        Some("cargo-allow list --allow-id allow-broken-evidence --format json"),
+        Some(
+            scoped_proof(
+                &value,
+                "cargo-allow list --allow-id allow-broken-evidence --format json"
+            )
+            .as_str()
+        ),
         "worklist list allow-id proof command"
     );
     assert_eq!(
         value
             .pointer("/work_items/0/proof_commands/2")
             .and_then(serde_json::Value::as_str),
-        Some("cargo-allow worklist --allow-id allow-broken-evidence --format json"),
+        Some(
+            scoped_proof(
+                &value,
+                "cargo-allow worklist --allow-id allow-broken-evidence --format json"
+            )
+            .as_str()
+        ),
         "worklist worklist allow-id proof command"
     );
     assert_proof_commands_stay_cargo_allow(&value, "/work_items/0/proof_commands");
@@ -184,14 +298,26 @@ fn saved_worklist_output_includes_policy_missing_evidence_items() {
         value
             .pointer("/work_items/0/proof_commands/1")
             .and_then(serde_json::Value::as_str),
-        Some("cargo-allow list --allow-id allow-missing-evidence --format json"),
+        Some(
+            scoped_proof(
+                &value,
+                "cargo-allow list --allow-id allow-missing-evidence --format json"
+            )
+            .as_str()
+        ),
         "worklist list allow-id proof command"
     );
     assert_eq!(
         value
             .pointer("/work_items/0/proof_commands/2")
             .and_then(serde_json::Value::as_str),
-        Some("cargo-allow worklist --allow-id allow-missing-evidence --format json"),
+        Some(
+            scoped_proof(
+                &value,
+                "cargo-allow worklist --allow-id allow-missing-evidence --format json"
+            )
+            .as_str()
+        ),
         "worklist worklist allow-id proof command"
     );
     assert_proof_commands_stay_cargo_allow(&value, "/work_items/0/proof_commands");
@@ -353,21 +479,33 @@ fn saved_worklist_output_includes_policy_baseline_debt_items() {
         value
             .pointer("/work_items/0/proof_commands/0")
             .and_then(serde_json::Value::as_str),
-        Some("cargo-allow explain allow-baseline-debt"),
+        Some(scoped_proof(&value, "cargo-allow explain allow-baseline-debt").as_str()),
         "worklist explain proof command"
     );
     assert_eq!(
         value
             .pointer("/work_items/0/proof_commands/1")
             .and_then(serde_json::Value::as_str),
-        Some("cargo-allow list --allow-id allow-baseline-debt --format json"),
+        Some(
+            scoped_proof(
+                &value,
+                "cargo-allow list --allow-id allow-baseline-debt --format json"
+            )
+            .as_str()
+        ),
         "worklist list allow-id proof command"
     );
     assert_eq!(
         value
             .pointer("/work_items/0/proof_commands/2")
             .and_then(serde_json::Value::as_str),
-        Some("cargo-allow worklist --allow-id allow-baseline-debt --format json"),
+        Some(
+            scoped_proof(
+                &value,
+                "cargo-allow worklist --allow-id allow-baseline-debt --format json"
+            )
+            .as_str()
+        ),
         "worklist worklist allow-id proof command"
     );
     assert_proof_commands_stay_cargo_allow(&value, "/work_items/0/proof_commands");
@@ -486,21 +624,33 @@ fn saved_worklist_output_routes_unsafe_baseline_debt_closeout() {
         value
             .pointer("/work_items/0/proof_commands/0")
             .and_then(serde_json::Value::as_str),
-        Some("cargo-allow explain allow-unsafe-baseline-debt"),
+        Some(scoped_proof(&value, "cargo-allow explain allow-unsafe-baseline-debt").as_str()),
         "unsafe baseline-debt explain proof command"
     );
     assert_eq!(
         value
             .pointer("/work_items/0/proof_commands/1")
             .and_then(serde_json::Value::as_str),
-        Some("cargo-allow list --allow-id allow-unsafe-baseline-debt --format json"),
+        Some(
+            scoped_proof(
+                &value,
+                "cargo-allow list --allow-id allow-unsafe-baseline-debt --format json"
+            )
+            .as_str()
+        ),
         "unsafe baseline-debt list allow-id proof command"
     );
     assert_eq!(
         value
             .pointer("/work_items/0/proof_commands/2")
             .and_then(serde_json::Value::as_str),
-        Some("cargo-allow worklist --allow-id allow-unsafe-baseline-debt --format json"),
+        Some(
+            scoped_proof(
+                &value,
+                "cargo-allow worklist --allow-id allow-unsafe-baseline-debt --format json"
+            )
+            .as_str()
+        ),
         "unsafe baseline-debt worklist allow-id proof command"
     );
     assert_proof_commands_stay_cargo_allow(&value, "/work_items/0/proof_commands");
@@ -956,7 +1106,29 @@ fn run_broken_evidence_worklist(fixture: &SourceTreeFixture) -> serde_json::Valu
     assert_source_syntax_artifact(&worklist, allow_report::WORKLIST_SCHEMA_ID, "worklist")
 }
 
+// All these saved reports select the same root-relative input. Assert the
+// whole display command, including the actual (possibly quoted) checkout.
+fn scoped_proof(value: &serde_json::Value, command: &str) -> String {
+    let root = value
+        .pointer("/inventory/root")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or_default();
+    let mut args = command
+        .split_ascii_whitespace()
+        .skip(1)
+        .map(str::to_string)
+        .collect::<Vec<_>>();
+    args.extend([
+        "--config".to_owned(),
+        "policy/allow.toml".to_owned(),
+        "--root".to_owned(),
+        root.to_owned(),
+    ]);
+    allow_report::render_argv_for_display("cargo-allow", &args)
+}
+
 fn assert_proof_command_present(value: &serde_json::Value, pointer: &str, expected: &str) {
+    let expected = scoped_proof(value, expected);
     let commands = value
         .pointer(pointer)
         .and_then(serde_json::Value::as_array)
@@ -966,7 +1138,7 @@ fn assert_proof_command_present(value: &serde_json::Value, pointer: &str, expect
     assert!(
         commands
             .iter()
-            .any(|command| command.as_str() == Some(expected)),
+            .any(|command| command.as_str() == Some(expected.as_str())),
         "{pointer} should include `{expected}`: {commands:?}"
     );
 }

@@ -194,28 +194,27 @@ fn cmd_check(root: &std::path::Path, args: &FrozenSubjectLockCheckArgs) -> Cargo
     let lock = evaluate_frozen_subject_lock(&input);
 
     if args.format_json {
-        println!(
-            "{}",
-            serde_json::to_string_pretty(&lock)
-                .map_err(|error| instrument(format!("lock serialization: {error}")))?
-        );
+        crate::emit_text(
+            None,
+            &serde_json::to_string_pretty(&lock)
+                .map_err(|error| instrument(format!("lock serialization: {error}")))?,
+        )?;
     } else {
-        println!(
-            "frozen-subject-lock: state={:?} verdict={:?}",
-            lock.state, lock.verdict
-        );
-        println!(
-            "frozen-subject-lock: frozen at {} ({} paths changed since)",
+        let mut text = format!(
+            "frozen-subject-lock: state={:?} verdict={:?}\nfrozen-subject-lock: frozen at {} ({} paths changed since)",
+            lock.state,
+            lock.verdict,
             lock.frozen_commit.as_deref().unwrap_or("unknown"),
             lock.classified_paths.len()
         );
         for path in &lock.load_bearing_moved {
-            println!("frozen-subject-lock: load-bearing: {path}");
+            text.push_str(&format!("\nfrozen-subject-lock: load-bearing: {path}"));
         }
         for row in &lock.blocking_rows {
-            println!("frozen-subject-lock: blocking: {row}");
+            text.push_str(&format!("\nfrozen-subject-lock: blocking: {row}"));
         }
-        println!("frozen-subject-lock: {}", lock.claim_boundary);
+        text.push_str(&format!("\nfrozen-subject-lock: {}", lock.claim_boundary));
+        crate::emit_text(None, &text)?;
     }
 
     match lock.verdict {
@@ -444,10 +443,9 @@ mod check_fixture_tests {
     use super::changed_paths;
     use super::cmd_check;
     use std::path::{Path, PathBuf};
-    use std::process::Command;
 
     fn git(root: &Path, args: &[&str]) -> String {
-        let output = Command::new("git")
+        let output = crate::repository_environment::isolated("git")
             .args(args)
             .current_dir(root)
             .output()
@@ -537,6 +535,9 @@ mod check_fixture_tests {
 
     #[test]
     fn check_allows_proven_append_only_ledger_movement() {
+        if crate::fixture_test_support::reran_isolated() {
+            return;
+        }
         let (root, receipt) = setup_repo("append");
         let mut ledger = std::fs::read_to_string(root.join("policy/allow.toml")).expect("ledger");
         ledger.push_str("\n[[allow]]\nid = \"allow-9\"\nkind = \"panic\"\n");
@@ -550,6 +551,9 @@ mod check_fixture_tests {
 
     #[test]
     fn check_passes_when_an_invalidation_covers_the_movement() {
+        if crate::fixture_test_support::reran_isolated() {
+            return;
+        }
         let (root, receipt_path) = setup_repo("inv");
         // The invalidation must name the frozen commit recorded in the
         // retained receipt (the baseline), not the current head.
@@ -651,6 +655,9 @@ mod check_fixture_tests {
 
     #[test]
     fn check_rename_into_load_bearing_trees_requires_invalidation() -> Result<(), String> {
+        if crate::fixture_test_support::reran_isolated() {
+            return Ok(());
+        }
         // Regression (#4650): rename detection is git's default, so an
         // ordinary `git mv` from a non-load-bearing tree produced one
         // `R100\t<old>\t<new>` record whose combined string classified by
@@ -710,6 +717,9 @@ mod check_fixture_tests {
 
     #[test]
     fn check_rename_out_of_shipped_source_requires_invalidation() -> Result<(), String> {
+        if crate::fixture_test_support::reran_isolated() {
+            return Ok(());
+        }
         // The reverse orientation decomposes the same way: `D <old>` in the
         // load-bearing tree classifies exactly like an ordinary load-bearing
         // deletion, so movement out of the frozen subject still demands

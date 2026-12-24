@@ -1,0 +1,3 @@
+kind: Fixed
+body: Stop panicking with exit 101 when a report consumer closes the pipe; a broken pipe now ends stdout and stderr report emission quietly and other I/O errors stay typed.
+time: 2026-12-13T00:00:01Z

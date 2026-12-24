@@ -558,6 +558,9 @@ mod tests {
 
     #[test]
     fn self_hosted_slice_view_has_one_machine_and_human_projection() -> Result<(), String> {
+        if crate::fixture_test_support::reran_isolated() {
+            return Ok(());
+        }
         let id = "cargo-allow.slice.self-hosted-runtime-promotion.v1";
         let human = render_self_hosted_explain(&workspace_root(), id, false)
             .map_err(|error| error.to_string())?

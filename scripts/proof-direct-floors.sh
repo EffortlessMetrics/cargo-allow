@@ -86,10 +86,9 @@ mapfile -t ROOTS < <(product_roots "$PRODUCT")
 # control 10).
 IFS=',' read -r -a CLASS_LIST <<< "$CLASSES"
 
-# The build profile the check/test classes compile under (dev); a
-# package-only selection compiles its single archive sample under
-# release. Recorded in the receipt's execution provenance and exported
-# for self-built binaries' compile-time identity.
+# Record the configured profile in the receipt and expose it to builds.
+# A package-only run retains the release label for compatibility. Its
+# --no-verify archive sample does not prove an executable was built.
 BUILD_PROFILE="release"
 if [[ " ${CLASS_LIST[*]} " == *" check "* || " ${CLASS_LIST[*]} " == *" test "* ]]; then
   BUILD_PROFILE="dev"
@@ -151,14 +150,7 @@ python3 scripts/floor_execution_identity.py "$MSRV" > target/floor-proof/executi
 host_target="$(jq -r '.host' target/floor-proof/execution-identity.json)"
 cat target/floor-proof/execution-identity.json
 
-# #4214/#4225: bind self-built binaries' compile-time identity to the
-# executed floor subject. CARGO_ALLOW_BUILD_COMMIT is the detached
-# worktree's derived HEAD — the actual executed source — so the
-# tool-identity contract's option_env! reads stop being always-None for
-# binaries built by these proof classes. The compiler identity and
-# build profile complete the compile-time provenance and are recorded
-# verbatim in the receipt's execution provenance.
-export CARGO_ALLOW_BUILD_COMMIT="$(git rev-parse HEAD)"
+# Both the original-workspace and floor builds use the selected compiler.
 export CARGO_ALLOW_BUILD_PROFILE="$BUILD_PROFILE"
 # Single-line compiler identity parsed from the collector's own single
 # rustc -vV observation (floor_execution_identity.py's output) — no
@@ -199,9 +191,11 @@ lock_digest="$(tr -d '\r' < Cargo.lock | sha256sum | cut -d' ' -f1)"
 #    build dependencies; dev-dependencies are exercised by the test
 #    class but are not certified floors) those members declare from the
 #    root manifest's [workspace.dependencies] table or inline.
-python3 - Cargo.toml "${ROOTS[@]}" > target/floor-proof/floors-selection.json <<'PY'
+FLOOR_HOST="$host_target" python3 - Cargo.toml "${ROOTS[@]}" > target/floor-proof/floors-selection.json <<'PY'
 import json
+import os
 import posixpath
+import re
 import sys
 import tomllib
 
@@ -213,6 +207,38 @@ data = tomllib.load(open(sys.argv[1], "rb"))
 workspace = data["workspace"]
 ws_deps = workspace["dependencies"]
 roots = list(sys.argv[2:])
+host = os.environ["FLOOR_HOST"]
+excluded_targets = set()
+
+
+def matches_host(selector):
+    # Keep these bounded rules in sync with minimum_version_selection.rs.
+    # Never infer the target from the platform executing this Python script.
+    if selector in ("cfg(unix)", "cfg(windows)"):
+        operating_system = host.split("-")[2]
+        if operating_system not in ("linux", "darwin", "windows"):
+            fail(f"unsupported floor host {host} for {selector}")
+        return (operating_system == "windows") == (selector == "cfg(windows)")
+    if re.fullmatch(r"[A-Za-z0-9_]+(?:-[A-Za-z0-9_]+){2,}", selector):
+        return selector == host
+    fail(f"unsupported target selector {selector!r} for direct floors")
+
+
+def dependency_tables(owner, manifest):
+    tables = ("dependencies", "build-dependencies")
+    for table in tables:
+        yield table, manifest.get(table, {})
+    for selector, target in manifest.get("target", {}).items():
+        for table in tables:
+            if table not in target:
+                continue
+            qualified = f"target.{selector}.{table}"
+            if matches_host(selector):
+                yield qualified, target[table]
+            else:
+                excluded_targets.update(
+                    f"{owner} {qualified}.{dep}" for dep in target[table]
+                )
 
 # Package name <-> manifest directory, from the checked-in members.
 name_dir = {}
@@ -271,8 +297,8 @@ while stack:
         closure.append(name)
     manifest = tomllib.load(open(f"{name_dir[name]}/Cargo.toml", "rb"))
     features, feature_paths = expanded_features(manifest, requested[name])
-    for table in ("dependencies", "build-dependencies"):
-        for dep, spec in manifest.get(table, {}).items():
+    for table, dependencies in dependency_tables(name, manifest):
+        for dep, spec in dependencies.items():
             member_spec = spec
             member_optional = isinstance(spec, dict) and spec.get("optional")
             inherited = isinstance(spec, dict) and spec.get("workspace")
@@ -343,6 +369,7 @@ floors.sort(key=lambda row: row["package"])
 closure.sort()
 print(json.dumps({
     "roots": roots, "closure": closure, "floors": floors,
+    "excluded_targets": sorted(excluded_targets),
     "optional_dependencies": [optional_decisions[key] for key in sorted(optional_decisions)],
 }, indent=1))
 PY
@@ -364,8 +391,9 @@ mapfile -t CLOSURE < <(jq -r '.closure[]' target/floor-proof/floors-selection.js
 # before adding their exact observed names to the projected test exclusions.
 WORKSPACE_TEST_SKIPS=()
 if [[ "$PRODUCT" == "cargo-allow" && " ${CLASS_LIST[*]} " == *" test "* ]]; then
-  python3 scripts/floor_workspace_contract.py "$SOURCE_COMMIT" "$host_target" \
-    target/floor-proof/source-workspace-contract.json
+  CARGO_ALLOW_BUILD_COMMIT="$SOURCE_COMMIT" \
+    python3 scripts/floor_workspace_contract.py "$SOURCE_COMMIT" "$host_target" \
+      target/floor-proof/source-workspace-contract.json
   mapfile -t WORKSPACE_TESTS < <(jq -r '.tests[]' target/floor-proof/source-workspace-contract.json)
   for name in "${WORKSPACE_TESTS[@]}"; do
     WORKSPACE_TEST_SKIPS+=(--skip "$name")
@@ -426,6 +454,24 @@ python3 scripts/floor_source_identity.py "$SOURCE_COMMIT" \
   target/floor-proof/product-workspace-identity.json \
   > target/floor-proof/source-identity.json
 
+# #4214: Bind the build to the same derived commit the receipt reports.
+# Check it before the first class and after each one, including failures.
+CARGO_ALLOW_BUILD_COMMIT="$(jq -er '.derived_commit' target/floor-proof/source-identity.json)"
+export CARGO_ALLOW_BUILD_COMMIT
+require_floor_commit() {
+  local head tree
+  head="$(git rev-parse HEAD)"
+  tree="$(git rev-parse 'HEAD^{tree}')"
+  if [[ "$head" != "$CARGO_ALLOW_BUILD_COMMIT" || "$head" == "$SOURCE_COMMIT" ]] ||
+    ! jq -e --arg source "$SOURCE_COMMIT" --arg head "$head" --arg tree "$tree" \
+      '.source_commit == $source and .derived_commit == $head and .derived_tree == $tree' \
+      target/floor-proof/source-identity.json >/dev/null; then
+    echo "proof-direct-floors: checkout or receipt identity differs from the derived floor commit" >&2
+    exit 1
+  fi
+}
+require_floor_commit
+
 # 3. Bounded proof classes, run against the product's own package
 #    closure — never the whole workspace — so the receipt's commands
 #    cover exactly the packages the product names.
@@ -464,14 +510,17 @@ test_status=0
 package_status=0
 if [[ -n "$check_cmd" ]]; then
   cargo check --locked --target "$host_target" "${check_args[@]}" || check_status=$?
+  require_floor_commit
 fi
 if [[ -n "$test_cmd" ]]; then
   cargo test --locked --target "$host_target" "${check_args[@]}" \
     -- "${DRIFT_TEST_SKIPS[@]}" "${WORKSPACE_TEST_SKIPS[@]}" || test_status=$?
+  require_floor_commit
 fi
 if [[ -n "$package_cmd" ]]; then
   cargo package -p "${CLOSURE[0]}" --locked --target "$host_target" --no-verify --allow-dirty \
     --target-dir target/package-proof || package_status=$?
+  require_floor_commit
 fi
 
 # 4. Emit the typed receipt: resolved versions from the floor lock; pin
@@ -637,6 +686,12 @@ else:
         "dependencies no default feature enables stay outside it",
     ]
 
+selection = json.loads(Path("target/floor-proof/floors-selection.json").read_text(encoding="utf-8"))
+if selection["excluded_targets"]:
+    limitations.append(
+        f"target-specific declarations outside {execution['host']}: "
+        + ", ".join(selection["excluded_targets"])
+    )
 limitations.append(
     f"observed rustc {execution['toolchain']}; cargo {execution['cargo']}; "
     f"rustdoc {execution['rustdoc']}; host {execution['host']}; "

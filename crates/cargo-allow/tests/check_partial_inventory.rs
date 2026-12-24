@@ -1,6 +1,8 @@
+#[path = "support/isolated_command.rs"]
+mod isolated_command;
+
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 fn unique_root(label: &str) -> PathBuf {
     let root = std::env::temp_dir().join(format!("{label}-{}", std::process::id()));
@@ -9,7 +11,7 @@ fn unique_root(label: &str) -> PathBuf {
 }
 
 fn git(root: &Path, args: &[&str]) {
-    let output = Command::new("git")
+    let output = isolated_command::isolated("git")
         .args(args)
         .current_dir(root)
         .output()
@@ -70,7 +72,7 @@ glob = "policy/allow.toml"
     git(&root, &["commit", "-m", "fixture"]);
 
     // Baseline: complete inventory, gate passes.
-    let baseline = Command::new(env!("CARGO_BIN_EXE_cargo-allow"))
+    let baseline = isolated_command::isolated(env!("CARGO_BIN_EXE_cargo-allow"))
         .arg("check")
         .arg("--mode")
         .arg("no-new")
@@ -83,13 +85,17 @@ glob = "policy/allow.toml"
         "a complete receipted fixture must pass: {}",
         String::from_utf8_lossy(&baseline.stderr)
     );
+    assert!(
+        String::from_utf8_lossy(&baseline.stdout).starts_with("Outcome: passed"),
+        "a complete receipted fixture must open with the gate verdict"
+    );
 
     // Delete a tracked source file: the git_tracked inventory can no longer
     // see it, so completeness drops to partial.
     fs::remove_file(root.join("src/lib.rs"))
         .unwrap_or_else(|err| std::panic::panic_any(format!("delete source: {err}")));
 
-    let output = Command::new(env!("CARGO_BIN_EXE_cargo-allow"))
+    let output = isolated_command::isolated(env!("CARGO_BIN_EXE_cargo-allow"))
         .arg("check")
         .arg("--mode")
         .arg("no-new")
@@ -103,7 +109,8 @@ glob = "policy/allow.toml"
         "a partial-inventory no-new run must fail the gate: {stdout}"
     );
     assert!(
-        stdout.contains("partial"),
+        stdout.starts_with("Outcome: failed — review coverage and findings\n")
+            && stdout.contains("partial"),
         "the run must disclose the partial inventory: {stdout}"
     );
 }
@@ -157,7 +164,7 @@ struct CheckRun {
 fn run_check(root: &Path, mode: &str, staged: bool, kind: Option<&str>) -> CheckRun {
     let receipt = root.join("target/cargo-allow/receipt.json");
     let _ = fs::remove_file(&receipt);
-    let mut command = Command::new(env!("CARGO_BIN_EXE_cargo-allow"));
+    let mut command = isolated_command::isolated(env!("CARGO_BIN_EXE_cargo-allow"));
     command.arg("check").arg("--mode").arg(mode);
     command.arg("--root").arg(root);
     if let Some(kind) = kind {
@@ -463,4 +470,37 @@ fn complete_filesystem_fallback_with_no_findings_passes_every_mode() {
         );
     }
     let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn fallback_keeps_the_coverage_warning_alongside_the_actual_gate_decision()
+-> Result<(), Box<dyn std::error::Error>> {
+    let root = unique_root("check-fallback-verdict");
+    write_fixture_policy(&root);
+    for (source, exit, verdict) in [
+        ("fn probe() {}", 0, "passed — review limited coverage"),
+        (
+            "fn probe() { panic!() }",
+            1,
+            "failed — review coverage and findings",
+        ),
+    ] {
+        fs::write(root.join("lib.rs"), source)?;
+        let output = isolated_command::isolated(env!("CARGO_BIN_EXE_cargo-allow"))
+            .args(["check", "--mode", "no-new", "--kind", "panic", "--root"])
+            .arg(&root)
+            .current_dir(&root)
+            .output()?;
+        let stdout = String::from_utf8(output.stdout)?;
+        if output.status.code() != Some(exit)
+            || !stdout.starts_with(&format!("Outcome: {verdict}\n"))
+            || !stdout.contains("Coverage: partial")
+            || !stdout.contains("fallback")
+            || stdout.matches("Result:").count() != 1
+        {
+            return Err(format!("expected {verdict} and fallback disclosure: {stdout}").into());
+        }
+    }
+    fs::remove_dir_all(root)?;
+    Ok(())
 }

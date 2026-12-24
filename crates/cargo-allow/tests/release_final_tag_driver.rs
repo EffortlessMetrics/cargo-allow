@@ -93,7 +93,12 @@ fn package_rows() -> Vec<FinalEvidencePackageSubjectV1> {
         rows.push(FinalEvidencePackageSubjectV1 {
             logical_id: name.trim_start_matches("effortless-").to_string(),
             package_name: name.to_string(),
-            version: "0.1.0".to_string(),
+            version: if name == "effortless-repo-edit" {
+                "0.1.1"
+            } else {
+                "0.1.0"
+            }
+            .to_string(),
             role: FinalEvidencePackageRoleV1::ExistingSharedPrerequisite,
             expected_digest: archive_digest(name),
             observed_digest: Some(archive_digest(name)),
@@ -515,7 +520,11 @@ fn preflight_fixture() -> Result<FinalRegistryPreflightInputV1, Box<dyn std::err
             } else {
                 logical.to_string()
             };
-            let version = if shared { "0.1.0" } else { "0.2.0" };
+            let version = match logical {
+                "repo-edit" => "0.1.1",
+                _ if shared => "0.1.0",
+                _ => "0.2.0",
+            };
             PackageCandidateRowV2 {
                 logical_id: logical.to_string(),
                 cargo_package_name: package.clone(),
@@ -730,10 +739,10 @@ fn typed_fixture() -> TestResult<serde_json::Value> {
     let rehearsal = serde_json::json!({"schema_version": "1.0", "aggregate_status": "Incomplete",
         "release_identity": release_identity(), "commit_sha": COMMIT,
         "subject_lockfile_digest": digest(1), "subject_topology_digest": digest(2),
-        "authorization_boundary": {"authorization_artifact": "release/authorize-v0.2.0.json",
+        "authorization_boundary": {"authorization_artifact": "out-of-tree:release-authorization",
             "schema": "cargo-allow.release-authorization.v1", "named_release": TAG,
-            "candidate_commit": "dddddddddddddddddddddddddddddddddddddddd",
-            "token_present": false, "phase_status_note": "Synthetic unconsumed historical boundary; no release authority."},
+            "candidate_commit": COMMIT,
+            "token_present": false, "phase_status_note": "Synthetic unconsumed out-of-tree boundary; no release authority."},
         "zero_mutation_proof": {"tag_mutation_prevented": true, "token_read_prevented": true,
             "cargo_publish_prevented": true, "registry_mutation_prevented": true,
             "github_release_mutation_prevented": true, "live_setting_mutation_prevented": true,

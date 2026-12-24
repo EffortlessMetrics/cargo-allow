@@ -171,18 +171,18 @@ pub(super) fn cmd_review_readiness(args: &ReviewReadinessArgs) -> CargoAllowResu
     let projection = evaluate_review_readiness_projection(&input);
     match project.format {
         ReviewReadinessOutputFormat::Json => {
-            println!(
-                "{}",
-                render_review_readiness_json(&projection).map_err(|error| {
+            crate::emit_text(
+                None,
+                &render_review_readiness_json(&projection).map_err(|error| {
                     CargoAllowError::with_kind(
                         CargoAllowErrorKind::InstrumentFailure,
                         format!("projection serialization: {error}"),
                     )
-                })?
-            );
+                })?,
+            )?;
         }
         ReviewReadinessOutputFormat::Human => {
-            println!("{}", render_review_readiness_human(&projection));
+            crate::emit_text(None, &render_review_readiness_human(&projection))?;
         }
     }
 

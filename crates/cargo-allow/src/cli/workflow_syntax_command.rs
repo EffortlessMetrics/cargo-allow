@@ -70,18 +70,18 @@ pub(super) fn cmd_workflow_syntax(args: &WorkflowSyntaxArgs) -> CargoAllowResult
     let report = evaluate_workflow_syntax_run(&tool_run, &inventory);
     match evaluate.format {
         WorkflowSyntaxOutputFormat::Json => {
-            println!(
-                "{}",
-                render_workflow_syntax_json(&report).map_err(|error| {
+            crate::emit_text(
+                None,
+                &render_workflow_syntax_json(&report).map_err(|error| {
                     CargoAllowError::with_kind(
                         CargoAllowErrorKind::InstrumentFailure,
                         format!("report serialization: {error}"),
                     )
-                })?
-            );
+                })?,
+            )?;
         }
         WorkflowSyntaxOutputFormat::Human => {
-            println!("{}", render_workflow_syntax_human(&report));
+            crate::emit_text(None, &render_workflow_syntax_human(&report))?;
         }
     }
 
@@ -134,6 +134,9 @@ mod tests {
 
     #[test]
     fn evaluate_exits_zero_only_for_a_clean_pinned_run() {
+        if crate::fixture_test_support::reran_isolated() {
+            return;
+        }
         // A clean run over the live denominator: the tool identity
         // matches the inventory's selection and no findings exist.
         let root = workspace_root();

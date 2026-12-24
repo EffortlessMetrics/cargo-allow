@@ -204,6 +204,94 @@ fn audit_deny_failure_label_names_the_denied_class() {
     remove_temp_root(root);
 }
 
+#[test]
+fn audit_mode_respects_explicit_lifecycle_requirements() -> Result<(), Box<dyn std::error::Error>> {
+    for (requirement, reason) in [
+        ("stale_entries_fail", "1 stale"),
+        ("calendar_expiry_blocks_no_new", "1 expired"),
+    ] {
+        let root = temp_root(requirement);
+        if requirement == "stale_entries_fail" {
+            write_stale_deny_label_fixture(&root);
+        } else {
+            write_headroom_fixture_at(&root, SimpleDate::today_utc_approx().add_days(-120));
+        }
+        let path = root.join("policy/allow.toml");
+        let policy = fs::read_to_string(&path)?;
+        for enabled in [false, true] {
+            fs::write(
+                &path,
+                format!("{policy}\n[requirements]\n{requirement} = {enabled}\n"),
+            )?;
+            let check = cargo_allow_command()
+                .current_dir(&root)
+                .args(["check", "--mode", "audit"])
+                .output()?;
+            let text = std::str::from_utf8(&check.stdout)?;
+            if check.status.code() != Some(i32::from(enabled))
+                || (enabled && !text.contains(&format!("failed ({reason})")))
+            {
+                return Err(format!("{requirement}={enabled} in check audit mode: {text}").into());
+            }
+            let audit = cargo_allow_command()
+                .current_dir(&root)
+                .arg("audit")
+                .output()?;
+            assert_status("audit", &audit, true);
+        }
+        remove_temp_root(root);
+    }
+    Ok(())
+}
+
+#[test]
+fn quiet_check_keeps_the_stale_row_only_when_it_blocks() -> Result<(), Box<dyn std::error::Error>> {
+    let root = temp_root("quiet-stale");
+    write_stale_deny_label_fixture(&root);
+    fs::write(root.join("docs/new.md"), "new file\n")?;
+    let cases: &[(&[&str], i32, &str, bool)] = &[
+        (&["audit"], 0, "Result: passed", false),
+        (&["audit", "--deny", "stale"], 1, "stale, denied", false),
+        (
+            &["audit", "--deny", "review_items"],
+            1,
+            "review_items, denied",
+            true,
+        ),
+        (&["strict"], 1, "1 stale", true),
+        (&["release"], 1, "1 stale", true),
+    ];
+    for &(args, status, label, show_new) in cases {
+        let output = cargo_allow_command()
+            .args(["check", "--quiet", "--root"])
+            .arg(&root)
+            .arg("--mode")
+            .args(args)
+            .output()?;
+        let text = std::str::from_utf8(&output.stdout)?;
+        let row = text
+            .lines()
+            .any(|line| line.starts_with("stale: ") && line.contains("allow-removed"));
+        // Denying all review items includes the new file. Denying only
+        // stale entries must leave every new row out of the quiet audit.
+        let mut new_rows = text.lines().filter(|line| line.starts_with("new: "));
+        let expected_rows = if show_new {
+            new_rows.any(|line| line.contains("docs/new.md"))
+        } else {
+            new_rows.next().is_none()
+        };
+        if output.status.code() != Some(status)
+            || row != (status == 1)
+            || !text.contains(label)
+            || !expected_rows
+        {
+            return Err(format!("unexpected quiet result for {args:?}: {text}").into());
+        }
+    }
+    remove_temp_root(root);
+    Ok(())
+}
+
 /// A receipted doc plus one entry whose target no longer exists, so the
 /// unused-entry projection reports exactly one `stale`.
 fn write_stale_deny_label_fixture(root: &std::path::Path) {
@@ -260,7 +348,10 @@ glob = "legacy/removed.md"
 }
 
 fn write_counted_headroom_fixture(root: &std::path::Path) {
-    let today = SimpleDate::today_utc_approx();
+    write_headroom_fixture_at(root, SimpleDate::today_utc_approx());
+}
+
+fn write_headroom_fixture_at(root: &std::path::Path, today: SimpleDate) {
     let created = today;
     let review_after = today.add_days(30);
     let expires = today.add_days(90);

@@ -1,3 +1,8 @@
+#[path = "support/isolated_command.rs"]
+mod isolated_command;
+#[path = "support/repository_environment.rs"]
+mod repository_environment;
+
 use sha2::{Digest, Sha256};
 use std::error::Error;
 use std::io::{self, Write};
@@ -78,7 +83,7 @@ struct WorkflowGraphPermissionsRecordV1 {
     top_level_read_scoped: bool,
     top_level_write_scoped: bool,
     github_release_scoped: bool,
-    authorized_namespace_mode: bool,
+    legacy_namespace_route_retired: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -361,7 +366,7 @@ impl Drop for FixtureOwner {
 #[test]
 fn rehearsal_candidate_selection_controls() -> Result<(), Box<dyn Error>> {
     let root = repo_root()?;
-    let output = Command::new("python")
+    let output = isolated_command::isolated("python")
         .arg(root.join("scripts/test-release-rehearsal.py"))
         .arg("TestCandidateIdentity")
         .arg("TestReceiptOutput")
@@ -379,6 +384,26 @@ fn rehearsal_candidate_selection_controls() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
+/// The real entrypoint checks the entire Git configuration namespace
+/// before reading the fixture. Clearing GIT_CONFIG_COUNT alone leaves
+/// inherited KEY_n and VALUE_n names visible to that check.
+fn rehearsal_entrypoint() -> Command {
+    let mut command = isolated_command::isolated("python");
+    command
+        .env_remove("GIT_NAMESPACE")
+        .env_remove("GIT_ATTR_SOURCE");
+    for (name, _) in std::env::vars_os() {
+        if name
+            .to_ascii_uppercase()
+            .as_encoded_bytes()
+            .starts_with(b"GIT_CONFIG_")
+        {
+            command.env_remove(name);
+        }
+    }
+    command
+}
+
 #[test]
 fn rehearsal_characterization_fails_closed() -> Result<(), Box<dyn Error>> {
     let root = rehearsal_fixture()?;
@@ -392,7 +417,7 @@ fn rehearsal_characterization_fails_closed() -> Result<(), Box<dyn Error>> {
     let candidate_digest = format!("sha256:v1:{digest}");
     eprintln!("rehearsal candidate: {candidate_digest}");
 
-    let output = Command::new("python")
+    let output = rehearsal_entrypoint()
         .arg(&script)
         .arg("--commit")
         .arg("HEAD")
@@ -588,19 +613,23 @@ fn rehearsal_characterization_fails_closed() -> Result<(), Box<dyn Error>> {
         workflow.top_level_read_scoped
             && workflow.top_level_write_scoped
             && workflow.github_release_scoped
-            && workflow.authorized_namespace_mode,
+            && workflow.legacy_namespace_route_retired,
         "the recorded workflow graph proof must carry every least-privilege law",
     )?;
     let authorization = receipt.authorization_boundary.as_ref().ok_or_else(|| {
-        io::Error::other("the authorization boundary phase must record the checked artifact")
+        io::Error::other(
+            "the authorization boundary must describe the unconsumed out-of-tree input",
+        )
     })?;
     require(
         !authorization.token_present,
         "the rehearsal must prove the publish token was absent",
     )?;
     require(
-        authorization.named_release.starts_with('v'),
-        "the checked authorization artifact must name its release",
+        authorization.named_release == identity.tag
+            && authorization.candidate_commit == receipt.commit_sha
+            && authorization.authorization_artifact == "out-of-tree:release-authorization",
+        "the unproven boundary must describe the same selected typed subject",
     )?;
 
     let docs_status = receipt
@@ -632,18 +661,99 @@ fn rehearsal_characterization_fails_closed() -> Result<(), Box<dyn Error>> {
         shared.len() == 3,
         "the shared preflight must record exactly three rows",
     )?;
-    for row in shared {
+    // A local writer archive is useful for install tests, but cannot
+    // serve as its own publication evidence.
+    let topology: toml::Value = toml::from_str(&std::fs::read_to_string(
+        root.join("policy/product-package-topology-v2.toml"),
+    )?)?;
+    let packages = topology
+        .get("package")
+        .and_then(toml::Value::as_array)
+        .ok_or("the topology must identify the shared packages")?;
+    let mut expected_phase = "Complete";
+    for name in [
+        "effortless-repo-protocol",
+        "effortless-repo-snapshot",
+        "effortless-repo-edit",
+    ] {
+        let package = packages
+            .iter()
+            .find(|p| p.get("cargo_package_name").and_then(toml::Value::as_str) == Some(name))
+            .ok_or_else(|| format!("missing topology entry for {name}"))?;
+        let row = shared
+            .iter()
+            .find(|row| row.name == name)
+            .ok_or_else(|| format!("missing preflight row for {name}"))?;
         require(
-            row.state == "already_published_exact",
-            "every shared prerequisite must be already_published_exact for the phase to prove",
+            package.get("package_version").and_then(toml::Value::as_str)
+                == Some(row.version.as_str()),
+            &format!("wrong version in preflight for {name}"),
         )?;
+        if let Some(pin) = package
+            .get("expected_registry_checksum")
+            .and_then(toml::Value::as_str)
+        {
+            require(
+                row.state == "already_published_exact"
+                    && row.registry_checksum.as_deref() == Some(pin),
+                &format!("{name} must match the retained registry checksum"),
+            )?;
+        } else {
+            expected_phase = "Mismatch";
+            require(
+                name == "effortless-repo-edit"
+                    && row.version == "0.1.1"
+                    && matches!(
+                        (row.state.as_str(), &row.registry_checksum),
+                        ("missing", None) | ("evidence_unavailable", Some(_))
+                    ),
+                &format!("unexpected unverified prerequisite {name} ({})", row.state),
+            )?;
+        }
+    }
+    require(
+        receipt
+            .phases
+            .get("shared_prerequisites")
+            .map(String::as_str)
+            == Some(expected_phase),
+        "the shared phase can complete only after every registry checksum is pinned and verified",
+    )?;
+    let schema = serde_json::from_slice(&std::fs::read(
+        root.join("docs/schemas/topology-publish-receipt.schema.json"),
+    )?)?;
+    let validator = jsonschema::validator_for(&schema)?;
+    let mut preflight: serde_json::Value = serde_json::from_slice(&std::fs::read(
+        root.join("target/cargo-allow/rehearsal-shared-preflight.json"),
+    )?)?;
+    require(
+        validator.is_valid(&preflight),
+        "the read-only preflight must satisfy its receipt schema",
+    )?;
+    let mut published = preflight.clone();
+    *published.get_mut("publish").ok_or("missing publish flag")? = true.into();
+    require(
+        !validator.is_valid(&published),
+        "a preflight cannot publish",
+    )?;
+    if expected_phase == "Mismatch" {
+        let mut complete = preflight.clone();
+        let fields = complete.as_object_mut().ok_or("missing receipt")?;
+        fields.insert("complete".into(), true.into());
+        fields.insert("shared_registry_preflight_complete".into(), true.into());
         require(
-            row.registry_checksum
-                .as_deref()
-                .is_some_and(|checksum| checksum.starts_with("sha256:")),
-            "an exact shared row must record its canonical registry checksum",
+            !validator.is_valid(&complete),
+            "a missing prerequisite cannot satisfy preflight",
         )?;
     }
+    preflight
+        .as_object_mut()
+        .ok_or("missing receipt")?
+        .remove("registry_preflight_only");
+    require(
+        !validator.is_valid(&preflight),
+        "an empty package receipt cannot pass",
+    )?;
 
     // The #3793 escaped-defect corpus must carry every canonical incident row
     // with its owner status; landed seams prove, pending seams record.
@@ -713,7 +823,7 @@ fn run_rehearsal_in_fixture(
         .map(|byte| format!("{byte:02x}"))
         .collect();
     let candidate_digest = format!("sha256:v1:{digest}");
-    let output = Command::new("python")
+    let output = rehearsal_entrypoint()
         .arg(&script)
         .arg("--commit")
         .arg("HEAD")
@@ -801,6 +911,7 @@ fn rehearsal_fixture_in(
     let copied = [
         "scripts/release-rehearsal.py",
         "scripts/release-topology-publisher.py",
+        "scripts/release_test_fixtures.py",
         "scripts/test-release-topology-publisher.py",
         "scripts/test-release-escaped-defect-corpus.py",
         "scripts/verify-campaign-issue-closeout.py",
@@ -809,14 +920,12 @@ fn rehearsal_fixture_in(
         "scripts/test-final-packaged-surface.py",
         "scripts/generate-changie-history.py",
         ".github/workflows/release.yml",
-        ".github/workflows/release-authorized.yml",
         "docs/schemas/topology-publish-receipt.schema.json",
         "docs/schemas/shared-package-candidate.v1.schema.json",
         "docs/release/0.2.0.md",
         "docs/release/github/v0.2.0.md",
         "docs/support-matrix.toml",
         "docs/getting-started.md",
-        "release/authorize-v0.2.0.json",
         "CHANGELOG.md",
         "policy/product-package-topology-v2.toml",
     ];
@@ -1119,19 +1228,14 @@ fn copy_directory(source: &Path, destination: &Path) -> Result<(), Box<dyn Error
     Ok(())
 }
 
-/// A `git` command for the committed fixture, stripped of the inherited
-/// repository-selection variables (#4377): an ambient `GIT_DIR`,
-/// `GIT_WORK_TREE`, or `GIT_INDEX_FILE` would otherwise aim the fixture's
-/// object store at a foreign repository before the rehearsal entrypoint
-/// rejects the environment.
+/// Isolate setup before the rehearsal entrypoint can reject an inherited
+/// environment (#4377). A common directory or object store can redirect
+/// writes even when the worktree and index have been cleared.
 fn fixture_git_command() -> Command {
-    let mut command = Command::new("git");
+    let mut command = isolated_command::isolated("git");
     // The fixture owns the foreground Git command, not detached maintenance.
     // This removes a lifetime hazard without claiming it caused a CI failure.
     command.args(["-c", "maintenance.auto=false"]);
-    for variable in ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"] {
-        command.env_remove(variable);
-    }
     command
 }
 
@@ -1152,12 +1256,16 @@ fn git_in(root: &Path, args: &[&str]) -> Result<(), Box<dyn Error>> {
 
 #[test]
 fn fixture_git_commands_strip_inherited_repository_selection() -> Result<(), Box<dyn Error>> {
-    // #4377 negative control: the fixture git helper must explicitly remove
-    // the inherited repository-selection variables, so a hostile ambient
-    // GIT_DIR/GIT_WORK_TREE/GIT_INDEX_FILE cannot aim the fixture's object
-    // store at a foreign repository.
+    // Keep this list independent of the shared command constructor.
     let command = fixture_git_command();
-    for variable in ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"] {
+    for variable in [
+        "GIT_DIR",
+        "GIT_WORK_TREE",
+        "GIT_INDEX_FILE",
+        "GIT_COMMON_DIR",
+        "GIT_OBJECT_DIRECTORY",
+        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    ] {
         require(
             command
                 .get_envs()
@@ -1165,6 +1273,9 @@ fn fixture_git_commands_strip_inherited_repository_selection() -> Result<(), Box
             &format!("fixture git commands must remove the inherited {variable}"),
         )?;
     }
+    repository_environment::require_isolated_fixture_test(
+        "rehearsal_fixture_git_commands_disable_automatic_maintenance",
+    )?;
     Ok(())
 }
 
@@ -1519,6 +1630,20 @@ fn rehearsal_fixture_owner_cleans_up_on_injected_failure() -> Result<(), Box<dyn
 }
 
 #[test]
+fn rehearsal_fixture_ignores_leftover_git_config_pairs() -> Result<(), String> {
+    // Git ignores these keys after a hook's GIT_CONFIG_COUNT is cleared.
+    // Rehearsal admission deliberately rejects even an unused pair.
+    repository_environment::run_fixture_test(
+        "rehearsal_admission_rejects_a_dirty_fixture",
+        |command| {
+            command
+                .env("GIT_CONFIG_KEY_3", "maintenance.auto")
+                .env("GIT_CONFIG_VALUE_3", "true");
+        },
+    )
+}
+
+#[test]
 fn rehearsal_admission_rejects_a_dirty_fixture() -> Result<(), Box<dyn Error>> {
     // Negative control for the fixture isolation itself: the rehearsal's
     // clean-checkout admission law must keep failing closed when the
@@ -1535,7 +1660,7 @@ fn rehearsal_admission_rejects_a_dirty_fixture() -> Result<(), Box<dyn Error>> {
         .iter()
         .map(|byte| format!("{byte:02x}"))
         .collect();
-    let output = Command::new("python")
+    let output = rehearsal_entrypoint()
         .arg(&script)
         .arg("--commit")
         .arg("HEAD")
@@ -1612,7 +1737,7 @@ fn rehearsal_packaging_law_fails_on_a_corrupted_candidate_row() -> Result<(), Bo
 /// script itself uses. CARGO_NET_OFFLINE turns any network reach into a
 /// failure, keeping the fixture variants provably offline.
 fn run_publisher_cargo_shape(root: &Path, args: &[&str]) -> Result<String, Box<dyn Error>> {
-    let output = Command::new("python")
+    let output = isolated_command::isolated("python")
         .arg("-c")
         .arg(
             "import subprocess, sys\n\
@@ -1985,7 +2110,7 @@ fn rehearsal_registry_dependency_and_packaged_content_laws() -> Result<(), Box<d
     let package_set_path = target_dir.join("fixture-package-set.json");
     std::fs::write(&package_set_path, serde_json::to_string(&package_set)?)?;
     let surface_path = target_dir.join("fixture-packaged-surface.json");
-    let output = Command::new("python")
+    let output = isolated_command::isolated("python")
         .arg(root.join("scripts/final-packaged-surface.py"))
         .arg("--package-set-receipt")
         .arg(&package_set_path)

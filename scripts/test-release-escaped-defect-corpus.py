@@ -28,6 +28,8 @@ import sys
 import tempfile
 from types import SimpleNamespace
 
+from release_test_fixtures import write_published_fixture
+
 ROOT = Path(__file__).resolve().parent.parent
 CORPUS_SCHEMA = "cargo-allow.release-rehearsal-escaped-defect-corpus.v1"
 
@@ -152,7 +154,8 @@ def fixture_shared_repackage_registry_retained() -> str:
             )
     evidence = receipt.get("shared_registry_preflight", [])
     if len(evidence) != 3 or any(
-        row["state"] != "already_published_exact" for row in evidence
+        row["state"] != "already_published_exact" or row["local_checksum"] != row["registry_checksum"]
+        for row in evidence
     ):
         raise Rejected(f"preflight did not admit the exact shared rows: {evidence}")
     if receipt.get("shared_registry_preflight_complete") is not True:
@@ -169,7 +172,7 @@ def fixture_shared_checksum_conflict() -> str:
     def registry(name, version):
         return DIGEST_E
 
-    receipt: dict = {}
+    receipt: dict = {"publish": True}
     with tempfile.TemporaryDirectory(prefix="corpus-004-") as directory:
         receipt_path = Path(directory) / "preflight-receipt.json"
         with patched(
@@ -216,6 +219,19 @@ def _publish_loop_scenario(*, publish, shared_answer, cargo_answers):
         row = next(row for row in rows if row["cargo_package_name"] == name)
         return fake_crate(row), DIGEST_A
 
+    def lock(_archive, name, version):
+        # The corpus supplies logical archives. The publisher contract suite
+        # independently exercises the actual tar reader and corrupt locks.
+        return [{"name": name, "version": version}] + [
+            {
+                "name": row["cargo_package_name"],
+                "version": row["package_version"],
+                "source": "registry+https://github.com/rust-lang/crates.io-index",
+                "checksum": row["expected_registry_checksum"].removeprefix("sha256:"),
+            }
+            for row in rows if row["product_family"] == "shared"
+        ]
+
     by_name = {row["cargo_package_name"]: row for row in rows}
 
     def registry(name, version):
@@ -246,6 +262,7 @@ def _publish_loop_scenario(*, publish, shared_answer, cargo_answers):
         cargo_packages=lambda: packages,
         package_workspace=package,
         package_crate=crate,
+        packaged_lock=lock,
         registry_checksum=registry,
         git_identity=lambda kind: {"commit": COMMIT, "tree": TREE}[kind],
         run=run,
@@ -472,6 +489,16 @@ def main() -> int:
     parser.add_argument("--receipt", type=Path,
                        help="write the corpus result JSON here instead of stdout only")
     args = parser.parse_args()
+    with tempfile.TemporaryDirectory(prefix="corpus-topology-") as directory:
+        topology = Path(directory) / TOPOLOGY_PATH.name
+        write_published_fixture(topology, synthetic_archives=True)
+        with patched(sys.modules[__name__], TOPOLOGY_PATH=topology), patched(
+            PUBLISHER, published_archive=lambda row: row["cargo_package_name"].encode()
+        ):
+            return run_fixtures(args)
+
+
+def run_fixtures(args) -> int:
     rows = []
     for incident_id, fixture in FIXTURES:
         try:

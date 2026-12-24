@@ -1,4 +1,7 @@
 use clap::{Parser, ValueEnum};
+
+#[cfg(test)]
+use clap::CommandFactory;
 use std::path::PathBuf;
 
 use crate::{OutputFormat, ProfileArg, RootArgs, parse_kind_filter_arg};
@@ -25,7 +28,12 @@ pub(crate) struct CheckArgs {
     /// convert a legacy policy permanently.
     #[arg(long)]
     pub(crate) compat: bool,
-    /// Filter findings by kind.
+    /// Limit the check to one kind, such as panic or non-rust.
+    ///
+    /// The default includes Rust test assertions and the presence of
+    /// tracked files such as Cargo.toml and Markdown docs. A file finding
+    /// records its path and family. It says nothing about content safety.
+    /// Run without --kind to check the full selection before merging.
     #[arg(long, value_parser = parse_kind_filter_arg)]
     pub(crate) kind: Option<String>,
     /// Include untracked files in addition to git-tracked files.
@@ -48,40 +56,44 @@ pub(crate) struct CheckArgs {
     /// Requires --artifact-dir; the pairing is refused at argument parsing (#4548).
     #[arg(long, value_name = "FORMATS", requires = "artifact_dir")]
     pub(crate) emit: Option<String>,
-    /// Check mode [possible values: no-new, audit, strict, release].
-    ///   no-new   Fail on new/ambiguous/invalid_selector/
-    ///            missing_required_field/evidence_missing (CI gate).
-    ///            expired is annotation-only: exact/structural/
-    ///            occurrence-bounded matches stay authorized past lifecycle
-    ///            dates (#4238), and expired broad matchers re-raise their
-    ///            findings as new. `requirements.calendar_expiry_blocks_no_new`
-    ///            restores expiry-as-failure at the gate layer
-    ///   audit    Report all advisory statuses without failing (informational)
-    ///   strict   Fail on any non-matched status except location_drift
-    ///            (so stale/review_due/baseline_debt/expired and the no-new
-    ///            set fail)
-    ///   release  Currently equivalent to strict; advisory escalation is
-    ///            driven by --deny, not by this mode
-    /// Can also be set via the CARGO_ALLOW_MODE environment variable (#3230).
-    #[arg(long, value_parser = ["audit", "no-new", "strict", "release"], env = "CARGO_ALLOW_MODE")]
+    /// Choose which findings fail the check. Defaults to the policy mode.
+    /// no-new   Fail on new, ambiguous, invalid_selector,
+    ///          missing_required_field and evidence_missing.
+    ///          By default, expired is annotation-only for exact,
+    ///          structural and occurrence-bounded matches. Expired
+    ///          broad matches count as new. Set
+    ///          requirements.calendar_expiry_blocks_no_new = true
+    ///          to also block expired matches.
+    /// audit    Report match statuses by default. On blocking lanes,
+    ///          stale_entries_fail and calendar_expiry_blocks_no_new
+    ///          can still fail the check.
+    ///          Advisory escalation is driven by --deny.
+    /// strict   Fail on every non-match except location_drift.
+    ///          This includes stale/review_due/baseline_debt/expired.
+    /// release  Currently equivalent to strict.
+    /// Use cargo-allow audit for an advisory inventory without a gate.
+    #[arg(long, verbatim_doc_comment, value_parser = allow_match::ACCEPTED_MODE_STRINGS, env = "CARGO_ALLOW_MODE")]
     pub(crate) mode: Option<String>,
-    /// Promote one receipt `advisory` count class to a blocking failure.
-    /// Repeatable. Common supported classes: expired, review_due, stale,
-    /// baseline_debt, location_drift, broad_scope, occurrence_headroom,
-    /// broken_evidence, weak_evidence, missing_evidence, mirror_divergence.
-    /// Run with an invalid value to see the full list for your repository.
-    #[arg(long = "deny", value_name = "STATUS")]
+    /// Fail on a nonzero advisory count such as occurrence_headroom. Repeat for multiple fields.
+    #[arg(long = "deny", value_name = "STATUS", long_help = format!(
+        "Fail on a nonzero receipt advisory count. Repeat --deny for multiple fields.\n\n\
+         Use a field present in this run's advisory object, such as review_due or stale. \
+         Some fields appear only when nonzero. An absent field is a usage error.\n\n\
+         Possible fields include {}.",
+        allow_report::ADVISORY_DENY_FIELD_NAMES.join(", ")
+    ))]
     pub(crate) deny: Vec<String>,
-    /// Evaluation phase for profile-specific checks.
+    /// Use --phase precommit --staged together to check the Git index.
     #[arg(long, value_enum)]
     pub(crate) phase: Option<CheckPhase>,
-    /// Evaluate the exact Git index candidate instead of the worktree.
+    /// Evaluate the exact Git index candidate. Requires --phase precommit.
     #[arg(long)]
     pub(crate) staged: bool,
-    /// Print only the canonical staged candidate identity.
+    /// Inspect the Git index identity without evaluating it. Omit --phase.
     #[arg(long)]
     pub(crate) staged_identity_only: bool,
-    /// Require this staged identity before evaluating or publishing a result.
+    /// Require this identity for --phase precommit --staged. Obtain it with
+    /// check --staged-identity-only --format json after reviewing the index.
     #[arg(long)]
     pub(crate) expect_staged_identity: Option<String>,
     /// Tool selection mode for self-hosted staged evaluation.
@@ -95,9 +107,56 @@ pub(crate) struct CheckArgs {
     pub(crate) preview_authorized: bool,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, ValueEnum)]
+pub(crate) enum PersistentCacheMode {
+    #[default]
+    On,
+    Off,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub(crate) enum CheckPhase {
+    Precommit,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn check_mode_value_parser_matches_the_shared_mode_list() -> Result<(), String> {
+        // The clap value parser, the parse error text, and
+        // `workspace.default_mode` validation must agree. Before this test the
+        // CLI list was a third hardcoded copy, so adding a mode to one list
+        // stayed green.
+        let command = CheckArgs::command();
+        let mode_arg = command
+            .get_arguments()
+            .find(|arg| arg.get_id() == "mode")
+            .ok_or("check has a --mode argument")?;
+        let possible: Vec<String> = mode_arg
+            .get_possible_values()
+            .into_iter()
+            .map(|value| value.get_name().to_string())
+            .collect();
+        let shared: Vec<String> = allow_match::ACCEPTED_MODE_STRINGS
+            .iter()
+            .map(|mode| (*mode).to_string())
+            .collect();
+        if possible != shared {
+            return Err(format!(
+                "the CLI value parser {possible:?} drifted from ACCEPTED_MODE_STRINGS {shared:?}"
+            ));
+        }
+        for mode in allow_match::ACCEPTED_MODE_STRINGS {
+            if mode.parse::<allow_core::WorkspaceMode>().is_err() {
+                return Err(format!(
+                    "workspace.default_mode must accept the advertised mode `{mode}`"
+                ));
+            }
+        }
+        Ok(())
+    }
 
     #[test]
     fn check_args_emit_requires_artifact_dir() {
@@ -144,16 +203,4 @@ mod tests {
         .unwrap_or_else(|err| std::panic::panic_any(format!("paired flags must parse: {err}")));
         assert!(paired.artifact_dir.is_some());
     }
-}
-
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, ValueEnum)]
-pub(crate) enum PersistentCacheMode {
-    #[default]
-    On,
-    Off,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
-pub(crate) enum CheckPhase {
-    Precommit,
 }

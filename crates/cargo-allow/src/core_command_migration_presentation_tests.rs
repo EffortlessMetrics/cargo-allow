@@ -343,6 +343,7 @@ fn summary_bytes(summary: &CoreCommandSummaryV1) -> Result<Vec<u8>, String> {
 
 fn adoption_observation(
     binary: &BinaryContext,
+    root: &Path,
 ) -> Result<(Vec<u8>, CoreCommandSummaryV1, i32), String> {
     let identity = crate::adoption::inventory_identity_from_facts(
         None,
@@ -384,7 +385,9 @@ fn adoption_observation(
     if plan.selected_root != "<repository-root>" || plan.schema_version != 1 {
         return Err("adoption plan left the portable root or generation".to_string());
     }
-    let summary = crate::core_command_summary::core_command_summary_from_adoption_plan(&plan)?;
+    let scope = crate::core_command_summary::CommandScope::for_test(root);
+    let summary =
+        crate::core_command_summary::core_command_summary_from_adoption_plan(&plan, scope)?;
     let schema = "cargo-allow.core-adoption-plan.v1";
     let detail = serde_json::json!({
         "schema_id": schema,
@@ -622,10 +625,18 @@ fn human_receipt_artifacts(
     let summary = crate::core_command_router::build_report_summary_from_facts(
         crate::core_command_router::ReportSummaryFacts {
             command: "check",
-            root,
+            // The presentation fixture passes --config explicitly. Its
+            // receipt, observed argv and guidance must name the same policy.
+            selection: Default::default(),
+            scope: crate::core_command_summary::CommandScope {
+                root,
+                config: Some(Path::new("policy/allow.toml")),
+                include_untracked: false,
+            },
             inventory_facts: facts,
             failed: false,
-            advisory_count: crate::core_command_router::report_advisory_count(&outcomes, evidence),
+            advisory_count: allow_report::Summary::from_outcomes(&outcomes)
+                .review_item_count(report_context),
             artifact_emission: None,
             subject,
         },
@@ -862,7 +873,8 @@ fn retained_presentation_routes_admit_shared_typed_summaries() -> Result<(), Str
     let (_, catalogue) = catalogue_document()?;
     let (adopt_spec, adopt_fixture) = spec_for(&catalogue, "A.adopt.presentation")?;
     let (check_spec, check_fixture) = spec_for(&catalogue, "A.check.presentation")?;
-    let (detail, adopt_summary, adopt_exit) = adoption_observation(&binary)?;
+    let adopt_root = store.root.join("fixtures").join(&adopt_spec.id);
+    let (detail, adopt_summary, adopt_exit) = adoption_observation(&binary, &adopt_root)?;
     let adopt_summary_bytes = summary_bytes(&adopt_summary)?;
     let adopt_human = human_report(&adopt_summary);
     let check_summary = check_error_summary()?;
@@ -1069,6 +1081,14 @@ fn human_receipt_json_detail_authorizes_the_receipt_only_routes() -> Result<(), 
     let (spec, fixture) = spec_for(&catalogue, "A.check.human_receipt")?;
     let root = store.root.join("fixtures").join(&spec.id);
     let (detail, receipt, summary) = human_receipt_artifacts(&root, &binary, fixture)?;
+    if !summary.primary_action.as_ref().is_some_and(|action| {
+        action
+            .args
+            .windows(2)
+            .any(|pair| pair == ["--config", "policy/allow.toml"])
+    }) {
+        return Err("receipt follow-up lost the policy selected in the retained argv".to_string());
+    }
     let summary_bytes = summary_bytes(&summary)?;
     let case = assemble_case(&store, &binary, spec, fixture, |route| {
         Ok(RoutePlan {

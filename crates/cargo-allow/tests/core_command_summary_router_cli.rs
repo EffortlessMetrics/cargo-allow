@@ -5,11 +5,15 @@
 //! cover argv routing, `--command-summary-output` acceptance, and the human/machine
 //! parity an automation consumer depends on.
 
+#[path = "support/isolated_command.rs"]
+mod isolated_command;
+
 use allow_core::SOURCE_FILE_READ_MAX_BYTES;
+use isolated_command::isolated as fixture_command;
 use serde_json::Value;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::Output;
 
 /// Every human summary block in the shared grammar, in order.
 ///
@@ -55,6 +59,9 @@ const GRAMMAR_COMMANDS: [&[&str]; 8] = [
     WHY_ARGV,
     WORKLIST_ARGV,
 ];
+
+#[path = "core_command_summary_router_cli/report_followups.rs"]
+mod report_followups;
 
 #[test]
 fn core_command_summary_router() -> Result<(), String> {
@@ -1038,6 +1045,14 @@ callee = "unwrap"
             .map_err(|error| format!("read ambiguous why detail: {error}"))?,
     )
     .map_err(|error| format!("parse ambiguous why detail: {error}"))?;
+    let proof_root = field(&detailed, &["inventory", "root"])
+        .and_then(Value::as_str)
+        .ok_or("ambiguous why detail lost the selected repository")?;
+    require(
+        fs::canonicalize(proof_root).map_err(|error| error.to_string())?
+            == fs::canonicalize(&root).map_err(|error| error.to_string())?,
+        format!("wrong proof root: {proof_root}"),
+    )?;
     require(
         field(&detailed, &["outcome", "status"]) == Some(&Value::from("ambiguous"))
             && field(&detailed, &["outcome", "allow_id"]) == Some(&Value::Null)
@@ -1048,10 +1063,20 @@ callee = "unwrap"
                 .is_some_and(|plans| {
                     plans.iter().any(|plan| {
                         field(plan, &["args"])
-                            == Some(&Value::from(vec!["explain", "allow-tied-a"]))
+                            == Some(&Value::from(vec![
+                                "explain",
+                                "allow-tied-a",
+                                "--root",
+                                proof_root,
+                            ]))
                     }) && plans.iter().any(|plan| {
                         field(plan, &["args"])
-                            == Some(&Value::from(vec!["explain", "allow-tied-b"]))
+                            == Some(&Value::from(vec![
+                                "explain",
+                                "allow-tied-b",
+                                "--root",
+                                proof_root,
+                            ]))
                     })
                 }),
         format!("ambiguous why detail lost candidates or alternatives: {detailed}"),
@@ -1667,7 +1692,7 @@ fn why_plan_conflicts_with_the_summary_across_resolution_bases() -> Result<(), S
     argv.extend(WHY_ARGV.iter().copied());
     argv.push("--plan");
     argv.push(&plan_arg);
-    let output = Command::new(env!("CARGO_BIN_EXE_cargo-allow"))
+    let output = fixture_command(env!("CARGO_BIN_EXE_cargo-allow"))
         .current_dir(&parent)
         .args(&argv)
         .arg("--root")
@@ -1690,16 +1715,9 @@ fn why_plan_conflicts_with_the_summary_across_resolution_bases() -> Result<(), S
             String::from_utf8_lossy(&output.stderr)
         ),
     )?;
-    // The plan is written before the summary stage, so the guard's job is to
-    // refuse rather than to prevent the write: what must not happen is the
-    // sidecar replacing the plan on its way out.
-    let artifact = fs::read_to_string(root.join("collision.json"))
-        .map_err(|error| format!("read the contested artifact: {error}"))?;
-    let artifact: Value = serde_json::from_str(&artifact)
-        .map_err(|error| format!("parse the contested artifact: {error}"))?;
     require(
-        field(&artifact, &["operation_effects"]).is_none(),
-        "the add-finding plan must survive; the summary must not overwrite it",
+        !root.join("collision.json").exists(),
+        "a summary collision must be refused before writing the add-finding plan",
     )?;
 
     remove_temp_root(root)
@@ -1730,7 +1748,7 @@ fn adopt_output_is_not_a_conflict_when_only_the_wrong_base_would_collide() -> Re
     // on `<root>/<name>/plan.json` (source-tree root). Distinct files, so the
     // run must succeed and the sidecar must be written to the accepted path.
     let path_arg = format!("{name}/plan.json");
-    let output = Command::new(env!("CARGO_BIN_EXE_cargo-allow"))
+    let output = fixture_command(env!("CARGO_BIN_EXE_cargo-allow"))
         .current_dir(&parent)
         .args(["--command-summary-output", &path_arg, "adopt"])
         .args(["--output", &path_arg])
@@ -1839,7 +1857,7 @@ fn run_summary_from_outside(
     let sidecar = format!("{label}-sidecar.json");
     let mut args: Vec<&str> = vec!["--command-summary-output", &sidecar];
     args.extend(argv.iter().copied());
-    Command::new(env!("CARGO_BIN_EXE_cargo-allow"))
+    fixture_command(env!("CARGO_BIN_EXE_cargo-allow"))
         .current_dir(parent)
         .args(&args)
         .arg("--root")
@@ -2264,8 +2282,8 @@ fn adopt_projects_a_placeholder_next_step_as_a_decision() -> Result<(), String> 
 }
 
 /// #4393 gap 3: one human screen must never print two different words under
-/// the `Result:` label. The grammar block states the #3148 class word as
-/// `Outcome:`; the report tail keeps the single gate-verdict `Result:` line.
+/// the `Result:` label. The opening `Outcome:` includes the verdict for
+/// enforcing checks. The report tail keeps the single `Result:` line.
 #[test]
 fn one_human_screen_prints_the_result_word_once() -> Result<(), String> {
     let root = temp_root("summary-dual-result")?;
@@ -2297,7 +2315,7 @@ fn one_human_screen_prints_the_result_word_once() -> Result<(), String> {
         check
             .lines()
             .next()
-            .is_some_and(|line| line.starts_with("Outcome: findings (blocking)")),
+            .is_some_and(|line| line == "Outcome: failed — blocking findings"),
         format!("check summary must open with the Outcome class line: {check}"),
     )?;
     let check_result_lines = result_lines(&check);
@@ -2393,7 +2411,7 @@ fn summary_next_commands_carry_the_root_and_run_from_a_foreign_cwd() -> Result<(
         .iter()
         .map(|arg| arg.as_str().unwrap_or_default().to_string())
         .collect();
-    let next = Command::new(env!("CARGO_BIN_EXE_cargo-allow"))
+    let next = fixture_command(env!("CARGO_BIN_EXE_cargo-allow"))
         .args(&next_argv)
         .current_dir(&scratch)
         .output()
@@ -2411,7 +2429,7 @@ fn summary_next_commands_carry_the_root_and_run_from_a_foreign_cwd() -> Result<(
         human
             .lines()
             .next()
-            .is_some_and(|line| line.starts_with("Outcome: findings (blocking)")),
+            .is_some_and(|line| line == "Outcome: failed — blocking findings"),
         format!("check must open with the blocking Outcome line: {human}"),
     )?;
     require(
@@ -2864,7 +2882,8 @@ fn check_emit_route_control(route: &str, scenario: &str) -> Result<(), String> {
             canary,
         ];
         let emit = match scenario {
-            "usage" => "not-a-renderer",
+            // A rejected token can contain a label without supplying any guidance.
+            "usage" => "Next:not-a-renderer",
             "directory" => {
                 fs::write(&artifacts, b"prior owner of the artifact path\n")
                     .map_err(|error| error.to_string())?;
@@ -3104,15 +3123,25 @@ fn check_emit_route_control(route: &str, scenario: &str) -> Result<(), String> {
             } else {
                 (1, "instrument_failure", "E0007_ARTIFACT")
             };
+            let stderr = String::from_utf8_lossy(&output.stderr);
             require(
-                output.status.code() == Some(exit)
-                    && String::from_utf8_lossy(&output.stderr).contains(code),
+                output.status.code() == Some(exit) && stderr.contains(code),
                 format!(
-                    "late emit failure must return {code}: exit {:?}; stderr {}",
+                    "late emit failure must return {code}: exit {:?}; stderr {stderr}",
                     output.status.code(),
-                    String::from_utf8_lossy(&output.stderr),
                 ),
             )?;
+            if scenario == "usage" {
+                let mut steps = stderr
+                    .lines()
+                    .filter_map(|line| line.strip_prefix("Next: "));
+                require(
+                    stderr.contains(emit)
+                        && steps.next().is_some_and(|step| !step.trim().is_empty())
+                        && steps.next().is_none(),
+                    format!("keep the invalid token and one separate next action: {stderr}"),
+                )?;
+            }
             require(
                 field(&summary, &["result_class"]) == Some(&Value::from(class))
                     && field(&summary, &["completeness"]) == Some(&Value::from("unknown"))
@@ -3335,25 +3364,6 @@ fn git_commit_fixture(root: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Fixture setup and CLI children must not inherit another repository's index
-/// or policy selection. Keep these overrides local to each child process.
-fn fixture_command(program: &str) -> Command {
-    let mut command = Command::new(program);
-    for key in [
-        "CARGO_ALLOW_ROOT",
-        "CARGO_ALLOW_CONFIG",
-        "GIT_DIR",
-        "GIT_WORK_TREE",
-        "GIT_COMMON_DIR",
-        "GIT_INDEX_FILE",
-        "GIT_OBJECT_DIRECTORY",
-        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
-    ] {
-        command.env_remove(key);
-    }
-    command
-}
-
 fn write_source(root: &Path, source: &str) -> Result<(), String> {
     fs::create_dir_all(root.join("src")).map_err(|error| error.to_string())?;
     fs::write(root.join("src/lib.rs"), source).map_err(|error| error.to_string())
@@ -3383,4 +3393,141 @@ fn require(condition: bool, message: impl Into<String>) -> Result<(), String> {
     } else {
         Err(message.into())
     }
+}
+
+#[test]
+fn staged_receipt_only_refreshes_summary_for_the_same_index_on_both_verdicts() -> Result<(), String>
+{
+    let root = temp_root("staged-receipt-summary")?;
+    write_source(&root, "pub fn initial() {}\n")?;
+    fs::create_dir_all(root.join("policy")).map_err(|e| e.to_string())?;
+    fs::write(root.join("policy/allow.toml"), "policy = \"cargo-allow\"\n")
+        .map_err(|e| e.to_string())?;
+    git_commit_fixture(&root)?;
+    fs::create_dir_all(root.join("target")).map_err(|e| e.to_string())?;
+    let summary = root.join("target/summary.json");
+    let receipt = root.join("target/receipt.json");
+    let violation = ["pub fn f() { panic", "!(\"test\"); }\n"].concat();
+    let mut prior = None;
+    for (source, exit, status, posture) in [
+        ("pub fn clean() {}\n", 0, "passed", "satisfied"),
+        (violation.as_str(), 1, "failed", "blocking"),
+    ] {
+        write_source(&root, source)?;
+        let stage = fixture_command("git")
+            .current_dir(&root)
+            .args(["add", "src/lib.rs"])
+            .output()
+            .map_err(|e| e.to_string())?;
+        require(stage.status.success(), "git add failed")?;
+        // Only the index carries the second invocation's violation.
+        write_source(&root, "pub fn worktree() {}\n")?;
+        fs::write(&summary, r#"{"stale":true}"#).map_err(|e| e.to_string())?;
+        let output = run_from(
+            &root,
+            &[
+                "check",
+                "--staged",
+                "--phase",
+                "precommit",
+                "--kind",
+                "panic",
+                "--mode",
+                "no-new",
+                "--receipt",
+                "target/receipt.json",
+                "--command-summary-output",
+                "target/summary.json",
+            ],
+        )?;
+        require(
+            output.status.code() == Some(exit) && output.stdout.is_empty(),
+            format!("{output:?}"),
+        )?;
+        let saved = read_summary_json(&summary)?;
+        let evaluation = read_summary_json(&receipt)?;
+        let identity = field(&evaluation, &["inventory", "source_identity"])
+            .and_then(Value::as_str)
+            .ok_or("staged receipt identity missing")?;
+        require(
+            field(&evaluation, &["status"]) == Some(&Value::from(status))
+                && field(&saved, &["subject", "kind"]) == Some(&Value::from("index"))
+                && field(&saved, &["subject", "portable_identity"]) == Some(&Value::from(identity))
+                && field(&saved, &["posture"]) == Some(&Value::from(posture))
+                && prior.as_deref() != Some(identity),
+            format!("unexpected staged summary {saved} for {evaluation}"),
+        )?;
+        prior = Some(identity.to_owned());
+    }
+    remove_temp_root(root)
+}
+
+#[test]
+fn staged_failures_keep_guidance_on_the_index_even_with_a_clean_worktree() -> Result<(), String> {
+    let root = temp_root("staged-guidance")?;
+    write_source(&root, "pub fn initial() {}\n")?;
+    fs::write(root.join("team policy.toml"), "policy = \"cargo-allow\"\n")
+        .map_err(|e| e.to_string())?;
+    git_commit_fixture(&root)?;
+    fs::create_dir_all(root.join("target")).map_err(|e| e.to_string())?;
+    let violation = ["pub fn f() { panic", "!(\"test\"); }\n"].concat();
+    for (source, reason) in [
+        (violation.as_str(), "check.blocking_findings"),
+        ("pub fn incomplete(\n", "check.partial_coverage"),
+    ] {
+        write_source(&root, source)?;
+        let stage = fixture_command("git")
+            .current_dir(&root)
+            .args(["add", "src/lib.rs"])
+            .output()
+            .map_err(|e| e.to_string())?;
+        require(stage.status.success(), "git add failed")?;
+        write_source(&root, "pub fn worktree() {}\n")?;
+        let check = [
+            "check",
+            "--config",
+            "team policy.toml",
+            "--kind",
+            "panic",
+            "--mode",
+            "no-new",
+        ];
+        let worktree = run_from(&root, &check)?;
+        require(worktree.status.success(), format!("{worktree:?}"))?;
+        for format in ["human", "markdown", "html"] {
+            let mut args = check.to_vec();
+            args.extend([
+                "--staged",
+                "--phase",
+                "precommit",
+                "--format",
+                format,
+                "--command-summary-output",
+                "target/summary.json",
+            ]);
+            let output = run_from(&root, &args)?;
+            let text = stdout(&output)?;
+            require(
+                output.status.code() == Some(1)
+                    && text.contains("Git index")
+                    && text.matches("git diff --cached").count() == 1
+                    && !["worklist", "doctor", "propose", "why", "prune"]
+                        .iter()
+                        .any(|name| text.contains(&format!("cargo-allow {name}"))),
+                format!("{format} did not direct the staged review to the index: {output:?}"),
+            )?;
+            let saved = read_summary_json(&root.join("target/summary.json"))?;
+            require(
+                field(&saved, &["reason", "code"]) == Some(&Value::from(reason))
+                    && field(&saved, &["subject", "kind"]) == Some(&Value::from("index"))
+                    && field(&saved, &["primary_action", "kind"]) == Some(&Value::from("decision"))
+                    && field(&saved, &["primary_action", "title"])
+                        .and_then(Value::as_str)
+                        .is_some_and(|title| title.contains("Git index"))
+                    && field(&saved, &["primary_action", "program"]).is_none_or(Value::is_null),
+                format!("staged guidance escaped the index: {saved}"),
+            )?;
+        }
+    }
+    remove_temp_root(root)
 }

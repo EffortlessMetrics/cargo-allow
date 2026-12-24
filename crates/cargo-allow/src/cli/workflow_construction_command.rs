@@ -105,21 +105,21 @@ pub(super) fn cmd_workflow_construction(args: &WorkflowConstructionArgs) -> Carg
     let aggregate = aggregate_workflow_construction(&inventory, &syntax_report, &security_report);
     match aggregate_args.format {
         WorkflowConstructionOutputFormat::Json => {
-            println!(
-                "{}",
-                render_workflow_construction_aggregate_json(&aggregate).map_err(|error| {
+            crate::emit_text(
+                None,
+                &render_workflow_construction_aggregate_json(&aggregate).map_err(|error| {
                     CargoAllowError::with_kind(
                         CargoAllowErrorKind::InstrumentFailure,
                         format!("aggregate serialization: {error}"),
                     )
-                })?
-            );
+                })?,
+            )?;
         }
         WorkflowConstructionOutputFormat::Human => {
-            println!(
-                "{}",
-                render_workflow_construction_aggregate_human(&aggregate)
-            );
+            crate::emit_text(
+                None,
+                &render_workflow_construction_aggregate_human(&aggregate),
+            )?;
         }
     }
 
@@ -160,6 +160,9 @@ mod tests {
 
     #[test]
     fn evaluate_exits_zero_for_the_clean_live_aggregate() {
+        if crate::fixture_test_support::reran_isolated() {
+            return;
+        }
         // Both lane tool runs derived from the live inventory with no
         // findings produce a clean aggregate and exit zero.
         let root = workspace_root();
@@ -248,6 +251,9 @@ mod tests {
 
     #[test]
     fn evaluate_reports_instrument_failure_and_exits_nonzero() {
+        if crate::fixture_test_support::reran_isolated() {
+            return;
+        }
         // A tool run whose pin drifted makes the syntax lane an
         // instrument failure; the aggregate reports it and the command
         // exits nonzero, but the human view is still printed.

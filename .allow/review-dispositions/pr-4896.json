@@ -1,0 +1,34 @@
+{
+  "schema_id": "cargo-allow.review-disposition.v1",
+  "schema_version": 1,
+  "repository": "EffortlessMetrics/cargo-allow",
+  "pr_number": 4896,
+  "base_ref": "main",
+  "base_sha": "5c9199f9d33c14b4e3e807b38c9a4d90b4f86eb6",
+  "head_ref": "codex/stale-plan-guidance",
+  "head_sha": "bf0b973488989508219a98e9925067abdc2b0d08",
+  "merge_base": "5c9199f9d33c14b4e3e807b38c9a4d90b4f86eb6",
+  "review_protocol": "review-current-head-gen1",
+  "scope_claim_boundary": "pull-request:4896",
+  "reviewed_diff_digest": "sha256:v2:6fbeef44b718a61232fda3698f9540acf430ea5e4f46ff6851977cca1e0e3e2c",
+  "actor_class": "same_maintainer",
+  "reviewer_identity": "Codex, directed author review in the same thread. I wrote this change and paused editing to review the live diff, consumers and negative controls. No separate independent review was sought or claimed.",
+  "independent_review": "not_retained",
+  "claimed_verdict": "review_clean",
+  "findings": [],
+  "threads_inspected": [
+    "Intent. Executed the manage-an-exception examples from the guide on a disposable tracked repository. A moved line produced stale_input and one usable regeneration hint. Broken JSON produced malformed_input. After applying once, why matched on line 42, replay preserved the original receipt, and checking still reported the new evidence document. Accounting for the document made the full gate pass.",
+    "Counterexamples. Reproduced 21 successful ledger writes with duplicate bindings, positional arrays and malformed metadata before repair. Exercised another 236 schema-derived inputs on this source, including omitted, repeated, escaped and extra keys and a trailing document. All 236 exited 2 with malformed_input and no new receipt. Omitting the optional evaluation object worked. CLI alias indexing still writes panic. Eight aliases or noncanonical spellings inside plans now fail before a live comparison.",
+    "Consumers. Traced why, both binding maps, CLI rejection, E0001_USAGE and summary readback. The usage code and exit 2 remain stable by the #4345 choice. Only typed comparisons produce stale currentness and the read-only review_stale_input decision. No program or arguments. An unknown finding kind still returns E0009_UNKNOWN. Inspected the first-family reader and the stale rejection text used in the rollback journey. No installed or release claim.",
+    "Risk. Checked 34 additional live refusals and ten output collisions from outside the repository. No unintended changes to plan, policy, source or application receipt. Inspected validation before locking and the only atomic write after recomputation, approval fields and evidence validation. Display content does not authorize policy. A stale result establishes a mismatch. The origin of the supplied plan remains unknown.",
+    "Scope. Reviewed all 22 paths and compared the eight receipts with the verified artifact for f6a49a23. All 35 rows proven. The old receipts were stale and four current verdicts replaced them. Verified byte-for-byte that the only ledger change removed the eight obsolete dead-code expectations allow-11357 through allow-11364. No new exceptions. Enforcing check covered 17,741 findings. Ran 287 focused Rust tests and 69 receipt tests. Direct and Just runs with foreign Git settings preserved the caller.",
+    "Codecov reported seven uncovered lines in add_from_plan and the summary adapter. I replayed the CLI with local LLVM instrumentation, adding six negative controls for unsupported generation fields, non-New outcome and empty paths. The runs exercised all 145 and 14 mapped changed lines respectively. Different tool and inputs from hosted coverage. No claim of exhaustive paths.",
+    "Decision. Source CI 51263534735 passed all 32 applicable jobs. Seven focused tests ran once on each of four hosted platforms. No substantive feedback or open thread after reviewing comments and checks. Quota skips provide no approval. Readiness check 158351520600 and publisher 158351043012 correctly refused the unreviewed source. No blocking findings remain. Reopen for an accepted ambiguous binding, unsupported write, unsafe retry or new contrary evidence. Verify the evidence-only commit and the actual merge group separately."
+  ],
+  "evidence_class": "current_observation",
+  "required_ci": {
+    "owner": "Delivery lead verifies the review-only delta and all four required checks on the final PR head and the actual native merge group. Source review alone cannot qualify a merge or release.",
+    "observation_ref": "https://github.com/EffortlessMetrics/cargo-allow/actions/runs/51263534735"
+  },
+  "reviewed_at_utc": "2026-12-23T06:54:26Z"
+}

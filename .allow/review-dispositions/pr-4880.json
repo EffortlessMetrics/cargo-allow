@@ -1,0 +1,34 @@
+{
+  "schema_id": "cargo-allow.review-disposition.v1",
+  "schema_version": 1,
+  "repository": "EffortlessMetrics/cargo-allow",
+  "pr_number": 4880,
+  "base_ref": "main",
+  "base_sha": "51a85743eb5cb1108e02f3ec08867a196fccc606",
+  "head_ref": "test/migration-as-of",
+  "head_sha": "a1efa435d82c0ebd6380edfdbce0b22e3dced685",
+  "merge_base": "51a85743eb5cb1108e02f3ec08867a196fccc606",
+  "reviewed_diff_digest": "sha256:v2:7f8c900f7bb0665ce23a5fdae8b4660622abb65a055549055c9bbfab4e557c3d",
+  "review_protocol": "review-current-head-gen1",
+  "actor_class": "same_maintainer",
+  "reviewer_identity": "Codex, author-side directed review in this thread. Paused source edits for the review.",
+  "independent_review": "not_retained",
+  "claimed_verdict": "review_clean",
+  "findings": [],
+  "threads_inspected": [
+    "What should a contributor observe? The single cargo test command in the PR description selected one test and exited 0. The unchanged xtask-ripr fixture records 14:8 and review_after 2026-12-18. The matched finding shows advisory LocationDrift on December 17 and ReviewDue on December 18 and 19.",
+    "Could an import mistake pass? On main the original test failed with “expected location_drift outcome”. An isolated checkout of tree 137dd8b9 passed all 12 import and compatibility cases. Moving the drift deadline to December 17 or 19 or changing column 8 to 9 made the revised test fail each time. Restoring the fixture returned 0. The three fixed allowlist controls also returned ReviewDue on March 9, 2027.",
+    "Could the test accept the wrong finding? The documented migrate --from and --out example retained the location, date and receiver. In a disposable Git tree, check --kind panic --mode no-new --format json exited 0 with review_due on finding 0 for a local receiver. A parameter receiver exited 1 with new on finding 0 and a separate unused review_due with no finding. The revised assertion requires the finding index.",
+    "What could change for users? All four compatibility modules are cfg(test). Production code in migrate_load, policies, fixtures, manifests, Cargo.lock and workflows are unchanged. Repeat migration refused an existing output with E0007 and preserved both files and the index. The enforcing check found zero new exceptions. The eight dependency receipts match artifact 17337773796 from run 50557531868 byte for byte.",
+    "Is the change scoped to the right owner? The existing compat_test_support module owns one date inside the four structural match windows. The no-panic baseline still uses its own relative expiry and matched on the current date. Moving the saved deadline forward would defer the failure and miss the inclusive boundary. Computing the expected date from the imported output could conceal a parsing error.",
+    "What did reviewers report? On a1efa435 there were no submitted reviews or inline threads. Checked all three conversation posts. CodeRabbit reported no actionable finding, Codecov reported coverage of the changed coverable lines and Gemini skipped review due to its quota. No independent approval is claimed.",
+    "On the reviewed pair I found no blocking defect. Run 50560099002 passed all 32 applicable CI jobs. Only queue-qualification was skipped on the PR event. The separate review-readiness check reported the missing disposition. All six selected tests ran on Linux, Windows and both macOS architectures. Thirteen staged packages and the isolated installation passed. The rehearsal recorded shared_prerequisites Mismatch and authorization_boundary Incomplete. The public 0.1.0 dependencies lack APIs required on both main and this branch. Publication remains blocked. Revisit the verdict on a changed base, new feedback, a failed control, or more than a disposition delta. Check admission and the native merge group separately."
+  ],
+  "required_ci": {
+    "owner": "The delivery lead verifies required results on the admission head and the native merge group separately.",
+    "observation_ref": "https://github.com/EffortlessMetrics/cargo-allow/actions/runs/50560099002"
+  },
+  "evidence_class": "current_observation",
+  "scope_claim_boundary": "pull-request:4880",
+  "reviewed_at_utc": "2026-12-20T01:12:45Z"
+}

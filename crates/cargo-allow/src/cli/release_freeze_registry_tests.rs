@@ -778,8 +778,11 @@ if spec is None or spec.loader is None:
     raise RuntimeError('cannot load the production observer')
 producer = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(producer)
+sys.path.insert(0, str(Path(sys.argv[1]).resolve().parent))
+from release_test_fixtures import write_published_fixture
 candidate = json.load(sys.stdin)
 shared = {row['package_name']: row['expected_checksum'] for row in candidate['shared_authorities']}
+versions = {name: version for _, name, version, family in producer.SELECTION if family == 'shared'}
 scenario = sys.argv[2]
 expected_calls = {'authority_not_proven': 23, 'name_unavailable': 23,
                   'shared_prerequisite_absent': 24, 'provider_unavailable': 24}
@@ -805,10 +808,10 @@ def transport(request, *, timeout):
         payload = {'crate': {'id': name}}
     elif len(parts) == 2 and parts[1] == '0.2.0':
         raise HTTPError(url, 404, 'fixture exact version absent', {}, None)
-    elif len(parts) == 2 and parts[1] == '0.1.0' and name in shared:
+    elif len(parts) == 2 and name in shared and parts[1] == versions[name]:
         if scenario == 'shared_prerequisite_absent' and name == first_shared:
             raise HTTPError(url, 404, 'fixture prerequisite absent', {}, None)
-        payload = {'version': {'num': '0.1.0', 'checksum': shared[name].removeprefix('sha256:'), 'yanked': False}}
+        payload = {'version': {'num': versions[name], 'checksum': shared[name].removeprefix('sha256:'), 'yanked': False}}
     else:
         raise RuntimeError('fixture received an unselected identity')
     return io.BytesIO(json.dumps(payload).encode('utf-8'))
@@ -818,6 +821,8 @@ with tempfile.TemporaryDirectory(prefix='freeze-registry-observer-') as temporar
     source = root / 'candidate-input.json'
     merged = root / 'observer-input.json'
     evidence = root / 'provider-evidence.json'
+    topology = root / 'topology.toml'
+    write_published_fixture(topology)
     source.write_text(json.dumps(candidate), encoding='utf-8')
     with contextlib.ExitStack() as stack:
         stack.enter_context(mock.patch.dict(os.environ, {}, clear=True))
@@ -825,7 +830,7 @@ with tempfile.TemporaryDirectory(prefix='freeze-registry-observer-') as temporar
         stack.enter_context(mock.patch.object(producer, 'now_seconds', return_value=100))
         stack.enter_context(mock.patch.object(producer.time, 'sleep', return_value=None))
         stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
-        code = producer.main(['--observations-out', str(root / 'observations.json'),
+        code = producer.main(['--topology', str(topology), '--observations-out', str(root / 'observations.json'),
                               '--evidence-out', str(evidence), '--candidate-input', str(source),
                               '--input-out', str(merged)])
     result = json.loads(merged.read_text(encoding='utf-8'))
@@ -1101,19 +1106,7 @@ fn require_outcome_composition(
     let selected = subject.package_rows(&shared, &evidence)?;
     let reconciled = super::registry::reconcile(subject, &selected, &evidence, authority);
     require_result(&reconciled, expected.0, expected.1)?;
-    let outcome = if authority.is_some() {
-        super::compose_with_registry_context(root, args, authority)
-    } else {
-        super::cmd_compose(root, args)
-    };
-    let error = outcome
-        .err()
-        .ok_or("negative registry outcome became Complete")?;
-    if !error.to_string().contains("state=Incomplete") {
-        return Err(
-            format!("negative registry fixture failed outside composition: {error}").into(),
-        );
-    }
+    super::compose_fixture_tests::require_incomplete_summary(root, args, subject, authority)?;
     let readiness = diagnostic_registry_readiness(root, args, subject)?;
     let replay: CargoAllowFinalFreezeReplayV1 = serde_json::from_slice(&std::fs::read(
         args.out_dir.join("final-freeze.replay.json"),
@@ -1260,12 +1253,7 @@ pub(super) fn require_noncomplete_composition(
         };
         let bytes = serde_json::to_vec(&value)?;
         std::fs::write(&path, &bytes)?;
-        let error = super::cmd_compose(root, &args)
-            .err()
-            .ok_or("registry denial became Complete")?;
-        if !error.to_string().contains("state=Incomplete") {
-            return Err(format!("registry fixture failed outside composition: {error}").into());
-        }
+        super::compose_fixture_tests::require_incomplete_summary(root, &args, subject, None)?;
         let readiness = diagnostic_registry_readiness(root, &args, subject)?;
         let replay: CargoAllowFinalFreezeReplayV1 = serde_json::from_slice(&std::fs::read(
             args.out_dir.join("final-freeze.replay.json"),

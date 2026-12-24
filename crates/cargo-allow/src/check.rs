@@ -18,7 +18,8 @@ pub(crate) use check_args::PersistentCacheMode;
 pub(crate) use check_args::{CheckArgs, CheckPhase};
 #[path = "check_lane_posture.rs"]
 mod check_lane_posture;
-use check_lane_posture::check_failed_for_outcomes;
+use check_lane_posture::check_outcome_failures;
+pub(crate) use check_lane_posture::{OutcomeGate, check_outcome_fails};
 #[path = "check_deny.rs"]
 mod check_deny;
 use check_deny::{deny_escalation_fired_classes, validate_deny_statuses};
@@ -44,7 +45,7 @@ use crate::{
     SourceTreeReportContext, assert_path_within_root, config_path, current_dir,
     evidence_inventory::current_evidence_source_tree_files, load_compat_world,
     load_read_only_world_and_cache, load_staged_world, policy_baseline_debt_entries, print_report,
-    reject_compat_only_kind_filter, report_config, spec_precommit, spec_system, write_file,
+    reject_compat_only_kind_filter, report_config, spec_precommit, spec_system,
 };
 use allow_inventory::{InventorySource, resolve_source_tree_root};
 
@@ -59,13 +60,19 @@ pub(crate) fn cmd_check_with_persistent_cache(
     args: &CheckArgs,
     persistent_cache: bool,
 ) -> CargoAllowResult<()> {
-    if !persistent_cache && (args.staged || args.phase.is_some() || args.staged_identity_only) {
+    // An expected identity is a constraint on Git index bytes. Never let it
+    // fall through to a successful check of an unrelated working tree.
+    let staged_request = args.staged
+        || args.phase.is_some()
+        || args.staged_identity_only
+        || args.expect_staged_identity.is_some();
+    if !persistent_cache && staged_request {
         return Err(CargoAllowError::with_kind(
             allow_core::CargoAllowErrorKind::Usage,
             "--persistent-cache off is supported only for source-tree checks",
         ));
     }
-    if args.staged || args.phase.is_some() || args.staged_identity_only {
+    if staged_request {
         if args.staged_identity_only {
             reject_unwired_artifact_emission(
                 args.emit.is_some() || args.artifact_dir.is_some(),
@@ -76,7 +83,9 @@ pub(crate) fn cmd_check_with_persistent_cache(
         if !args.staged || !matches!(args.phase, Some(CheckPhase::Precommit)) {
             return Err(CargoAllowError::with_kind(
                 allow_core::CargoAllowErrorKind::Usage,
-                "--phase precommit requires --staged, and staged evaluation requires --phase precommit",
+                "checking a staged candidate or enforcing --expect-staged-identity requires both --phase precommit and --staged",
+            ).with_next_step(
+                "use `--phase precommit --staged` together to check the Git index, or omit the staged options to check the working tree.",
             ));
         }
         if matches!(args.profile, Some(ProfileArg::SpecSystem)) {
@@ -120,7 +129,7 @@ pub(crate) fn cmd_check_with_persistent_cache(
                     write_check_error_receipt(path, args, &err)?;
                 }
                 if let Some(output) = &args.output {
-                    let _ = std::fs::remove_file(output);
+                    crate::report_outputs::remove_stale_report(output);
                 }
                 Err(err)
             }
@@ -168,21 +177,21 @@ pub(crate) fn cmd_check_with_persistent_cache(
             // if removal fails (permission, read-only FS), the error is
             // already being propagated.
             if let Some(output) = &args.output {
-                let _ = std::fs::remove_file(output);
+                crate::report_outputs::remove_stale_report(output);
             }
             Err(err)
         }
     }
 }
 
+// Reports are written relative to the invocation directory. Check the
+// same absolute destination on the successful, staged and error routes.
+fn check_report_destination(root: &Path, path: &Path) -> CargoAllowResult<()> {
+    assert_path_within_root(root, &current_dir()?.join(path))
+}
+
 fn cmd_check_source_tree(args: &CheckArgs, persistent_cache: bool) -> CargoAllowResult<()> {
-    // Infer format from output file extension when --format is not explicitly
-    // set (#3210). Without this, `--output foo.md` silently writes human text
-    // to a .md file. We only infer when the user didn't explicitly pass --format;
-    // clap's default_value_t makes it impossible to distinguish "not passed"
-    // from "passed as human", so we infer only when the extension strongly implies
-    // a different format than the default.
-    let effective_format = infer_format_from_output(args.format, args.output.as_deref());
+    let effective_format = args.format;
 
     crate::emit_scan_status(
         "check",
@@ -197,27 +206,27 @@ fn cmd_check_source_tree(args: &CheckArgs, persistent_cache: bool) -> CargoAllow
     // --receipt/--output nested under that root.
     let resolved_root = resolve_check_root(args)?;
     if let Some(output) = &args.output {
-        assert_path_within_root(&resolved_root, output)?;
+        check_report_destination(&resolved_root, output)?;
     }
     if let Some(receipt) = &args.receipt {
-        assert_path_within_root(&resolved_root, receipt)?;
+        check_report_destination(&resolved_root, receipt)?;
     }
-    let world = if args.compat {
-        let (root, cfg, findings, inventory_facts) = load_compat_world(
+    let (world, legacy_compatibility, selected_policy) = if args.compat {
+        let (world, legacy) = load_compat_world(
             args.root.root.as_deref(),
             args.config.as_deref(),
             args.kind.as_deref(),
             args.include_untracked,
-        )?;
-        crate::world::CoreWorldContext {
-            root,
-            cfg,
-            findings,
-            inventory_facts,
-            federation: crate::world::default_federation_evaluation(),
-        }
+        )?
+        .into_report_parts();
+        let policy = crate::compat::compat_selected_policy_path(
+            args.config.as_deref(),
+            &world.root,
+            args.kind.as_deref(),
+        );
+        (world, legacy, policy)
     } else {
-        load_read_only_world_and_cache(
+        let (world, policy) = load_read_only_world_and_cache(
             args.root.root.as_deref(),
             args.config.as_deref(),
             true,
@@ -225,7 +234,8 @@ fn cmd_check_source_tree(args: &CheckArgs, persistent_cache: bool) -> CargoAllow
             args.include_untracked,
             EvidenceValidationMode::ReportOnly,
             persistent_cache,
-        )?
+        )?;
+        (world, None, policy)
     };
     let crate::world::CoreWorldContext {
         root,
@@ -234,24 +244,20 @@ fn cmd_check_source_tree(args: &CheckArgs, persistent_cache: bool) -> CargoAllow
         mut inventory_facts,
         federation,
     } = world;
-    // #4590/#4593: the compat world's inventory facts never carry a policy
-    // digest, so the receipt dropped policy-byte provenance and every emit
-    // failed the artifact-set identity gate. Bind the digest of the legacy
-    // policy file the compat world actually loaded (audit.rs does the same).
-    let compat_selected_policy = if args.compat {
-        crate::compat::compat_selected_policy_path(
-            args.config.as_deref(),
-            &root,
-            args.kind.as_deref(),
-        )
-    } else {
-        None
-    };
-    if let Some(legacy_policy) = &compat_selected_policy {
+    // Keep the path selected during evaluation. Non-Rust compat also carries
+    // the digest from its diagnostic read. Only older adapters need a fallback.
+    if args.compat
+        && inventory_facts.policy_digest.is_none()
+        && let Some(legacy_policy) = &selected_policy
+    {
         let digest = std::fs::read_to_string(legacy_policy)
             .ok()
             .map(|text| allow_core::sha256_v1_bytes(text.as_bytes()));
         inventory_facts = inventory_facts.with_optional_policy_digest(digest);
+    }
+    if let Some(dir) = &args.artifact_dir {
+        artifact_emit::ensure_artifact_dir_separate(dir, selected_policy.as_deref())
+            .map_err(|error| CargoAllowError::with_kind(CargoAllowErrorKind::Usage, error))?;
     }
     let federation_bundle = FederationReportBundle::from_evaluation(&federation);
     let report_cfg = report_config(&cfg, args.kind.as_deref())?;
@@ -263,11 +269,16 @@ fn cmd_check_source_tree(args: &CheckArgs, persistent_cache: bool) -> CargoAllow
     // selector fields (callee, lint). See `redaction_disclosure` for why this
     // is a hard error and why it is not raised at world load.
     crate::redaction_disclosure::reject_redaction_dead_entries(&report_cfg)?;
+    // An unrecognised mode string is a typed Usage error (exit 2). Never fall
+    // back to another mode: a fallback would let a caller silently run a
+    // weaker gate than it asked for. The CLI parser and policy validation
+    // already reject unknown values, so this is the guard for callers that
+    // reach the parse directly.
     let mode = CheckMode::parse(
         args.mode
             .as_deref()
             .unwrap_or(report_cfg.workspace.default_mode.as_str()),
-    );
+    )?;
     let as_of = allow_core::SimpleDate::today_utc_approx();
     let outcomes = evaluate(&report_cfg, &findings, mode, as_of);
     let projected_outcomes = allow_report::ledger_project_outcomes(&report_cfg, &outcomes, as_of);
@@ -284,20 +295,12 @@ fn cmd_check_source_tree(args: &CheckArgs, persistent_cache: bool) -> CargoAllow
     let source_context = SourceTreeReportContext::new(&root, inventory_facts);
     let mut context = source_context.report(Some(baseline_debt_entries));
     evidence.apply_to(&mut context);
-    let mirror_divergence_count = federation_bundle.mirror_divergence_advisory_count();
-    if mirror_divergence_count > 0 {
-        context.mirror_divergence_entries = Some(mirror_divergence_count);
-    }
-    let blocking_divergence_count = federation_bundle.blocking_divergence_count();
-    if blocking_divergence_count > 0 {
-        context.blocking_divergence_entries = Some(blocking_divergence_count);
-    }
+    federation_bundle.gate.apply_to(&mut context);
     // #4655: a parsed-but-invalid `.allow/config.toml` used to drop the
     // registry silently — the gate ran on the discovered ledger with zero
     // federation signal, so a stricter registered ledger could stop being
     // enforced behind a green check. Fail closed instead and name the cause.
     let federation_registry_failed = federation_bundle.registry_invalid_fallback();
-    context.federation_registry_invalid = federation_registry_failed;
     if federation_registry_failed {
         eprintln!(
             "cargo-allow check: federation configuration is invalid; conventional fallback is not clean ({})",
@@ -331,7 +334,9 @@ fn cmd_check_source_tree(args: &CheckArgs, persistent_cache: bool) -> CargoAllow
     } else {
         deny_escalation_fired_classes(&args.deny, &summary, context)
     };
-    let failed = check_failed_for_outcomes(&outcomes, &findings, &report_cfg, mode)
+    let outcome_failures =
+        check_outcome_failures(&projected_outcomes, &findings, &report_cfg, mode);
+    let failed = !outcome_failures.is_empty()
         || evidence.has_broken_evidence_links()
         || federation_bundle.has_blocking_divergence()
         || federation_registry_failed
@@ -355,8 +360,22 @@ fn cmd_check_source_tree(args: &CheckArgs, persistent_cache: bool) -> CargoAllow
         outcomes: &projected_outcomes,
         failed,
         output: args.output.as_deref(),
-        root: &root,
+        scope: crate::core_command_summary::CommandScope {
+            root: &root,
+            config: args.config.as_deref(),
+            include_untracked: args.include_untracked,
+        },
+        selection: crate::reporting::ReportSelection {
+            policy: if args.compat {
+                crate::reporting::ReportPolicy::Legacy
+            } else {
+                crate::reporting::ReportPolicy::Canonical
+            },
+            kind: args.kind.as_deref(),
+            federation: federation_bundle.gate,
+        },
         inventory_facts,
+        legacy_compatibility: legacy_compatibility.as_ref(),
         inventory_source_identity: None,
         enforcement: Some(if mode.is_advisory() {
             RECEIPT_ENFORCEMENT_ADVISORY
@@ -364,32 +383,16 @@ fn cmd_check_source_tree(args: &CheckArgs, persistent_cache: bool) -> CargoAllow
             RECEIPT_ENFORCEMENT_ENFORCING
         }),
         denied_classes: Some(&deny_fired_classes),
+        outcome_failures: Some(&outcome_failures),
         artifact_emission: args.artifact_dir.as_deref(),
     };
-    if should_emit_report_stdout(
-        args.output.as_deref(),
-        args.receipt.as_deref(),
-        effective_format,
-    ) {
-        print_report(report_args)?;
-    } else if args.format == crate::OutputFormat::Human && args.receipt.is_some() {
-        crate::core_command_router::write_report_summary_artifact(&report_args)?;
-        // When only --receipt is given (no --output), the full human report is
-        // suppressed to keep stdout clean for CI scripts. But the operator still
-        // needs a pass/fail signal — emit a brief summary to stderr (#3190).
-        let status_word = if failed { "FAILED" } else { "passed" };
-        eprintln!(
-            "cargo-allow check: {status_word} (mode: {}, receipt written to {})",
-            mode.as_str(),
-            args.receipt
-                .as_deref()
-                .unwrap_or_else(|| std::path::Path::new("<receipt>"))
-                .display()
-        );
-    }
-    if let Some(path) = &args.receipt {
-        let policy_config = config_path(&root, args.config.as_deref())
-            .map(|path| allow_report::source_tree_path_text(&path));
+    let (receipt_only, step) = emit_check_report(report_args, args.receipt.as_deref())?;
+    // Both receipt routes must cite the same evaluation, run, policy bytes
+    // and enforcement posture. The artifact renderer never re-runs discovery.
+    if args.receipt.is_some() || args.emit.is_some() {
+        let policy_config = selected_policy
+            .as_deref()
+            .map(allow_report::source_tree_path_text);
         let effective_mode = args
             .mode
             .as_deref()
@@ -401,15 +404,8 @@ fn cmd_check_source_tree(args: &CheckArgs, persistent_cache: bool) -> CargoAllow
         let provenance = run_provenance();
         let policy_digest = inventory_facts.policy_digest_text();
         let bindings = receipt_provenance_bindings(&root, policy_digest.as_deref());
-        let receipt = federation_bundle.with_context(|federation_context| {
-            let mut receipt_context = source_context.report(Some(baseline_debt_entries));
-            evidence.apply_to(&mut receipt_context);
-            if mirror_divergence_count > 0 {
-                receipt_context.mirror_divergence_entries = Some(mirror_divergence_count);
-            }
-            if blocking_divergence_count > 0 {
-                receipt_context.blocking_divergence_entries = Some(blocking_divergence_count);
-            }
+        federation_bundle.with_context(|federation_context| -> CargoAllowResult<()> {
+            let mut receipt_context = context;
             apply_receipt_run_metadata(
                 &mut receipt_context,
                 effective_mode,
@@ -423,129 +419,147 @@ fn cmd_check_source_tree(args: &CheckArgs, persistent_cache: bool) -> CargoAllow
                 Some(lifecycle_posture_for_requirements(&report_cfg));
             receipt_context.lane_posture = Some(&lane_posture);
             receipt_context.federation = Some(federation_context);
-            render_receipt_with_context_and_inventory(
-                "check",
-                &findings,
-                &projected_outcomes,
-                failed,
-                receipt_context,
-            )
-        });
-        write_file(path, &receipt)
-            .map_err(crate::extraction_repo_edit_runtime::map_repo_edit_error)?;
-    }
-    if let (Some(artifact_dir), Some(emit_raw)) = (&args.artifact_dir, &args.emit) {
-        // #4591: under --compat the run loads a legacy policy file, not the
-        // canonically discovered one; protect the file actually selected.
-        let protected_policy = compat_selected_policy
-            .clone()
-            .or_else(|| crate::policy_config::config_path(&root, args.config.as_deref()));
-        artifact_emit::ensure_artifact_dir_separate(artifact_dir, protected_policy.as_deref())
-            .map_err(|error| {
+            if let Some(path) = &args.receipt {
+                let receipt = render_receipt_with_context_and_inventory(
+                    "check",
+                    &findings,
+                    &projected_outcomes,
+                    failed,
+                    receipt_context,
+                );
+                crate::report_outputs::write(path, &receipt)?;
+            }
+            let (Some(artifact_dir), Some(emit_raw)) = (&args.artifact_dir, &args.emit) else {
+                return Ok(());
+            };
+            // Parse after writing the evaluated outputs. On an invalid
+            // renderer the caller replaces the receipt and summary with
+            // the typed error and removes only the preflighted report.
+            let formats = artifact_emit::parse_emit_formats(emit_raw).map_err(|error| {
                 CargoAllowError::with_kind(allow_core::CargoAllowErrorKind::Usage, error)
             })?;
-        // Return late output errors so the wrapper can replace an evaluated
-        // receipt, remove the stale report and let the CLI replace its summary.
-        // The --emit parse is deliberately late for the same reason: the
-        // router's usage-failure contract requires the evaluation flow's route
-        // outputs (the json-route stdout detail, the replaced receipt, the
-        // sidecar) to exist before the failure lands
-        // (check_emit_usage_failure_replaces_evaluated_outputs). The sidecar
-        // specifically is safe either way — the CLI error path writes an
-        // error-classified summary for any failure (#4393) — but the parse
-        // must not preempt the flow that produces the rest.
-        let formats = artifact_emit::parse_emit_formats(emit_raw).map_err(|error| {
-            CargoAllowError::with_kind(allow_core::CargoAllowErrorKind::Usage, error)
-        })?;
-        let mut artifact_context = source_context.report(Some(baseline_debt_entries));
-        evidence.apply_to(&mut artifact_context);
-        artifact_context.mode = Some(mode.as_str());
-        let policy_config_text = config_path(&root, args.config.as_deref())
-            .map(|path| allow_report::source_tree_path_text(&path));
-        artifact_context.policy_config = policy_config_text.as_deref();
-        artifact_context.tool_version = Some(env!("CARGO_PKG_VERSION"));
-        let emit_ctx = artifact_emit::ArtifactEmitContext {
-            command: "check",
-            findings: &findings,
-            outcomes: &projected_outcomes,
-            failed,
-            report_context: &artifact_context,
-            receipt_context: None,
-        };
-        let source_subj = format!("worktree:{}", mode.as_str());
-        let result_class = if failed {
-            allow_report::EvaluationResultClassV2::Blocking
-        } else {
-            allow_report::EvaluationResultClassV2::Passed
-        };
-        let artifacts = artifact_emit::emit_artifact_set(
-            artifact_dir,
-            &artifact_emit::EmitConfig {
-                operation: "check",
-                formats: &formats,
-                result_class,
-                blocking: failed,
-                resolved_config_identity: &inventory_facts.policy_digest_text().unwrap_or_default(),
-                source_subject: &source_subj,
-                mode: Some(mode.as_str()),
-            },
-            &emit_ctx,
-        )
-        .map_err(|error| {
-            CargoAllowError::with_kind(
-                allow_core::CargoAllowErrorKind::Artifact,
-                format!("artifact emit: {error}"),
+            let mut artifact_context = source_context.report(Some(baseline_debt_entries));
+            evidence.apply_to(&mut artifact_context);
+            federation_bundle.gate.apply_to(&mut artifact_context);
+            artifact_context.legacy_compatibility = legacy_compatibility.as_ref();
+            artifact_context.mode = receipt_context.mode;
+            artifact_context.policy_config = receipt_context.policy_config;
+            artifact_context.tool_version = receipt_context.tool_version;
+            artifact_context.enforcement = receipt_context.enforcement;
+            artifact_context.denied_classes = Some(&deny_fired_classes);
+            let partial = (!mode.is_advisory()
+                && check_selected_input_incomplete(&inventory_facts))
+            .then(|| crate::core_command_router::partial_coverage_reason(&inventory_facts));
+            artifact_context.partial_coverage_reason = partial.as_deref();
+            let emit_ctx = artifact_emit::ArtifactEmitContext {
+                command: "check",
+                findings: &findings,
+                outcomes: &projected_outcomes,
+                failed,
+                guidance: allow_report::ReportGuidance {
+                    next_step: step.as_deref(),
+                    outcome_failures: Some(&outcome_failures),
+                },
+                report_context: &artifact_context,
+                receipt_context: Some(&receipt_context),
+            };
+            let source_subj = format!("worktree:{}", mode.as_str());
+            let result_class = if failed {
+                allow_report::EvaluationResultClassV2::Blocking
+            } else if mode.is_advisory() {
+                allow_report::EvaluationResultClassV2::Advisory
+            } else {
+                allow_report::EvaluationResultClassV2::Passed
+            };
+            let artifacts = artifact_emit::emit_artifact_set(
+                artifact_dir,
+                &artifact_emit::EmitConfig {
+                    operation: "check",
+                    formats: &formats,
+                    result_class,
+                    blocking: failed,
+                    resolved_config_identity: &inventory_facts
+                        .policy_digest_text()
+                        .unwrap_or_default(),
+                    source_subject: &source_subj,
+                    mode: Some(mode.as_str()),
+                },
+                &emit_ctx,
             )
-        })?;
-        let validation = artifacts.validate();
-        if !matches!(
-            validation.result,
-            allow_report::EvaluationArtifactSetResultV2::Complete
-                | allow_report::EvaluationArtifactSetResultV2::SemanticNonGreen
-        ) {
-            // Keep the emitted manifest's semantic result and completed members.
-            // Required rendering failure changes this invocation's output result.
-            let details = validation
-                .gaps
-                .into_iter()
-                .chain(
-                    artifacts
-                        .artifacts
-                        .iter()
-                        .flat_map(|artifact| artifact.render_errors.iter().cloned()),
+            .map_err(|error| {
+                CargoAllowError::with_kind(
+                    allow_core::CargoAllowErrorKind::Artifact,
+                    format!("artifact emit: {error}"),
                 )
-                .collect::<Vec<_>>();
-            let error = CargoAllowError::with_kind(
-                allow_core::CargoAllowErrorKind::Artifact,
-                format!(
-                    "artifact emit {:?}: {}",
-                    validation.result,
-                    details.join("; ")
-                ),
-            );
-            if artifacts
-                .artifacts
-                .iter()
-                .any(|artifact| !artifact.render_errors.is_empty())
-            {
-                // RenderFailure details name the format-level remedy (drop the
-                // failing format or use its dedicated command); type it so the
-                // Next line doesn't fall back to the generic output-path hint
-                // (#4526/#4503-class).
-                return Err(error.with_next_step(
-                    "drop the failing format from --emit (or use that format's dedicated command), then retry.",
-                ));
-            }
-            // Non-render failures (for example InstrumentFailure structural
-            // gaps) cannot be fixed by dropping a format; point at the
-            // manifest's reported gaps instead (#4551).
-            return Err(error.with_next_step(
-                "inspect the failing gaps recorded in the artifact-set manifest, resolve the reported condition, then retry.",
-            ));
-        }
+            })?;
+            validate_check_artifacts(&artifacts)
+        })?;
+    }
+    if receipt_only && let Some(path) = &args.receipt {
+        let status_word = if failed { "FAILED" } else { "passed" };
+        crate::emit_stderr_text(
+            None,
+            &format!(
+                "cargo-allow check: {status_word} (mode: {}, receipt written to {})",
+                mode.as_str(),
+                path.display()
+            ),
+        )?;
     }
     if failed {
         process::exit(1);
+    }
+    Ok(())
+}
+
+fn validate_check_artifacts(
+    artifacts: &allow_report::EvaluationArtifactSetV1,
+) -> CargoAllowResult<()> {
+    let validation = artifacts.validate();
+    if !matches!(
+        validation.result,
+        allow_report::EvaluationArtifactSetResultV2::Complete
+            | allow_report::EvaluationArtifactSetResultV2::SemanticNonGreen
+    ) {
+        // Keep the emitted manifest's semantic result and completed members.
+        // Required rendering failure changes this invocation's output result.
+        let details = validation
+            .gaps
+            .into_iter()
+            .chain(
+                artifacts
+                    .artifacts
+                    .iter()
+                    .flat_map(|artifact| artifact.render_errors.iter().cloned()),
+            )
+            .collect::<Vec<_>>();
+        let error = CargoAllowError::with_kind(
+            allow_core::CargoAllowErrorKind::Artifact,
+            format!(
+                "artifact emit {:?}: {}",
+                validation.result,
+                details.join("; ")
+            ),
+        );
+        if artifacts
+            .artifacts
+            .iter()
+            .any(|artifact| !artifact.render_errors.is_empty())
+        {
+            // RenderFailure details name the format-level remedy (drop the
+            // failing format or use its dedicated command); type it so the
+            // Next line doesn't fall back to the generic output-path hint
+            // (#4526/#4503-class).
+            return Err(error.with_next_step(
+                    "drop the failing format from --emit (or use that format's dedicated command), then retry.",
+                ));
+        }
+        // Non-render failures (for example InstrumentFailure structural
+        // gaps) cannot be fixed by dropping a format; point at the
+        // manifest's reported gaps instead (#4551).
+        return Err(error.with_next_step(
+                "inspect the failing gaps recorded in the artifact-set manifest, resolve the reported condition, then retry.",
+            ));
     }
     Ok(())
 }
@@ -597,10 +611,10 @@ fn cmd_check_staged_source_tree(args: &CheckArgs) -> CargoAllowResult<()> {
     );
     let resolved_root = resolve_check_root(args)?;
     if let Some(output) = &args.output {
-        assert_path_within_root(&resolved_root, output)?;
+        check_report_destination(&resolved_root, output)?;
     }
     if let Some(receipt) = &args.receipt {
-        assert_path_within_root(&resolved_root, receipt)?;
+        check_report_destination(&resolved_root, receipt)?;
     }
     let staged = load_staged_world(
         args.root.root.as_deref(),
@@ -610,13 +624,32 @@ fn cmd_check_staged_source_tree(args: &CheckArgs) -> CargoAllowResult<()> {
     if let Some(expected) = args.expect_staged_identity.as_deref()
         && expected != staged.source_identity
     {
+        let inspect = staged.root.to_str().map(|root| {
+            crate::core_command_summary::render_argv_for_display(
+                "cargo-allow",
+                &[
+                    "check".into(),
+                    "--staged-identity-only".into(),
+                    "--format".into(),
+                    "json".into(),
+                    "--root".into(),
+                    root.into(),
+                ],
+            )
+        });
+        let inspect = inspect
+            .as_deref()
+            .filter(|command| command.starts_with("cargo-allow "))
+            .unwrap_or("cargo-allow check --staged-identity-only --format json");
         return Err(CargoAllowError::with_kind(
             CargoAllowErrorKind::Artifact,
             format!(
                 "staged identity did not match --expect-staged-identity: expected {expected}, observed {}",
                 staged.source_identity
             ),
-        ));
+        ).with_next_step(format!(
+            "review `git diff --cached` in the selected repository and inspect the index with `{inspect}`. Retry only with the identity of the changes you reviewed."
+        )));
     }
     let report_cfg = report_config(&staged.cfg, args.kind.as_deref())?;
     // #4628: the staged scan applies the same identity redaction (same
@@ -628,7 +661,7 @@ fn cmd_check_staged_source_tree(args: &CheckArgs) -> CargoAllowResult<()> {
         args.mode
             .as_deref()
             .unwrap_or(report_cfg.workspace.default_mode.as_str()),
-    );
+    )?;
     if staged.product_move_ledger_present && matches!(mode, CheckMode::NoNew | CheckMode::Strict) {
         return Err(CargoAllowError::with_kind(
             allow_core::CargoAllowErrorKind::Unsupported,
@@ -654,19 +687,11 @@ fn cmd_check_staged_source_tree(args: &CheckArgs) -> CargoAllowResult<()> {
     let mut context = source_context.report(Some(baseline_debt_entries));
     evidence.apply_to(&mut context);
     let federation_bundle = FederationReportBundle::from_evaluation(&staged.federation);
-    let mirror_divergence_count = federation_bundle.mirror_divergence_advisory_count();
-    if mirror_divergence_count > 0 {
-        context.mirror_divergence_entries = Some(mirror_divergence_count);
-    }
-    let blocking_divergence_count = federation_bundle.blocking_divergence_count();
-    if blocking_divergence_count > 0 {
-        context.blocking_divergence_entries = Some(blocking_divergence_count);
-    }
+    federation_bundle.gate.apply_to(&mut context);
     // #4655: same fail-closed rule as the tracked-worktree gate — the staged
     // lane must not read green while an invalid registry silently dropped the
     // registered ledgers.
     let federation_registry_failed = federation_bundle.registry_invalid_fallback();
-    context.federation_registry_invalid = federation_registry_failed;
     if federation_registry_failed {
         eprintln!(
             "cargo-allow check: federation configuration is invalid; conventional fallback is not clean ({})",
@@ -682,7 +707,9 @@ fn cmd_check_staged_source_tree(args: &CheckArgs) -> CargoAllowResult<()> {
     } else {
         deny_escalation_fired_classes(&args.deny, &summary, context)
     };
-    let failed = check_failed_for_outcomes(&outcomes, &staged.findings, &report_cfg, mode)
+    let outcome_failures =
+        check_outcome_failures(&projected_outcomes, &staged.findings, &report_cfg, mode);
+    let failed = !outcome_failures.is_empty()
         || evidence.has_broken_evidence_links()
         || federation_bundle.has_blocking_divergence()
         || federation_registry_failed
@@ -692,8 +719,8 @@ fn cmd_check_staged_source_tree(args: &CheckArgs) -> CargoAllowResult<()> {
         // of unreadable or oversized sources remain early loader errors;
         // parse errors and a partial staged snapshot fail the gate.
         || (!mode.is_advisory() && check_selected_input_incomplete(&staged.inventory_facts));
-    if should_emit_report_stdout(args.output.as_deref(), args.receipt.as_deref(), args.format) {
-        print_report(ReportRenderArgs {
+    emit_check_report(
+        ReportRenderArgs {
             command: "check",
             format: args.format,
             baseline_debt_entries,
@@ -702,8 +729,17 @@ fn cmd_check_staged_source_tree(args: &CheckArgs) -> CargoAllowResult<()> {
             outcomes: &projected_outcomes,
             failed,
             output: args.output.as_deref(),
-            root: &staged.root,
+            scope: crate::core_command_summary::CommandScope {
+                root: &staged.root,
+                config: args.config.as_deref(),
+                include_untracked: false,
+            },
+            selection: crate::reporting::ReportSelection {
+                federation: federation_bundle.gate,
+                ..Default::default()
+            },
             inventory_facts: staged.inventory_facts,
+            legacy_compatibility: None,
             inventory_source_identity: Some(&staged.source_identity),
             enforcement: Some(if mode.is_advisory() {
                 RECEIPT_ENFORCEMENT_ADVISORY
@@ -711,13 +747,14 @@ fn cmd_check_staged_source_tree(args: &CheckArgs) -> CargoAllowResult<()> {
                 RECEIPT_ENFORCEMENT_ENFORCING
             }),
             denied_classes: Some(&deny_fired_classes),
+            outcome_failures: Some(&outcome_failures),
             // Staged evaluation rejects artifact flags outright (#4547).
             artifact_emission: None,
-        })?;
-    }
+        },
+        args.receipt.as_deref(),
+    )?;
     if let Some(path) = &args.receipt {
-        let policy_config = config_path(&staged.root, args.config.as_deref())
-            .map(|path| allow_core::strip_win32_verbatim_prefix(&path.display().to_string()));
+        let policy_config = allow_report::source_tree_path_text(&staged.selected_policy_path);
         let effective_mode = args
             .mode
             .as_deref()
@@ -730,19 +767,12 @@ fn cmd_check_staged_source_tree(args: &CheckArgs) -> CargoAllowResult<()> {
         let policy_digest = staged.inventory_facts.policy_digest_text();
         let bindings = receipt_provenance_bindings(&staged.root, policy_digest.as_deref());
         let receipt = federation_bundle.with_context(|federation_context| {
-            let mut receipt_context = source_context.report(Some(baseline_debt_entries));
-            evidence.apply_to(&mut receipt_context);
-            if mirror_divergence_count > 0 {
-                receipt_context.mirror_divergence_entries = Some(mirror_divergence_count);
-            }
-            if blocking_divergence_count > 0 {
-                receipt_context.blocking_divergence_entries = Some(blocking_divergence_count);
-            }
+            let mut receipt_context = context;
             apply_receipt_run_metadata(
                 &mut receipt_context,
                 effective_mode,
                 mode,
-                policy_config.as_deref(),
+                Some(&policy_config),
                 &provenance.started_at,
                 &provenance.run_id,
                 &bindings,
@@ -759,8 +789,7 @@ fn cmd_check_staged_source_tree(args: &CheckArgs) -> CargoAllowResult<()> {
                 receipt_context,
             )
         });
-        write_file(path, &receipt)
-            .map_err(crate::extraction_repo_edit_runtime::map_repo_edit_error)?;
+        crate::report_outputs::write(path, &receipt)?;
     }
     if failed {
         process::exit(1);
@@ -777,15 +806,30 @@ fn write_check_error_receipt(
     // Never write an error receipt outside the source-tree root: if the run
     // failed because --receipt escaped the root, writing the error receipt
     // there would itself violate the containment contract (#1791).
-    assert_path_within_root(&root, path)?;
-    let mode = args
-        .mode
-        .as_deref()
-        .map(CheckMode::parse)
-        .unwrap_or(CheckMode::NoNew);
+    check_report_destination(&root, path)?;
+    let mode = match args.mode.as_deref() {
+        // `--mode` already passed clap's value parser, so this is the second
+        // fail-closed guard rather than a fallback: an unknown string must
+        // never be recorded as a different mode in the error receipt.
+        Some(input) => CheckMode::parse(input)?,
+        // No `--mode` was supplied; the receipt records the canonical
+        // enforcing default explicitly. Pre-existing divergence, unchanged
+        // here: the successful path resolves the policy's
+        // `workspace.default_mode`, while this error path has always recorded
+        // `no-new`.
+        None => CheckMode::NoNew,
+    };
     let default_cfg = allow_core::AllowConfig::empty();
-    let policy_config = config_path(&root, args.config.as_deref())
-        .map(|path| allow_core::strip_win32_verbatim_prefix(&path.display().to_string()));
+    let policy_config = if args.compat {
+        crate::compat::compat_selected_policy_path(
+            args.config.as_deref(),
+            &root,
+            args.kind.as_deref(),
+        )
+    } else {
+        config_path(&root, args.config.as_deref())
+    }
+    .map(|path| allow_report::source_tree_path_text(&path));
     let effective_mode = args
         .mode
         .as_deref()
@@ -806,8 +850,24 @@ fn write_check_error_receipt(
         &provenance.run_id,
         &bindings,
     );
-    write_file(path, &render_error_receipt(&err.to_string(), context))
-        .map_err(crate::extraction_repo_edit_runtime::map_repo_edit_error)
+    crate::report_outputs::write(path, &render_error_receipt(&err.to_string(), context))
+}
+
+/// Both worktree and index checks keep receipt-only stdout quiet, while
+/// emitting the requested command summary for the actual evaluated subject.
+/// Return whether the receipt replaced the detailed report and the selected
+/// step for any additional reports, including on the quiet receipt route.
+fn emit_check_report(
+    args: ReportRenderArgs<'_>,
+    receipt: Option<&Path>,
+) -> CargoAllowResult<(bool, Option<String>)> {
+    let receipt_only = !should_emit_report_stdout(args.output, receipt, args.format);
+    let step = if receipt_only {
+        crate::core_command_router::write_report_summary_artifact(&args)?
+    } else {
+        print_report(args)?
+    };
+    Ok((receipt_only, step))
 }
 
 fn should_emit_report_stdout(
@@ -824,7 +884,7 @@ fn should_emit_report_stdout(
 /// Infer the output format from the --output file extension when the user
 /// didn't explicitly pass --format (#3210). Without this, `--output foo.md`
 /// silently writes human text to a .md file.
-fn infer_format_from_output(
+pub(crate) fn infer_format_from_output(
     declared: crate::OutputFormat,
     output: Option<&Path>,
 ) -> crate::OutputFormat {

@@ -26,6 +26,7 @@ const REUSABLE_COMPONENT_SCHEMA_NAMES: &[&str] = &[
 ];
 const SELF_DESCRIPTION_SCHEMA_NAMES: &[&str] = &[
     "tool-identity",
+    "cargo-allow.cli-reference.v1",
     "cargo-allow-provider-contract-v1",
     "sensor-capabilities",
     "merge-group-receipt-v1",
@@ -351,7 +352,9 @@ fn schema_index_documents_federation_and_movement_contracts() -> Result<(), Stri
         "`mirror_divergence`",
         "`drain_expired`",
         "`advisory.mirror_divergence`",
+        "`counts.blocking_divergence`",
         "`advisory.blocking_divergence`",
+        "`advisory.occurrence_headroom`",
         "`worklist.schema.json`",
         "`movement` counts",
         "`posture_delta` counts",

@@ -21,8 +21,7 @@ const CANDIDATE_RELEASE_VERSION: &str = "0.2.0";
 const PACKAGE_TOPOLOGY: &str = "policy/product-package-topology-v2.toml";
 
 const RELEASE_WORKFLOW: &str = ".github/workflows/release.yml";
-const AUTHORIZED_RELEASE_WORKFLOW: &str = ".github/workflows/release-authorized.yml";
-const RELEASE_AUTHORIZATION_ARTIFACT: &str = "release/authorize-v0.2.0.json";
+const HISTORICAL_NAMESPACE_MARKER: &str = "release/authorize-v0.2.0.json";
 const RELEASE_DOC: &str = "docs/release/README.md";
 const CI_DOC: &str = "docs/ci.md";
 const RELEASE_TOPOLOGY_PUBLISHER: &str = "scripts/release-topology-publisher.py";
@@ -87,16 +86,15 @@ fn release_workflow_exists_and_lists_publish_order() {
             && !workflow.contains("crates-io-auth-action@"),
         "{RELEASE_WORKFLOW} should use the token-backed crates.io authentication contract"
     );
-    for required_path in [
-        RELEASE_WORKFLOW,
-        AUTHORIZED_RELEASE_WORKFLOW,
-        RELEASE_AUTHORIZATION_ARTIFACT,
-    ] {
-        assert!(
-            release_doc.contains(required_path),
-            "{RELEASE_DOC} should document release authority `{required_path}`"
-        );
-    }
+    assert!(
+        release_doc.contains(RELEASE_WORKFLOW),
+        "{RELEASE_DOC} should document the stable tag workflow"
+    );
+    assert!(
+        release_doc.contains(HISTORICAL_NAMESPACE_MARKER)
+            && release_doc.contains("historical event only"),
+        "{RELEASE_DOC} must describe the retired marker as historical evidence only"
+    );
     assert!(
         workflow.contains(RELEASE_TOPOLOGY_PUBLISHER),
         "{RELEASE_WORKFLOW} should delegate publication to the topology publisher"
@@ -176,13 +174,6 @@ fn release_workflow_exists_and_lists_publish_order() {
         "topology receipt checksums should be canonicalized and tested across recovery"
     );
 
-    let authorized = read_workspace_file(&root, AUTHORIZED_RELEASE_WORKFLOW);
-    assert!(
-        authorized.contains("--mode namespace")
-            && !authorized.contains("Push exact v0.2.0 tag")
-            && !authorized.contains("gh workflow run release.yml"),
-        "{AUTHORIZED_RELEASE_WORKFLOW} must stop after namespace publication"
-    );
     assert_eq!(
         (namespace_rows.len(), cargo_candidate_rows.len()),
         (12, 13),
@@ -321,13 +312,6 @@ fn topology_publish_receipt_preserves_incident_recovery_boundary() {
             && workflow.contains("RELEASE_TREE"),
         "shared registry preflight should emit identity-bound evidence"
     );
-    let authorized = read_workspace_file(&root, AUTHORIZED_RELEASE_WORKFLOW);
-    assert!(
-        authorized.contains("secrets.CARGO_REGISTRY_TOKEN")
-            && authorized.contains("--mode namespace")
-            && !authorized.contains("crates-io-auth-action@"),
-        "namespace publication should use the shared token-backed publisher"
-    );
 }
 
 #[test]
@@ -372,20 +356,18 @@ fn checkpoint_sentinel_refuses_anything_but_the_clean_incident_state() {
     // absent field) renders a checkpoint over an unsettled publish.
     let clean_predicate = format!("receipt_document.get(\"incident_state\") != \"{clean}\"");
     let inverted_predicate = "receipt_document.get(\"incident_state\") is not None";
-    for workflow_path in [RELEASE_WORKFLOW, AUTHORIZED_RELEASE_WORKFLOW] {
-        let workflow = read_workspace_file(&root, workflow_path);
-        assert!(
-            !workflow.contains(inverted_predicate),
-            "{workflow_path} must not treat a present incident_state as an incident: \
-             the clean sentinel is the string \"{clean}\", which is not None"
-        );
-        assert_eq!(
-            workflow.matches(&clean_predicate).count(),
-            1,
-            "{workflow_path} should gate the post-observation checkpoint on exactly one \
-             comparison against the schema's clean sentinel"
-        );
-    }
+    let workflow = read_workspace_file(&root, RELEASE_WORKFLOW);
+    assert!(
+        !workflow.contains(inverted_predicate),
+        "{RELEASE_WORKFLOW} must not treat a present incident_state as an incident: \
+         the clean sentinel is the string \"{clean}\", which is not None"
+    );
+    assert_eq!(
+        workflow.matches(&clean_predicate).count(),
+        1,
+        "{RELEASE_WORKFLOW} should gate the post-observation checkpoint on exactly one \
+         comparison against the schema's clean sentinel"
+    );
 }
 
 #[test]
@@ -792,7 +774,10 @@ fn published_release_versions_match_workspace() {
     let exact_workspace_dependency_names = parse_package_postures_v1(&topology_source)
         .unwrap_or_else(|err| std::panic::panic_any(format!("parse {PACKAGE_TOPOLOGY}: {err}")))
         .into_iter()
-        .filter(|row| row.product_family == "cargo-allow")
+        .filter(|row| {
+            row.product_family == "cargo-allow"
+                || (row.product_family == "shared" && row.membership.candidate_inclusion)
+        })
         .map(|row| row.cargo_package_name)
         .collect::<BTreeSet<_>>();
     let package_names = package_manifests.keys().cloned().collect::<BTreeSet<_>>();
@@ -816,15 +801,28 @@ fn published_release_versions_match_workspace() {
 
     let workspace_dependency_versions =
         workspace_internal_dependency_versions(&workspace_manifest, &package_names);
-    let mut expected_workspace_dependency_names = package_names.clone();
-    expected_workspace_dependency_names.remove("cargo-allow");
+    // Every package is versioned above and in the lockfile below. Only
+    // packages inherited by a consumer belong in [workspace.dependencies].
+    let expected_workspace_dependency_names = package_manifests
+        .values()
+        .flat_map(|manifest| internal_workspace_dependencies(manifest, &package_names))
+        .collect::<BTreeSet<_>>();
+    let unconsumed = package_names
+        .difference(&expected_workspace_dependency_names)
+        .map(String::as_str)
+        .collect::<Vec<_>>();
+    assert_eq!(
+        unconsumed,
+        ["cargo-allow", "cargo-intent", "cargo-proof", "intent-edit"],
+        "review the workspace dependency graph when a package gains or loses its last consumer"
+    );
     assert_eq!(
         workspace_dependency_versions
             .keys()
             .cloned()
             .collect::<BTreeSet<_>>(),
         expected_workspace_dependency_names,
-        "workspace dependencies should version every internal library crate"
+        "workspace dependencies should version every inherited internal package exactly once"
     );
     for (dependency, requirement) in workspace_dependency_versions {
         let package_version = expected_package_version(&topology_versions, &dependency);
@@ -942,9 +940,9 @@ fn release_packages_use_crate_local_readmes() {
         workspace_manifest_contains(
             &workspace_manifest,
             "[workspace.package]",
-            r#"readme = "README.md""#
-        ),
-        "workspace package metadata should keep the root product README"
+            r#"homepage = "https://github.com/EffortlessMetrics/cargo-allow#readme""#
+        ) && !read_workspace_file(&root, "README.md").trim().is_empty(),
+        "the shared homepage should lead to the root product README"
     );
     for (package, (manifest_path, manifest)) in package_manifests {
         let readme_relative = package_table_value(&manifest, "readme").unwrap_or_else(|| {

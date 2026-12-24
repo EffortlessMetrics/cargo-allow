@@ -10,7 +10,8 @@
 #   bash scripts/three-product-dogfood-smoke.sh
 #
 # Optional:
-#   WORK_DIR=<path>              work root (default: target/three-product-dogfood)
+#   WORK_DIR=<path>              fresh work root (default: target/three-product-dogfood)
+#   CONSUMER_DIR=<path>          empty fixture directory outside the workspace
 #   CARGO_ALLOW_BIN=<path>       workspace or installed cargo-allow
 #   CARGO_INTENT_BIN=<path>      workspace or installed cargo-intent
 #   CARGO_PROOF_BIN=<path>       workspace or installed cargo-proof
@@ -37,6 +38,7 @@ fail() {
 command -v cargo >/dev/null 2>&1 || fail "cargo is required"
 command -v python3 >/dev/null 2>&1 || fail "python3 is required"
 command -v git >/dev/null 2>&1 || fail "git is required"
+[[ -f "${stage_fixture}" ]] || fail "missing pipeline stage inventory: ${stage_fixture}"
 
 read_workspace_version() {
   awk '
@@ -83,20 +85,24 @@ cargo_allow_bin="$(resolve_workspace_bin CARGO_ALLOW_BIN cargo-allow)"
 cargo_intent_bin="$(resolve_workspace_bin CARGO_INTENT_BIN cargo-intent)"
 cargo_proof_bin="$(resolve_workspace_bin CARGO_PROOF_BIN cargo-proof)"
 
-ROOT_NATIVE="$(cd "${ROOT}" && pwd)"
-CONSUMER_NATIVE="$(cd "${consumer_dir}" && pwd)"
-python3 - "${CONSUMER_NATIVE}" "${ROOT_NATIVE}" <<'PY'
+python3 - "${consumer_dir}" "${ROOT}" "${work_dir}" <<'PY'
 import sys
 from pathlib import Path
 
-consumer = Path(sys.argv[1]).resolve()
-root = Path(sys.argv[2]).resolve()
-if root in consumer.parents or consumer == root:
+consumer, root, work = map(Path, sys.argv[1:])
+for name, directory in (("CONSUMER_DIR", consumer), ("WORK_DIR", work)):
+    if directory.is_symlink() or (
+        directory.exists() and (not directory.is_dir() or any(directory.iterdir()))
+    ):
+        raise SystemExit(f"choose a fresh {name}, preserving existing path: {directory}")
+consumer, root, work = (p.resolve() for p in (consumer, root, work))
+if root in consumer.parents or consumer == root or consumer in root.parents:
     raise SystemExit(f"consumer must be outside workspace: {consumer}")
+if work == consumer or work in consumer.parents or consumer in work.parents:
+    raise SystemExit("WORK_DIR and CONSUMER_DIR must be separate")
 print("consumer_outside_workspace_ok")
 PY
 
-rm -rf "${work_dir}"
 mkdir -p "${work_dir}" "${consumer_dir}/src" "${consumer_dir}/policy"
 
 declare -a stage_records=()
@@ -297,28 +303,42 @@ timeout_secs = 30
 PY
 printf 'precommit\n' >"${consumer_dir}/precommit-staged.txt"
 git -C "${consumer_dir}" add precommit-staged.txt
-precommit_out="${work_dir}/precommit.json"
-set +e
+# The delegated check owns a report inside the consumer. Keep the harness
+# copy separate and never accept an old report after a failed invocation.
+precommit_out="${consumer_dir}/target/three-product-dogfood/precommit.json"
+[[ ! -e "${precommit_out}" && ! -L "${precommit_out}" ]] || fail "precommit output already exists"
+precommit_exit=0
 "${cargo_allow_bin}" check \
   --root "${consumer_dir}" \
   --profile spec-system \
   --phase precommit \
   --staged \
   --format json \
-  --output "${precommit_out}"
-precommit_exit=$?
-set -e
-[[ -f "${precommit_out}" ]] || fail "precommit gate did not write output"
+  --output "${precommit_out}" || precommit_exit=$?
+[[ "${precommit_exit}" -eq 1 ]] || fail "expected a precommit policy violation, got exit ${precommit_exit}"
+[[ -s "${precommit_out}" && ! -L "${precommit_out}" ]] || fail "precommit gate did not write output"
 python3 - "${precommit_out}" <<'PY'
 import json, sys
 from pathlib import Path
 
 report = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+if (
+    report.get("schema_id") != "cargo-allow.spec-precommit.v1"
+    or report.get("command") != "check"
+    or report.get("profile") != "spec-system"
+    or report.get("phase") != "precommit"
+    or report.get("result_class") != "FindingsBlocking"
+    or report.get("process_exit_family") != "blocking"
+    or report.get("error") is not None
+):
+    raise SystemExit("expected a blocking staged precommit report")
 gates = report.get("remaining_gates") or []
-if "delegated via repo.analysis-receipt.v1" not in gates:
+if not isinstance(gates, list) or "delegated via repo.analysis-receipt.v1" not in gates:
     raise SystemExit("precommit gate missing delegation marker")
+if "provider reported unmapped staged surface" not in gates:
+    raise SystemExit("precommit gate did not report the unmapped surface")
 PY
-[[ "${precommit_exit}" -ne 0 ]] || fail "precommit gate expected non-zero for unmapped surface"
+cp "${precommit_out}" "${work_dir}/precommit.json"
 record_stage "precommit_gate" "real" "Passed"
 
 log "stage merge_ready_gate"

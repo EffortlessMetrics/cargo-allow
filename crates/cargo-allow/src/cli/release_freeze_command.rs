@@ -461,7 +461,7 @@ struct PreparedInputs {
 }
 
 fn cmd_compose(root: &Path, args: &ReleaseFreezeComposeArgs) -> CargoAllowResult<()> {
-    compose_with_registry_context(root, args, None)
+    compose_with_registry_context(root, args, None, |text| crate::emit_text(None, text))
 }
 
 /// Reuse the composition pipeline with the existing registry authority port.
@@ -471,6 +471,7 @@ fn compose_with_registry_context(
     root: &Path,
     args: &ReleaseFreezeComposeArgs,
     registry_expected: Option<(&allow_report::FinalRegistryContextV1, u64, u64)>,
+    emit_summary: impl FnOnce(&str) -> CargoAllowResult<()>,
 ) -> CargoAllowResult<()> {
     let PreparedInputs {
         subject,
@@ -585,7 +586,7 @@ fn compose_with_registry_context(
     };
     let rendered = serde_json::to_string_pretty(&summary)
         .map_err(|error| instrument(format!("summary serialization: {error}")))?;
-    println!("{rendered}");
+    emit_summary(&rendered)?;
 
     if complete && replayed.retained_bytes_verified {
         Ok(())
@@ -836,6 +837,15 @@ fn load_selection(
     subject: &SubjectIdentity,
 ) -> CargoAllowResult<FinalSupportSelectionV1> {
     let text = read_repo_file(root, SUPPORT_MATRIX_PATH)?;
+    let committed = git(
+        root,
+        &["show", &format!("{}:{SUPPORT_MATRIX_PATH}", subject.commit)],
+    )?;
+    if strip_line_endings(&text) != strip_line_endings(&committed) {
+        return Err(instrument(
+            "support matrix differs from the committed freeze subject",
+        ));
+    }
     let parsed: toml::Value = toml::from_str(&text)
         .map_err(|error| instrument(format!("support matrix is not valid TOML: {error}")))?;
     let section = parsed
@@ -845,9 +855,8 @@ fn load_selection(
         .map_err(|error| instrument(format!("selection serialization: {error}")))?;
     let selection: FinalSupportSelectionV1 = serde_json::from_value(json)
         .map_err(|error| instrument(format!("final selection parse: {error}")))?;
-    selection
-        .verify()
-        .map_err(|error| instrument(format!("final selection verification: {error}")))?;
+    allow_report::CargoAllowSupportPolicyDecisionV1::verify_matrix(&parsed, &selection)
+        .map_err(|error| instrument(format!("support policy verification: {error}")))?;
     if !selection.needs_decision_rows().is_empty() {
         return Err(instrument(
             "the final selection carries needs_decision rows; the freeze consumes a non-selection",
@@ -995,8 +1004,23 @@ fn collect_evidence(
 
 /// Per-role subject-binding probes. Notes beginning `fail:` block a
 /// `Complete` freeze; other notes are recorded observations.
-fn bind_evidence(subject: &SubjectIdentity, role: FreezeEvidenceRole, value: &Json) -> Vec<String> {
+pub(crate) fn bind_evidence(
+    subject: &SubjectIdentity,
+    role: FreezeEvidenceRole,
+    value: &Json,
+) -> Vec<String> {
     let mut notes = Vec::new();
+    if matches!(
+        role,
+        FreezeEvidenceRole::PackageDocs | FreezeEvidenceRole::UpgradeRollback
+    ) && value.get("support_policy_digest").and_then(Json::as_str)
+        != Some(allow_report::SUPPORT_POLICY_DECISION_DIGEST)
+    {
+        notes.push(format!(
+            "fail:{} receipt has a missing or stale support policy digest",
+            role.label()
+        ));
+    }
     match role {
         FreezeEvidenceRole::PackageSet => {
             let result = str_field(value, "result").unwrap_or_default();
@@ -1477,8 +1501,16 @@ fn build_evidence_graph(
     required_ids.push(registry_node.evidence_id.clone());
     nodes.push(registry_node);
 
-    // The support-selection node binds the committed support source itself.
-    let selection_semantic = sha256_v1_bytes(selection.selection_digest.as_bytes());
+    // A new policy ruling invalidates earlier evidence even if the same
+    // platform rows are selected. load_selection verified both identities.
+    let selection_semantic = sha256_v1_bytes(
+        format!(
+            "{}\n{}",
+            selection.selection_digest,
+            allow_report::SUPPORT_POLICY_DECISION_DIGEST
+        )
+        .as_bytes(),
+    );
     required_ids.push("support-selection".to_string());
     nodes.push(node_for(
         "support-selection",
@@ -2284,7 +2316,7 @@ mod tests {
             "subject_topology_digest": subject.topology_digest,
             "aggregate_status": "Incomplete",
             "authorization_boundary": {
-                "authorization_artifact": "release/authorize-v0.2.0.json",
+                "authorization_artifact": "out-of-tree:release-authorization",
                 "schema": "cargo-allow.release-authorization.v1",
                 "named_release": "v0.2.0",
                 "candidate_commit": subject.commit,
@@ -2397,6 +2429,32 @@ mod tests {
             &rehearsal_value(9, "Complete"),
         );
         assert!(authorized.iter().any(|note| note.starts_with("fail:")));
+
+        // The historical marker or another candidate cannot act as a
+        // current authorization-boundary record even at the same release tag.
+        for (field, replacement) in [
+            ("authorization_artifact", "release/authorize-v0.2.0.json"),
+            (
+                "candidate_commit",
+                "ffffffffffffffffffffffffffffffffffffffff",
+            ),
+        ] {
+            let mut legacy = rehearsal_value_for(&subject, 9, "Incomplete");
+            legacy
+                .get_mut("authorization_boundary")
+                .and_then(serde_json::Value::as_object_mut)
+                .ok_or("rehearsal fixture is missing its boundary")?
+                .insert(field.to_string(), serde_json::json!(replacement));
+            assert!(
+                bind_evidence(&subject, FreezeEvidenceRole::Rehearsal, &legacy)
+                    .iter()
+                    .any(
+                        |note| note.starts_with("fail:rehearsal authorization_boundary.")
+                            && note.contains(field)
+                    ),
+                "{field} must not substitute historic or foreign evidence"
+            );
+        }
 
         // Subject binding (#4175): a same-version receipt from another
         // source subject must not read as current. Each documented
@@ -2695,6 +2753,7 @@ mod tests {
     fn package_docs_binding_requires_every_subject_field() {
         let subject = subject();
         let binding = serde_json::json!({
+            "support_policy_digest": allow_report::SUPPORT_POLICY_DECISION_DIGEST,
             "basis": {
                 "commit": subject.commit,
                 "tree": subject.tree,
@@ -2710,6 +2769,7 @@ mod tests {
         );
 
         let stale_commit = serde_json::json!({
+            "support_policy_digest": allow_report::SUPPORT_POLICY_DECISION_DIGEST,
             "basis": {
                 "commit": "9999999999999999999999999999999999999999",
                 "tree": subject.tree,
@@ -3129,14 +3189,46 @@ expected_registry_checksum = "sha256:cccc"
 mod compose_fixture_tests {
     use super::ReleaseFreezeComposeArgs;
     use super::cmd_compose;
-    use allow_report::{
-        CandidateReleaseIdentityProjectionV1, FINAL_SELECTION_IDENTITY_ROLE,
-        FINAL_SUPPORT_SELECTION_SCHEMA_ID, FINAL_SUPPORT_SELECTION_SCHEMA_VERSION,
-        FinalSelectionDispositionV1, FinalSelectionRowV1, FinalSupportSelectionV1,
-        ReleaseVersionV1,
-    };
     use std::path::{Path, PathBuf};
     use std::process::Command;
+
+    /// Exercise the serializer and check the denial against the retained receipt.
+    /// Writing directly to stdout would interleave these reports with libtest.
+    pub(super) fn require_incomplete_summary(
+        root: &Path,
+        args: &ReleaseFreezeComposeArgs,
+        subject: &super::SubjectIdentity,
+        authority: Option<(&allow_report::FinalRegistryContextV1, u64, u64)>,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let mut rendered = String::new();
+        let result = super::compose_with_registry_context(root, args, authority, |text| {
+            rendered.push_str(text);
+            Ok(())
+        });
+        let error = result.err().ok_or("denied freeze became Complete")?;
+        if error.kind() != allow_core::CargoAllowErrorKind::InstrumentFailure
+            || !error.to_string().contains("state=Incomplete")
+        {
+            return Err(format!("denial missed the freeze verdict: {error}").into());
+        }
+
+        let summary: serde_json::Value = serde_json::from_str(&rendered)?;
+        let receipt = std::fs::read(args.out_dir.join("final-freeze.receipt.json"))?;
+        let digest = allow_core::sha256_v1_bytes(&receipt);
+        for (key, expected) in [
+            ("schema_id", "cargo-allow.release-freeze-composition.v1"),
+            ("freeze_state", "Incomplete"),
+            ("commit", subject.commit.as_str()),
+            ("tree", subject.tree.as_str()),
+            ("freeze_receipt_sha256", digest.as_str()),
+        ] {
+            let actual = summary.get(key).and_then(serde_json::Value::as_str);
+            if actual != Some(expected) {
+                return Err(format!("summary {key} expected {expected}, got {actual:?}").into());
+            }
+        }
+        Ok(())
+    }
 
     /// Setup and expected identities must not depend on the production Git helper.
     pub(super) fn fixture_git(
@@ -3174,73 +3266,6 @@ mod compose_fixture_tests {
     fn digest_of(path: &Path) -> String {
         let bytes = std::fs::read(path).expect("read");
         format!("sha256:v1:{}", hex(&bytes))
-    }
-
-    fn selection_toml() -> String {
-        let version = ReleaseVersionV1::parse("0.2.0").expect("version parses");
-        let projection = CandidateReleaseIdentityProjectionV1::from_version(&version);
-        let row = |dimension: &str, subject: &str, disposition: &str| {
-            format!(
-                "[[final_selection.rows]]\ndimension = \"{dimension}\"\nsubject = \"{subject}\"\ndisposition = \"{disposition}\"\nproof_owner = \"owner\"\nrequired_evidence = \"evidence\"\nevidence_reference = \"Cargo.toml\"\nclaim_effect = \"narrowed\"\nstaleness_inputs = []\n"
-            )
-        };
-        let mut selection = FinalSupportSelectionV1 {
-            schema_id: FINAL_SUPPORT_SELECTION_SCHEMA_ID.to_string(),
-            schema_version: FINAL_SUPPORT_SELECTION_SCHEMA_VERSION,
-            controlling_issue: 3737,
-            release_version: projection.version.clone(),
-            release_tag: projection.tag.clone(),
-            channel: projection.channel.clone(),
-            github_prerelease: false,
-            identity_digest: projection.canonical_digest(FINAL_SELECTION_IDENTITY_ROLE),
-            selection_digest: String::new(),
-            claim_boundary: FinalSupportSelectionV1 {
-                schema_id: String::new(),
-                schema_version: 0,
-                controlling_issue: 0,
-                release_version: String::new(),
-                release_tag: String::new(),
-                channel: String::new(),
-                github_prerelease: false,
-                identity_digest: String::new(),
-                selection_digest: String::new(),
-                claim_boundary: String::new(),
-                rows: Vec::new(),
-            }
-            .claim_boundary()
-            .to_string(),
-            rows: vec![
-                FinalSelectionRowV1 {
-                    dimension: "platform".to_string(),
-                    subject: "x86_64-unknown-linux-gnu".to_string(),
-                    disposition: FinalSelectionDispositionV1::Selected,
-                    proof_owner: "owner".to_string(),
-                    required_evidence: "evidence".to_string(),
-                    evidence_reference: "Cargo.toml".to_string(),
-                    claim_effect: "narrowed".to_string(),
-                    staleness_inputs: Vec::new(),
-                },
-                FinalSelectionRowV1 {
-                    dimension: "pilot".to_string(),
-                    subject: "clean-repository".to_string(),
-                    disposition: FinalSelectionDispositionV1::NotProven,
-                    proof_owner: "owner".to_string(),
-                    required_evidence: "evidence".to_string(),
-                    evidence_reference: "Cargo.toml".to_string(),
-                    claim_effect: "narrowed".to_string(),
-                    staleness_inputs: Vec::new(),
-                },
-            ],
-        };
-        selection.selection_digest = selection.canonical_selection_digest(&projection);
-        format!(
-            "# fixture support matrix\n\n[final_selection]\nschema_id = \"cargo-allow.final-support-selection.v1\"\nschema_version = 1\ncontrolling_issue = 3737\nrelease_version = \"0.2.0\"\nrelease_tag = \"v0.2.0\"\nchannel = \"stable\"\ngithub_prerelease = false\nidentity_digest = \"{}\"\nselection_digest = \"{}\"\nclaim_boundary = \"{}\"\n\n{}{}",
-            selection.identity_digest,
-            selection.selection_digest,
-            selection.claim_boundary(),
-            row("platform", "x86_64-unknown-linux-gnu", "selected"),
-            row("pilot", "clean-repository", "not_proven"),
-        )
     }
 
     /// Minimal committed subject with explicit checkout framing for its text inputs.
@@ -3478,21 +3503,24 @@ mod compose_fixture_tests {
         let shared_checksums = [
             (
                 "effortless-repo-edit",
+                "0.1.1",
                 "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
             ),
             (
                 "effortless-repo-protocol",
+                "0.1.0",
                 "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
             ),
             (
                 "effortless-repo-snapshot",
+                "0.1.0",
                 "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
             ),
         ];
         let mut topology = String::new();
-        for (name, checksum) in shared_checksums {
+        for (name, version, checksum) in shared_checksums {
             topology.push_str(&format!(
-                "[[package]]\ncargo_package_name = \"{name}\"\nproduct_family = \"shared\"\ncandidate_inclusion = true\npackage_version = \"0.1.0\"\nexpected_registry_checksum = \"sha256:{checksum}\"\n\n"
+                "[[package]]\ncargo_package_name = \"{name}\"\nproduct_family = \"shared\"\ncandidate_inclusion = true\npackage_version = \"{version}\"\nexpected_registry_checksum = \"sha256:{checksum}\"\n\n"
             ));
         }
         write(
@@ -3500,11 +3528,12 @@ mod compose_fixture_tests {
             "policy/product-package-topology-v2.toml",
             topology.as_bytes(),
         );
-        write(
-            &root,
-            "docs/support-matrix.toml",
-            selection_toml().as_bytes(),
-        );
+        // Exercise the real support decision and the complete final selection.
+        // A miniature selection can miss changes to the required platforms.
+        let matrix = std::fs::read(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/support-matrix.toml"),
+        )?;
+        write(&root, super::SUPPORT_MATRIX_PATH, &matrix);
         write(
             &root,
             "docs/release/evidence/rc1-publication-incident.v1.json",
@@ -3547,9 +3576,9 @@ mod compose_fixture_tests {
                 bytes.len()
             ));
         }
-        for (name, checksum) in shared_checksums {
+        for (name, version, checksum) in shared_checksums {
             crate_rows.push(format!(
-                "{{\"name\": \"{name}\", \"version\": \"0.1.0\", \"crate_file\": \"{name}-0.1.0.crate\", \"sha256\": \"sha256:{checksum}\", \"size_bytes\": 3}}"
+                "{{\"name\": \"{name}\", \"version\": \"{version}\", \"crate_file\": \"{name}-{version}.crate\", \"sha256\": \"sha256:{checksum}\", \"size_bytes\": 3}}"
             ));
         }
         let package_set = format!(
@@ -3569,10 +3598,10 @@ mod compose_fixture_tests {
         let preflight = serde_json::json!(
             shared_checksums
                 .iter()
-                .map(|(name, checksum)| {
+                .map(|(name, version, checksum)| {
                     serde_json::json!({
                         "name": name,
-                        "version": "0.1.0",
+                        "version": version,
                         "state": "already_published_exact",
                         "registry_checksum": format!("sha256:{checksum}")
                     })
@@ -3585,13 +3614,19 @@ mod compose_fixture_tests {
             .ok_or("producer receipt is not an object")?
             .insert("shared_prerequisites".to_string(), preflight);
 
-        let package_docs = format!(
-            "{{\"basis\": {{\"commit\": \"{commit}\", \"tree\": \"{tree}\", \"cargo_lock_sha256\": \"{cargo_lock_sha}\", \"topology_sha256\": \"{topology_sha}\", \"release_identity\": {{\"version\": \"0.2.0\"}}}}, \"rows\": []}}"
-        );
+        let package_docs = serde_json::json!({
+            "support_policy_digest": allow_report::SUPPORT_POLICY_DECISION_DIGEST,
+            "basis": {
+                "commit": commit, "tree": tree,
+                "cargo_lock_sha256": cargo_lock_sha, "topology_sha256": topology_sha,
+                "release_identity": {"version": "0.2.0"}
+            },
+            "rows": []
+        });
         write(
             &evidence_dir,
             "package-docs.receipt.json",
-            package_docs.as_bytes(),
+            &serde_json::to_vec(&package_docs)?,
         );
 
         let candidate_preparation = format!(
@@ -3611,7 +3646,10 @@ mod compose_fixture_tests {
         write(
             &evidence_dir,
             "upgrade-rollback.receipt.json",
-            b"{\"candidate\": {\"version\": \"0.2.0\"}, \"result\": \"Passed\"}",
+            &serde_json::to_vec(&serde_json::json!({
+                "candidate": {"version": "0.2.0"}, "result": "Passed",
+                "support_policy_digest": allow_report::SUPPORT_POLICY_DECISION_DIGEST
+            }))?,
         );
         let controls =
             format!("{{\"state\": \"Feasible\", \"commit\": \"{commit}\", \"tree\": \"{tree}\"}}");
@@ -3760,6 +3798,19 @@ mod compose_fixture_tests {
             &serde_json::to_vec(&rehearsal)?,
         );
         super::registry_tests::require_noncomplete_composition(&root, &args, &subject)?;
+        // Replaying the committed subject must never pick up a replacement
+        // support matrix from the working tree, even with unchanged policy.
+        let changed = [matrix.as_slice(), b"\n# later edit\n"].concat();
+        write(&root, super::SUPPORT_MATRIX_PATH, &changed);
+        let error = super::load_selection(&root, &subject)
+            .err()
+            .ok_or("changed support matrix accepted for committed subject")?;
+        if !error
+            .to_string()
+            .contains("support matrix differs from the committed")
+        {
+            return Err(format!("unexpected support matrix error: {error}").into());
+        }
         std::fs::remove_dir_all(&root)?;
         Ok(())
     }
@@ -3820,7 +3871,8 @@ mod probe_cover_tests2 {
         let bound = bind_evidence(
             &subject,
             FreezeEvidenceRole::UpgradeRollback,
-            &json!({"from": {"version": "cargo-allow 0.1.11"}, "candidate": {"version": "cargo-allow 0.2.0"}, "result": "Passed"}),
+            &json!({"from": {"version": "cargo-allow 0.1.11"}, "candidate": {"version": "cargo-allow 0.2.0"}, "result": "Passed",
+                "support_policy_digest": allow_report::SUPPORT_POLICY_DECISION_DIGEST}),
         );
         assert!(
             !bound.iter().any(|note| note.starts_with("fail:")),
@@ -3830,7 +3882,8 @@ mod probe_cover_tests2 {
         let drifted = bind_evidence(
             &subject,
             FreezeEvidenceRole::UpgradeRollback,
-            &json!({"candidate": {"version": "cargo-allow 0.1.11"}}),
+            &json!({"candidate": {"version": "cargo-allow 0.1.11"},
+                "support_policy_digest": allow_report::SUPPORT_POLICY_DECISION_DIGEST}),
         );
         assert!(drifted.iter().any(|note| note.starts_with("fail:")));
     }

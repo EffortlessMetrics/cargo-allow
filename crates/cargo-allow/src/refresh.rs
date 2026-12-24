@@ -1,6 +1,5 @@
 use allow_core::{
     AllowConfig, AllowEntry, CargoAllowError, CargoAllowErrorKind, CargoAllowResult, Finding,
-    normalize_path,
 };
 use allow_match::{CheckMode, evaluate};
 use allow_policy::validate_policy;
@@ -69,8 +68,7 @@ pub(crate) fn cmd_refresh(args: &RefreshArgs) -> CargoAllowResult<()> {
         "--output must differ from the selected policy output",
     )?;
     let (resolved_mutation_target, mutation_lock) = if args.write {
-        let target = effortless_repo_edit::resolve_mutation_target(&policy_path, &root)
-            .map_err(crate::extraction_repo_edit_runtime::map_repo_edit_error)?;
+        let target = crate::policy_config::policy_mutation_target(&policy_path, &root)?;
         let lock = MutationLock::acquire_for_target(&target)
             .map_err(crate::extraction_repo_edit_runtime::map_repo_edit_error)?;
         (Some(target), Some(lock))
@@ -78,7 +76,7 @@ pub(crate) fn cmd_refresh(args: &RefreshArgs) -> CargoAllowResult<()> {
         (None, None)
     };
     let _mutation_lock = mutation_lock;
-    let (cfg, policy_digest) = load_selected_mutation_policy(&policy_path)?;
+    let (cfg, policy_digest) = load_selected_mutation_policy(&root, &policy_path)?;
     let (root, mut cfg, findings, inventory_facts, _federation) =
         load_world_from_resolved_policy_with_options(
             &root,
@@ -103,8 +101,14 @@ pub(crate) fn cmd_refresh(args: &RefreshArgs) -> CargoAllowResult<()> {
     // steps. CLI callers cannot reach the missing-selector error (clap
     // enforces `required_unless_present = "all"`); it guards direct library
     // calls only.
+    let relative = portable_relative_under_root(&root, &policy_path)?;
+    let command_scope = crate::core_command_summary::CommandScope {
+        root: &root,
+        config: Some(&relative),
+        include_untracked: args.include_untracked,
+    };
     let selections = if args.all {
-        select_all_location_drift_refresh(&cfg, &outcomes, &findings)?
+        select_all_location_drift_refresh(&cfg, &outcomes, &findings)
     } else {
         let Some(allow_id) = args.allow_id.as_deref() else {
             return Err(CargoAllowError::with_kind(
@@ -112,10 +116,23 @@ pub(crate) fn cmd_refresh(args: &RefreshArgs) -> CargoAllowResult<()> {
                 "allow entry id is required; pass --allow-id <id> or use --all for bulk refresh",
             ));
         };
-        vec![select_location_drift_refresh(
-            &cfg, &outcomes, &findings, allow_id,
-        )?]
-    };
+        select_location_drift_refresh(&cfg, &outcomes, &findings, allow_id)
+            .map(|selection| vec![selection])
+    }
+    .map_err(|error| {
+        if error.kind() != CargoAllowErrorKind::Usage {
+            return error;
+        }
+        let inspect = match args.allow_id.as_deref() {
+            Some(id) if cfg.allow.iter().any(|entry| entry.id == id) => {
+                vec!["explain".into(), id.to_string()]
+            }
+            _ => vec!["list".into(), "--format".into(), "json".into()],
+        };
+        error.with_next_step(command_scope.display_command(inspect).unwrap_or_else(|| {
+            "Inspect entry IDs and statuses with list using the same root, policy and inventory.".into()
+        }))
+    })?;
     let mut originals = Vec::with_capacity(selections.len());
     let mut previews = Vec::with_capacity(selections.len());
     for (entry_index, finding_index, _drift_message) in &selections {
@@ -204,10 +221,7 @@ pub(crate) fn cmd_refresh(args: &RefreshArgs) -> CargoAllowResult<()> {
                     preview_entry,
                 ))],
                 result: if args.write { "written" } else { "stdout" },
-                next_commands: vec![
-                    format!("cargo-allow explain {}", original_entry.id),
-                    "cargo-allow check --mode no-new".to_string(),
-                ],
+                next_commands: command_scope.inspection_commands(&original_entry.id),
             };
             let entry = if args.write {
                 selected_refresh_entry(&cfg, selection.0)?
@@ -219,8 +233,8 @@ pub(crate) fn cmd_refresh(args: &RefreshArgs) -> CargoAllowResult<()> {
                 finding: selected_refresh_finding(&findings, selection.1)?,
                 previous_last_seen: original_entry.last_seen.clone(),
                 drift_message: &selection.2,
-                root: &root,
-                policy_path: &policy_path,
+                selection: command_scope,
+                policy_path: &relative,
                 inventory_facts,
                 written_path: written_path.as_deref(),
                 mutation_receipt,
@@ -273,11 +287,12 @@ fn render_and_emit(args: &RefreshArgs, inputs: &[RefreshEmitInput<'_>]) -> Cargo
             "internal error: refresh produced no selections to render",
         )
     })?;
-    let source_context = SourceTreeReportContext::new(first.root, first.inventory_facts);
+    let source_context = SourceTreeReportContext::new(first.selection.root, first.inventory_facts);
     // One routing summary per invocation (#4651): with `--all` it names the
     // first refreshed entry, and each per-entry report below carries its own
     // mutation receipt with the complete per-entry change set.
-    let policy_path = portable_relative_under_root(first.root, first.policy_path)?
+    let policy_path = first
+        .policy_path
         .to_string_lossy()
         .replace(std::path::MAIN_SEPARATOR, "/");
     let core_summary = crate::core_command_summary::core_command_summary_from_refresh(
@@ -287,7 +302,7 @@ fn render_and_emit(args: &RefreshArgs, inputs: &[RefreshEmitInput<'_>]) -> Cargo
                 first.inventory_facts.source.as_str()
             ),
             portable_identity: format!("worktree:refresh:{}:{}", policy_path, first.entry.id),
-            root_path: normalize_path(first.root),
+            selection: first.selection,
             policy_path,
             allow_id: first.entry.id.clone(),
             write_requested: args.write,
@@ -301,12 +316,13 @@ fn render_and_emit(args: &RefreshArgs, inputs: &[RefreshEmitInput<'_>]) -> Cargo
             format!("failed to build refresh command summary: {error}"),
         )
     })?;
-    crate::core_command_router::write_summary_artifact(first.root, &core_summary)?;
+    crate::core_command_router::write_summary_artifact(first.selection.root, &core_summary)?;
     if args.format == HumanJsonFormat::Human {
-        eprint!(
-            "{}",
+        crate::command_support::write_bytes_to_stream(
+            &mut std::io::stderr().lock(),
             crate::core_command_summary::render_core_command_summary_human(&core_summary)
-        );
+                .as_bytes(),
+        )?;
     }
     let style = if args.output.is_none() {
         crate::reporting::output_style()

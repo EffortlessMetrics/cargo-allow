@@ -20,11 +20,10 @@ use crate::{current_dir_with_prefix, emit_text};
 const PLAN_SCHEMA: &str = "cargo-allow.local-hook-plan.v1";
 const COMMAND: [&str; 4] = ["cargo-allow", "check", "--mode", "no-new"];
 
-/// Describe the checked local hook contract without changing the repository.
+/// Preview and verify local hook plans, inspect status, or run a checked hook.
 ///
-/// This command is deliberately preview-only. It makes the subject boundary
-/// and the current ambient binary-resolution route inspectable before a user
-/// copies the hook into a repository or adopts a future installer.
+/// Applying or removing a managed hook requires explicit --accept. Keep the
+/// selected plan and the apply receipt until removal.
 #[derive(Debug, Clone, Parser)]
 pub(crate) struct HooksArgs {
     #[command(subcommand)]
@@ -202,7 +201,7 @@ pub(crate) enum HookPlanFormat {
 
 #[derive(Debug, Clone, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
-struct LocalHookPlanV1 {
+pub(crate) struct LocalHookPlanV1 {
     schema: String,
     stage: String,
     framework: String,
@@ -222,6 +221,14 @@ struct LocalHookPlanV1 {
     plan_identity: String,
 }
 
+impl LocalHookPlanV1 {
+    fn runtime_binary(&self) -> Option<&Path> {
+        self.verified_runtime
+            .as_ref()
+            .map(|runtime| Path::new(&runtime.binary))
+    }
+}
+
 #[derive(Debug, Clone, Deserialize, Eq, PartialEq, Serialize)]
 struct HookRuntimeV1 {
     binary: String,
@@ -230,7 +237,7 @@ struct HookRuntimeV1 {
     expected_build_source_commit: Option<String>,
 }
 
-fn build_plan(stage: HookStage) -> LocalHookPlanV1 {
+pub(crate) fn build_plan(stage: HookStage) -> LocalHookPlanV1 {
     build_plan_with_runtime(stage, None)
 }
 
@@ -727,6 +734,12 @@ fn cmd_status(args: &HookStatusArgs) -> CargoAllowResult<()> {
         build_plan(args.stage)
     };
     let hook_path = hook_path(&root, args.stage)?;
+    if let Some(output) = &args.output {
+        crate::report_outputs::protect_plan_input(output, &hook_path)?;
+        if let Some(binary) = plan.runtime_binary() {
+            crate::report_outputs::protect_plan_input(output, binary)?;
+        }
+    }
     let disposition = hook_disposition(&hook_path, &plan)?;
     let status = HookStatusV1 {
         schema: HOOK_STATUS_SCHEMA,
@@ -772,13 +785,15 @@ fn apply_resolved(args: &HookApplyArgs, root: &Path) -> CargoAllowResult<()> {
         root.join("target/cargo-allow/hooks")
             .join(format!("{}.apply.receipt.json", plan.stage))
     });
-    assert_path_within_root(root, &receipt_path)
-        .map_err(crate::extraction_repo_edit_runtime::map_repo_edit_error)?;
+    let mut inputs = vec![args.plan.as_path(), hook_path.as_path()];
+    inputs.extend(plan.runtime_binary());
+    let receipt_target =
+        crate::report_outputs::Destination::hook_receipt(root, &receipt_path, &inputs)?;
 
     let disposition = hook_disposition(&hook_path, &plan)?;
     if matches!(disposition, "AlreadyPresent" | "Composed") {
         write_json_receipt(
-            &receipt_path,
+            &receipt_target,
             &HookApplyReceiptV1 {
                 schema: HOOK_APPLY_RECEIPT_SCHEMA,
                 stage: plan.stage.clone(),
@@ -790,16 +805,19 @@ fn apply_resolved(args: &HookApplyArgs, root: &Path) -> CargoAllowResult<()> {
                 rollback: "no mutation; the recognized managed block already matches this plan",
             },
         )?;
-        println!(
-            "hooks apply: disposition {disposition} at {}; receipt: {}",
-            hook_path.display(),
-            receipt_path.display()
-        );
+        crate::emit_text(
+            None,
+            &format!(
+                "hooks apply: disposition {disposition} at {}; receipt: {}",
+                hook_path.display(),
+                receipt_path.display()
+            ),
+        )?;
         return Ok(());
     }
     if disposition != "Missing" {
         write_json_receipt(
-            &receipt_path,
+            &receipt_target,
             &HookApplyReceiptV1 {
                 schema: HOOK_APPLY_RECEIPT_SCHEMA,
                 stage: plan.stage.clone(),
@@ -826,17 +844,35 @@ fn apply_resolved(args: &HookApplyArgs, root: &Path) -> CargoAllowResult<()> {
     let contents = render_managed_hook(&plan);
     write_file_create_new_atomic_with_permissions(&hook_path, &contents, hook_permissions())
         .map_err(crate::extraction_repo_edit_runtime::map_repo_edit_error)?;
+    write_created_hook_receipt(root, &plan, &hook_path, &receipt_target)?;
+    crate::emit_text(
+        None,
+        &format!(
+            "hooks apply: created managed hook {}; receipt: {}",
+            hook_path.display(),
+            receipt_path.display()
+        ),
+    )?;
+    Ok(())
+}
+
+pub(crate) fn write_created_hook_receipt(
+    root: &Path,
+    plan: &LocalHookPlanV1,
+    hook_path: &Path,
+    receipt_target: &crate::report_outputs::Destination,
+) -> CargoAllowResult<()> {
     let receipt = HookApplyReceiptV1 {
         schema: HOOK_APPLY_RECEIPT_SCHEMA,
         stage: plan.stage.clone(),
         plan_identity: plan.plan_identity.clone(),
-        hook_path: portable_path(root, &hook_path),
+        hook_path: portable_path(root, hook_path),
         disposition: "Missing",
         operation: "create",
         applied: true,
         rollback: "run `cargo-allow hooks remove --receipt <this receipt> --accept`; verified plans also require `--plan <same plan>`",
     };
-    write_json_receipt(&receipt_path, &receipt).map_err(|error| {
+    write_json_receipt(receipt_target, &receipt).map_err(|error| {
         CargoAllowError::with_kind(
             CargoAllowErrorKind::Artifact,
             format!(
@@ -844,13 +880,7 @@ fn apply_resolved(args: &HookApplyArgs, root: &Path) -> CargoAllowResult<()> {
                 hook_path.display()
             ),
         )
-    })?;
-    println!(
-        "hooks apply: created managed hook {}; receipt: {}",
-        hook_path.display(),
-        receipt_path.display()
-    );
-    Ok(())
+    })
 }
 
 fn cmd_remove(args: &HookRemoveArgs) -> CargoAllowResult<()> {
@@ -905,8 +935,24 @@ fn remove_resolved(args: &HookRemoveArgs, root: &Path) -> CargoAllowResult<()> {
         root.join("target/cargo-allow/hooks")
             .join(format!("{}.remove.receipt.json", plan.stage))
     });
-    assert_path_within_root(root, &result_receipt)
-        .map_err(crate::extraction_repo_edit_runtime::map_repo_edit_error)?;
+    let mut inputs = vec![args.receipt.as_path(), hook_path.as_path()];
+    inputs.extend(args.plan.as_deref());
+    inputs.extend(plan.runtime_binary());
+    let result_target =
+        crate::report_outputs::Destination::hook_receipt(root, &result_receipt, &inputs)?;
+
+    let finish = |receipt: &HookRemoveReceiptV1, action: &str| {
+        finish_removal(&result_target, receipt, root, &result_receipt, || {
+            crate::emit_text(
+                None,
+                &format!(
+                    "hooks remove: {action} {}; receipt: {}",
+                    hook_path.display(),
+                    result_receipt.display()
+                ),
+            )
+        })
+    };
 
     let metadata = match fs::symlink_metadata(&hook_path) {
         Ok(metadata) => metadata,
@@ -921,13 +967,7 @@ fn remove_resolved(args: &HookRemoveArgs, root: &Path) -> CargoAllowResult<()> {
                 removed: false,
                 rollback: "no mutation; re-run hooks apply with a matching plan if the hook should be restored",
             };
-            write_json_receipt(&result_receipt, &receipt)?;
-            println!(
-                "hooks remove: no managed hook at {}; receipt: {}",
-                hook_path.display(),
-                result_receipt.display()
-            );
-            return Ok(());
+            return finish(&receipt, "no managed hook at");
         }
         Err(error) => {
             return Err(CargoAllowError::with_kind(
@@ -975,13 +1015,7 @@ fn remove_resolved(args: &HookRemoveArgs, root: &Path) -> CargoAllowResult<()> {
             removed: true,
             rollback: "re-run hooks plan for this stage and hooks apply with --accept to recreate the managed hook",
         };
-        write_json_receipt(&result_receipt, &receipt)?;
-        println!(
-            "hooks remove: removed managed hook {}; receipt: {}",
-            hook_path.display(),
-            result_receipt.display()
-        );
-        return Ok(());
+        return finish(&receipt, "removed managed hook");
     }
 
     match locate_managed_block(&contents, &plan) {
@@ -1001,12 +1035,7 @@ fn remove_resolved(args: &HookRemoveArgs, root: &Path) -> CargoAllowResult<()> {
                         removed: true,
                         rollback: "re-run hooks plan for this stage and hooks apply with --accept to recreate the managed block",
                     };
-                    println!(
-                        "hooks remove: removed managed block from {}; receipt: {}",
-                        hook_path.display(),
-                        result_receipt.display()
-                    );
-                    write_json_receipt(&result_receipt, &receipt)
+                    finish(&receipt, "removed managed block from")
                 }
                 None => {
                     // Nothing user-authored remains around the managed
@@ -1032,17 +1061,13 @@ fn remove_resolved(args: &HookRemoveArgs, root: &Path) -> CargoAllowResult<()> {
                         removed: true,
                         rollback: "re-run hooks plan for this stage and hooks apply with --accept to recreate the managed hook",
                     };
-                    println!(
-                        "hooks remove: removed managed block from {}; receipt: {}",
-                        hook_path.display(),
-                        result_receipt.display()
-                    );
-                    write_json_receipt(&result_receipt, &receipt)
+                    finish(&receipt, "removed managed block from")
                 }
             }
         }
         ManagedBlockPosture::Missing => remove_conflict_receipt(
             &result_receipt,
+            &result_target,
             &plan,
             expected_hook_path,
             "Changed",
@@ -1050,6 +1075,7 @@ fn remove_resolved(args: &HookRemoveArgs, root: &Path) -> CargoAllowResult<()> {
         ),
         ManagedBlockPosture::Malformed => remove_conflict_receipt(
             &result_receipt,
+            &result_target,
             &plan,
             expected_hook_path,
             "Conflict",
@@ -1058,8 +1084,41 @@ fn remove_resolved(args: &HookRemoveArgs, root: &Path) -> CargoAllowResult<()> {
     }
 }
 
+// Never announce a removal before saving its result. Once the receipt
+// exists, a reporting error can safely direct the caller to it.
+fn finish_removal(
+    target: &crate::report_outputs::Destination,
+    receipt: &HookRemoveReceiptV1,
+    root: &Path,
+    result_receipt: &Path,
+    report: impl FnOnce() -> CargoAllowResult<()>,
+) -> CargoAllowResult<()> {
+    write_json_receipt(target, receipt).map_err(|error| {
+        if receipt.removed {
+            error.with_next_step(
+                "keep the apply receipt. The hook changed, so inspect it before retrying.",
+            )
+        } else {
+            error
+        }
+    })?;
+    report().map_err(|error| {
+        let saved = match result_receipt.strip_prefix(root) {
+            Ok(path) => format!("{path:?} (from the repository root)"),
+            Err(_) if !result_receipt.has_root() => {
+                format!("{result_receipt:?} (from the current directory)")
+            }
+            Err(_) => format!("{result_receipt:?}"),
+        };
+        error.with_next_step(format!(
+            "inspect the saved removal receipt at {saved} before retrying."
+        ))
+    })
+}
+
 fn remove_conflict_receipt(
     result_receipt: &Path,
+    result_target: &crate::report_outputs::Destination,
     plan: &LocalHookPlanV1,
     hook_path: String,
     disposition: &'static str,
@@ -1075,7 +1134,7 @@ fn remove_conflict_receipt(
         removed: false,
         rollback: "no mutation; restore the exact managed identity or remove it manually after review",
     };
-    write_json_receipt(result_receipt, &receipt)?;
+    write_json_receipt(result_target, &receipt)?;
     Err(CargoAllowError::with_kind(
         CargoAllowErrorKind::Artifact,
         format!(
@@ -1407,7 +1466,7 @@ fn managed_block(plan: &LocalHookPlanV1) -> String {
     )
 }
 
-fn render_managed_hook(plan: &LocalHookPlanV1) -> String {
+pub(crate) fn render_managed_hook(plan: &LocalHookPlanV1) -> String {
     format!(
         "{MANAGED_SHEBANG}\n{MANAGED_HEADER}\n{}\n",
         managed_block(plan)
@@ -1468,15 +1527,20 @@ fn portable_path(root: &Path, path: &Path) -> String {
         .unwrap_or_else(|_| path.to_string_lossy().replace('\\', "/"))
 }
 
-fn write_json_receipt<T: Serialize>(path: &Path, receipt: &T) -> CargoAllowResult<()> {
+fn write_json_receipt<T: Serialize>(
+    path: &crate::report_outputs::Destination,
+    receipt: &T,
+) -> CargoAllowResult<()> {
     let rendered = serde_json::to_string_pretty(receipt).map_err(|error| {
         CargoAllowError::with_kind(
             CargoAllowErrorKind::Artifact,
             format!("failed to render hook receipt: {error}"),
         )
     })?;
-    write_file(path, &format!("{rendered}\n"))
-        .map_err(crate::extraction_repo_edit_runtime::map_repo_edit_error)
+    path.write(
+        &format!("{rendered}\n"),
+        effortless_repo_edit::SingleTargetApplyMode::AtomicReplace,
+    )
 }
 
 fn render_status(status: &HookStatusV1) -> String {
@@ -1744,7 +1808,7 @@ mod tests {
     }
 
     fn binary_digest(binary: &Path) -> Result<String, String> {
-        let output = std::process::Command::new(binary)
+        let output = probe_child_command(binary)
             .args(["tool", "identity", "--format", "json"])
             .output()
             .map_err(|error| error.to_string())?;
@@ -1839,22 +1903,9 @@ mod tests {
         Ok(())
     }
 
-    /// A child command for the hook probes, stripped of the ambient policy
-    /// and Git overrides (#4377): an inherited `CARGO_ALLOW_CONFIG` could
-    /// select a foreign policy and `GIT_DIR`/`GIT_WORK_TREE`/
-    /// `GIT_INDEX_FILE` could redirect the Git inventory away from the
-    /// fixture (#4247 fixture isolation).
+    // The probe can set a deliberate root after clearing inherited inputs.
     fn probe_child_command(binary: &Path) -> Command {
-        let mut command = Command::new(binary);
-        for variable in [
-            "CARGO_ALLOW_CONFIG",
-            "GIT_DIR",
-            "GIT_WORK_TREE",
-            "GIT_INDEX_FILE",
-        ] {
-            command.env_remove(variable);
-        }
-        command
+        crate::repository_environment::isolated(binary)
     }
 
     /// Build a committed minimal governed fixture: a finding-free source
@@ -2049,12 +2100,7 @@ mod tests {
         // GIT_INDEX_FILE cannot steer policy selection or the Git inventory
         // away from the fixture.
         let command = probe_child_command(Path::new("cargo-allow"));
-        for variable in [
-            "CARGO_ALLOW_CONFIG",
-            "GIT_DIR",
-            "GIT_WORK_TREE",
-            "GIT_INDEX_FILE",
-        ] {
+        for variable in crate::isolated_command::selection_variables() {
             if !command
                 .get_envs()
                 .any(|(key, value)| key == std::ffi::OsStr::new(variable) && value.is_none())
@@ -2532,6 +2578,9 @@ mod tests {
 
     #[test]
     fn hook_helpers_report_invalid_inputs_without_running_git() -> Result<(), String> {
+        if crate::fixture_test_support::reran_isolated() {
+            return Ok(());
+        }
         if stage_from_str("unsupported").is_ok() {
             return Err("unsupported hook stage was accepted".to_string());
         }
@@ -2974,7 +3023,7 @@ mod tests {
 
     fn init_git_fixture(root: &Path) -> Result<(), String> {
         let git = |args: &[&str]| -> Result<(), String> {
-            let output = std::process::Command::new("git")
+            let output = crate::repository_environment::isolated("git")
                 .args(args)
                 .current_dir(root)
                 .output()
@@ -2998,7 +3047,7 @@ mod tests {
         cwd: &Path,
         allow_root: Option<&Path>,
     ) -> Result<(bool, String), String> {
-        let mut command = std::process::Command::new(binary);
+        let mut command = probe_child_command(binary);
         command.args(args).current_dir(cwd);
         if let Some(root) = allow_root {
             command.env("CARGO_ALLOW_ROOT", root);
@@ -3037,7 +3086,76 @@ mod tests {
     }
 
     #[test]
+    fn removal_reports_only_after_saving_its_own_receipt() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let root = HookFixture::new("remove-receipt-race")?;
+        let hook = root.path.join("pre-push");
+        let plan = build_plan(HookStage::PrePush);
+        for removed in [true, false] {
+            let receipt = HookRemoveReceiptV1 {
+                schema: HOOK_REMOVE_RECEIPT_SCHEMA,
+                stage: plan.stage.clone(),
+                plan_identity: plan.plan_identity.clone(),
+                hook_path: portable_path(&root.path, &hook),
+                disposition: if removed { "Composed" } else { "Missing" },
+                operation: if removed { "remove_block" } else { "none" },
+                removed,
+                rollback: "fixture",
+            };
+            let path = root.path.join(format!("remove-{removed}.json"));
+            let target =
+                crate::report_outputs::Destination::hook_receipt(&root.path, &path, &[&hook])?;
+
+            // A second writer wins the race after destination validation.
+            fs::write(&path, b"other writer")?;
+            let mut announced = false;
+            let error = finish_removal(&target, &receipt, &root.path, &path, || {
+                announced = true;
+                Ok(())
+            })
+            .err()
+            .ok_or("overwrote another writer's receipt")?;
+            if announced || fs::read(&path)? != b"other writer" {
+                return Err("announced success or replaced the other writer's file".into());
+            }
+            let hint = error.next_step().unwrap_or_default();
+            if hint.contains("keep the apply receipt") != removed || hint.contains("saved removal")
+            {
+                return Err(
+                    format!("misleading recovery advice after a failed save: {hint}").into(),
+                );
+            }
+
+            // A failed announcement must point to a complete, readable result.
+            let path = root.path.join(format!("saved-{removed}.json"));
+            let target =
+                crate::report_outputs::Destination::hook_receipt(&root.path, &path, &[&hook])?;
+            let mut expected = serde_json::to_vec_pretty(&receipt)?;
+            expected.push(b'\n');
+            let mut observed = None;
+            let error = finish_removal(&target, &receipt, &root.path, &path, || {
+                observed = fs::read(&path).ok();
+                Err(CargoAllowError::new("stdout unavailable"))
+            })
+            .err()
+            .ok_or("ignored a reporting error")?;
+            if observed.as_ref() != Some(&expected) || fs::read(&path)? != expected {
+                return Err("receipt was incomplete when reporting started".into());
+            }
+            let hint = error.next_step().unwrap_or_default();
+            if !hint.contains(&format!("saved-{removed}.json")) || !hint.contains("repository root")
+            {
+                return Err(format!("missing saved receipt location: {hint}").into());
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
     fn apply_and_remove_resolved_drive_the_fixture_repo_in_process() -> Result<(), String> {
+        if crate::fixture_test_support::reran_isolated() {
+            return Ok(());
+        }
         // In-process coverage for the apply/remove bodies (tarpaulin cannot
         // see spawned subprocesses): the same plan/apply/status/remove
         // flow the subprocess tests drive, against a fixture root.
