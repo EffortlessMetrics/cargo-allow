@@ -77,144 +77,14 @@ def inspect_abi(binary: Path, maximum: str) -> dict:
             "required_glibc": requirements, "executable_sha256": binary_digest}
 
 
-def validate_qualification(payload: dict) -> None:
-    # Mirror the Complete structural law owned by
-    # allow-report/src/artifacts/exact_candidate_receipt_v2.rs. That validator
-    # has no CLI entry point; this preflight must not trust the producer alone.
-    fields = ("candidate_artifact_digest", "isolated_install_receipt_digest",
-              "repository_commit", "repository_tree", "cargo_lock_digest",
-              "installed_executable_digest", "installed_version_output", "platform",
-              "toolchain", "support_matrix_generation", "diff_base_identity",
-              "scanner_completeness", "claim_boundary")
-    require(all(isinstance(payload.get(key), str) and payload[key].strip() for key in fields),
-            "qualification identity is missing")
-    for key in ("candidate_artifact_digest", "isolated_install_receipt_digest",
-                "cargo_lock_digest", "installed_executable_digest"):
-        require(re.fullmatch(r"sha256:[0-9a-fA-F]{64}", payload[key]) is not None,
-                f"qualification {key} is not a sha256 digest")
-    rows = payload.get("package_rows")
-    require(isinstance(rows, list) and bool(rows), "qualification package rows are empty")
-    names = set()
-    for row in rows:
-        require(isinstance(row, dict)
-                and all(isinstance(row.get(key), str) for key in
-                        ("logical_id", "package_name", "package_version", "crate_digest")),
-                "qualification package row is malformed")
-        require(bool(row["logical_id"].strip()) and bool(row["package_name"].strip())
-                and row["package_name"] not in names
-                and re.fullmatch(r"sha256:[0-9a-fA-F]{64}", row["crate_digest"]) is not None,
-                "qualification package identity is incomplete or duplicated")
-        names.add(row["package_name"])
-    steps = payload.get("journey_steps")
-    require(isinstance(steps, list) and bool(steps)
-            and all(isinstance(step, dict) and isinstance(step.get("id"), str) and step["id"].strip()
-                    and type(step.get("exit_code")) is int and step["exit_code"] == 0
-                    and (step.get("artifact_schema_id") is None or isinstance(step["artifact_schema_id"], str))
-                    for step in steps), "qualified journey is not Complete")
-    for key in ("artifact_schema_results", "limitations", "not_included"):
-        values = payload.get(key, [] if key == "not_included" else None)
-        require(isinstance(values, list) and all(isinstance(item, str) for item in values),
-                f"qualification {key} is malformed")
-    require(all(": ok" in result for result in payload["artifact_schema_results"]),
-            "qualification artifact schema validation is not ok")
-    portable = [payload["installed_version_output"], payload["claim_boundary"],
-                *payload["artifact_schema_results"], *payload.get("not_included", [])]
-    require(not any(marker in value.lower() for value in portable
-                    for marker in ("/home/", "/users/", "c:\\", "/runner/work/", "/cargo-allow/crates/")),
-            "qualification carries private absolute path data")
-    require(payload["scanner_completeness"] == "complete", "qualified scanner is not Complete")
-
-
 def validate_predecessors(payloads: list[dict], digests: list[str],
                           commit: str, tree: str, binary_digest: str) -> str:
-    candidate, install, qualification = payloads
-    for payload, name in zip(payloads, ("package-candidate", "isolated-install", "exact-candidate")):
-        require(payload.get("schema_id") == f"cargo-allow.{name}.v2"
-                and type(payload.get("schema_version")) is int
-                and payload["schema_version"] == 2, f"unsupported {name} generation")
-        require(payload.get("repository_commit") == commit and payload.get("repository_tree") == tree,
-                f"stale {name} source identity")
-    require(install.get("candidate_artifact_digest") == digests[0]
-            and qualification.get("candidate_artifact_digest") == digests[0]
-            and qualification.get("isolated_install_receipt_digest") == digests[1],
-            "predecessor receipt digest mismatch")
-    expected_version = "cargo-allow " + candidate["root_package_version"]
-    for payload in (install, qualification):
-        require(payload.get("installed_executable_digest") == binary_digest,
-                "installed binary digest mismatch")
-        require(payload.get("installed_version_output") == expected_version
-                and payload.get("platform") == TARGET, "installed version or platform mismatch")
-    require(install.get("source_checkout_denied") is True, "source-isolated installation not proven")
-    graph = install.get("graph_comparison") or {}
-    require(isinstance(graph, dict)
-            and all(isinstance(graph.get(key, []), list) for key in
-                    ("unexpected_packages", "missing_packages", "version_mismatches", "path_sources")),
-            "isolated installation graph is malformed")
-    require(type(graph.get("expected_packages")) is int and type(graph.get("matched_packages")) is int
-            and graph["expected_packages"] > 0
-            and graph.get("matched_packages") == graph.get("expected_packages")
-            and not any(graph.get(key) for key in
-                        ("unexpected_packages", "missing_packages", "version_mismatches", "path_sources")),
-            "isolated installation graph is not Complete")
-    validate_install(install)
-    validate_qualification(qualification)
-    rows = candidate.get("rows")
-    require(isinstance(rows, list) and bool(rows), "candidate rows are empty")
-    for row in rows:
-        require(isinstance(row.get("crate_digest"), str)
-                and re.fullmatch(r"sha256:[0-9a-fA-F]{64}", row["crate_digest"]) is not None
-                and type(row.get("crate_size_bytes")) is int and row["crate_size_bytes"] > 0,
-                "candidate package bytes are not bound")
-    expected = {row["cargo_package_name"]: (row["cargo_package_version"], row["crate_digest"]) for row in rows}
-    installed = {row["package_name"]: (row["package_version"], row["crate_digest"])
-                 for row in install["package_rows"]}
-    qualified = {row["package_name"]: (row["package_version"], row["crate_digest"])
-                 for row in qualification["package_rows"]}
-    require(len(expected) == len(rows) == graph["expected_packages"] and expected == installed == qualified,
-            "predecessor package rows disagree")
-    require({row["cargo_package_name"]: row["logical_id"] for row in rows}
-            == {row["package_name"]: row["logical_id"] for row in qualification["package_rows"]},
-            "qualification package logical identity mismatch")
-    # Lock digests intentionally retain their owners' different input meanings:
-    # normalized workspace, packaged root lock, and raw workspace respectively.
-    return candidate["root_package_version"]
+    # Only the hosted packaging command needs the qualification reader.
+    # Keep standalone 3.10 ABI inspection independent of that checkout.
+    import runpy
 
-
-def validate_install(payload: dict) -> None:
-    # Complete law owned by allow-report/src/artifacts/isolated_install_receipt_v2.rs.
-    # The legacy Python classifier checks only a subset of that contract.
-    fields = ("candidate_artifact_digest", "repository_commit", "repository_tree", "cargo_lock_digest",
-              "registry_index_digest", "external_cache_identity", "install_root_identity", "cargo_home_identity",
-              "installed_executable_digest", "installed_version_output", "platform", "toolchain", "claim_boundary")
-    require(all(isinstance(payload.get(key), str) and payload[key].strip() for key in fields),
-            "install identity is missing")
-    for key in ("candidate_artifact_digest", "cargo_lock_digest", "registry_index_digest",
-                "installed_executable_digest", "install_root_identity", "cargo_home_identity"):
-        require(re.fullmatch(r"sha256:[0-9a-fA-F]{64}", payload[key]) is not None,
-                f"install {key} is not a sha256 identity")
-    require(isinstance(payload.get("limitations"), list)
-            and all(isinstance(value, str) for value in payload["limitations"]), "install limitations are malformed")
-    rows = payload.get("package_rows")
-    require(isinstance(rows, list) and bool(rows), "install package rows are empty")
-    names = set()
-    portable = [payload["external_cache_identity"], payload["installed_version_output"], payload["claim_boundary"]]
-    for row in rows:
-        require(isinstance(row, dict) and all(isinstance(row.get(key), str) and row[key].strip()
-                for key in ("package_name", "package_version", "crate_digest", "index_checksum")),
-                "install package identity is missing")
-        require(row["package_name"] not in names
-                and all(re.fullmatch(r"sha256:[0-9a-fA-F]{64}", row[key]) is not None
-                        for key in ("crate_digest", "index_checksum")), "install package identity is invalid or duplicated")
-        resolved = row.get("resolved_version")
-        require(resolved is None or (isinstance(resolved, str) and bool(resolved.strip())),
-                "install resolved version is malformed")
-        require(row["index_checksum"] == row["crate_digest"]
-                and (resolved is None or resolved == row["package_version"]), "installed package bytes or version differ")
-        names.add(row["package_name"])
-        portable.extend((row["package_name"], row["package_version"]))
-    require(not any(marker in value.lower() for value in portable for marker in
-                    ("/home/", "/users/", "c:\\", "/runner/work/", "\\cargo-allow\\", "/cargo-allow/crates/")),
-            "install receipt carries private absolute path data")
+    contract = runpy.run_path(str(ROOT / "scripts/exact-candidate-qualification.py"))
+    return contract["validate_predecessors"](payloads, digests, commit, tree, binary_digest, TARGET)
 
 
 def command(argv: list[str], **kwargs) -> str:
@@ -228,7 +98,7 @@ def validate_candidate_derivation(path: Path) -> None:
     command([sys.executable, "scripts/exact-candidate-package-candidate.py", "--mode", "check", "--output", str(path)])
 
 
-def package(output: Path) -> None:
+def package(output: Path, qualification_dir: Path) -> None:
     import tomllib  # Only the hosted producer needs Python >=3.11; inspect works on 3.10.
 
     baseline = tomllib.loads((ROOT / "docs/support-matrix.toml").read_text())["candidate_linux_binary"]["glibc_baseline"]
@@ -239,10 +109,11 @@ def package(output: Path) -> None:
             "candidate export requires an unchanged source checkout")
     commit = command(["git", "rev-parse", "HEAD"])
     tree = command(["git", "rev-parse", "HEAD^{tree}"])
-    binary = ROOT / "target/exact-candidate-isolated-install/install/bin/cargo-allow"
+    install_dir = ROOT / (os.getenv("ISOLATED_INSTALL_DIR") or "target/exact-candidate-isolated-install")
+    binary = install_dir / "install/bin/cargo-allow"
     paths = [ROOT / "target/exact-candidate-package-candidate/package-candidate-v2.json",
-             ROOT / "target/exact-candidate-isolated-install/isolated-install.receipt.json",
-             ROOT / "target/exact-candidate-qualification/exact-candidate.receipt.v2.json"]
+             install_dir / "isolated-install.receipt.json",
+             qualification_dir / "exact-candidate.receipt.v2.json"]
     contents = [path.read_bytes() for path in paths]
     payloads = [json.loads(data) for data in contents]
     digests = [digest_bytes(data) for data in contents]
@@ -307,12 +178,13 @@ def main() -> int:
     inspect.add_argument("--max-glibc", required=True)
     export = subcommands.add_parser("package")
     export.add_argument("--output", type=Path, required=True)
+    export.add_argument("--qualification-dir", type=Path, default=ROOT / "target/exact-candidate-qualification")
     args = parser.parse_args()
     try:
         if args.command == "inspect":
             print(json.dumps(inspect_abi(args.binary, args.max_glibc), indent=2, sort_keys=True))
         else:
-            package(args.output.resolve())
+            package(args.output.resolve(), args.qualification_dir.resolve())
     except (ValueError, KeyError, OSError, subprocess.SubprocessError) as error:
         print(f"linux-gnu-candidate: {error}", file=sys.stderr)
         return 1

@@ -24798,3 +24798,47 @@ glob = "scripts/release_support_policy.py"
 [allow.last_seen]
 line = 1
 column = 1
+
+[[allow]]
+id = "allow-3151-qualification-reader"
+kind = "non_rust_file"
+family = "python_tool"
+path = "scripts/exact-candidate-qualification.py"
+owner = "core/release"
+classification = "release_packaging_producer"
+reason = "Check the selected packages and installed executable before running the first-hour journey. The GNU export repeats the same receipt checks."
+evidence = ["issue:3151", "test:scripts/test-linux-gnu-candidate.py", "test:scripts/test-candidate-harness-lifecycle.py", "doc:docs/release/README.md"]
+created = "2026-12-24"
+review_after = "2027-03-24"
+
+[allow.selector]
+ast_kind = "tracked_file"
+symbol = "scripts/exact-candidate-qualification.py"
+target_fingerprint = "py"
+glob = "scripts/exact-candidate-qualification.py"
+
+[allow.last_seen]
+line = 1
+column = 1
+
+[[allow]]
+id = "allow-3151-harness-fields"
+kind = "non_rust_file"
+family = "shell_script"
+path = "scripts/candidate-harness-fields.sh"
+owner = "core/release"
+classification = "release_packaging_producer"
+reason = "Decode the harness allocation as NUL-delimited fields so the source, package and install checks preserve paths that contain whitespace."
+evidence = ["issue:3151", "test:scripts/test-candidate-harness-lifecycle.py", "test:scripts/test-exact-candidate-install-journey.py"]
+created = "2026-12-24"
+review_after = "2027-03-24"
+
+[allow.selector]
+ast_kind = "tracked_file"
+symbol = "scripts/candidate-harness-fields.sh"
+target_fingerprint = "sh"
+glob = "scripts/candidate-harness-fields.sh"
+
+[allow.last_seen]
+line = 1
+column = 1

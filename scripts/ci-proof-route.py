@@ -225,7 +225,6 @@ TEST_ONLY_SCRIPT_DECISIONS = frozenset(
         "scripts/test-release-escaped-defect-corpus.py",
         "scripts/test-release-final-tag.py",
         "scripts/test-release-identity-projection-reader.py",
-        "scripts/test-release-install-smoke.sh",
         "scripts/test-release-operation-store.py",
         "scripts/test-release-rehearsal.py",
         "scripts/test-release-source-candidate-smoke-gate.py",

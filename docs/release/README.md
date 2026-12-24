@@ -653,17 +653,18 @@ their own paths and never present clean authorization.
      then publishes the topology-derived cargo-allow rows to crates.io in dependency order
      (dry-run before each upload).
    - **install-smoke** *(tag pushes only)* — after `cargo-allow` is published,
-     runs [release install smoke](../../scripts/release-install-smoke.sh):
-     `cargo install cargo-allow --version "$VERSION" --locked`, then
-     `cargo-allow --version`, `doctor`, `check --help`, and
-     `doctor --profile spec-system --help`. Skipped on workflow_dispatch dry-run.
+     [release install smoke](../../scripts/release-install-smoke.sh)
+     installs the selected version in a fresh directory. It invokes the
+     installed file by its absolute path for all four checks. The manual
+     rehearsal skips the install.
    - **github-release** — creates a GitHub Release from
      `docs/release/github/vX.Y.Z.md` when that file exists, after install-smoke
      passes.
 
 4. After the workflow succeeds, finish the release record in
    `docs/release/X.Y.Z.md` with workflow run id, registry visibility checks, and
-   the install-smoke receipt artifact (`release-install-smoke-receipt`).
+   the per-platform artifacts (`release-install-smoke-receipt-<os>`).
+   Check the job result too. The workflow saves metadata even on failure.
 
 ## Publish Order
 
@@ -798,25 +799,27 @@ before tagging.
 
 ## Install smoke (tag pushes)
 
-Tag-triggered releases run install smoke automatically after publish completes.
-The job installs the exact published version from crates.io and exercises core
-CLI surfaces:
+After publication the tag workflow passes the exact version to
+[`release-install-smoke.sh`](../../scripts/release-install-smoke.sh).
+The script uses Cargo's locked install into a new directory under
+`INSTALL_ROOT` or the system temporary directory. It checks the new
+executable's version, runs `doctor`, then checks `check --help` and
+`doctor --profile spec-system --help` through that same executable. It
+removes the private directory on exit. A matching executable on `PATH`
+or in a previous installation cannot satisfy the check.
+
+To exercise the script without a registry install, run the offline
+controls used by the package CI job.
 
 ```bash
-cargo install cargo-allow --version "$VERSION" --locked
-cargo-allow --version
-cargo-allow doctor
-cargo-allow check --help
-cargo-allow doctor --profile spec-system --help
+bash scripts/test-release-install-smoke.sh --offline
 ```
 
-Local characterization against the latest published release:
-
-```bash
-bash scripts/test-release-install-smoke.sh
-```
-
-workflow_dispatch dry-runs skip install-smoke because no new version is uploaded.
+The controls substitute a local installer and check which executable ran.
+They cover a missing binary, wrong version, installer error and cleanup.
+Running the script without `--offline` performs a real installation of the
+pinned stable version and requires separate approval. Manual release
+rehearsals skip the post-publication check.
 
 ## Claim Boundary
 
@@ -835,6 +838,46 @@ install, #2926 qualification journey; schema
 `cargo package --workspace` smoke (Stage A of package-smoke) is a
 crate-byte producer feeding that chain, not a qualification authority: a
 Stage-A pass alone does not qualify the release candidate.
+
+Run these checks from a disposable checkout after the package-candidate
+stage. The installer temporarily moves the checkout's `crates/` directory to
+a unique sibling while Cargo runs offline. The temporary cleanup never
+owns the source. If another process recreates `crates/` during the check,
+the installer stops and prints the saved path. Inspect both directories
+and reconcile their contents before retrying.
+
+Choose fresh paths under `target/` for installation and qualification.
+The example keeps `ISOLATED_INSTALL_DIR` set so the next step and the GNU
+exporter read the same receipt and executable.
+
+```bash
+export ISOLATED_INSTALL_DIR
+ISOLATED_INSTALL_DIR="$(mktemp -d "$PWD/target/isolated.XXXXXXXX")" &&
+  OUTPUT_DIR="$ISOLATED_INSTALL_DIR" bash scripts/exact-candidate-isolated-install.sh &&
+  out="$(mktemp -d "$PWD/target/qualification.XXXXXXXX")" &&
+  OUTPUT_DIR="$out" bash scripts/exact-candidate-qualification.sh &&
+  printf '%s\n' "$out/exact-candidate.receipt.v2.json"
+```
+
+The default paths are `target/exact-candidate-isolated-install` and
+`target/exact-candidate-qualification`. Use the same qualification
+directory with `linux-gnu-candidate.py package --qualification-dir "$out"`
+when exporting a custom run. Before executing the candidate, the reader
+checks the package derivation, source commit and tree, install and binary
+digests, versions, platform, resolved graph and denial of source fallback.
+It compares package rows by name, including the root. Each of the 15 steps
+must pass in order with the expected artifact type. The receipt retains
+the Git commit the installed `diff` actually compared. Missing evidence,
+a changed input or an incomplete scan stops the run.
+
+Use a new or empty `OUTPUT_DIR` under `target/` for each qualification.
+For rollback and interoperability, choose a fresh `WORK_DIR`. An explicit
+`OLD_BIN` belongs inside that rollback directory in a separate path such as
+`old-install/bin/cargo-allow`. Keep any explicit interoperability
+`CONSUMER_DIR` empty, outside the checkout and separate from the work
+directory. The harnesses preserve existing files. If a run fails, inspect
+its directory and retry in a fresh one. CI uses the run ID and attempt
+for both the producer and its receipt upload.
 
 The isolated-install index-checksum control selects a candidate dependency
 reachable from the actual resolved root with a registry source. It verifies

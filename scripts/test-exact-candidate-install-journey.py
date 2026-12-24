@@ -433,21 +433,8 @@ class ReceiptTests(unittest.TestCase):
         clean_setup = script.split('log "step clean repository:', 1)[1].split("\n", 1)[1].split(
             '"${cargo_bin}" init', 1)[0]
         self.assertIn("source-candidate-clean-consumer", clean_setup)
-        # The clean-path fragment calls the script's top-level
-        # read_owned_fields helper, so the synthetic inner script must carry
-        # the same definition.
-        helper_lines = script.splitlines()
-        helper_start = next(
-            index
-            for index, line in enumerate(helper_lines)
-            if line.startswith("read_owned_fields() {")
-        )
-        helper_end = next(
-            index
-            for index in range(helper_start + 1, len(helper_lines))
-            if helper_lines[index] == "}"
-        )
-        read_helper = "\n".join(helper_lines[helper_start:helper_end + 1]) + "\n"
+        # Exercise the same field transfer used by the real snapshot.
+        read_helper = (ROOT / "scripts/candidate-harness-fields.sh").read_text(encoding="utf-8")
         lifecycle = WRAPPER.LIFECYCLE
 
         def assignments(**values):
