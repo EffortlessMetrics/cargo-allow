@@ -66,7 +66,8 @@ pub(crate) struct CheckArgs {
     ///          to also block expired matches.
     /// audit    Report match statuses by default. On blocking lanes,
     ///          stale_entries_fail and calendar_expiry_blocks_no_new
-    ///          can still fail the check. --deny also applies.
+    ///          can still fail the check.
+    ///          Advisory escalation is driven by --deny.
     /// strict   Fail on every non-match except location_drift.
     ///          This includes stale/review_due/baseline_debt/expired.
     /// release  Currently equivalent to strict.
