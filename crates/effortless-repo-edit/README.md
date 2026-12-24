@@ -1,8 +1,9 @@
 # effortless-repo-edit
 
-Coordinate writes to a single file inside a repository. This library powers
-[cargo-allow](https://github.com/EffortlessMetrics/cargo-allow). Use the CLI
-to review and manage policy entries.
+Coordinate writes to a single file inside a repository. Most users should
+use the [cargo-allow CLI](https://github.com/EffortlessMetrics/cargo-allow)
+to review and manage policy entries. Use this library when your tool needs
+to coordinate edits with other writers.
 
 ## Changes in 0.1.1
 
