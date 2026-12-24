@@ -1,9 +1,13 @@
 //! Coordinate single-file edits in a repository with target locks, digest
 //! checks and backups.
 //!
-//! Callers decide which edits are allowed. Resolve the target under the
-//! repository root, acquire its [`MutationLock`] and keep the guard until
-//! the operation finishes. Other writers need to follow the same protocol.
+//! cargo-allow uses this crate to write reviewed policy changes. The writer
+//! works directly on files without invoking Cargo, compiling the project or
+//! executing repository code. Scanning and policy decisions stay with the caller.
+//!
+//! Resolve the target under the repository root, acquire its
+//! [`MutationLock`] and keep the guard until the operation finishes.
+//! Other writers need to follow the same protocol.
 //! Passing a lock identity in a request records it without acquiring a lock.
 //!
 //! ## Update a file only if it still matches the reviewed bytes
