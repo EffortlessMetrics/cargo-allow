@@ -187,7 +187,8 @@ fn receipt_schemas_accept_the_writer_patch_and_historical_receipts() -> Result<(
     )?;
 
     // Exercise the publisher's real nested rows, including checksum prefixes.
-    let output = std::process::Command::new("python")
+    let python = if cfg!(windows) { "python" } else { "python3" };
+    let output = std::process::Command::new(python)
         .args([
             "-B",
             "scripts/test-release-topology-publisher.py",
