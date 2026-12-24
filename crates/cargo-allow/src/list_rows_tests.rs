@@ -97,6 +97,35 @@ fn list_projects_expiry_for_a_matched_entry() {
 }
 
 #[test]
+fn list_uses_only_assigned_findings_for_counts_and_source_packages() -> Result<(), String> {
+    let mut cfg = AllowConfig::empty();
+    for id in ["a", "b"] {
+        cfg.allow.push(test_entry(id, FindingKind::Panic));
+    }
+    let findings = ["tied", "assigned"].map(|name| {
+        let mut finding = test_finding(FindingKind::Panic, Some("unwrap"), "src/lib.rs", "call");
+        finding.identity.crate_name = Some(name.into());
+        finding
+    });
+    let mut tie = test_outcome(MatchStatus::Ambiguous, None, Some(0), "tie");
+    tie.candidate_ids = vec!["a".into(), "b".into()];
+    let matched = test_outcome(MatchStatus::Matched, Some("a"), Some(1), "winner");
+    let rows = list_rows(Path::new("."), &cfg, &findings, &[tie, matched]);
+    let actual = rows
+        .iter()
+        .map(|row| (row.status, row.matches, row.source_package.as_deref()))
+        .collect::<Vec<_>>();
+    let expected = [
+        (MatchStatus::Ambiguous, 1, Some("assigned")),
+        (MatchStatus::Ambiguous, 0, None),
+    ];
+    if actual != expected {
+        return Err(format!("mixed tie and assignment: {actual:?}"));
+    }
+    Ok(())
+}
+
+#[test]
 fn list_uses_the_evaluation_date_and_preserves_entry_order_and_counts() -> Result<(), String> {
     let mut cfg = AllowConfig::empty();
     let mut expired = test_entry("z", FindingKind::Panic);

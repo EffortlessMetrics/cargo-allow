@@ -275,17 +275,39 @@ receipted on their own merits, the same `check --mode no-new` passes.
 one canonical cargo-allow policy. It currently includes the shiplog-style
 non-Rust, generated, no-panic allowlist, no-panic baseline, Clippy exception,
 unsafe allowlist, executable, workflow, dependency-surface, process, and
-network allowlists. For non-Rust file policy, directory migration expands
-matching legacy globs against the current inventory so the canonical output does
-not inherit overlapping-glob ambiguity. Single-file migration remains available:
+network allowlists.
+
+### Check overlapping non-Rust file rules
+
+Choose how to handle files that may appear after the migration.
+
+- `--repo-policy` expands the legacy non-Rust rules against the current
+  inventory. It writes an exact entry for each covered finding, with a
+  generated ID such as `non-rust-rule-0--0001`. A rule that covers no
+  current finding can disappear from this output. If `docs/guide.md` is
+  the only file under `docs/**`, a later `docs/new.md` can still be new.
+- `--from` keeps the paths, globs and IDs in a single non-Rust allowlist.
+  On the source candidate, `docs/guide.md` and `docs/**` can then tie
+  for the same file even when the compatibility check passed.
+
+Check the new ledger before switching gates. From the repository root,
+use a fresh output path and inspect the JSON report.
 
 ```bash
 cargo-allow migrate --from policy/non-rust-allowlist.toml --out target/non-rust.allow.toml
+cargo-allow check --config target/non-rust.allow.toml --kind non-rust --mode no-new --format json
 ```
+
+If the check exits 1 with `ambiguous`, look up both `candidate_ids`
+in the output ledger. Review their owners, reasons and evidence. Narrow
+the overlapping scope in a separate candidate and rerun the check.
+Keep the original rules and the old gate until you have checked the
+current files and agreed how to handle future files. Reordering entries
+does not break a tie.
 
 The migration writer:
 
-- preserves stable IDs.
+- keeps source IDs for direct imports and assigns distinct IDs to expanded entries.
 - preserves owners, reasons, classifications, evidence, and links.
 - validates the combined canonical policy before writing.
 - lets canonical `cargo-allow check` collect the current generated,

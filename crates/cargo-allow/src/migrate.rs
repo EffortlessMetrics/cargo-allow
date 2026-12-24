@@ -317,7 +317,7 @@ pub(crate) fn cmd_migrate(args: &MigrateArgs) -> CargoAllowResult<()> {
             } else if args.force {
                 SingleTargetApplyMode::ReplaceWithBackup
             } else {
-                SingleTargetApplyMode::CreateNewOnly
+                return Err(existing_migration_output(&output_path));
             };
             let request = SingleTargetApplyRequest {
                 repository_root: &repository_root,
@@ -462,6 +462,16 @@ pub(crate) fn write_external_migrate_output_with_hook(
     .map_err(crate::extraction_repo_edit_runtime::map_repo_edit_error)
 }
 
+fn existing_migration_output(output: &str) -> CargoAllowError {
+    CargoAllowError::with_kind(
+        CargoAllowErrorKind::Artifact,
+        format!("migration output {} already exists", output.escape_debug()),
+    )
+    .with_next_step(
+        "preserve the existing output. Choose a fresh --out path and, if used, a fresh --summary-output path.",
+    )
+}
+
 fn assert_external_output_leaf_is_writable(
     requested: &std::path::Path,
     force: bool,
@@ -479,12 +489,7 @@ fn assert_external_output_leaf_is_writable(
                 "external migrate output is not a regular file (#2491)",
             ));
         }
-        Ok(_) if !force => {
-            return Err(CargoAllowError::with_kind(
-                CargoAllowErrorKind::Artifact,
-                "external migrate output already exists; use --force to overwrite",
-            ));
-        }
+        Ok(_) if !force => return Err(existing_migration_output("outside the repository")),
         Ok(_) => {}
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
         Err(error) => return Err(CargoAllowError::from(error)),

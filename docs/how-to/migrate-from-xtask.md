@@ -78,6 +78,11 @@ output is written. Fix the legacy dates to a span of 120 days or less and
 re-run. See [Migration from xtask](../migration-from-xtask.md).
 
 Review the generated output before replacing `policy/allow.toml`.
+For non-Rust files, `--repo-policy` writes entries for today's findings.
+Keep the original policy to review rules for files that may appear later.
+Single-file imports can preserve overlapping globs that tie during a
+canonical check. See [Check overlapping non-Rust file rules](../migration-from-xtask.md#check-overlapping-non-rust-file-rules).
+
 On the source candidate, `mutation_receipt.next_commands` selects the file
 just written for `list` and `check`. Commands in `follow_up_queues`,
 `evidence_repair_queues` and `closeout.next_queues` carry the same

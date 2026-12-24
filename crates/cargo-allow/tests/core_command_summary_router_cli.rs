@@ -1127,6 +1127,11 @@ callee = "unwrap"
             && worklist.pointer("/work_items/0/status") == ambiguous.get("status"),
         format!("worklist/check must preserve the same ambiguity: {worklist}"),
     )?;
+    require_list_projection(
+        &root,
+        "ambiguous",
+        &[("allow-tied-a", 0), ("allow-tied-b", 0)],
+    )?;
     for id in ["allow-tied-a", "allow-tied-b"] {
         require_explain_projection(&root, id, ambiguous)?;
     }
@@ -1179,8 +1184,38 @@ callee = "unwrap"
         }
         require_explain_projection(&root, id, outcome)?;
     }
+    require_list_projection(&root, "ambiguous", &[])?;
+    require_list_projection(&root, "matched", &[("allow-tied-a", 1)])?;
+    require_list_projection(&root, "stale", &[("allow-tied-b", 0)])?;
 
     remove_temp_root(root)
+}
+
+fn require_list_projection(
+    root: &Path,
+    status: &str,
+    expected: &[(&str, u64)],
+) -> Result<(), String> {
+    let output = run(root, &["list", "--status", status, "--format", "json"])?;
+    require(
+        output.status.success(),
+        format!("list --status {status}: {output:?}"),
+    )?;
+    let list: Value = serde_json::from_str(&stdout(&output)?)
+        .map_err(|error| format!("parse list --status {status}: {error}"))?;
+    let entries = list
+        .get("allow_entries")
+        .and_then(Value::as_array)
+        .ok_or("list must return the selected entries")?;
+    require(
+        entries.len() == expected.len()
+            && entries.iter().zip(expected).all(|(row, (id, count))| {
+                row.get("id").and_then(Value::as_str) == Some(*id)
+                    && row.get("status").and_then(Value::as_str) == Some(status)
+                    && row.get("matches").and_then(Value::as_u64) == Some(*count)
+            }),
+        format!("list --status {status} expected {expected:?}, got {entries:?}"),
+    )
 }
 
 #[test]
@@ -1241,6 +1276,12 @@ fn explain_lifecycle_status_preserves_tied_finding_decisions() -> Result<(), Str
         require(
             statuses == [entry_status, "ambiguous"],
             format!("fixture must retain an earlier lifecycle row before the tie: {outcomes:?}"),
+        )?;
+        require_list_projection(&root, "ambiguous", &[])?;
+        require_list_projection(
+            &root,
+            entry_status,
+            &[("allow-tied-a", 1), ("allow-tied-b", 0)],
         )?;
         for id in ["allow-tied-a", "allow-tied-b"] {
             require_lifecycle_explain_projection(&root, id, entry_status, outcomes)?;

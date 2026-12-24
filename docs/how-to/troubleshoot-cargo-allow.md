@@ -20,25 +20,29 @@ For a new repository, [choose one bootstrap path](../getting-started.md#4-choose
 ## Match the symptom
 
 The `why` command shipped in Published [`0.1.11`](../dogfood/fixtures/getting-started/published-command-registry.toml).
+The migration diagnostics below describe the source candidate.
 Replace the angle brackets and their contents before running a command.
 The [examples below](#inspect-one-finding-or-entry) show the expected values.
 
 | Symptom | Meaning | Next step after [checking setup](#check-the-setup-before-writing) |
 | --- | --- | --- |
-| `no policy config found` / doctor suggests init | Policy file missing | `cargo-allow doctor`, then `cargo-allow init` or `cargo-allow propose` (preview, then `--write`) |
+| `no policy config found` / doctor suggests init | The selected directory has no discoverable ledger. | Verify the root and policy path first. If the project needs a ledger, choose a preview above. |
+| `failed to read legacy policy` | A compatibility check expects a legacy input file. | Check the named path. Kinds such as `workflow` need their original policy. For [native lint checks](migrate-from-bare-allow.md#step-2-see-what-you-have), omit `--compat`. |
+| `add` refuses a bare `#[allow]` | The policy disallows receipts for this attribute. | [Review the source suppression](migrate-from-bare-allow.md#step-6-decide-how-to-handle-bare-allow-attributes) and rerun the check. No entry was added. |
+| Migration output already exists | A previous candidate occupies the requested path. | Keep existing files and [choose fresh paths](migrate-from-xtask.md#generate-canonical-policy) for the candidate and any summary. |
 | Empty inventory | The scanner found no files in scope. | Check the root and file count with `cargo-allow doctor --format json`. In Git, compare with `git ls-files`. |
 | Fallback or partial inventory | The scan may omit files. | Read the warning and restore the intended scan scope before trusting a clean result. |
 | Invalid revision or missing base | `diff --base` cannot resolve the requested commit. | Verify the base exists locally. In GitHub Actions, use [`fetch-depth: 0`](run-in-ci.md). |
-| `new` unreceipted finding / Result: failed | New in-scope exception without a receipt | `cargo-allow audit --format json`; then source repair **or** deliberate `add` / `propose` after review |
-| Ambiguous match / multiple candidate IDs | Multiple entries tie for the same finding | `cargo-allow list`, `cargo-allow explain <id>`, `cargo-allow why --kind <kind> --path <path> --line <line>` |
+| `new` unreceipted finding / Result: failed | New in-scope exception without a receipt | Inspect `cargo-allow audit --format json`. Repair the source or review the exception before using `add` or `propose`. |
+| Ambiguous match / multiple candidate IDs | Multiple entries tie for the same finding | Use `cargo-allow list --status ambiguous`. Run `cargo-allow explain -- <id>` for each ID in the report, including entries with a higher-priority lifecycle status. A tie counts as zero assigned matches. |
 | Stale allow entry | Receipt no longer matches a finding | `cargo-allow list --stale`, then `cargo-allow prune --stale --dry-run` after checking for untracked files |
-| Location drift | Finding moved relative to `last_seen` | `cargo-allow list --location-drift`; `cargo-allow refresh --allow-id <id> --dry-run` |
+| Location drift | Finding moved relative to `last_seen` | Inspect `cargo-allow list --location-drift` and preview `cargo-allow refresh --allow-id <id> --dry-run`. |
 | Expired or due for review | The entry has reached a lifecycle date. | Run `cargo-allow list --expired` and `cargo-allow list --review-due` separately. Review the entry with its owner. |
 | Missing, broken or weak evidence | An entry lacks a reference or needs a stronger or working one. | Choose the matching [evidence worklist](fix-broken-evidence.md). |
 | Malformed policy or unsupported schema | The selected file could not be loaded or validated. | Read the path and diagnostic from `cargo-allow doctor`. Fix that file and rerun `cargo-allow doctor --require-clean`. |
 | Exit `2` | Usage error. | Check the subcommand help. The parser can reject a flag before there is a [structured error code](../error-codes.md). |
 | Exit `1` | A gate failed or the command encountered a runtime error. | Read stderr and the result from this run. An old report under `target/cargo-allow/` can describe a different run. |
-| Package / runtime asset missing after install | Installed binary cannot run or help is incomplete | Re-run install pin; `cargo-allow --version`; `cargo-allow doctor`; see #2278 / package-smoke diagnostics |
+| Package or runtime asset missing after install | The binary cannot start or help is incomplete. | Verify the path and version of the executable you invoke. Compare them with the [selected install channel](upgrade-and-rollback-0.1.11-to-0.2.0.md#1-choose-the-right-channel). |
 
 ## Inspect one finding or entry
 

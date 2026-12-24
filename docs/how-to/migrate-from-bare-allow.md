@@ -44,7 +44,8 @@ as new in `check`.
 
 Running this with `--compat --kind lint-exception` instead requires a legacy
 `policy/clippy-exceptions.toml` file and fails with
-`error[E0009_UNKNOWN]: failed to read legacy policy` when the repo has none.
+`error[E0003_INVALID_POLICY]: failed to read legacy policy` when the repo has
+none. For the ledger from step 1, omit `--compat`.
 
 ## Step 3: Generate baseline entries
 
@@ -145,7 +146,12 @@ cargo-allow add --kind lint-exception --path src/lib.rs --line 42 --owner core \
   --evidence "test:coverage_path"
 ```
 
-Only after reviewing the preview, use `--update` to edit the live ledger.
+If the policy forbids receipts for this bare attribute, even the preview
+stops with `E0003_INVALID_POLICY` (exit 1). No ledger entry was created.
+Review the source and policy choices in step 6 before trying again.
+
+After a successful preview, review the proposed entry and use `--update`
+to edit the live ledger.
 
 ```bash
 cargo-allow add --kind lint-exception --path src/lib.rs --line 42 \
@@ -153,8 +159,8 @@ cargo-allow add --kind lint-exception --path src/lib.rs --line 42 \
   --evidence "test:coverage_path" --update
 ```
 
-If the policy forbids receipting this bare attribute, the update fails
-with `E0003_INVALID_POLICY` and leaves the ledger unchanged.
+The update repeats the policy checks. If the policy now forbids the
+attribute, the command leaves the ledger unchanged.
 
 ## Step 6: Decide how to handle bare `#[allow]` attributes
 

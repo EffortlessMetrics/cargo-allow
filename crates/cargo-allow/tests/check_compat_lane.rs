@@ -724,3 +724,153 @@ fn compat_reports_preserve_files_selected_outside_the_git_inventory() -> TestRes
     }
     Ok(())
 }
+
+fn migration_cli(root: &Path, command: &str) -> std::process::Command {
+    let mut cli = isolated_command::isolated(env!("CARGO_BIN_EXE_cargo-allow"));
+    cli.current_dir(root).arg(command);
+    cli
+}
+
+#[test]
+fn missing_compat_policy_identifies_the_required_input() -> TestResult {
+    let root = fixture_dir::FixtureDir(write_compat_fixture("missing-compat-policy"));
+    git_init(&root.0);
+    let output = migration_cli(&root.0, "check")
+        .args(["--compat", "--kind", "lint-exception"])
+        .output()?;
+    let error = String::from_utf8(output.stderr)?;
+    writer_checks::equal(&output.status.code(), &Some(1), &error)?;
+    writer_checks::require(
+        error.contains("E0003_INVALID_POLICY")
+            && error.contains("clippy-exceptions.toml")
+            && error.contains("Next: ")
+            && error.contains("legacy policy file"),
+        error,
+    )?;
+    Ok(())
+}
+
+#[test]
+fn strict_bare_add_refuses_preview_and_update_without_inventing_a_ledger_id() -> TestResult {
+    let root = fixture_dir::FixtureDir(write_compat_fixture("strict-bare-allow"));
+    fs::write(
+        root.0.join("src/lib.rs"),
+        "#[allow(dead_code)]\nfn unused() {}\n",
+    )?;
+    git_init(&root.0);
+    let init = migration_cli(&root.0, "init").arg("--strict").output()?;
+    writer_checks::require(init.status.success(), String::from_utf8(init.stderr)?)?;
+    let ledger = root.0.join("policy/allow.toml");
+    let before = fs::read(&ledger)?;
+    let selection = [
+        "--kind",
+        "lint-exception",
+        "--path",
+        "src/lib.rs",
+        "--line",
+        "1",
+    ];
+    let inputs = ["--config", "policy/allow.toml", "--include-untracked"];
+    let plan = migration_cli(&root.0, "why")
+        .args(inputs)
+        .args(selection)
+        .args(["--plan", "target/plan.json"])
+        .output()?;
+    writer_checks::require(plan.status.success(), String::from_utf8(plan.stderr)?)?;
+    for (selector, flags) in [
+        (selection.as_slice(), &[] as &[&str]),
+        (&selection, &["--dry-run"]),
+        (&selection, &["--update"]),
+        (&selection, &["--write", "candidate.toml"]),
+        (&["--from-plan", "target/plan.json"], &["--update"]),
+    ] {
+        let output = migration_cli(&root.0, "add")
+            .args(inputs)
+            .args(selector)
+            .args([
+                "--owner",
+                "core",
+                "--reason",
+                "Deliberately unused in this fixture.",
+                "--evidence",
+                "test:fixture",
+            ])
+            .args(flags)
+            .output()?;
+        let error = String::from_utf8(output.stderr)?;
+        writer_checks::equal(&output.status.code(), &Some(1), &error)?;
+        writer_checks::require(
+            error.contains("E0003_INVALID_POLICY")
+                && error.contains("requirements.allow_bare_allow_attributes = false")
+                && error.contains("Next: ")
+                && error.contains("#[expect")
+                && error.contains("--config")
+                && error.contains("allow.toml")
+                && error.contains("--include-untracked")
+                && error.contains("--root")
+                && !error.contains("candidate.toml")
+                && !error.contains("allow-000")
+                && !error.contains("repair the policy entry"),
+            error,
+        )?;
+        writer_checks::equal(
+            &fs::read(&ledger)?,
+            &before,
+            "refused entry changed the ledger",
+        )?;
+        writer_checks::require(
+            !root.0.join("candidate.toml").exists() && !ledger.with_extension("toml.bak").exists(),
+            "refusal persisted a candidate or backup",
+        )?;
+    }
+    Ok(())
+}
+
+#[test]
+fn repeated_migration_preserves_both_outputs_and_suggests_fresh_paths() -> TestResult {
+    let root = fixture_dir::FixtureDir(write_compat_fixture("existing-migration-candidate"));
+    git_init(&root.0);
+    let candidate = root.0.join("candidate.toml");
+    let summary = root.0.join("summary.json");
+    let migrate = || {
+        migration_cli(&root.0, "migrate")
+            .args([
+                "--from",
+                "policy/network-allowlist.toml",
+                "--out",
+                "candidate.toml",
+                "--summary-format",
+                "json",
+                "--summary-output",
+                "summary.json",
+            ])
+            .output()
+    };
+    let created = migrate()?;
+    writer_checks::require(created.status.success(), String::from_utf8(created.stderr)?)?;
+    let original = [fs::read(&candidate)?, fs::read(&summary)?];
+    let output = migrate()?;
+    let error = String::from_utf8(output.stderr)?;
+    writer_checks::equal(&output.status.code(), &Some(1), &error)?;
+    writer_checks::require(
+        error.contains("E0007_ARTIFACT")
+            && error.contains("candidate.toml")
+            && error.contains("already exists")
+            && error.contains("Next: ")
+            && error.contains("--out")
+            && error.contains("--summary-output")
+            && !error.contains("writable")
+            && !error.contains("--force"),
+        error,
+    )?;
+    writer_checks::equal(
+        &[fs::read(&candidate)?, fs::read(&summary)?],
+        &original,
+        "migration replaced the previous output",
+    )?;
+    writer_checks::require(
+        !candidate.with_extension("toml.bak").exists(),
+        "migration created a backup",
+    )?;
+    Ok(())
+}

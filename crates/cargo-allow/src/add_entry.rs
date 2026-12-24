@@ -74,6 +74,42 @@ pub(super) fn nearest_finding<'a>(
     Ok((index, finding))
 }
 
+// A refused add has no candidate to inspect. Reuse the original checkout,
+// policy and inventory, including when --write selected another path.
+fn check_input(scope: crate::core_command_summary::CommandScope<'_>, kind: FindingKind) -> String {
+    let command = scope.display_command(vec![
+        "check".to_string(),
+        "--kind".to_string(),
+        kind.to_string(),
+        "--format".to_string(),
+        "json".to_string(),
+    ]);
+    match command {
+        Some(command) => format!("run `{command}`"),
+        None => "use the same root, policy and inventory for a manual JSON check".to_string(),
+    }
+}
+
+/// Direct and plan-based add must reject the proposed attribute before full
+/// validation can name an entry that was never saved. Unsafe evidence keeps
+/// its own existing validation and diagnostics.
+pub(super) fn validate_lint_receipt(
+    requirements: &allow_core::Requirements,
+    entry: &AllowEntry,
+    scope: crate::core_command_summary::CommandScope<'_>,
+) -> CargoAllowResult<()> {
+    if entry.kind == FindingKind::LintException
+        && let Some(reason) = allow_policy::generated_entry_rejection(requirements, entry)
+    {
+        let check = check_input(scope, entry.kind);
+        return Err(CargoAllowError::with_kind(CargoAllowErrorKind::InvalidPolicy, reason)
+            .with_next_step(format!(
+                "remove the suppression or review a reasoned #[expect(...)] in source, then {check}.",
+            )));
+    }
+    Ok(())
+}
+
 pub(crate) fn select_add_finding<'a>(
     findings: &'a [Finding],
     kind: KindFilter,
@@ -86,19 +122,7 @@ pub(crate) fn select_add_finding<'a>(
         Err(miss) => miss,
     };
     let normalized_path = normalize_path(path);
-    // A failed lookup has no candidate policy to inspect. Use the same
-    // checkout, input policy and inventory that produced these findings.
-    let command = scope.display_command(vec![
-        "check".to_string(),
-        "--kind".to_string(),
-        kind.kind.to_string(),
-        "--format".to_string(),
-        "json".to_string(),
-    ]);
-    let listing = match command {
-        Some(command) => format!("run `{command}`"),
-        None => "use the same root, policy and inventory for a manual JSON check".to_string(),
-    };
+    let listing = check_input(scope, kind.kind);
     let FindingMiss::Ambiguous(tied) = miss else {
         // #4678: a wrong-case `--path` can never equal a finding path exactly
         // (matching is case-sensitive by law), and the generic advice then
