@@ -128,6 +128,7 @@ dependencies = [
  "allow-core",
  "proptest",
  "rayon",
+ "rustix",
  "same-file",
  "toml",
  "tree-sitter",
@@ -518,7 +519,7 @@ dependencies = [
 
 [[package]]
 name = "effortless-repo-edit"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "sha2",
  "winapi-util",

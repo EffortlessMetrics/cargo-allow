@@ -7,7 +7,7 @@ use std::process::{Command, Output};
 // Isolate children only: tests may run concurrently in the same parent process.
 pub(super) fn isolated(mut command: Command) -> Command {
     repository_environment::isolate_repository(&mut command);
-    for name in ["CARGO_ALLOW_ROOT", "CARGO_ALLOW_CONFIG", "ENV", "BASH_ENV"] {
+    for name in ["ENV", "BASH_ENV"] {
         command.env_remove(name);
     }
     command.env("NO_COLOR", "1");

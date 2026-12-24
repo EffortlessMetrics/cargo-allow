@@ -28,7 +28,12 @@ pub(crate) struct CheckArgs {
     /// convert a legacy policy permanently.
     #[arg(long)]
     pub(crate) compat: bool,
-    /// Filter findings by kind.
+    /// Limit the check to one kind, such as panic or non-rust.
+    ///
+    /// The default includes Rust test assertions and the presence of
+    /// tracked files such as Cargo.toml and Markdown docs. A file finding
+    /// records its path and family. It says nothing about content safety.
+    /// Run without --kind to check the full selection before merging.
     #[arg(long, value_parser = parse_kind_filter_arg)]
     pub(crate) kind: Option<String>,
     /// Include untracked files in addition to git-tracked files.
@@ -59,19 +64,24 @@ pub(crate) struct CheckArgs {
     ///          broad matches count as new. Set
     ///          requirements.calendar_expiry_blocks_no_new = true
     ///          to also block expired matches.
-    /// audit    Report match statuses without failing on them.
+    /// audit    Report match statuses by default. On blocking lanes,
+    ///          stale_entries_fail and calendar_expiry_blocks_no_new
+    ///          can still fail the check.
+    ///          Advisory escalation is driven by --deny.
     /// strict   Fail on every non-match except location_drift.
     ///          This includes stale/review_due/baseline_debt/expired.
     /// release  Currently equivalent to strict.
-    /// Advisory escalation is driven by --deny, even in audit.
+    /// Use cargo-allow audit for an advisory inventory without a gate.
     #[arg(long, verbatim_doc_comment, value_parser = allow_match::ACCEPTED_MODE_STRINGS, env = "CARGO_ALLOW_MODE")]
     pub(crate) mode: Option<String>,
-    /// Promote one receipt `advisory` count class to a blocking failure.
-    /// Repeatable. Common supported classes: expired, review_due, stale,
-    /// baseline_debt, location_drift, broad_scope, occurrence_headroom,
-    /// broken_evidence, weak_evidence, missing_evidence, mirror_divergence.
-    /// Run with an invalid value to see the full list for your repository.
-    #[arg(long = "deny", value_name = "STATUS")]
+    /// Fail on a nonzero advisory count such as occurrence_headroom. Repeat for multiple fields.
+    #[arg(long = "deny", value_name = "STATUS", long_help = format!(
+        "Fail on a nonzero receipt advisory count. Repeat --deny for multiple fields.\n\n\
+         Use a field present in this run's advisory object, such as review_due or stale. \
+         Some fields appear only when nonzero. An absent field is a usage error.\n\n\
+         Possible fields include {}.",
+        allow_report::ADVISORY_DENY_FIELD_NAMES.join(", ")
+    ))]
     pub(crate) deny: Vec<String>,
     /// Use --phase precommit --staged together to check the Git index.
     #[arg(long, value_enum)]
@@ -95,6 +105,18 @@ pub(crate) struct CheckArgs {
     /// Authorize source-preview evidence for an explicit tool-under-test.
     #[arg(long)]
     pub(crate) preview_authorized: bool,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, ValueEnum)]
+pub(crate) enum PersistentCacheMode {
+    #[default]
+    On,
+    Off,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub(crate) enum CheckPhase {
+    Precommit,
 }
 
 #[cfg(test)]
@@ -181,16 +203,4 @@ mod tests {
         .unwrap_or_else(|err| std::panic::panic_any(format!("paired flags must parse: {err}")));
         assert!(paired.artifact_dir.is_some());
     }
-}
-
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, ValueEnum)]
-pub(crate) enum PersistentCacheMode {
-    #[default]
-    On,
-    Off,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
-pub(crate) enum CheckPhase {
-    Precommit,
 }

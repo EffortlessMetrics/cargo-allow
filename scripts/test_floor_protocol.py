@@ -258,6 +258,9 @@ class FloorProtocolTests(unittest.TestCase):
         }
         if extra_floor:
             manifests["fixture-helper"] += 'second = "0.3"\n'
+        manifests["fixture-helper"] += (
+            "[target.'cfg(unix)'.dependencies]\nunix-only = \"9.1\"\n"
+        )
         for name, body in manifests.items():
             member = fixture / "crates" / name
             member.mkdir(parents=True)
@@ -438,6 +441,8 @@ class FloorProtocolTests(unittest.TestCase):
                 self.assertEqual(receipt["rows"][0]["result"], "proven")
                 self.assertEqual(receipt["toolchain"], "1.95.2")
                 self.assertEqual(receipt["target"], "host:x86_64-pc-windows-msvc")
+                self.assertIn("fixture-helper target.cfg(unix).dependencies.unix-only",
+                              " ".join(receipt["limitations"]))
                 classes = floor_classes(calls)
                 self.assertEqual([arguments[0] for arguments in classes], ["check", "test", "package"])
                 for arguments in classes:

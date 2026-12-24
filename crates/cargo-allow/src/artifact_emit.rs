@@ -8,7 +8,7 @@
 use allow_report::{
     EvaluationArtifactEntryV1, EvaluationArtifactSetResultV2, EvaluationArtifactSetV1,
     EvaluationResultClassV2, RendererFormatV1, render_evaluation_artifact_set_v1,
-    render_html_with_context, render_json_with_context, render_markdown_with_context,
+    render_html_with_guidance, render_json_with_context, render_markdown_with_guidance,
     render_receipt_with_context_and_inventory, render_sarif_with_context,
 };
 
@@ -18,6 +18,9 @@ pub struct ArtifactEmitContext<'a> {
     pub findings: &'a [allow_core::Finding],
     pub outcomes: &'a [allow_core::MatchOutcome],
     pub failed: bool,
+    /// Presentation only. The manifest binds the rendered bytes separately
+    /// from the semantic evaluation shared by all formats.
+    pub guidance: allow_report::ReportGuidance<'a>,
     pub report_context: &'a allow_report::ReportContext<'a>,
     pub receipt_context: Option<&'a allow_report::ReportContext<'a>>,
 }
@@ -48,8 +51,13 @@ fn render_one(format: RendererFormatV1, ctx: &ArtifactEmitContext<'_>) -> Result
     let failed = ctx.failed;
     let rc = *ctx.report_context;
     match format {
-        RendererFormatV1::Markdown => Ok(render_markdown_with_context(
-            command, findings, outcomes, failed, rc,
+        RendererFormatV1::Markdown => Ok(render_markdown_with_guidance(
+            command,
+            findings,
+            outcomes,
+            failed,
+            rc,
+            ctx.guidance,
         )),
         RendererFormatV1::Json => Ok(render_json_with_context(
             command, findings, outcomes, failed, rc,
@@ -57,8 +65,13 @@ fn render_one(format: RendererFormatV1, ctx: &ArtifactEmitContext<'_>) -> Result
         RendererFormatV1::Sarif => Ok(render_sarif_with_context(
             command, findings, outcomes, failed, rc,
         )),
-        RendererFormatV1::Html => Ok(render_html_with_context(
-            command, findings, outcomes, failed, rc,
+        RendererFormatV1::Html => Ok(render_html_with_guidance(
+            command,
+            findings,
+            outcomes,
+            failed,
+            rc,
+            ctx.guidance,
         )),
         RendererFormatV1::Receipt => {
             // Receipt artifacts are contract-bound to the registered receipt

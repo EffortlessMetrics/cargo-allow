@@ -3,6 +3,7 @@ mod recovery;
 #[path = "support/repository_environment.rs"]
 mod repository_environment;
 mod support;
+use support::isolated_command;
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -632,6 +633,7 @@ fn add_from_plan_moved_line_recovery_hint_runs_verbatim() -> Result<(), Box<dyn 
     // module exercises custom root/config paths and outside-cwd shell execution.
     let rejected = cargo_allow_command()
         .current_dir(&root)
+        .args(["--command-summary-output", "moved-refusal.json"])
         .args([
             "add",
             "--from-plan",
@@ -644,6 +646,7 @@ fn add_from_plan_moved_line_recovery_hint_runs_verbatim() -> Result<(), Box<dyn 
         ])
         .output()?;
     assert_status("stale moved-line add", &rejected, false);
+    recovery::Refusal::Stale.check_summary(&root.join("moved-refusal.json"), "E0001_USAGE")?;
     let rejection_text = String::from_utf8(rejected.stderr.clone())?;
     assert!(
         rejection_text.contains("source inventory changed since the plan was generated")
@@ -805,6 +808,7 @@ fn add_from_plan_moved_line_recovery_hint_runs_verbatim() -> Result<(), Box<dyn 
 
     let replay = cargo_allow_command()
         .current_dir(&root)
+        .args(["--command-summary-output", "matched-refusal.json"])
         .args(["add", "--from-plan"])
         .arg(&retry_path)
         .args([
@@ -816,6 +820,7 @@ fn add_from_plan_moved_line_recovery_hint_runs_verbatim() -> Result<(), Box<dyn 
         ])
         .output()?;
     assert_status("replay regenerated moved-line plan", &replay, false);
+    recovery::Refusal::Stale.check_summary(&root.join("matched-refusal.json"), "E0001_USAGE")?;
     let replay_text = String::from_utf8(replay.stderr)?;
     assert!(replay_text.contains("status `matched`"));
     assert!(replay_text.contains("(policy unchanged)"));
@@ -914,6 +919,7 @@ fn replacement_finding_must_not_receive_recovery_hint(
     assert!(!receipt_path.exists());
     let refused = cargo_allow_command()
         .current_dir(&root)
+        .args(["--command-summary-output", "replaced-refusal.json"])
         .args([
             "add",
             "--from-plan",
@@ -930,6 +936,7 @@ fn replacement_finding_must_not_receive_recovery_hint(
         ])
         .output()?;
     assert_status("stale replaced finding add", &refused, false);
+    recovery::Refusal::Stale.check_summary(&root.join("replaced-refusal.json"), "E0001_USAGE")?;
     let rejection = String::from_utf8(refused.stderr)?;
     assert!(
         rejection.contains("source inventory changed since the plan was generated"),

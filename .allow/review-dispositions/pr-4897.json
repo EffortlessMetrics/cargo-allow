@@ -1,0 +1,36 @@
+{
+  "schema_id": "cargo-allow.review-disposition.v1",
+  "schema_version": 1,
+  "repository": "EffortlessMetrics/cargo-allow",
+  "pr_number": 4897,
+  "base_ref": "main",
+  "base_sha": "ab8b6fb6320565da35557450b2292aab55201a40",
+  "head_ref": "codex/preserve-policy-guidance",
+  "head_sha": "2ca6b4a717edf415a070a1e1d7bbceea0dc0f4a1",
+  "merge_base": "ab8b6fb6320565da35557450b2292aab55201a40",
+  "review_protocol": "review-current-head-gen1",
+  "scope_claim_boundary": "pull-request:4897",
+  "reviewed_diff_digest": "sha256:v2:f11c93f6582ac91e80907b635fcb6fda288d587c7e96dc9edecca420bc9aff83",
+  "actor_class": "same_maintainer",
+  "reviewer_identity": "Codex, directed author review in the same thread. I wrote this change and paused editing to review the live diff, consumers and negative controls. No separate independent review was sought or claimed.",
+  "independent_review": "not_retained",
+  "claimed_verdict": "review_clean",
+  "findings": [],
+  "threads_inspected": [
+    "Intent. Reran the getting-started commands on a repository whose name contains an apostrophe and spaces. The suggested worklist succeeded from a separate directory and the suggested no-new check failed on the same untracked finding. The receipt stayed separate from the saved report. A first audit without a ledger wrote the documented single file. An artifact set without a policy identity still failed.",
+    "Counterexamples. Reproduced a clean audit recommending a different ledger for an unrepresentable path on an earlier source. Replayed missing, discovered and explicit cases on Linux. Missing rejects with E0002. A valid multibyte name survives replay. With invalid bytes, the user gets a decision and no command. Checked the restored default roadmap with a broken link. Ran 21 reports and 42 follow-ups with a conflicting CARGO_ALLOW_CONFIG.",
+    "Consumers. Traced policy discovery, canonical root resolution, the staged and legacy readers, check outcome selection, truncation, saved reports, artifact emission, summary actions and the command-case reader. Five equivalent explicit roots including a symlink produced the same bytes as implicit discovery in four formats. The mutated policy actions still failed admission after rehashing. The six admission tests demonstrate partial qualification within their existing limits.",
+    "Risk. Compared 210 check exit codes and JSON reports with ab8b6fb63205. All matched. The failed check names the blocking row before routine reminders. With 125 reminders and two more rows, the terminal displayed 80 and counted the 47 omitted. An invalid discovered registry does not suggest bypassing it. Index and compatibility fixtures preserve the selected inputs. The existing advisory-only mirror tally is a separate follow-up.",
+    "Scope. Checked all 40 paths on this pair. The 10 changes since 8393dc86b9ed are two tests and eight dependency proof files. Preview 2c41fc13a5ff has the reviewed tree 16ee9329465f. Verified all eight files against artifact 17647119835 in run 51296777264, including 1,401 Rust files and 35 dependency rows. No-new passed on 17,743 findings with a change note and one changed test assertion. No new allowance.",
+    "Feedback. Confirmed the root-path reasoning by replay and the roadmap fix in three formats. Checked both SARIF timestamps before comparing the rest. Forced an early error to verify fixture cleanup. The original Windows path regression passed on job 158449185774 after using a native separator. Both macOS jobs on that source reported Darwin error 92 when creating a filename with invalid bytes.",
+    "Portability. Traced the new test through the router and renderers. The human output uses a separate opening. Windows supplies an unpaired surrogate in memory. Unix must reject the unreadable path before trying to create it. Only Darwin error 92 at file creation limits the positive on-disk case. The in-memory test still exercises the clean decision in all three formats. The Linux CLI also exercised that path end to end.",
+    "Verification. Read the actual platform logs from 51300927707. All 16 selected tests passed on Linux and both macOS runners. The 15 applicable Windows tests passed, including the in-memory path and native replay. The Unix filename fixture is not compiled there. All 32 PR jobs passed, with queue qualification reserved for the merge group. The draft publisher correctly found no retained review. Verified the live description already names run 51296777264. The earlier coverage comment reported four lines and did not grade this source.",
+    "Decision. No unresolved finding prevents retaining this source review. All six discussions are resolved. Only the review record may follow before the final head is checked. Reopen on a changed base, code or material finding. This does not authorize publishing."
+  ],
+  "evidence_class": "current_observation",
+  "required_ci": {
+    "owner": "Delivery lead verifies the review-only delta and all four required checks on the final PR head and the actual native merge group. Source review alone cannot qualify a merge or release.",
+    "observation_ref": "https://github.com/EffortlessMetrics/cargo-allow/actions/runs/51300927707"
+  },
+  "reviewed_at_utc": "2026-12-23T10:17:08Z"
+}

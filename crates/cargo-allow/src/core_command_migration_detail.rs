@@ -865,7 +865,8 @@ fn report(
         "report roadmap or repair queues contradict the native typed projection",
     )?;
     validate_source_inventory(&detail, &outcomes)?;
-    let advisory_count = crate::core_command_router::report_advisory_count(&outcomes, evidence);
+    let advisory_count =
+        allow_report::Summary::from_outcomes(&outcomes).review_item_count(report_context);
     let text = std::str::from_utf8(bytes).map_err(|error| error.to_string())?;
     let identity = crate::core_command_router::canonical_semantic_identity(text, None)
         .map_err(|error| error.to_string())?;
@@ -878,6 +879,16 @@ fn report(
         crate::core_command_router::ReportSummaryFacts {
             command: &spec.command,
             scope: command_scope(context),
+            selection: crate::reporting::ReportSelection {
+                // Both readers verify the retained argv and this path against
+                // the pinned fixture before projecting the follow-up commands.
+                policy: if fixture_config.is_none() {
+                    crate::reporting::ReportPolicy::Missing
+                } else {
+                    crate::reporting::ReportPolicy::Canonical
+                },
+                ..Default::default()
+            },
             inventory_facts: facts,
             failed: detail.failed,
             advisory_count,

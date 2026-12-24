@@ -578,11 +578,11 @@ pub use contracts::{
     RECEIPT_LIFECYCLE_POSTURE_CALENDAR_EXPIRY_BLOCKING, RECEIPT_LIFECYCLE_POSTURE_CANDIDATE_MODE,
     RECEIPT_SCHEMA_ID, RECEIPT_SCHEMA_VERSION, RECEIPT_STATUSES, REFRESH_SCHEMA_ID,
     REFRESH_SCHEMA_VERSION, REPORT_COMMAND_AUDIT, REPORT_COMMAND_CHECK, REPORT_COMMAND_DIFF,
-    REPORT_COMMANDS, REPORT_SCHEMA_ID, REPORT_SCHEMA_VERSION, ReportContext, SCANNER_LIMITATIONS,
-    SPEC_SYSTEM_CLAIM_BOUNDARY, SPEC_SYSTEM_SCANNER_LIMITATIONS, SPEC_SYSTEM_SCHEMA_ID,
-    SPEC_SYSTEM_SCHEMA_VERSION, WHY_SCHEMA_ID, WHY_SCHEMA_VERSION, WORKLIST_SCHEMA_ID,
-    WORKLIST_SCHEMA_VERSION, artifact_contract_for_schema_id, claim_boundary_for_schema_id,
-    is_quiet, scanner_limitations_for_schema_id,
+    REPORT_COMMANDS, REPORT_SCHEMA_ID, REPORT_SCHEMA_VERSION, ReportContext, ReportGuidance,
+    SCANNER_LIMITATIONS, SPEC_SYSTEM_CLAIM_BOUNDARY, SPEC_SYSTEM_SCANNER_LIMITATIONS,
+    SPEC_SYSTEM_SCHEMA_ID, SPEC_SYSTEM_SCHEMA_VERSION, WHY_SCHEMA_ID, WHY_SCHEMA_VERSION,
+    WORKLIST_SCHEMA_ID, WORKLIST_SCHEMA_VERSION, artifact_contract_for_schema_id,
+    claim_boundary_for_schema_id, is_quiet, scanner_limitations_for_schema_id,
 };
 pub use diff::{
     DiffInspectionScope, DiffNetPosture, diff_net_posture, diff_posture_summary,
@@ -606,7 +606,7 @@ pub use explain::{
     render_explain_finding_json, render_explain_human, render_explain_human_styled,
     render_explain_json,
 };
-pub use html::{render_html, render_html_with_context};
+pub use html::{render_html, render_html_with_context, render_html_with_guidance};
 pub use json::{
     render_claim_boundary_json, render_inventory_json, render_scanner_limitations_json,
 };
@@ -640,8 +640,8 @@ pub use prune::{
     render_prune_json,
 };
 pub use read_model::{
-    LedgerReadState, ledger_outcome_status, ledger_project_outcomes, ledger_read_state,
-    ledger_read_state_for_outcomes, ledger_read_statuses,
+    LedgerReadState, ledger_outcome_status, ledger_outcomes_by_allow_id, ledger_project_outcomes,
+    ledger_read_state, ledger_read_state_for_outcomes, ledger_read_statuses,
 };
 pub use receipt::{
     render_error_receipt, render_receipt, render_receipt_with_context,
@@ -653,7 +653,8 @@ pub use report_json::{
     render_json_with_context_and_diff,
 };
 pub use report_text::{
-    render_human, render_human_with_context, render_markdown, render_markdown_with_context,
+    render_human, render_human_with_context, render_human_with_guidance, render_markdown,
+    render_markdown_with_context, render_markdown_with_guidance,
 };
 pub use resolved_config::render_resolved_cargo_allow_config_json;
 pub use sarif::{render_sarif, render_sarif_with_context};
@@ -838,6 +839,10 @@ pub use artifacts::{
     ReviewReadinessObservationV1, ReviewReadinessProjectionInputV1, ReviewReadinessProjectionV1,
     evaluate_review_readiness_projection, parse_review_readiness_live_bytes,
     render_review_readiness_human, render_review_readiness_json,
+};
+
+pub use artifacts::{
+    CargoAllowSupportPolicyDecisionV1, SUPPORT_POLICY_DECISION_DIGEST, SupportPolicyErrorV1,
 };
 
 // Root re-exports for the #3737 final support-selection freeze contract.

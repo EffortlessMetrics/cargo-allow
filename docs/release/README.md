@@ -44,8 +44,9 @@ hostile directory replacement. The receipt remains characterization evidence,
 not complete zero-mutation proof or release authorization.
 
 `release-freeze compose` validates the `1.0` rehearsal schema before admitting
-its result. It requires exactly the eight named phases, `Complete` results for
-the seven reversible phases, and an explicit `Incomplete` authorization hold
+its result. It requires exactly nine named phases, `Complete` results for
+the eight reversible phases including the escaped-defect corpus, and an
+explicit `Incomplete` authorization hold
 with `token_present: false`. The aggregate must agree with that hold, and each
 of the seven zero-mutation proof flags must be a boolean `true`. Duplicate JSON
 keys, missing or unknown phases, unsuccessful outcomes, and absent or
@@ -157,7 +158,9 @@ irreversible operations. A document, issue, pull request, rehearsal, or merged
 authorization-file template does not authorize either operation.
 
 The twelve-row namespace publication is already reconciled below. Do not
-repeat it. For the prospective stable release:
+repeat it. Before the stable release, prepare and separately authorize the
+[repo-edit 0.1.1 prerequisite](repo-edit-0.1.1.md). The next steps apply to
+cargo-allow itself.
 
 1. **Rehearse without publishing.** A normal `workflow_dispatch` of
    [`.github/workflows/release.yml`](../../.github/workflows/release.yml) and
@@ -238,6 +241,12 @@ new verified recovery version.
 
 ### Inspect the three prospective supplier archives
 
+This inspection reproduces the three-package experiment at
+`58c29aa8e87ebc70e01ca929c55832f9d5acf3ed`. The current cargo-allow
+candidate keeps protocol and snapshot at their published 0.1.0 checksums.
+Use the [writer-only 0.1.1 checklist](repo-edit-0.1.1.md) to prepare its
+remaining prerequisite. The experiment cannot replace that verification.
+
 The [read-only supplier inspection](../../.github/workflows/supplier-inspection.yml)
 runs on relevant pushes to main. The workflow pins the SHA-256 of the
 [reviewed selection](../../scripts/dev/supplier_qualification.example.json).
@@ -283,13 +292,18 @@ packages cleanly and the installed binary still answers the first-hour surface
 bash scripts/package-candidate-smoke.sh
 ```
 
-That script:
+The script performs five checks and records the result.
 
-1. runs `cargo package --workspace --locked`
-2. asserts every packaged crate `Cargo.toml` has no `path =` dependencies
-3. installs `cargo-allow` into an isolated root after packaging succeeded
-4. runs `--version`, `doctor`, and `check`/`list`/`why` `--help` checks
-5. writes `target/package-candidate-smoke/package-candidate-smoke.receipt.txt`
+1. Package the selected workspace crates with `--locked`, excluding
+   prerequisites that already have verified registry archives.
+2. Stage those pinned archives and check the packaged dependency locks.
+3. Check the packaged manifests for remaining path dependencies.
+4. Install `cargo-allow` from the workspace into an isolated root.
+5. Run `--version`, `doctor`, and `check`/`list`/`why` `--help` there.
+
+Read `target/package-candidate-smoke/package-candidate-smoke.receipt.txt`
+for the result. To install from the archives themselves, run the exact
+package-set check below.
 
 Installed first-hour journey (temp consumer repo + JSON receipt
 `cargo-allow.source-candidate-smoke-receipt.v1`) remains available as a
@@ -369,7 +383,9 @@ the ten cargo-allow packages plus `effortless-repo-protocol`,
 bash scripts/exact-candidate-package-set.sh
 ```
 
-The four shared `0.1.0` packages have a separate non-publishing rehearsal:
+The separate four-package shared rehearsal builds the current workspace
+versions, including repo-edit 0.1.1. Use it to inspect source packaging.
+It cannot establish the registry checksums for the cargo-allow candidate.
 
 ```bash
 python scripts/release-topology-publisher.py \
@@ -380,9 +396,11 @@ python scripts/release-topology-publisher.py \
 
 This writes `SharedPackageCandidateV1`
 (`cargo-allow.shared-package-candidate.v1`) with exact commit, tree,
-`Cargo.lock`, topology, package-byte digests, and the four selected rows. It
-does not query crates.io or upload a crate; publication remains a separate
-authorized operation.
+`Cargo.lock`, topology, package-byte digests, and the four selected rows.
+Each local checksum uses `sha256:` followed by 64 lowercase hexadecimal
+digits. The schema retains older all-0.1.0 receipts for historical review.
+This command performs no upload or registry preflight. Cargo may still
+fetch dependencies when its cache is cold.
 
 That rehearsal packages the four rows selected by the V2 `shared` topology
 mode, extracts each `.crate`, and records the exact package-byte digests. The
@@ -402,8 +420,31 @@ omit / candidate-mismatch (`CandidateStale`) / missing-metadata
 
 Post-publication registry install remains
 [scripts/release-install-smoke.sh](../../scripts/release-install-smoke.sh)
-(Stage B). Published `0.1.11` stays on Rust 1.85; the unpublished `0.2.0`
-candidate uses Rust 1.95.
+(Stage B). Published `0.1.11` declares Rust 1.85. Use Rust 1.88.0 or newer
+for a fresh locked build of that rollback binary.
+
+## Maintenance checks
+
+The [support matrix](../support-matrix.toml) records the
+[maintenance decision](https://github.com/EffortlessMetrics/cargo-allow/issues/3777#issuecomment-8037252531)
+separately from CI and install results. The package docs and upgrade/rollback receipts
+record `support_policy_digest`. The freeze checks both receipts against the
+approved decision and verifies the final selection. A changed ruling requires
+fresh evidence. Regenerate the receipts if either digest is stale.
+
+Before promotion, check x86-64 Linux GNU and Windows MSVC against the exact
+candidate. Retain their public installation results after publication. macOS
+is CI only. Archive and cargo-binstall installation remain outside support.
+
+Maintain the latest patch of the current stable minor. Fix forward and
+consider security fixes or severe regressions for that minor when feasible.
+Qualify every new version separately. After promotion, 0.1.11 is a rollback
+reference only. Coordinate reports under [SECURITY.md](../../SECURITY.md)
+on a best-effort basis without time commitments.
+
+The 0.2 release set requires Rust 1.95. Raising the minimum requires a minor
+release and explicit notice. Include the old and new minimum and the upgrade
+path in release notes. See [SUPPORT.md](../../SUPPORT.md).
 
 ## Linux binary archive contract
 
@@ -612,17 +653,18 @@ their own paths and never present clean authorization.
      then publishes the topology-derived cargo-allow rows to crates.io in dependency order
      (dry-run before each upload).
    - **install-smoke** *(tag pushes only)* — after `cargo-allow` is published,
-     runs [release install smoke](../../scripts/release-install-smoke.sh):
-     `cargo install cargo-allow --version "$VERSION" --locked`, then
-     `cargo-allow --version`, `doctor`, `check --help`, and
-     `doctor --profile spec-system --help`. Skipped on workflow_dispatch dry-run.
+     [release install smoke](../../scripts/release-install-smoke.sh)
+     installs the selected version in a fresh directory. It invokes the
+     installed file by its absolute path for all four checks. The manual
+     rehearsal skips the install.
    - **github-release** — creates a GitHub Release from
      `docs/release/github/vX.Y.Z.md` when that file exists, after install-smoke
      passes.
 
 4. After the workflow succeeds, finish the release record in
    `docs/release/X.Y.Z.md` with workflow run id, registry visibility checks, and
-   the install-smoke receipt artifact (`release-install-smoke-receipt`).
+   the per-platform artifacts (`release-install-smoke-receipt-<os>`).
+   Check the job result too. The workflow saves metadata even on failure.
 
 ## Publish Order
 
@@ -757,25 +799,27 @@ before tagging.
 
 ## Install smoke (tag pushes)
 
-Tag-triggered releases run install smoke automatically after publish completes.
-The job installs the exact published version from crates.io and exercises core
-CLI surfaces:
+After publication the tag workflow passes the exact version to
+[`release-install-smoke.sh`](../../scripts/release-install-smoke.sh).
+The script uses Cargo's locked install into a new directory under
+`INSTALL_ROOT` or the system temporary directory. It checks the new
+executable's version, runs `doctor`, then checks `check --help` and
+`doctor --profile spec-system --help` through that same executable. It
+removes the private directory on exit. A matching executable on `PATH`
+or in a previous installation cannot satisfy the check.
+
+To exercise the script without a registry install, run the offline
+controls used by the package CI job.
 
 ```bash
-cargo install cargo-allow --version "$VERSION" --locked
-cargo-allow --version
-cargo-allow doctor
-cargo-allow check --help
-cargo-allow doctor --profile spec-system --help
+bash scripts/test-release-install-smoke.sh --offline
 ```
 
-Local characterization against the latest published release:
-
-```bash
-bash scripts/test-release-install-smoke.sh
-```
-
-workflow_dispatch dry-runs skip install-smoke because no new version is uploaded.
+The controls substitute a local installer and check which executable ran.
+They cover a missing binary, wrong version, installer error and cleanup.
+Running the script without `--offline` performs a real installation of the
+pinned stable version and requires separate approval. Manual release
+rehearsals skip the post-publication check.
 
 ## Claim Boundary
 
@@ -794,6 +838,46 @@ install, #2926 qualification journey; schema
 `cargo package --workspace` smoke (Stage A of package-smoke) is a
 crate-byte producer feeding that chain, not a qualification authority: a
 Stage-A pass alone does not qualify the release candidate.
+
+Run these checks from a disposable checkout after the package-candidate
+stage. The installer temporarily moves the checkout's `crates/` directory to
+a unique sibling while Cargo runs offline. The temporary cleanup never
+owns the source. If another process recreates `crates/` during the check,
+the installer stops and prints the saved path. Inspect both directories
+and reconcile their contents before retrying.
+
+Choose fresh paths under `target/` for installation and qualification.
+The example keeps `ISOLATED_INSTALL_DIR` set so the next step and the GNU
+exporter read the same receipt and executable.
+
+```bash
+export ISOLATED_INSTALL_DIR
+ISOLATED_INSTALL_DIR="$(mktemp -d "$PWD/target/isolated.XXXXXXXX")" &&
+  OUTPUT_DIR="$ISOLATED_INSTALL_DIR" bash scripts/exact-candidate-isolated-install.sh &&
+  out="$(mktemp -d "$PWD/target/qualification.XXXXXXXX")" &&
+  OUTPUT_DIR="$out" bash scripts/exact-candidate-qualification.sh &&
+  printf '%s\n' "$out/exact-candidate.receipt.v2.json"
+```
+
+The default paths are `target/exact-candidate-isolated-install` and
+`target/exact-candidate-qualification`. Use the same qualification
+directory with `linux-gnu-candidate.py package --qualification-dir "$out"`
+when exporting a custom run. Before executing the candidate, the reader
+checks the package derivation, source commit and tree, install and binary
+digests, versions, platform, resolved graph and denial of source fallback.
+It compares package rows by name, including the root. Each of the 15 steps
+must pass in order with the expected artifact type. The receipt retains
+the Git commit the installed `diff` actually compared. Missing evidence,
+a changed input or an incomplete scan stops the run.
+
+Use a new or empty `OUTPUT_DIR` under `target/` for each qualification.
+For rollback and interoperability, choose a fresh `WORK_DIR`. An explicit
+`OLD_BIN` belongs inside that rollback directory in a separate path such as
+`old-install/bin/cargo-allow`. Keep any explicit interoperability
+`CONSUMER_DIR` empty, outside the checkout and separate from the work
+directory. The harnesses preserve existing files. If a run fails, inspect
+its directory and retry in a fresh one. CI uses the run ID and attempt
+for both the producer and its receipt upload.
 
 The isolated-install index-checksum control selects a candidate dependency
 reachable from the actual resolved root with a registry source. It verifies

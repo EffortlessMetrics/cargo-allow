@@ -1428,7 +1428,31 @@ pub fn core_command_summary_from_diff(
     });
     // The independent worktree proof covers all kinds. A selected policy
     // and untracked inputs must still carry over to that proof.
-    let next_proof = if !failed && result_class == ResultClassV1::Completed {
+    let next_proof = if failed || result_class != ResultClassV1::Completed {
+        None
+    } else if selection.config.is_none() {
+        let review = if head.is_some() {
+            "Confirm the intended checkout and review .allow/config.toml if present"
+        } else {
+            "Review .allow/config.toml and the registered ledgers"
+        };
+        let inventory = if selection.include_untracked {
+            " --include-untracked"
+        } else {
+            ""
+        };
+        Some(
+            CoreCommandActionV1::decision(
+                "diff.review_gate",
+                format!("{review}. With CARGO_ALLOW_CONFIG unset, run cargo-allow check --mode no-new{inventory} from the repository root"),
+            )
+            .with_contract(
+                "the comparison did not establish a usable worktree policy selection",
+                "the operator verifies discovery with CARGO_ALLOW_CONFIG unset",
+                "the comparison alone does not establish the worktree gate",
+            ),
+        )
+    } else {
         let check = vec![
             "check".to_string(),
             "--mode".to_string(),
@@ -1447,8 +1471,6 @@ pub fn core_command_summary_from_diff(
                 "source-syntax evaluation does not prove compiled or runtime correctness",
             )
         })
-    } else {
-        None
     };
     let mut subject = CoreSourceSubjectV1 {
         kind: CoreSourceSubjectKindV1::CommittedRange,
@@ -2030,7 +2052,19 @@ pub fn core_command_summary_from_error(
     primary_action: Option<CoreCommandActionV1>,
     claim_boundary: ClaimBoundaryV1,
 ) -> Result<CoreCommandSummaryV1, String> {
-    let (result_class, completeness, currentness) = error_result(error.kind());
+    let (result_class, completeness, currentness) = error_result(error);
+    let primary_action = primary_action.or_else(|| {
+        (result_class == ResultClassV1::StaleInput).then(|| {
+            // Recovery may require human judgment or a fresh, unused output
+            // path. Never turn a diagnostic string into executable argv.
+            CoreCommandActionV1::decision("review_stale_input", "Review the current inputs")
+                .with_contract(
+                    "the supplied input no longer matches the live selection",
+                    "confirm whether the recorded target is still the intended one",
+                    "review alone does not authorize or apply a change",
+                )
+        })
+    });
     build_core_command_summary(CoreCommandSummaryInputV1 {
         tool_version: tool_version.into(),
         operation: operation.into(),
@@ -2055,8 +2089,13 @@ pub fn core_command_summary_from_error(
     })
 }
 
-fn error_result(kind: CargoAllowErrorKind) -> (ResultClassV1, CompletenessV1, CurrentnessV1) {
-    match kind {
+fn error_result(error: &CargoAllowError) -> (ResultClassV1, CompletenessV1, CurrentnessV1) {
+    match error.kind() {
+        CargoAllowErrorKind::Usage if error.is_stale_input() => (
+            ResultClassV1::StaleInput,
+            CompletenessV1::Unknown,
+            CurrentnessV1::Stale,
+        ),
         CargoAllowErrorKind::Usage
         | CargoAllowErrorKind::InvalidConfig
         | CargoAllowErrorKind::InvalidPolicy => (

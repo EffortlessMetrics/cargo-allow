@@ -43,7 +43,7 @@ not rewrite its history.
 
 | ID | Decision | Gate | Status |
 | --- | --- | --- | --- |
-| [DECISION-0001](DECISION-0001-default-sensor-profile.md) | Default sensor profile posture per finding family | [#3884](https://github.com/EffortlessMetrics/cargo-allow/issues/3884) | proposed |
+| [DECISION-0001](DECISION-0001-default-sensor-profile.md) | Keep current defaults for 0.2.x. Consider a smaller default for 0.3. | [#3884](https://github.com/EffortlessMetrics/cargo-allow/issues/3884) | 0.3 proposal |
 
 ## Ledger note
 

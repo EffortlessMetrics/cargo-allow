@@ -31,6 +31,26 @@ fn staged_help_pairs_the_flags_and_shows_how_to_obtain_the_identity() -> TestRes
 }
 
 #[test]
+fn deny_help_lists_the_receipt_fields_and_explains_optional_counts() -> TestResult {
+    let output = Command::new(env!("CARGO_BIN_EXE_cargo-allow"))
+        .args(["check", "--help"])
+        .output()?;
+    let text = String::from_utf8(output.stdout)?;
+    let block = text
+        .split_once("--deny <STATUS>")
+        .and_then(|(_, tail)| tail.split_once("--phase <PHASE>"))
+        .map(|(help, _)| help.split_whitespace().collect::<Vec<_>>().join(" "))
+        .ok_or("missing --deny help")?;
+    if !output.status.success()
+        || !block.contains("present in this run")
+        || !block.contains(&allow_report::ADVISORY_DENY_FIELD_NAMES.join(", "))
+    {
+        return Err(format!("deny help and receipt fields disagree: {block}").into());
+    }
+    Ok(())
+}
+
+#[test]
 fn no_new_help_documents_annotation_only_expiry() -> TestResult {
     // The mode table is the authority; assert its semantics directly so the
     // help-text assertions below cannot drift away from the behavior.
@@ -43,11 +63,43 @@ fn no_new_help_documents_annotation_only_expiry() -> TestResult {
         .output()?;
     assert!(output.status.success());
     let help = String::from_utf8_lossy(&output.stdout);
+    let kind_help = help
+        .split_once("--kind <KIND>")
+        .and_then(|(_, tail)| tail.split_once("--include-untracked"))
+        .map(|(block, _)| block.split_whitespace().collect::<Vec<_>>().join(" "))
+        .ok_or("expected a --kind section in check --help")?;
+    for phrase in [
+        "Rust test assertions",
+        "Cargo.toml",
+        "Markdown docs",
+        "without --kind",
+    ] {
+        if !kind_help.contains(phrase) {
+            return Err(
+                format!("missing {phrase} in the kind filter guidance: {kind_help}").into(),
+            );
+        }
+    }
     let mode_help = help
         .split_once("--mode <MODE>")
         .and_then(|(_, tail)| tail.split_once("--deny <STATUS>"))
         .map(|(block, _)| block)
         .ok_or("expected a --mode section in check --help")?;
+    let audit_help = mode_help
+        .lines()
+        .map(str::trim_start)
+        .skip_while(|line| !line.starts_with("audit "))
+        .take_while(|line| !line.starts_with("strict "))
+        .collect::<String>();
+    for rule in [
+        "stale_entries_fail",
+        "calendar_expiry_blocks_no_new",
+        "--deny",
+    ] {
+        if !audit_help.contains(rule) {
+            return Err(format!("check audit help omitted {rule}: {audit_help}").into());
+        }
+    }
     for mode in allow_match::ACCEPTED_MODE_STRINGS {
         if !mode_help
             .lines()

@@ -31,6 +31,7 @@ FIXTURE="${ROOT}/docs/dogfood/fixtures/release/upgrade-rollback-repository.toml"
 command -v cargo >/dev/null || fail "cargo is required"
 command -v python3 >/dev/null || fail "python3 is required"
 command -v git >/dev/null || fail "git is required"
+support_policy="$(python3 -B "${ROOT}/scripts/release_support_policy.py")"
 
 python3 - "${CANDIDATE_BIN}" "${PACKAGE_SET_DIR}/install" "${PACKAGE_RECEIPT}" <<'PY'
 import hashlib
@@ -70,11 +71,15 @@ if actual_sha != expected_sha:
     )
 PY
 
-[[ ! -L "${WORK_DIR}" ]] || fail "WORK_DIR must not be a symlink: ${WORK_DIR}"
-if [[ -z "${OLD_BIN:-}" ]]; then
-  rm -rf "${WORK_DIR}"
+reservation=(prepare-run --repository "${ROOT}" --lane rollback --path "${WORK_DIR}")
+if [[ -n "${OLD_BIN:-}" ]]; then
+  reservation+=(--old-binary "${OLD_BIN}")
 fi
-mkdir -p "${WORK_DIR}/old-install" "${WORK_DIR}/old-cargo-home" "${WORK_DIR}/clean-repository" "${WORK_DIR}/repository" "${WORK_DIR}/artifacts"
+python3 "${ROOT}/scripts/candidate-harness-owned-dir.py" "${reservation[@]}"
+mkdir "${WORK_DIR}/artifacts"
+if [[ -z "${OLD_BIN:-}" ]]; then
+  mkdir "${WORK_DIR}/old-install" "${WORK_DIR}/old-cargo-home"
+fi
 old_root="${WORK_DIR}/old-install"
 old_bin="${old_root}/bin/cargo-allow"
 if [[ ! -f "${old_bin}" && -f "${old_bin}.exe" ]]; then
@@ -124,12 +129,11 @@ FIXTURE="${FIXTURE}" \
 OLD_VERSION="${old_version}" \
 CANDIDATE_VERSION="${candidate_version}" \
 CHECKOUT_ROOT="${ROOT}" \
+SUPPORT_POLICY_DIGEST="${support_policy%$'\r'}" \
 python3 - <<'PY'
 import hashlib
 import json
 import os
-import shutil
-import stat
 import subprocess
 import sys
 from pathlib import Path
@@ -137,17 +141,6 @@ from pathlib import Path
 
 def fail(message: str) -> None:
     raise SystemExit(f"exact-upgrade-rollback: error: {message}")
-
-
-def rmtree_force(path: Path) -> None:
-    if not path.exists():
-        return
-
-    def handle_ro(func, target, _exc):
-        os.chmod(target, stat.S_IWRITE)
-        func(target)
-
-    shutil.rmtree(path, onexc=handle_ro) if sys.version_info >= (3, 12) else shutil.rmtree(path, onerror=handle_ro)
 
 
 def sha256_file(path: Path) -> str:
@@ -451,7 +444,6 @@ clean_policy_text = fixture_text[:header_cutoff].rstrip() + "\n"
 
 # 1. Materialize clean_strict repository fixture (optional profiles absent).
 clean_repo = work_dir / "clean-repository"
-rmtree_force(clean_repo)
 clean_repo.mkdir(parents=True)
 write_lf(clean_repo / "policy/allow.toml", clean_policy_text)
 write_lf(clean_repo / "src/main.rs", "fn main() {}\n")
@@ -462,7 +454,6 @@ clean_unrelated_pre = sha256_file(clean_repo / "unrelated.txt")
 
 # 2. Materialize stateful_brownfield_lifecycle repository fixture.
 repo = work_dir / "repository"
-rmtree_force(repo)
 repo.mkdir(parents=True)
 (repo / "policy").mkdir(parents=True, exist_ok=True)
 (repo / "policy/allow.toml").write_bytes(fixture_bytes)
@@ -489,7 +480,6 @@ base_commit = init_git_repo(repo, env)
 preimage_dir = work_dir / "preimages"
 if preimage_dir.is_symlink():
     fail("preimage directory must not be a symlink")
-rmtree_force(preimage_dir)
 preimage_dir.mkdir(parents=True)
 preimage_policy = preimage_dir / "policy.allow.toml"
 preimage_policy.write_bytes((repo / "policy/allow.toml").read_bytes())
@@ -1067,6 +1057,7 @@ for surface in ("audit", "worklist", "diff"):
 receipt = {
     "schema_version": 1,
     "schema_id": "cargo-allow.exact-upgrade-rollback-journey.v1",
+    "support_policy_digest": os.environ["SUPPORT_POLICY_DIGEST"],
     "tool": "cargo-allow",
     "result": "Passed",
     "upgrade_verdict": "SupportedUpgrade",
@@ -1312,23 +1303,24 @@ receipt = {
     "limitations": [
         "candidate_leg_consumes_the_existing_exact_candidate_package_receipt",
         "post_publication_crates_io_0_2_0_leg_requires_separate_refresh_after_publish",
-        "rust_1_85_msrv_guidance_is_governed_by_the_separate_msrv_lane",
+        "rollback_build_floor_and_candidate_msrv_require_separate_compiler_proof",
     ],
 }
 
 receipt_staging = receipt_path.with_name(receipt_path.name + ".staged")
-if receipt_staging.is_symlink():
-    fail("receipt staging path must not be a symlink")
-if receipt_staging.exists():
-    if not receipt_staging.is_file():
-        fail("receipt staging destination must be a regular file")
-    receipt_staging.unlink()
-receipt_staging.write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
+with receipt_staging.open("x", encoding="utf-8") as output:
+    output.write(json.dumps(receipt, indent=2) + "\n")
 PY
 
 python3 "${ROOT}/scripts/validate-upgrade-rollback-journey.py" --receipt "${RECEIPT}.staged" --schema "${SCHEMA}" --fixture "${FIXTURE}" || {
-  rm -f "${RECEIPT}.staged"
-  fail "receipt validation failed; Passed receipt was not published"
+  fail "receipt validation failed, inspect ${RECEIPT}.staged"
 }
-mv -f "${RECEIPT}.staged" "${RECEIPT}"
+# Commit the validated file without replacing an existing receipt.
+python3 - "${RECEIPT}.staged" "${RECEIPT}" <<'LINK'
+import os
+import sys
+
+os.link(sys.argv[1], sys.argv[2])
+os.unlink(sys.argv[1])
+LINK
 printf 'exact-upgrade-rollback: passed; receipt: %s\n' "${RECEIPT}"

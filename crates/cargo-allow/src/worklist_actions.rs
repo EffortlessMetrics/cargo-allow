@@ -15,7 +15,7 @@ pub(crate) fn suggested_actions(kind: &str) -> Vec<String> {
                 .to_string(),
         ],
         OCCURRENCE_LIMIT_EXCEEDED => vec![
-            "reduce the current findings back to the baseline count".to_string(),
+            "review changes across the selector's scope to restore the baseline count. The reported line can be unchanged".to_string(),
             "or split the added occurrence into a reviewed allow entry".to_string(),
         ],
         OCCURRENCE_HEADROOM => vec![
@@ -85,6 +85,18 @@ pub(crate) fn suggested_actions(kind: &str) -> Vec<String> {
     }
 }
 
+// An unbounded entry can be linked to a New outcome when its broad
+// authority expires. A context-only example has no such outcome.
+fn lost_coverage_at_expiry(
+    status: Option<allow_core::MatchStatus>,
+    entry: Option<&AllowEntry>,
+) -> bool {
+    status == Some(allow_core::MatchStatus::New)
+        && entry.is_some_and(|entry| {
+            entry.occurrence_limit.is_none() && entry.lifecycle.expires.is_some()
+        })
+}
+
 /// Location drift and a due review share a queue kind. Only the status
 /// tells us whether a location update is available.
 pub(crate) fn suggested_actions_for_outcome(
@@ -93,6 +105,12 @@ pub(crate) fn suggested_actions_for_outcome(
     finding: Option<&Finding>,
     entry: Option<&AllowEntry>,
 ) -> Vec<String> {
+    if kind == NEW_UNRECEIPTED_FINDING && lost_coverage_at_expiry(Some(status), entry) {
+        return vec![
+            "review the expired broad entry and the finding it no longer covers".to_string(),
+            "repair the source or review a narrower exception with current evidence".to_string(),
+        ];
+    }
     let mut actions = suggested_actions_for_context(kind, finding, entry);
     if status == allow_core::MatchStatus::LocationDrift {
         actions.insert(
@@ -303,7 +321,10 @@ impl ProofCommands<'_> {
         {
             why.extend(argv(&["--format", "json"]));
             plans.push(why);
-            plans.extend(add_preview_args(finding));
+            // Inspect a linked, expired selector before suggesting another entry.
+            if !lost_coverage_at_expiry(status, entry) {
+                plans.extend(add_preview_args(finding));
+            }
         }
         if let Some(shortcut) = worklist_shortcut_arg(kind) {
             plans.push(argv(&[

@@ -7,37 +7,38 @@ they are local activation witnesses, not a complete cross-crate feature graph.
 - Product: cargo-allow
 - Package roots: cargo-allow
 - Selected closure: allow-core, allow-diff, allow-files, allow-inventory, allow-match, allow-policy, allow-policy-legacy, allow-report, allow-rust, cargo-allow, effortless-repo-edit, effortless-repo-protocol, effortless-repo-snapshot
-- Starting source commit: 6c883d206d31d834d2ebfd67532442036ba49af4
+- Starting source commit: 5c58cfbcbac09708be9dad9192f4a62d4f627c63
 - Workspace projection: cargo-allow.direct-floor-product-workspace.v1
-- Projected manifest digest: sha256:v1:e6fabff168f75940bde3bf194711a359cbb013a3d4438db6c0d8fe746f02afdd
+- Projected manifest digest: sha256:v1:0569deea30c4f2e31e89bee5024f12d5f753527cb39c2689435837c308e716ee
 - Certified member paths: crates/cargo-allow, crates/allow-core, crates/allow-policy, crates/allow-inventory, crates/allow-files, crates/allow-rust, crates/allow-match, crates/allow-report, crates/allow-diff, crates/allow-policy-legacy, crates/effortless-repo-protocol, crates/effortless-repo-snapshot, crates/effortless-repo-edit
 - Execution member paths: crates/cargo-allow, crates/allow-core, crates/allow-policy, crates/allow-inventory, crates/allow-files, crates/allow-rust, crates/allow-match, crates/allow-report, crates/allow-diff, crates/allow-policy-legacy, crates/effortless-repo-protocol, crates/effortless-repo-snapshot, crates/effortless-repo-edit, crates/effortless-rust-source-index, crates/intent-model, crates/intent-protocol, crates/intent-engine
-- Executed floor commit: dadbe33805e10ab3409416f062cde905d79f8c60
-- Executed floor tree: b41fad4276924da6afe34d9d094c027c268f6105
+- Executed floor commit: a3f7076fb22717a979f605f9f6476fa57faf0375
+- Executed floor tree: f05cdf5d820206d79c36949d8907a95dd6f87955
 - Receipt: direct-floor-proof-cargo-allow-v1.json
-- Receipt SHA-256: sha256:v1:53dc39ca03976f8cb7fb1a4d66e4a2a8eb84b663debc1124634324d218a8c38e
-- Manifest-set digest: 3e5ed7aee25f676112eb2ab78a9c214e06b67bb6ac5d2feb3d65565acf583d8c
-- Starting lock digest: b5d0627af7c416f0427ec18650ee1660b22db4095fe1dfe7d9735db1ac029dba
-- Executed floor-lock digest: sha256:v1:b2a6631f507fd3196662010a3405a13bfa230d45a86f713c5811c2cca6a4affd
+- Receipt SHA-256: sha256:v1:8591eb41f60179c3f8476106c2fc4c72a9486ff88d89bc0e95624090440dd8c9
+- Manifest-set digest: 31f9cc3aae6f444c5d1288a3c64a75b5a3563073c3d2916619cc744b121010f2
+- Starting lock digest: b53d28c7042fd99480e2c07d9b8d50d01f0bbc57561eeaefc0279d9a16109654
+- Executed floor-lock digest: sha256:v1:f90da7a4a8a24fcad56f202e36e759d970a8c9066cc59b412d7253ac8f1141ad
 
 | Owner | Table | Optional dependency | Disposition | Reason | Activation witnesses |
 | --- | --- | --- | --- | --- | --- |
 | allow-files | dependencies | yaml-rust2 | included | enabled by a selected feature path | allow-files/changie -> allow-files/dep:yaml-rust2 |
 | allow-rust | dependencies | tree-sitter | included | enabled by a selected feature path | allow-rust/default -> allow-rust/syntax -> allow-rust/dep:tree-sitter |
 | allow-rust | dependencies | tree-sitter-rust | included | enabled by a selected feature path | allow-rust/default -> allow-rust/syntax -> allow-rust/dep:tree-sitter-rust |
+| allow-rust | target.cfg(unix).dependencies | rustix | included | enabled by a selected feature path | allow-rust/default -> allow-rust/syntax -> allow-rust/dep:rustix |
 
 ## Original-workspace topology preflight
 
 Original locked-workspace topology contracts only; not direct-floor proof. These tests remain enforced before the product workspace is projected.
 
-- Source commit: 6c883d206d31d834d2ebfd67532442036ba49af4
-- Source tree: 0d2b40cf0a6dfa50a443b4b5b46f34f707051097
-- Original manifest digest: sha256:v1:ade9ede715032ac13c190fdf507cdcefbe45e5a2ff510005f5fe07d577b9e52a
-- Original lock digest: sha256:v1:b5d0627af7c416f0427ec18650ee1660b22db4095fe1dfe7d9735db1ac029dba
+- Source commit: 5c58cfbcbac09708be9dad9192f4a62d4f627c63
+- Source tree: e991246b67c5ebb94b6eea0e967e9cc5abf2181e
+- Original manifest digest: sha256:v1:cbf2c2e6cdbd80920d3c7116afe523778386f7f2c306f01dfc1e498ed8f53427
+- Original lock digest: sha256:v1:b53d28c7042fd99480e2c07d9b8d50d01f0bbc57561eeaefc0279d9a16109654
 - Target: x86_64-unknown-linux-gnu
 - Command: cargo test --locked --target x86_64-unknown-linux-gnu --target-dir target/floor-proof/source-workspace-target -p cargo-allow --bin cargo-allow -- --format pretty --color never ci_lane_topology_tests::crate_sets_partition_the_workspace_exactly package_topology_enforcement_tests::topology_classifies_every_workspace_package_exactly product_package_topology_tests::current_v2_authorities_drive_package_candidate publish_order_validation_tests::publish_order_covers_all_workspace_members release_prep_tests::published_release_versions_match_workspace
-- Standard-output digest: sha256:v1:66d3d49e5b6d285537c33e6c698b6b6cc38e5e7ce81f389cd71df8cd00e7e84a
-- Standard-error digest: sha256:v1:823c07d90ac417bf19fb60bfbf95ba2a06f379e9f5eeea85d3e6df888a689dbf
+- Standard-output digest: sha256:v1:3d2eca7cdebbea70338a0059d560ae8239db978226f262b1e21fdab64e6d469c
+- Standard-error digest: sha256:v1:96f8548dd595d6d912bbc9fe10d2607b3bb333e5507b24d5d140c3a5b861bac1
 
 - Passed before projection: ci_lane_topology_tests::crate_sets_partition_the_workspace_exactly
 - Passed before projection: package_topology_enforcement_tests::topology_classifies_every_workspace_package_exactly

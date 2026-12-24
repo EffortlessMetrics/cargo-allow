@@ -625,6 +625,9 @@ fn human_receipt_artifacts(
     let summary = crate::core_command_router::build_report_summary_from_facts(
         crate::core_command_router::ReportSummaryFacts {
             command: "check",
+            // The presentation fixture passes --config explicitly. Its
+            // receipt, observed argv and guidance must name the same policy.
+            selection: Default::default(),
             scope: crate::core_command_summary::CommandScope {
                 root,
                 config: Some(Path::new("policy/allow.toml")),
@@ -632,7 +635,8 @@ fn human_receipt_artifacts(
             },
             inventory_facts: facts,
             failed: false,
-            advisory_count: crate::core_command_router::report_advisory_count(&outcomes, evidence),
+            advisory_count: allow_report::Summary::from_outcomes(&outcomes)
+                .review_item_count(report_context),
             artifact_emission: None,
             subject,
         },
@@ -1077,6 +1081,14 @@ fn human_receipt_json_detail_authorizes_the_receipt_only_routes() -> Result<(), 
     let (spec, fixture) = spec_for(&catalogue, "A.check.human_receipt")?;
     let root = store.root.join("fixtures").join(&spec.id);
     let (detail, receipt, summary) = human_receipt_artifacts(&root, &binary, fixture)?;
+    if !summary.primary_action.as_ref().is_some_and(|action| {
+        action
+            .args
+            .windows(2)
+            .any(|pair| pair == ["--config", "policy/allow.toml"])
+    }) {
+        return Err("receipt follow-up lost the policy selected in the retained argv".to_string());
+    }
     let summary_bytes = summary_bytes(&summary)?;
     let case = assemble_case(&store, &binary, spec, fixture, |route| {
         Ok(RoutePlan {

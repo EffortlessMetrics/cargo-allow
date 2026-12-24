@@ -488,9 +488,10 @@ flag, any `expired` outcome fails the no-new gate regardless of match tier,
 the diff gate counts expired rows as current failures, and the check receipt
 records `lifecycle_posture: "calendar-expiry-blocking"` instead of
 `"candidate-mode"`. The flag is independent of `stale_entries_fail`, which
-governs whether unmatched stale entries fail; turning one on or off never
-changes the other. Loosening either flag in a diff is a policy weakening that
-review must authorize.
+governs whether unmatched stale entries fail. On blocking lanes both flags
+also apply to `check --mode audit`. Use `cargo-allow audit` to inspect the
+inventory without applying the check gate. Loosening either flag in a diff
+is a policy weakening that review must authorize.
 
 ## Baseline Debt
 
@@ -544,9 +545,10 @@ Counted legacy baselines should also carry an `occurrence_limit`:
 occurrence_limit = 3
 ```
 
-The limit preserves no-new semantics during migration. Matching the same
-structural selector more times than the baseline allowed becomes new debt
-instead of silently broadening the exception. Policy load rejects
+If a live entry with this limit covers three calls and a fourth call matches
+the same selector, the check reports **one new finding**. The other three
+keep their own statuses. The worklist identifies the excess occurrence.
+Review that call before deciding whether to change the limit. Policy load rejects
 `occurrence_limit = 0` and values above the documented ceiling
 (`OCCURRENCE_LIMIT_MAX = 10000`) so typos like `999999999` cannot disable the
 cap.

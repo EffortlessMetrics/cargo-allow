@@ -8,8 +8,9 @@
 //! non-persistent path.
 
 use crate::ScanCacheStore;
+use crate::scan_cache_store::{cache_open_options, cache_path_handle};
 use same_file::Handle;
-use std::fs::{self, Metadata, OpenOptions};
+use std::fs::{self, Metadata};
 use std::io::ErrorKind;
 use std::path::{Component, Path, PathBuf};
 
@@ -38,6 +39,8 @@ pub enum ScanCacheTargetDispositionV1 {
     /// A cache directory, lock, temp file, or final store changed identity or
     /// type after admission.
     DestinationAliasOrTypeChange,
+    /// An existing artifact has a reserved name but no recognizable cache contents.
+    UnrecognizedCacheFile,
     /// The selected root no longer identifies the directory bound at open.
     RootIdentityChanged,
     /// The platform or supplied root shape cannot support this identity law.
@@ -56,6 +59,7 @@ impl ScanCacheTargetDispositionV1 {
             Self::SafeOwnedDescendant => "safe_owned_descendant",
             Self::InRootSymlinkOrReparseEscape => "in_root_symlink_or_reparse_escape",
             Self::DestinationAliasOrTypeChange => "destination_alias_or_type_change",
+            Self::UnrecognizedCacheFile => "unrecognized_cache_file",
             Self::RootIdentityChanged => "root_identity_changed",
             Self::UnsupportedFilesystem => "unsupported_filesystem",
             Self::InstrumentFailure => "instrument_failure",
@@ -112,7 +116,7 @@ impl RootBoundScanCacheStore {
             return Err(ScanCacheTargetDispositionV1::UnsupportedFilesystem);
         }
         validate_initial_root(requested_root)?;
-        let root_handle = Handle::from_path(requested_root)
+        let root_handle = cache_path_handle(requested_root)
             .map_err(|_| ScanCacheTargetDispositionV1::InstrumentFailure)?;
         let canonical_root = fs::canonicalize(requested_root)
             .map_err(|_| ScanCacheTargetDispositionV1::InstrumentFailure)?;
@@ -225,7 +229,7 @@ impl RootBoundScanCacheStore {
         bind_deepest_existing_parent(&self.canonical_root, &self.store_dir)?;
         validate_known_artifacts(&self.store_dir)?;
 
-        ensure_owned_descendant(&self.canonical_root, &self.store_dir)?;
+        ensure_owned_descendant(&self.root_handle, &self.canonical_root, &self.store_dir)?;
         self.validate_current_binding()?;
         self.rebind_deepest_parent()?;
         if self.bound_parent_path != self.store_dir {
@@ -344,7 +348,7 @@ fn validate_handle(
     bound: &Handle,
     changed: ScanCacheTargetDispositionV1,
 ) -> Result<(), ScanCacheTargetDispositionV1> {
-    match Handle::from_path(path) {
+    match cache_path_handle(path) {
         Ok(current) if current == *bound => Ok(()),
         Ok(_) => Err(changed),
         Err(error) if error.kind() == ErrorKind::NotFound => Err(changed),
@@ -374,7 +378,7 @@ fn bind_deepest_existing_parent(
     let mut current = root.to_path_buf();
     let mut deepest_path = current.clone();
     let mut deepest_handle =
-        Handle::from_path(&current).map_err(|_| ScanCacheTargetDispositionV1::InstrumentFailure)?;
+        cache_path_handle(&current).map_err(|_| ScanCacheTargetDispositionV1::InstrumentFailure)?;
 
     for component in relative.components() {
         let Component::Normal(segment) = component else {
@@ -392,7 +396,7 @@ fn bind_deepest_existing_parent(
         if !metadata.is_dir() {
             return Err(ScanCacheTargetDispositionV1::DestinationAliasOrTypeChange);
         }
-        deepest_handle = Handle::from_path(&current)
+        deepest_handle = cache_path_handle(&current)
             .map_err(|_| ScanCacheTargetDispositionV1::InstrumentFailure)?;
         deepest_path = current.clone();
     }
@@ -400,78 +404,54 @@ fn bind_deepest_existing_parent(
 }
 
 #[cfg(unix)]
-fn ensure_owned_descendant(root: &Path, target: &Path) -> Result<(), ScanCacheTargetDispositionV1> {
-    use std::ffi::CString;
-    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
-    use std::os::unix::ffi::OsStrExt;
+pub(super) fn ensure_owned_descendant(
+    root_handle: &Handle,
+    root: &Path,
+    target: &Path,
+) -> Result<(), ScanCacheTargetDispositionV1> {
+    use ScanCacheTargetDispositionV1::{
+        DestinationAliasOrTypeChange, InstrumentFailure, UnsupportedFilesystem,
+    };
+    use rustix::fs::{Mode, OFlags, mkdirat, openat};
+    use rustix::io::Errno;
 
-    #[cfg(any(target_os = "linux", target_os = "android"))]
-    const O_CLOEXEC: i32 = 0o2000000;
-    #[cfg(any(target_os = "macos", target_os = "ios", target_os = "freebsd"))]
-    const O_CLOEXEC: i32 = 0x1000000;
-    #[cfg(any(target_os = "linux", target_os = "android"))]
-    const O_DIRECTORY: i32 = 0o200000;
-    #[cfg(any(target_os = "macos", target_os = "ios", target_os = "freebsd"))]
-    const O_DIRECTORY: i32 = 0x100000;
-    #[cfg(any(target_os = "linux", target_os = "android"))]
-    const O_NOFOLLOW: i32 = 0o400000;
-    #[cfg(any(target_os = "macos", target_os = "ios", target_os = "freebsd"))]
-    const O_NOFOLLOW: i32 = 0x100;
-    const ENOENT: i32 = 2;
-    unsafe extern "C" {
-        fn openat(dirfd: i32, path: *const std::ffi::c_char, flags: i32, mode: i32) -> i32;
-        fn mkdirat(dirfd: i32, path: *const std::ffi::c_char, mode: u32) -> i32;
-    }
     let relative = target
         .strip_prefix(root)
-        .map_err(|_| ScanCacheTargetDispositionV1::UnsupportedFilesystem)?;
-    let mut parent =
-        std::fs::File::open(root).map_err(|_| ScanCacheTargetDispositionV1::InstrumentFailure)?;
+        .map_err(|_| UnsupportedFilesystem)?;
+    // Walk from the root we already admitted. Never reopen its spelling
+    // between validation and the first directory-relative operation.
+    let mut parent = root_handle
+        .as_file()
+        .try_clone()
+        .map_err(|_| InstrumentFailure)?;
+    let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
     for component in relative.components() {
         let Component::Normal(segment) = component else {
-            return Err(ScanCacheTargetDispositionV1::UnsupportedFilesystem);
+            return Err(UnsupportedFilesystem);
         };
-        let name = CString::new(segment.as_bytes())
-            .map_err(|_| ScanCacheTargetDispositionV1::UnsupportedFilesystem)?;
-        let mut fd = unsafe {
-            openat(
-                parent.as_raw_fd(),
-                name.as_ptr(),
-                O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC,
-                0,
-            )
-        };
-        if fd < 0 {
-            let errno = std::io::Error::last_os_error().raw_os_error().unwrap_or(-1);
-            if errno != ENOENT {
-                return Err(ScanCacheTargetDispositionV1::DestinationAliasOrTypeChange);
-            }
-            if unsafe { mkdirat(parent.as_raw_fd(), name.as_ptr(), 0o700) } < 0 {
-                let errno = std::io::Error::last_os_error().raw_os_error().unwrap_or(-1);
-                if errno != 17 {
-                    return Err(ScanCacheTargetDispositionV1::InstrumentFailure);
+        let child = match openat(&parent, segment, flags, Mode::empty()) {
+            Ok(child) => child,
+            Err(Errno::NOENT) => {
+                match mkdirat(&parent, segment, Mode::RWXU) {
+                    Ok(()) | Err(Errno::EXIST) => {}
+                    Err(_) => return Err(InstrumentFailure),
                 }
+                openat(&parent, segment, flags, Mode::empty())
+                    .map_err(|_| DestinationAliasOrTypeChange)?
             }
-            fd = unsafe {
-                openat(
-                    parent.as_raw_fd(),
-                    name.as_ptr(),
-                    O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC,
-                    0,
-                )
-            };
-        }
-        if fd < 0 {
-            return Err(ScanCacheTargetDispositionV1::DestinationAliasOrTypeChange);
-        }
-        let owned = unsafe { OwnedFd::from_raw_fd(fd) };
-        parent = std::fs::File::from(owned);
+            Err(_) => return Err(DestinationAliasOrTypeChange),
+        };
+        parent = fs::File::from(child);
     }
     Ok(())
 }
 
 #[cfg(windows)]
-fn ensure_owned_descendant(root: &Path, target: &Path) -> Result<(), ScanCacheTargetDispositionV1> {
+fn ensure_owned_descendant(
+    _root_handle: &Handle,
+    root: &Path,
+    target: &Path,
+) -> Result<(), ScanCacheTargetDispositionV1> {
     // Windows has no stable std-only handle-relative mkdir primitive, so the
     // no-follow creation guarantee is rebuilt from ordered primitives:
     // create_dir fails with AlreadyExists on any existing final component
@@ -513,7 +493,7 @@ fn ensure_bound_regular_file(path: &Path) -> Result<Handle, ScanCacheTargetDispo
         Err(_) => return Err(ScanCacheTargetDispositionV1::InstrumentFailure),
     }
 
-    let file = match OpenOptions::new()
+    let file = match cache_open_options()
         .read(true)
         .write(true)
         .create_new(true)
@@ -522,7 +502,7 @@ fn ensure_bound_regular_file(path: &Path) -> Result<Handle, ScanCacheTargetDispo
         Ok(file) => file,
         Err(error) if error.kind() == ErrorKind::AlreadyExists => {
             validate_file_candidate(path)?;
-            OpenOptions::new()
+            cache_open_options()
                 .read(true)
                 .write(true)
                 .open(path)
@@ -552,7 +532,7 @@ fn bind_optional_regular_file(path: &Path) -> Result<Option<Handle>, ScanCacheTa
             if metadata_is_indirection(&metadata) || !metadata.is_file() {
                 return Err(ScanCacheTargetDispositionV1::DestinationAliasOrTypeChange);
             }
-            Handle::from_path(path)
+            cache_path_handle(path)
                 .map(Some)
                 .map_err(|_| ScanCacheTargetDispositionV1::InstrumentFailure)
         }
@@ -590,7 +570,7 @@ fn bind_temp_files(store_dir: &Path) -> Result<Vec<BoundTempFile>, ScanCacheTarg
         }
         let path = entry.path();
         validate_file_candidate(&path)?;
-        let handle = Handle::from_path(&path)
+        let handle = cache_path_handle(&path)
             .map_err(|_| ScanCacheTargetDispositionV1::InstrumentFailure)?;
         files.push(BoundTempFile { path, handle });
     }
@@ -624,7 +604,7 @@ fn validate_temp_files(
 
 fn validate_known_artifacts(store_dir: &Path) -> Result<(), ScanCacheTargetDispositionV1> {
     for name in [STORE_FILE_NAME, LOCK_FILE_NAME] {
-        validate_file_candidate(&store_dir.join(name))?;
+        validate_cache_artifact(&store_dir.join(name))?;
     }
     let entries = match fs::read_dir(store_dir) {
         Ok(entries) => entries,
@@ -638,22 +618,45 @@ fn validate_known_artifacts(store_dir: &Path) -> Result<(), ScanCacheTargetDispo
             .to_string_lossy()
             .starts_with(TEMP_FILE_PREFIX)
         {
-            validate_file_candidate(&entry.path())?;
+            validate_cache_artifact(&entry.path())?;
         }
     }
     Ok(())
 }
 
+// The cache directory can also hold untracked user inputs, including an
+// explicitly selected policy. A reserved name alone grants no ownership.
+fn validate_cache_artifact(path: &Path) -> Result<(), ScanCacheTargetDispositionV1> {
+    let Some(metadata) = candidate_metadata(path)? else {
+        return Ok(());
+    };
+    let name = path.file_name().unwrap_or_default();
+    let recognized = if name == LOCK_FILE_NAME {
+        metadata.len() == 0
+    } else {
+        (name != STORE_FILE_NAME && metadata.len() == 0)
+            || crate::scan_cache_store::has_store_header(path)
+    };
+    if !recognized {
+        return Err(ScanCacheTargetDispositionV1::UnrecognizedCacheFile);
+    }
+    Ok(())
+}
+
 fn validate_file_candidate(path: &Path) -> Result<(), ScanCacheTargetDispositionV1> {
+    candidate_metadata(path).map(|_| ())
+}
+
+fn candidate_metadata(path: &Path) -> Result<Option<Metadata>, ScanCacheTargetDispositionV1> {
     let metadata = match fs::symlink_metadata(path) {
         Ok(metadata) => metadata,
-        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
         Err(_) => return Err(ScanCacheTargetDispositionV1::InstrumentFailure),
     };
     if metadata_is_indirection(&metadata) || !metadata.is_file() {
         return Err(ScanCacheTargetDispositionV1::DestinationAliasOrTypeChange);
     }
-    Ok(())
+    Ok(Some(metadata))
 }
 
 #[cfg(unix)]

@@ -18,7 +18,8 @@ pub(crate) use check_args::PersistentCacheMode;
 pub(crate) use check_args::{CheckArgs, CheckPhase};
 #[path = "check_lane_posture.rs"]
 mod check_lane_posture;
-use check_lane_posture::check_failed_for_outcomes;
+use check_lane_posture::check_outcome_failures;
+pub(crate) use check_lane_posture::{OutcomeGate, check_outcome_fails};
 #[path = "check_deny.rs"]
 mod check_deny;
 use check_deny::{deny_escalation_fired_classes, validate_deny_statuses};
@@ -294,20 +295,12 @@ fn cmd_check_source_tree(args: &CheckArgs, persistent_cache: bool) -> CargoAllow
     let source_context = SourceTreeReportContext::new(&root, inventory_facts);
     let mut context = source_context.report(Some(baseline_debt_entries));
     evidence.apply_to(&mut context);
-    let mirror_divergence_count = federation_bundle.mirror_divergence_advisory_count();
-    if mirror_divergence_count > 0 {
-        context.mirror_divergence_entries = Some(mirror_divergence_count);
-    }
-    let blocking_divergence_count = federation_bundle.blocking_divergence_count();
-    if blocking_divergence_count > 0 {
-        context.blocking_divergence_entries = Some(blocking_divergence_count);
-    }
+    federation_bundle.gate.apply_to(&mut context);
     // #4655: a parsed-but-invalid `.allow/config.toml` used to drop the
     // registry silently — the gate ran on the discovered ledger with zero
     // federation signal, so a stricter registered ledger could stop being
     // enforced behind a green check. Fail closed instead and name the cause.
     let federation_registry_failed = federation_bundle.registry_invalid_fallback();
-    context.federation_registry_invalid = federation_registry_failed;
     if federation_registry_failed {
         eprintln!(
             "cargo-allow check: federation configuration is invalid; conventional fallback is not clean ({})",
@@ -341,7 +334,9 @@ fn cmd_check_source_tree(args: &CheckArgs, persistent_cache: bool) -> CargoAllow
     } else {
         deny_escalation_fired_classes(&args.deny, &summary, context)
     };
-    let failed = check_failed_for_outcomes(&outcomes, &findings, &report_cfg, mode)
+    let outcome_failures =
+        check_outcome_failures(&projected_outcomes, &findings, &report_cfg, mode);
+    let failed = !outcome_failures.is_empty()
         || evidence.has_broken_evidence_links()
         || federation_bundle.has_blocking_divergence()
         || federation_registry_failed
@@ -370,6 +365,15 @@ fn cmd_check_source_tree(args: &CheckArgs, persistent_cache: bool) -> CargoAllow
             config: args.config.as_deref(),
             include_untracked: args.include_untracked,
         },
+        selection: crate::reporting::ReportSelection {
+            policy: if args.compat {
+                crate::reporting::ReportPolicy::Legacy
+            } else {
+                crate::reporting::ReportPolicy::Canonical
+            },
+            kind: args.kind.as_deref(),
+            federation: federation_bundle.gate,
+        },
         inventory_facts,
         legacy_compatibility: legacy_compatibility.as_ref(),
         inventory_source_identity: None,
@@ -379,9 +383,10 @@ fn cmd_check_source_tree(args: &CheckArgs, persistent_cache: bool) -> CargoAllow
             RECEIPT_ENFORCEMENT_ENFORCING
         }),
         denied_classes: Some(&deny_fired_classes),
+        outcome_failures: Some(&outcome_failures),
         artifact_emission: args.artifact_dir.as_deref(),
     };
-    let receipt_only = emit_check_report(report_args, args.receipt.as_deref())?;
+    let (receipt_only, step) = emit_check_report(report_args, args.receipt.as_deref())?;
     // Both receipt routes must cite the same evaluation, run, policy bytes
     // and enforcement posture. The artifact renderer never re-runs discovery.
     if args.receipt.is_some() || args.emit.is_some() {
@@ -435,6 +440,7 @@ fn cmd_check_source_tree(args: &CheckArgs, persistent_cache: bool) -> CargoAllow
             })?;
             let mut artifact_context = source_context.report(Some(baseline_debt_entries));
             evidence.apply_to(&mut artifact_context);
+            federation_bundle.gate.apply_to(&mut artifact_context);
             artifact_context.legacy_compatibility = legacy_compatibility.as_ref();
             artifact_context.mode = receipt_context.mode;
             artifact_context.policy_config = receipt_context.policy_config;
@@ -450,6 +456,10 @@ fn cmd_check_source_tree(args: &CheckArgs, persistent_cache: bool) -> CargoAllow
                 findings: &findings,
                 outcomes: &projected_outcomes,
                 failed,
+                guidance: allow_report::ReportGuidance {
+                    next_step: step.as_deref(),
+                    outcome_failures: Some(&outcome_failures),
+                },
                 report_context: &artifact_context,
                 receipt_context: Some(&receipt_context),
             };
@@ -677,19 +687,11 @@ fn cmd_check_staged_source_tree(args: &CheckArgs) -> CargoAllowResult<()> {
     let mut context = source_context.report(Some(baseline_debt_entries));
     evidence.apply_to(&mut context);
     let federation_bundle = FederationReportBundle::from_evaluation(&staged.federation);
-    let mirror_divergence_count = federation_bundle.mirror_divergence_advisory_count();
-    if mirror_divergence_count > 0 {
-        context.mirror_divergence_entries = Some(mirror_divergence_count);
-    }
-    let blocking_divergence_count = federation_bundle.blocking_divergence_count();
-    if blocking_divergence_count > 0 {
-        context.blocking_divergence_entries = Some(blocking_divergence_count);
-    }
+    federation_bundle.gate.apply_to(&mut context);
     // #4655: same fail-closed rule as the tracked-worktree gate — the staged
     // lane must not read green while an invalid registry silently dropped the
     // registered ledgers.
     let federation_registry_failed = federation_bundle.registry_invalid_fallback();
-    context.federation_registry_invalid = federation_registry_failed;
     if federation_registry_failed {
         eprintln!(
             "cargo-allow check: federation configuration is invalid; conventional fallback is not clean ({})",
@@ -705,7 +707,9 @@ fn cmd_check_staged_source_tree(args: &CheckArgs) -> CargoAllowResult<()> {
     } else {
         deny_escalation_fired_classes(&args.deny, &summary, context)
     };
-    let failed = check_failed_for_outcomes(&outcomes, &staged.findings, &report_cfg, mode)
+    let outcome_failures =
+        check_outcome_failures(&projected_outcomes, &staged.findings, &report_cfg, mode);
+    let failed = !outcome_failures.is_empty()
         || evidence.has_broken_evidence_links()
         || federation_bundle.has_blocking_divergence()
         || federation_registry_failed
@@ -730,6 +734,10 @@ fn cmd_check_staged_source_tree(args: &CheckArgs) -> CargoAllowResult<()> {
                 config: args.config.as_deref(),
                 include_untracked: false,
             },
+            selection: crate::reporting::ReportSelection {
+                federation: federation_bundle.gate,
+                ..Default::default()
+            },
             inventory_facts: staged.inventory_facts,
             legacy_compatibility: None,
             inventory_source_identity: Some(&staged.source_identity),
@@ -739,6 +747,7 @@ fn cmd_check_staged_source_tree(args: &CheckArgs) -> CargoAllowResult<()> {
                 RECEIPT_ENFORCEMENT_ENFORCING
             }),
             denied_classes: Some(&deny_fired_classes),
+            outcome_failures: Some(&outcome_failures),
             // Staged evaluation rejects artifact flags outright (#4547).
             artifact_emission: None,
         },
@@ -758,14 +767,7 @@ fn cmd_check_staged_source_tree(args: &CheckArgs) -> CargoAllowResult<()> {
         let policy_digest = staged.inventory_facts.policy_digest_text();
         let bindings = receipt_provenance_bindings(&staged.root, policy_digest.as_deref());
         let receipt = federation_bundle.with_context(|federation_context| {
-            let mut receipt_context = source_context.report(Some(baseline_debt_entries));
-            evidence.apply_to(&mut receipt_context);
-            if mirror_divergence_count > 0 {
-                receipt_context.mirror_divergence_entries = Some(mirror_divergence_count);
-            }
-            if blocking_divergence_count > 0 {
-                receipt_context.blocking_divergence_entries = Some(blocking_divergence_count);
-            }
+            let mut receipt_context = context;
             apply_receipt_run_metadata(
                 &mut receipt_context,
                 effective_mode,
@@ -853,15 +855,19 @@ fn write_check_error_receipt(
 
 /// Both worktree and index checks keep receipt-only stdout quiet, while
 /// emitting the requested command summary for the actual evaluated subject.
-/// Return whether the receipt replaced the detailed report.
-fn emit_check_report(args: ReportRenderArgs<'_>, receipt: Option<&Path>) -> CargoAllowResult<bool> {
+/// Return whether the receipt replaced the detailed report and the selected
+/// step for any additional reports, including on the quiet receipt route.
+fn emit_check_report(
+    args: ReportRenderArgs<'_>,
+    receipt: Option<&Path>,
+) -> CargoAllowResult<(bool, Option<String>)> {
     let receipt_only = !should_emit_report_stdout(args.output, receipt, args.format);
-    if receipt_only {
-        crate::core_command_router::write_report_summary_artifact(&args)?;
+    let step = if receipt_only {
+        crate::core_command_router::write_report_summary_artifact(&args)?
     } else {
-        print_report(args)?;
-    }
-    Ok(receipt_only)
+        print_report(args)?
+    };
+    Ok((receipt_only, step))
 }
 
 fn should_emit_report_stdout(

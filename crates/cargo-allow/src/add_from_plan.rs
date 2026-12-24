@@ -58,139 +58,163 @@ use effortless_repo_edit::{
     apply_single_target_with_target_and_expected_digest,
 };
 
-/// Strictly-parsed `cargo-allow.add-finding-plan.v1` envelope (#4605).
-///
-/// The accepted envelope matches the published
-/// `docs/schemas/add-finding-plan.schema.json` contract at the envelope
-/// level: field set and required-field presence. Within a frozen
-/// `schema_version` document, the schema's `additionalProperties: false` makes
-/// any unknown field schema-invalid by definition, so `deny_unknown_fields`
-/// rejects it here too; a forward-compatible producer must bump
-/// `schema_version`, which the version gate in [`validate_plan_generation`]
-/// rejects. Every field in the schema's `required` list is a required struct
-/// field here, so the applier's acceptance contract matches the guarantee a
-/// schema-validating producer already promises. The nested content of the
-/// display/metadata fields is parsed for presence and JSON type only — the
-/// published types for that content stay the producer's obligation, pinned by
-/// the producer-side schema-validation test. `evaluation` is declared in
-/// the schema's `properties` but not `required`, so it is accepted when
-/// present and tolerated when absent — but an undeclared field is still
-/// unknown and rejected.
-///
-/// The load-bearing strictness is unchanged: the explicit generation check in
-/// [`validate_plan_generation`] plus recomputing and comparing every binding.
-/// The added display/metadata fields are parsed for presence and type only;
-/// approval metadata is still never deserialized out of the plan.
+/// The transaction consumes the selected finding and its bindings. The
+/// remaining envelope fields must have their v1 JSON types, even though
+/// their contents never authorize a write (#4605).
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct LoadedPlan {
     schema_version: u32,
     schema_id: String,
     tool: String,
-    /// Presence required by the published schema; content is not consumed by
-    /// the applier.
-    #[expect(
-        dead_code,
-        reason = "policy:allow-11357: presence required by the published add-finding-plan schema (#4605); the applier never consumes this field"
-    )]
     tool_version: Value,
-    /// Presence required by the published schema; content is not consumed by
-    /// the applier.
-    #[expect(
-        dead_code,
-        reason = "policy:allow-11358: presence required by the published add-finding-plan schema (#4605); the applier never consumes this field"
-    )]
     claim_boundary: Value,
-    /// Presence required by the published schema; content is not consumed by
-    /// the applier.
-    #[expect(
-        dead_code,
-        reason = "policy:allow-11359: presence required by the published add-finding-plan schema (#4605); the applier never consumes this field"
-    )]
     scanner_limitations: Value,
-    /// Presence required by the published schema; content is not consumed by
-    /// the applier.
-    #[expect(
-        dead_code,
-        reason = "policy:allow-11360: presence required by the published add-finding-plan schema (#4605); the applier never consumes this field"
-    )]
     inventory: Value,
-    /// Declared in the schema's `properties` but absent from its `required`
-    /// list, so a schema-valid plan may omit it; presence is tolerated and the
-    /// content is not consumed by the applier.
-    #[serde(default)]
-    #[expect(
-        dead_code,
-        reason = "policy:allow-11361: schema-optional evaluation object tolerated for producer compatibility (#4605); the applier never consumes this field"
-    )]
-    evaluation: Value,
+    // Omission is valid. An explicit null is not an evaluation object.
+    #[serde(default, deserialize_with = "present_evaluation")]
+    evaluation: Option<Value>,
     command: String,
+    #[serde(deserialize_with = "named_object")]
     repository: LoadedRepository,
     inventory_basis_identity: String,
+    #[serde(deserialize_with = "named_object")]
     policy: LoadedPolicy,
+    #[serde(deserialize_with = "named_object")]
     finding: LoadedFinding,
+    #[serde(deserialize_with = "named_object")]
     outcome: LoadedOutcome,
-    /// Presence required by the published schema; content is not consumed by
-    /// the applier.
-    #[expect(
-        dead_code,
-        reason = "policy:allow-11362: presence required by the published add-finding-plan schema (#4605); the applier never consumes this field"
-    )]
     candidates: Value,
-    /// Presence required by the published schema; content is not consumed by
-    /// the applier.
-    #[expect(
-        dead_code,
-        reason = "policy:allow-11363: presence required by the published add-finding-plan schema (#4605); the applier never consumes this field"
-    )]
     required_fields: Value,
-    /// Presence required by the published schema; content is not consumed by
-    /// the applier.
-    #[expect(
-        dead_code,
-        reason = "policy:allow-11364: presence required by the published add-finding-plan schema (#4605); the applier never consumes this field"
-    )]
     proof_plans: Value,
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct LoadedRepository {
     identity: String,
     root: String,
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct LoadedPolicy {
     path: String,
     digest: String,
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct LoadedFinding {
     kind: String,
+    // Required keys in v1. Only an explicit null represents no value.
+    #[serde(deserialize_with = "Option::deserialize")]
     family: Option<String>,
     path: String,
+    #[serde(deserialize_with = "Option::deserialize")]
     line: Option<usize>,
+    #[serde(deserialize_with = "Option::deserialize")]
     column: Option<usize>,
+    #[serde(deserialize_with = "unique_bindings")]
     identity: BTreeMap<String, Value>,
     digest: String,
     source_file_digest: String,
+    #[serde(deserialize_with = "unique_bindings")]
     selector: BTreeMap<String, Value>,
 }
 
-#[derive(Deserialize)]
-struct LoadedOutcome {
-    status: String,
+// Serde already rejects duplicate struct fields. A plain map would
+// silently discard an earlier binding before we compare it with the scan.
+fn unique_bindings<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<BTreeMap<String, Value>, D::Error> {
+    struct Bindings;
+
+    impl<'de> serde::de::Visitor<'de> for Bindings {
+        type Value = BTreeMap<String, Value>;
+
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("finding bindings with unique keys")
+        }
+
+        fn visit_map<A: serde::de::MapAccess<'de>>(
+            self,
+            mut map: A,
+        ) -> Result<Self::Value, A::Error> {
+            use std::collections::btree_map::Entry;
+            let mut bindings = BTreeMap::new();
+            while let Some(key) = map.next_key::<String>()? {
+                match bindings.entry(key) {
+                    Entry::Vacant(slot) => {
+                        slot.insert(map.next_value()?);
+                    }
+                    Entry::Occupied(slot) => {
+                        return Err(serde::de::Error::custom(format_args!(
+                            "duplicate finding binding {:?}",
+                            slot.key()
+                        )));
+                    }
+                }
+            }
+            Ok(bindings)
+        }
+    }
+
+    deserializer.deserialize_map(Bindings)
 }
 
-fn stale(message: impl Into<String>) -> CargoAllowError {
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LoadedOutcome {
+    status: String,
+    allow_id: Value,
+    message: Value,
+}
+
+fn present_evaluation<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<Value>, D::Error> {
+    Value::deserialize(deserializer).map(Some)
+}
+
+// A derived struct can also deserialize from a positional array. Require a
+// map, then let Serde check the named fields directly on the input stream.
+// Going through a Value here would silently collapse duplicate bindings.
+fn named_object<'de, D, T>(deserializer: D) -> Result<T, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    struct Object<T>(std::marker::PhantomData<T>);
+    impl<'de, T: Deserialize<'de>> serde::de::Visitor<'de> for Object<T> {
+        type Value = T;
+
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("a JSON object with named plan fields")
+        }
+
+        fn visit_map<A: serde::de::MapAccess<'de>>(self, map: A) -> Result<T, A::Error> {
+            T::deserialize(serde::de::value::MapAccessDeserializer::new(map))
+        }
+    }
+
+    deserializer.deserialize_map(Object(std::marker::PhantomData))
+}
+
+fn rejected(message: impl Into<String>) -> CargoAllowError {
     CargoAllowError::with_kind(
         CargoAllowErrorKind::Usage,
         format!(
             "add --from-plan rejected: {} (policy unchanged)",
-            message.into()
+            allow_report::sanitize_terminal_text(&message.into())
         ),
     )
+}
+
+// Only a comparison against live inputs can establish staleness. A bad
+// envelope, unsupported producer or unusable coordinate remains malformed.
+fn stale(message: impl Into<String>) -> CargoAllowError {
+    rejected(message).with_stale_input()
 }
 
 const PLAN_INPUT_RECOVERY: &str = "check the --from-plan path. For a current New finding, \
@@ -232,11 +256,8 @@ fn enrich_with_regen_hint(
     bindings: &PlanFindingBindings,
     context: RegenHintContext<'_>,
 ) -> CargoAllowError {
-    let message = error.to_string();
-    if error.next_step().is_some()
-        || !message.contains("(policy unchanged)")
-        || message.contains("; regenerate with ")
-        || message.contains("; regenerate manually: ")
+    if !error.is_stale_input()
+        || error.next_step().is_some()
         || !same_semantic_finding(recorded_finding, bindings)
     {
         return error;
@@ -359,6 +380,7 @@ pub(super) fn cmd_add_from_plan(args: &AddArgs, plan_path: &Path) -> CargoAllowR
     let plan_digest = sha256_v1_bytes(&plan_bytes);
     let plan = parse_plan_strict(&plan_bytes).map_err(plan_input_error)?;
     validate_plan_generation(&plan).map_err(plan_input_error)?;
+    let finding_line = validate_recorded_finding(&plan.finding).map_err(plan_input_error)?;
 
     // Acquire the live-ledger mutation lock before the scan, so the recompute,
     // validate, and atomic replace are serialized against a concurrent writer.
@@ -366,6 +388,13 @@ pub(super) fn cmd_add_from_plan(args: &AddArgs, plan_path: &Path) -> CargoAllowR
     let mutation_root = resolve_source_tree_root(args.root.root.as_deref(), &cwd)?;
     let kind_filter = parse_kind_filter(&plan.finding.kind)
         .map_err(|error| error.with_next_step(PLAN_INPUT_RECOVERY))?;
+    // The CLI accepts aliases. The v1 writer always records the canonical kind.
+    if plan.finding.kind != kind_filter.kind.as_str() {
+        return Err(plan_input_error(rejected(format!(
+            "plan is malformed: finding.kind must use the canonical name `{}`",
+            kind_filter.kind
+        ))));
+    }
     let (policy_path, federation) = select_mutation_policy(&mutation_root, args.config.as_deref())?;
     crate::command_support::reject_legacy_summary_output_collision(
         &mutation_root,
@@ -403,12 +432,6 @@ pub(super) fn cmd_add_from_plan(args: &AddArgs, plan_path: &Path) -> CargoAllowR
     // scan. A uniquely nearest moved finding is selected for diagnosis; exact
     // bindings still reject its stale plan below. Missing or ambiguous findings
     // fail here before any binding comparison.
-    let finding_line = plan
-        .finding
-        .line
-        .and_then(|line| u32::try_from(line).ok())
-        .filter(|line| *line > 0)
-        .ok_or_else(|| plan_input_error(stale("plan finding has no usable source line")))?;
     let finding_path = Path::new(&plan.finding.path);
     let scope = crate::core_command_summary::CommandScope {
         root: &root,
@@ -451,7 +474,7 @@ pub(super) fn cmd_add_from_plan(args: &AddArgs, plan_path: &Path) -> CargoAllowR
     let selected = outcomes
         .iter()
         .find(|outcome| outcome.finding_index == Some(finding_index))
-        .ok_or_else(|| stale("selected finding produced no evaluation outcome"))?;
+        .ok_or_else(|| rejected("selected finding produced no evaluation outcome"))?;
     // An existing match cannot be planned again (#4364, #4501).
     ensure_addable_outcome(selected.status).map_err(|error| {
         let next = match scope.display_command(vec!["list".to_string()]) {
@@ -677,45 +700,153 @@ fn reject_conflicting_from_plan_flags(args: &AddArgs) -> CargoAllowResult<()> {
 }
 
 fn parse_plan_strict(bytes: &[u8]) -> CargoAllowResult<LoadedPlan> {
-    serde_json::from_slice(bytes).map_err(|error| {
-        stale(format!(
-            "plan is malformed or not a v1 add-finding plan: {error}"
-        ))
-    })
+    #[derive(Deserialize)]
+    struct Document(#[serde(deserialize_with = "named_object")] LoadedPlan);
+
+    serde_json::from_slice(bytes)
+        .map(|Document(plan)| plan)
+        .map_err(|error| {
+            rejected(format!(
+                "plan is malformed or not a v1 add-finding plan: {error}"
+            ))
+        })
 }
 
 fn validate_plan_generation(plan: &LoadedPlan) -> CargoAllowResult<()> {
     if plan.schema_id != ADD_FINDING_PLAN_SCHEMA_ID {
-        return Err(stale(format!(
+        return Err(rejected(format!(
             "unsupported plan schema `{}`; expected `{ADD_FINDING_PLAN_SCHEMA_ID}`",
             plan.schema_id
         )));
     }
     if plan.schema_version != ADD_FINDING_PLAN_SCHEMA_VERSION {
-        return Err(stale(format!(
+        return Err(rejected(format!(
             "unsupported plan schema version `{}`; expected `{ADD_FINDING_PLAN_SCHEMA_VERSION}`",
             plan.schema_version
         )));
     }
     if plan.tool != "cargo-allow" {
-        return Err(stale(format!(
+        return Err(rejected(format!(
             "unsupported plan tool `{}`; expected `cargo-allow`",
             plan.tool
         )));
     }
     if plan.command != "why" {
-        return Err(stale(format!(
+        return Err(rejected(format!(
             "plan was not produced by `why` (command `{}`)",
             plan.command
         )));
     }
+    for (field, valid) in [
+        (
+            "tool_version",
+            plan.tool_version.as_str().is_some_and(|v| !v.is_empty()),
+        ),
+        ("claim_boundary", plan.claim_boundary.is_array()),
+        ("scanner_limitations", plan.scanner_limitations.is_array()),
+        ("inventory", plan.inventory.is_object()),
+        (
+            "evaluation",
+            plan.evaluation.as_ref().is_none_or(Value::is_object),
+        ),
+        ("candidates", plan.candidates.is_array()),
+        ("required_fields", plan.required_fields.is_array()),
+        ("proof_plans", plan.proof_plans.is_array()),
+        ("outcome.message", plan.outcome.message.is_string()),
+        (
+            "outcome.allow_id",
+            plan.outcome.allow_id.is_null() || plan.outcome.allow_id.is_string(),
+        ),
+    ] {
+        if !valid {
+            return Err(rejected(format!(
+                "plan is malformed: invalid field {field}"
+            )));
+        }
+    }
     if plan.outcome.status != "new" {
-        return Err(stale(format!(
+        return Err(rejected(format!(
             "plan finding was not `new` at generation (status `{}`)",
             plan.outcome.status
         )));
     }
+    // Ill-formed binding values cannot establish a conflict with a live
+    // digest. Validate the identities this command actually compares.
+    for (field, value) in [
+        ("repository.identity", &plan.repository.identity),
+        ("inventory_basis_identity", &plan.inventory_basis_identity),
+        ("policy.digest", &plan.policy.digest),
+        ("finding.digest", &plan.finding.digest),
+        (
+            "finding.source_file_digest",
+            &plan.finding.source_file_digest,
+        ),
+    ] {
+        if !value.strip_prefix("sha256:v1:").is_some_and(|hex| {
+            hex.len() == 64
+                && hex
+                    .bytes()
+                    .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+        }) {
+            return Err(rejected(format!("invalid SHA-256 binding in `{field}`")));
+        }
+    }
+    if plan.repository.root.is_empty()
+        || plan.policy.path.is_empty()
+        || plan.finding.path.is_empty()
+    {
+        return Err(rejected(
+            "plan repository, policy and finding paths must be nonempty",
+        ));
+    }
     Ok(())
+}
+
+/// Reject unusable bindings before acquiring the policy lock or looking for a
+/// live match. A zero coordinate or missing key cannot establish movement.
+fn validate_recorded_finding(finding: &LoadedFinding) -> CargoAllowResult<u32> {
+    use crate::plan_bindings::{identity_values, selector_values};
+
+    let line = finding
+        .line
+        .and_then(|line| u32::try_from(line).ok())
+        .filter(|line| *line > 0)
+        .ok_or_else(|| rejected("plan finding has no usable source line"))?;
+    if finding
+        .column
+        .is_some_and(|column| column == 0 || u32::try_from(column).is_err())
+    {
+        return Err(rejected("plan finding has no usable source column"));
+    }
+
+    // Both maps have a closed set of required keys, including nullable ones.
+    // Derive those keys from the same writer that creates a plan.
+    let identity = identity_values(&allow_core::StructuralIdentity::new("", ""));
+    let selector = selector_values(&allow_core::Selector::default());
+    for (name, recorded, expected) in [
+        ("identity", &finding.identity, &identity),
+        ("selector", &finding.selector, &selector),
+    ] {
+        if recorded.keys().ne(expected.keys()) {
+            return Err(rejected(format!("unexpected field set in finding.{name}")));
+        }
+        for (key, value) in recorded {
+            let valid = match key.as_str() {
+                "language" => value.is_string(),
+                "line_hint" | "column_hint" => {
+                    value.is_null()
+                        || value
+                            .as_u64()
+                            .is_some_and(|n| n > 0 && u32::try_from(n).is_ok())
+                }
+                _ => value.is_null() || value.is_string(),
+            };
+            if !valid {
+                return Err(rejected(format!("invalid value in finding.{name}.{key}")));
+            }
+        }
+    }
+    Ok(line)
 }
 
 /// Compare every recorded plan binding against the freshly recomputed one. The

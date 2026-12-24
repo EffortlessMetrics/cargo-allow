@@ -1,0 +1,11 @@
+[[records]]
+allow_ids = ["allow-3744-published-topology-fixture"]
+change_kinds = ["added_allow"]
+after_fingerprint = "sha256:v1:13a509164d1e6694de181d64fe67d1cb8b115b47b32c0a4f425737b6d7ea0149"
+reason = "Review the one offline helper used to exercise a future verified writer publication. Production registry checks continue to require independently retained checksums."
+
+[[records]]
+allow_ids = ["allow-3744-repo-edit-patch-guide"]
+change_kinds = ["added_allow"]
+after_fingerprint = "sha256:v1:5dc01345c0184221ed8ac9de386e57dcd96958461468218043dce733c2bf2b81"
+reason = "Track the exact operator guide for building and checking the writer patch. It keeps the original public archives and the new local candidate distinct."

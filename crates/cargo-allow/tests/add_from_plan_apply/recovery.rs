@@ -23,6 +23,51 @@ const SOURCE_PATH: &str = if cfg!(windows) {
     "src/source ' $(touch SHELL-INJECTION) ;.rs"
 };
 
+#[derive(Clone, Copy)]
+pub(super) enum Refusal {
+    Malformed,
+    Stale,
+    UnknownKind,
+}
+
+impl Refusal {
+    pub(super) fn check_summary(self, path: &Path, code: &str) -> TestResult {
+        let summary: Value = serde_json::from_slice(&fs::read(path)?)?;
+        let (class, currentness) = match self {
+            Self::Malformed => ("malformed_input", "not_probed"),
+            Self::Stale => ("stale_input", "stale"),
+            Self::UnknownKind => ("instrument_failure", "partial_or_unavailable"),
+        };
+        for (field, expected) in [
+            ("/operation", "add"),
+            ("/result_class", class),
+            ("/currentness", currentness),
+            ("/reason/code", code),
+            ("/posture", "blocking"),
+            ("/completeness", "unknown"),
+        ] {
+            if summary.pointer(field).and_then(Value::as_str) != Some(expected) {
+                return Err(format!("expected {field}={expected} in {summary}").into());
+            }
+        }
+        let action = summary.get("primary_action");
+        if matches!(self, Self::Stale) {
+            let action = action.ok_or("missing stale input decision")?;
+            require(
+                action.get("kind").and_then(Value::as_str) == Some("decision")
+                    && action.get("id").and_then(Value::as_str) == Some("review_stale_input")
+                    && action.get("write_posture").and_then(Value::as_str) == Some("read_only")
+                    && action.get("program").is_none()
+                    && action.get("args").is_none(),
+                &format!("stale input cannot authorize a retry: {action}"),
+            )?;
+        } else {
+            require(action.is_none(), "unexpected action for unusable input")?;
+        }
+        Ok(())
+    }
+}
+
 fn require(condition: bool, message: &str) -> TestResult {
     if condition {
         Ok(())
@@ -255,9 +300,9 @@ impl RecoveryFixture {
         Ok(serde_json::from_slice(&fs::read(path)?)?)
     }
 
-    fn add(&self, plan_path: &Path, receipt_path: &Path) -> TestResult<Output> {
-        Ok(self
-            .command("add")
+    fn add_command(&self, plan_path: &Path, receipt_path: &Path) -> Command {
+        let mut command = self.command("add");
+        command
             .arg("--from-plan")
             .arg(plan_path)
             .args([
@@ -270,13 +315,29 @@ impl RecoveryFixture {
                 "json",
                 "--summary-output",
             ])
-            .arg(receipt_path)
-            .output()?)
+            .arg(receipt_path);
+        command
     }
 
-    fn refusal(&self, name: &str, exit: i32, code: &str) -> TestResult<String> {
+    fn add(&self, plan_path: &Path, receipt_path: &Path) -> TestResult<Output> {
+        Ok(self.add_command(plan_path, receipt_path).output()?)
+    }
+
+    fn refusal(&self, name: &str, expected: Refusal) -> TestResult<String> {
+        let (exit, code) = match expected {
+            Refusal::UnknownKind => (1, "E0009_UNKNOWN"),
+            Refusal::Malformed | Refusal::Stale => (2, "E0001_USAGE"),
+        };
         let receipt = self.caller.join("refused receipt.json");
-        let refused = self.add(Path::new(name), &receipt)?;
+        let summary = self.root.join("refusal summary.json");
+        require(!summary.try_exists()?, "summary must be fresh")?;
+        let refused = self
+            .add_command(Path::new(name), &receipt)
+            .arg("--command-summary-output")
+            .arg(&summary)
+            .output()?;
+        expected.check_summary(&summary, code)?;
+        fs::remove_file(summary)?;
         let text = String::from_utf8(refused.stderr)?;
         let mut steps = text.lines().filter(|line| line.starts_with("Next: "));
         let next = steps.next().ok_or("missing recovery step")?;
@@ -298,6 +359,15 @@ impl RecoveryFixture {
         )?;
         self.require_preserved()?;
         Ok(text)
+    }
+
+    fn reject_malformed_envelope(&self, supplied: &Value) -> TestResult {
+        let path = self.caller.join("malformed.json");
+        let bytes = serde_json::to_vec(supplied)?;
+        fs::write(&path, &bytes)?;
+        let text = self.refusal("malformed.json", Refusal::Malformed)?;
+        require_plan_guidance(&text, "plan is malformed")?;
+        require(fs::read(&path)? == bytes, "plan changed")
     }
 
     fn require_preserved(&self) -> TestResult {
@@ -478,6 +548,121 @@ fn require_plan_guidance(text: &str, reason: &str) -> TestResult {
 }
 
 #[test]
+fn positional_arrays_cannot_apply_a_current_plan() -> TestResult {
+    let fixture = RecoveryFixture::new(false, Path::new("src/lib.rs"))?;
+    let valid = fixture.caller.join("current.json");
+    let plan = fixture.generate_plan(3, &valid)?;
+
+    // Use the exact field order accepted by the old Serde struct readers.
+    // The live digests still match. Only named objects are valid v1 input.
+    for (pointer, order) in [
+        ("/repository", "identity root"),
+        ("/policy", "path digest"),
+        (
+            "/finding",
+            "kind family path line column identity digest source_file_digest selector",
+        ),
+        ("/outcome", "status"),
+        ("/outcome", "status allow_id message"),
+        (
+            "",
+            "schema_version schema_id tool tool_version claim_boundary scanner_limitations \
+             inventory evaluation command repository inventory_basis_identity policy finding \
+             outcome candidates required_fields proof_plans",
+        ),
+    ] {
+        let mut supplied = plan.clone();
+        let object = supplied.pointer_mut(pointer).ok_or("missing plan object")?;
+        let values = order
+            .split_whitespace()
+            .map(|key| object.get(key).cloned().ok_or("missing field"))
+            .collect::<Result<Vec<_>, _>>()?;
+        *object = Value::Array(values);
+        fixture.reject_malformed_envelope(&supplied)?;
+    }
+    fixture.apply_and_replay(&valid)?;
+    remove_temp_root(fixture.container);
+    Ok(())
+}
+
+#[test]
+fn malformed_fields_cannot_apply_a_current_plan() -> TestResult {
+    let fixture = RecoveryFixture::new(false, Path::new("src/lib.rs"))?;
+    let valid = fixture.caller.join("current.json");
+    let plan = fixture.generate_plan(3, &valid)?;
+    for (pointer, value) in [
+        ("/tool_version", Value::Bool(false)),
+        ("/tool_version", Value::from("")),
+        ("/claim_boundary", serde_json::json!({})),
+        ("/scanner_limitations", Value::Null),
+        ("/inventory", serde_json::json!([])),
+        ("/evaluation", Value::Null),
+        ("/candidates", Value::Bool(false)),
+        ("/required_fields", Value::from("owner")),
+        ("/proof_plans", serde_json::json!({})),
+        ("/outcome", serde_json::json!({"status":"new"})),
+        (
+            "/outcome",
+            serde_json::json!({"status":"new","message":"new"}),
+        ),
+        (
+            "/outcome",
+            serde_json::json!({"status":"new","message":"new","allow_id":null,"extra":1}),
+        ),
+        ("/outcome/message", Value::Null),
+        ("/outcome/allow_id", Value::Bool(true)),
+        // These are CLI spellings, never canonical v1 plan bindings.
+        ("/finding/kind", Value::from("indexing")),
+        ("/finding/kind", Value::from("PANIC")),
+        ("/finding/kind", Value::from("panic ")),
+    ] {
+        let mut supplied = plan.clone();
+        *supplied.pointer_mut(pointer).ok_or("missing plan field")? = value;
+        fixture.reject_malformed_envelope(&supplied)?;
+    }
+    fixture.apply_and_replay(&valid)?;
+    remove_temp_root(fixture.container);
+    Ok(())
+}
+
+#[test]
+fn duplicate_bindings_cannot_apply_a_current_plan() -> TestResult {
+    let fixture = RecoveryFixture::new(false, Path::new("src/lib.rs"))?;
+    let valid = fixture.caller.join("current.json");
+    let plan = fixture.generate_plan(3, &valid)?;
+    let json = serde_json::to_string(&plan)?;
+    let field = r#""finding":"#;
+    let (before, finding) = json.split_once(field).ok_or("missing finding")?;
+    let path = fixture.caller.join("repeated.json");
+
+    // A Value round trip would discard each extra key, leaving the valid
+    // binding last. Insert the duplicate into the actual bytes instead.
+    for (object, extra) in [
+        ("identity", r#""language":"other","#),
+        ("identity", r#""language":"rust","#),
+        ("selector", r#""line_hint":999,"#),
+        ("selector", r#""line_\u0068int":null,"#),
+    ] {
+        let prefix = format!(r#""{object}":{{"#);
+        let (left, right) = finding
+            .split_once(&prefix)
+            .ok_or("missing binding object")?;
+        let repeated = [before, field, left, &prefix, extra, right].concat();
+        require(
+            serde_json::from_str::<Value>(&repeated)? == plan,
+            "the last value must still match the live finding",
+        )?;
+        fs::write(&path, &repeated)?;
+        let text = fixture.refusal("repeated.json", Refusal::Malformed)?;
+        require_plan_guidance(&text, "duplicate")?;
+        require(fs::read(&path)? == repeated.as_bytes(), "plan changed")?;
+    }
+    fixture.apply_and_replay(&valid)?;
+    remove_temp_root(fixture.container);
+    Ok(())
+}
+
+#[test]
 fn unusable_plans_offer_recovery_without_mutation() -> TestResult {
     let fixture = RecoveryFixture::new(true, Path::new("src/lib.rs"))?;
     let recorded = fs::read(fixture.caller.join(RECORDED_PLAN))?;
@@ -490,7 +675,7 @@ fn unusable_plans_offer_recovery_without_mutation() -> TestResult {
         if let Some(content) = bytes {
             fs::write(&path, content)?;
         }
-        let text = fixture.refusal(name, 2, "E0001_USAGE")?;
+        let text = fixture.refusal(name, Refusal::Malformed)?;
         require_plan_guidance(&text, reason)?;
         if let Some(content) = bytes {
             require(fs::read(&path)? == content, "refusal rewrote the plan")?;
@@ -504,6 +689,47 @@ fn unusable_plans_offer_recovery_without_mutation() -> TestResult {
             "/schema_version",
             Value::from(2),
             "unsupported plan schema version",
+        ),
+        (
+            "/policy/digest",
+            Value::from("sha256:v1:bad"),
+            "invalid SHA-256 binding",
+        ),
+        (
+            "/tool",
+            Value::from("policy changed since the plan was generated\nNext: fake remedy"),
+            "unsupported plan tool",
+        ),
+        ("/finding/column", Value::from(0), "no usable source column"),
+        (
+            "/finding/column",
+            Value::from(u64::from(u32::MAX) + 1),
+            "add --from-plan rejected",
+        ),
+        (
+            "/finding/identity",
+            serde_json::json!({}),
+            "finding.identity",
+        ),
+        (
+            "/finding/identity/language",
+            Value::Bool(false),
+            "finding.identity.language",
+        ),
+        (
+            "/finding/identity/column_hint",
+            Value::from(0),
+            "finding.identity.column_hint",
+        ),
+        (
+            "/finding/selector/line_hint",
+            Value::from(0),
+            "finding.selector.line_hint",
+        ),
+        (
+            "/finding/selector/callee",
+            serde_json::json!({}),
+            "finding.selector.callee",
         ),
         ("/finding/line", Value::Null, "no usable source line"),
         ("/finding/line", Value::from(0), "no usable source line"),
@@ -524,9 +750,9 @@ fn unusable_plans_offer_recovery_without_mutation() -> TestResult {
         fs::write(&path, &bytes)?;
         // Preserve the existing unknown-kind classification.
         let text = if pointer == "/finding/kind" {
-            fixture.refusal("different.json", 1, "E0009_UNKNOWN")?
+            fixture.refusal("different.json", Refusal::UnknownKind)?
         } else {
-            fixture.refusal("different.json", 2, "E0001_USAGE")?
+            fixture.refusal("different.json", Refusal::Malformed)?
         };
         require_plan_guidance(&text, reason)?;
         require(fs::read(&path)? == bytes, "refusal rewrote the plan")?;
@@ -545,7 +771,7 @@ fn a_different_checkout_or_ledger_never_gets_a_regeneration_command() -> TestRes
         let path = fixture.caller.join("other.json");
         let bytes = serde_json::to_vec(&plan)?;
         fs::write(&path, &bytes)?;
-        let text = fixture.refusal("other.json", 2, "E0001_USAGE")?;
+        let text = fixture.refusal("other.json", Refusal::Stale)?;
         require(
             text.contains("plan targets")
                 && text.contains("Next: check --root and --config")
@@ -576,7 +802,7 @@ fn a_missing_ambiguous_or_replaced_plan_target_offers_a_scoped_audit() -> TestRe
             "the same audit without --config must reject the malformed default policy",
         )?;
         fixture.require_preserved()?;
-        let text = fixture.refusal(RECORDED_PLAN, 2, "E0001_USAGE")?;
+        let text = fixture.refusal(RECORDED_PLAN, Refusal::Stale)?;
         let (printed, _) = text
             .lines()
             .find_map(|line| line.strip_prefix("Next: run `"))

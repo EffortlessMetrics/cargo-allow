@@ -728,6 +728,8 @@ jobs:
     # This image retires 2027-04-17; #3151 owns its successor.
     runs-on: ubuntu-22.04
     env:
+      # The installer, readers and upload must use the same fresh run.
+      ISOLATED_INSTALL_DIR: target/exact-candidate-isolated-install-${{ github.run_id }}-${{ github.run_attempt }}
       # Match the exact lint lane. The action tag alone is inert because
       # rust-toolchain.toml outranks rustup default; RUSTUP_TOOLCHAIN is the
       # effective pin. Kept literal so the profiles checker resolves it.
@@ -749,6 +751,8 @@ jobs:
           toolchain: "1.100.0"
       - name: GNU candidate ABI and binding falsifiers (#3151)
         run: python3 scripts/test-linux-gnu-candidate.py
+      - name: Private install root and executable selection (#2475)
+        run: bash scripts/test-release-install-smoke.sh --offline
       - name: Package candidate smoke (Stage A)
         run: bash scripts/package-candidate-smoke.sh
       - name: Linux release binary packaging contract (#2464)
@@ -795,9 +799,11 @@ jobs:
           bash scripts/exact-candidate-isolated-install.sh
           python3 scripts/exact-candidate-isolated-install.py --mode classify \
             --candidate-artifact target/exact-candidate-package-candidate/package-candidate-v2.json \
-            --input-receipt target/exact-candidate-isolated-install/isolated-install.receipt.json
+            --input-receipt "$ISOLATED_INSTALL_DIR/isolated-install.receipt.json"
           python3 scripts/test-exact-candidate-isolated-install.py
       - name: Exact candidate qualification journey (#2926)
+        env:
+          OUTPUT_DIR: ${{ github.workspace }}/target/exact-candidate-qualification-${{ github.run_id }}-${{ github.run_attempt }}
         run: bash scripts/exact-candidate-qualification.sh
       - name: Cutover build receipts from package-set artifacts (#3469/#3552)
         run: |
@@ -812,11 +818,17 @@ jobs:
       - name: Exact candidate journey contract characterization (#3357)
         run: bash scripts/test-exact-candidate-install-journey.sh
       - name: Exact installed upgrade and rollback journey (#3853)
+        env:
+          WORK_DIR: ${{ github.workspace }}/target/exact-upgrade-rollback-journey-${{ github.run_id }}-${{ github.run_attempt }}
         run: bash scripts/exact-upgrade-rollback-journey.sh
       - name: Exact upgrade and rollback contract characterization (#3853)
         run: bash scripts/test-exact-upgrade-rollback-journey.sh
       - name: Export qualified GNU libc 2.35 candidate without rebuilding (#3151)
-        run: python3 scripts/linux-gnu-candidate.py package --output "${RUNNER_TEMP}/linux-gnu-candidate"
+        env:
+          QUALIFICATION_DIR: ${{ github.workspace }}/target/exact-candidate-qualification-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          python3 scripts/linux-gnu-candidate.py package \
+            --qualification-dir "$QUALIFICATION_DIR" --output "${RUNNER_TEMP}/linux-gnu-candidate"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: linux-gnu-glibc235-candidate
@@ -863,14 +875,14 @@ jobs:
         with:
           name: exact-candidate-isolated-install-receipt
           path: |
-            target/exact-candidate-isolated-install/isolated-install.receipt.json
-            target/exact-candidate-isolated-install/index-checksum-control-${{ github.run_id }}-${{ github.run_attempt }}/
+            ${{ env.ISOLATED_INSTALL_DIR }}/isolated-install.receipt.json
+            ${{ env.ISOLATED_INSTALL_DIR }}/index-checksum-control-${{ github.run_id }}-${{ github.run_attempt }}/
           if-no-files-found: warn
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: exact-candidate-qualification-receipt
-          path: target/exact-candidate-qualification/exact-candidate.receipt.v2.json
+          path: target/exact-candidate-qualification-${{ github.run_id }}-${{ github.run_attempt }}/exact-candidate.receipt.v2.json
           if-no-files-found: warn
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
@@ -885,7 +897,7 @@ jobs:
         if: always()
         with:
           name: exact-upgrade-rollback-journey-receipt
-          path: target/exact-upgrade-rollback-journey/exact-upgrade-rollback-journey.receipt.json
+          path: target/exact-upgrade-rollback-journey-${{ github.run_id }}-${{ github.run_attempt }}/exact-upgrade-rollback-journey.receipt.json
           if-no-files-found: warn
   # Product-scoped candidate lanes (#3358): one product's experimental
   # packaging failure must not block the cargo-allow patch/release lanes.
@@ -927,6 +939,8 @@ jobs:
           path: target/proof-candidate-smoke/proof-candidate-smoke.receipt.json
           if-no-files-found: warn
       - name: Exact candidate interop smoke (#2605)
+        env:
+          WORK_DIR: ${{ github.workspace }}/target/exact-candidate-interop-${{ github.run_id }}-${{ github.run_attempt }}
         run: |
           allow_bin="target/exact-candidate-package-set/install/bin/cargo-allow"
           intent_bin="target/intent-candidate-smoke/install/bin/cargo-intent"
@@ -947,7 +961,7 @@ jobs:
         if: always()
         with:
           name: exact-candidate-interop-receipt
-          path: target/exact-candidate-interop/exact-candidate-interop.receipt.json
+          path: target/exact-candidate-interop-${{ github.run_id }}-${{ github.run_attempt }}/exact-candidate-interop.receipt.json
           if-no-files-found: warn
   # Hosted characterization for #2366 / #2355: shallow missing-base fails closed,
   # then the same diff succeeds after history is available. Linux-only; keeps PR

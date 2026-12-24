@@ -199,6 +199,9 @@ fn cmd_refresh_write_reports_missing_policy_config_with_structured_error() -> Re
 
 #[test]
 fn refresh_fixture_records_drift_receipt_without_extending_lifecycle() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     let root = unique_fixture_copy();
     let policy_path = root.join("policy/allow.toml");
     let config_arg = PathBuf::from("policy/allow.toml");
@@ -362,6 +365,9 @@ fn cmd_refresh_without_selector_fails_closed_with_usage() {
 #[test]
 fn refresh_all_dry_run_emits_one_parseable_receipt_per_drifted_entry()
 -> Result<(), Box<dyn std::error::Error>> {
+    if crate::fixture_test_support::reran_isolated() {
+        return Ok(());
+    }
     let root = unique_bulk_fixture_copy();
     let policy_path = root.join("policy/allow.toml");
     let config_arg = PathBuf::from("policy/allow.toml");
@@ -448,6 +454,9 @@ fn refresh_all_dry_run_emits_one_parseable_receipt_per_drifted_entry()
 #[test]
 fn refresh_all_write_refreshes_every_drifted_entry_then_fails_closed_when_fresh()
 -> Result<(), Box<dyn std::error::Error>> {
+    if crate::fixture_test_support::reran_isolated() {
+        return Ok(());
+    }
     let root = unique_bulk_fixture_copy();
     let policy_path = root.join("policy/allow.toml");
     let config_arg = PathBuf::from("policy/allow.toml");

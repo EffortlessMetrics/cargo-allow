@@ -343,6 +343,9 @@ fn prune_summary_apply_preserves_hyphen_leading_id() -> TestResult {
 
 #[test]
 fn prune_summary_apply_preserves_untracked_inventory() -> TestResult {
+    if crate::fixture_test_support::reran_isolated() {
+        return Ok(());
+    }
     use crate::core_command_summary::{PruneSummaryFactsV1, core_command_summary_from_prune};
     with_fixture(|fixture| {
         // Track only the policy: docs/live.md must remain an untracked finding.
@@ -350,15 +353,9 @@ fn prune_summary_apply_preserves_untracked_inventory() -> TestResult {
             ["init", "--quiet"].as_slice(),
             ["add", "--", "policy/allow.toml"].as_slice(),
         ] {
-            let output = std::process::Command::new("git")
+            let output = crate::isolated_command::isolated("git")
                 .args(args)
                 .current_dir(&fixture.root)
-                .env_remove("GIT_DIR")
-                .env_remove("GIT_WORK_TREE")
-                .env_remove("GIT_INDEX_FILE")
-                .env_remove("GIT_COMMON_DIR")
-                .env_remove("GIT_OBJECT_DIRECTORY")
-                .env_remove("GIT_ALTERNATE_OBJECT_DIRECTORIES")
                 .output()?;
             if !output.status.success() {
                 return Err(format!(
@@ -492,6 +489,9 @@ fn prune_selection_write_preserves_every_unselected_entry() -> TestResult {
 
 #[test]
 fn prune_selection_live_and_location_drift_are_no_ops() -> TestResult {
+    if crate::fixture_test_support::reran_isolated() {
+        return Ok(());
+    }
     for last_seen in [
         None,
         Some(LastSeen {
@@ -554,6 +554,9 @@ fn prune_selection_unknown_id_preserves_policy_and_output() -> TestResult {
 
 #[test]
 fn prune_selection_unknown_id_precedes_inventory_failure() -> TestResult {
+    if crate::fixture_test_support::reran_isolated() {
+        return Ok(());
+    }
     // The executable_file family makes the world load run
     // `git ls-files --stage` (allow_files::executable_findings_from_git)
     // inside load_world_from_resolved_policy_with_options. The fixture
@@ -633,6 +636,9 @@ fn prune_selection_unknown_id_precedes_inventory_failure() -> TestResult {
 
 #[test]
 fn prune_selection_default_bulk_and_second_no_op_remain_available() -> TestResult {
+    if crate::fixture_test_support::reran_isolated() {
+        return Ok(());
+    }
     with_fixture(|fixture| {
         let mut expected = load_policy(&fixture.policy)?;
         expected.allow.retain(|entry| entry.id == "allow-live");

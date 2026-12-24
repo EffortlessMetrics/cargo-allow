@@ -1,9 +1,12 @@
+#[path = "support/fixture_dir.rs"]
+mod fixture_dir;
+#[path = "support/isolated_command.rs"]
+mod isolated_command;
 #[path = "support/writer_checks.rs"]
 mod writer_checks;
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 fn unique_root(label: &str) -> PathBuf {
     let root = std::env::temp_dir().join(format!("{label}-{}", std::process::id()));
@@ -61,7 +64,7 @@ fn check_compat_binds_legacy_policy_digest_and_guards_the_selected_policy() -> T
 
     // Digest + guard: the emit succeeds with the legacy policy's own digest
     // bound, and the collision guard protects the legacy file itself.
-    let output = Command::new(env!("CARGO_BIN_EXE_cargo-allow"))
+    let output = isolated_command::isolated(env!("CARGO_BIN_EXE_cargo-allow"))
         .arg("check")
         .arg("--compat")
         .arg("--kind")
@@ -99,7 +102,7 @@ fn check_compat_binds_legacy_policy_digest_and_guards_the_selected_policy() -> T
 
     // Safe artifact dir: the emit succeeds with the legacy policy digest
     // bound in both the manifest identity and the receipt provenance.
-    let output = Command::new(env!("CARGO_BIN_EXE_cargo-allow"))
+    let output = isolated_command::isolated(env!("CARGO_BIN_EXE_cargo-allow"))
         .arg("check")
         .arg("--compat")
         .arg("--kind")
@@ -169,7 +172,7 @@ fn git_init(root: &std::path::Path) {
         &["commit", "-m", "compat fixture"],
     ];
     for git_args in git_invocations {
-        let output = std::process::Command::new("git")
+        let output = isolated_command::isolated("git")
             .args(git_args)
             .current_dir(root)
             .output()
@@ -180,6 +183,62 @@ fn git_init(root: &std::path::Path) {
             String::from_utf8_lossy(&output.stderr)
         );
     }
+}
+
+#[test]
+fn compat_audit_follow_up_keeps_the_legacy_kind_and_path() -> TestResult {
+    let root = fixture_dir::FixtureDir(write_compat_fixture("compat-audit-follow-up"));
+    let root = root.0.as_path();
+    let config = "policy/custom.toml";
+    fs::write(
+        root.join(config),
+        r#"schema_version = 1
+policy = "unsafe-allowlist"
+owner = "team"
+status = "advisory"
+allow = []
+"#,
+    )?;
+    git_init(root);
+    let sidecar = root.join("summary.json");
+    let output = isolated_command::isolated(env!("CARGO_BIN_EXE_cargo-allow"))
+        .current_dir(root)
+        .args(["audit", "--compat", "--kind", "unsafe", "--config", config])
+        .arg("--root")
+        .arg(root)
+        .arg("--command-summary-output")
+        .arg(&sidecar)
+        .output()?;
+    writer_checks::require(output.status.success(), format_args!("{output:?}"))?;
+    let summary: serde_json::Value = serde_json::from_slice(&fs::read(&sidecar)?)?;
+    let argv = summary
+        .pointer("/next_proof/args")
+        .and_then(serde_json::Value::as_array)
+        .ok_or("missing legacy check command")?
+        .iter()
+        .map(|arg| arg.as_str().ok_or("non-string argument"))
+        .collect::<Result<Vec<_>, _>>()?;
+    writer_checks::equal(&argv.first(), &Some(&"check"), "compat follow-up verb")?;
+    writer_checks::require(
+        argv.contains(&"--compat") && argv.windows(2).any(|args| args == ["--kind", "unsafe"]),
+        format_args!("legacy selection lost from {argv:?}"),
+    )?;
+    // A compatibility override is relative to the caller's working directory.
+    let replay_policy = argv
+        .windows(2)
+        .find(|args| args.first() == Some(&"--config"))
+        .and_then(|args| args.last())
+        .ok_or("missing compat path")?;
+    writer_checks::equal(
+        &fs::canonicalize(replay_policy)?,
+        &fs::canonicalize(root.join(config))?,
+        "legacy check should read the policy selected by audit",
+    )?;
+    let replay = isolated_command::isolated(env!("CARGO_BIN_EXE_cargo-allow"))
+        .args(&argv)
+        .output()?;
+    writer_checks::require(replay.status.success(), format_args!("{replay:?}"))?;
+    Ok(())
 }
 
 #[test]
@@ -229,7 +288,7 @@ expires = "permanent"
     // tests; its legacy fixture needs a generator row, so it is not
     // duplicated here.
     for kind in ["UNSAFE", "NETWORK"] {
-        let output = Command::new(env!("CARGO_BIN_EXE_cargo-allow"))
+        let output = isolated_command::isolated(env!("CARGO_BIN_EXE_cargo-allow"))
             .arg("audit")
             .arg("--compat")
             .arg("--kind")
@@ -283,8 +342,8 @@ impl NonRustFixture {
         Ok(root)
     }
 
-    fn cli(&self, command: &str) -> Command {
-        let mut cli = Command::new(env!("CARGO_BIN_EXE_cargo-allow"));
+    fn cli(&self, command: &str) -> std::process::Command {
+        let mut cli = isolated_command::isolated(env!("CARGO_BIN_EXE_cargo-allow"));
         cli.current_dir(&self.0).arg(command);
         cli
     }
@@ -415,7 +474,7 @@ fn non_rust_compat_reports_unmapped_keys_in_direct_and_emitted_reports() -> Test
 fn non_rust_compat_preserves_tracked_policy_verdict_and_strict_migrations() -> TestResult {
     let root = NonRustFixture::new("compat-unmapped-tracked")?;
     writer_checks::require(
-        Command::new("git")
+        isolated_command::isolated("git")
             .current_dir(&root.0)
             .args(["add", NON_RUST_POLICY])
             .status()?
@@ -483,7 +542,7 @@ fn non_rust_compat_counts_source_entries_and_omits_empty_disclosures() -> TestRe
     fs::create_dir_all(root.0.join("docs"))?;
     fs::write(root.0.join("docs/guide.md"), "# Guide\n")?;
     writer_checks::require(
-        Command::new("git")
+        isolated_command::isolated("git")
             .current_dir(&root.0)
             .args(["add", "docs/guide.md"])
             .status()?

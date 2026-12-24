@@ -25,7 +25,14 @@ pub(super) fn explain_next_steps(
         .iter()
         .filter(|outcome| outcome.status != MatchStatus::Matched)
         .collect::<Vec<_>>();
-    if let Some(outcome) = attention.first() {
+    // An entry can be expired yet still cover its first N occurrences.
+    // A later overrun needs attention even if the date is renewed.
+    let primary = attention
+        .iter()
+        .copied()
+        .find(|outcome| outcome.status.is_failure_in_no_new())
+        .or_else(|| attention.first().copied());
+    if let Some(outcome) = primary {
         let finding = outcome.finding_index.and_then(|index| findings.get(index));
         let kind = worklist::work_item_kind(outcome, finding, Some(entry));
         let mut suggested_actions =

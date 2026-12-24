@@ -1,5 +1,8 @@
 //! Characterization and end-to-end evidence for staged precommit delegation (#2601-B).
 
+#[path = "support/isolated_command.rs"]
+mod isolated_command;
+
 use serde_json::Value;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -56,7 +59,7 @@ impl FixtureRepo {
     }
 
     fn git(&self, args: &[&str]) -> Result<Output, String> {
-        let output = Command::new("git")
+        let output = isolated_command::isolated("git")
             .arg("-C")
             .arg(&self.root)
             .args(args)
@@ -167,7 +170,7 @@ timeout_secs = {timeout_secs}
 }
 
 fn run_delegated_precommit(repo: &FixtureRepo, output: &Path) -> Result<Output, String> {
-    Command::new(env!("CARGO_BIN_EXE_cargo-allow"))
+    isolated_command::isolated(env!("CARGO_BIN_EXE_cargo-allow"))
         .arg("check")
         .arg("--root")
         .arg(&repo.root)

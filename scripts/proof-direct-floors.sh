@@ -191,9 +191,11 @@ lock_digest="$(tr -d '\r' < Cargo.lock | sha256sum | cut -d' ' -f1)"
 #    build dependencies; dev-dependencies are exercised by the test
 #    class but are not certified floors) those members declare from the
 #    root manifest's [workspace.dependencies] table or inline.
-python3 - Cargo.toml "${ROOTS[@]}" > target/floor-proof/floors-selection.json <<'PY'
+FLOOR_HOST="$host_target" python3 - Cargo.toml "${ROOTS[@]}" > target/floor-proof/floors-selection.json <<'PY'
 import json
+import os
 import posixpath
+import re
 import sys
 import tomllib
 
@@ -205,6 +207,38 @@ data = tomllib.load(open(sys.argv[1], "rb"))
 workspace = data["workspace"]
 ws_deps = workspace["dependencies"]
 roots = list(sys.argv[2:])
+host = os.environ["FLOOR_HOST"]
+excluded_targets = set()
+
+
+def matches_host(selector):
+    # Keep these bounded rules in sync with minimum_version_selection.rs.
+    # Never infer the target from the platform executing this Python script.
+    if selector in ("cfg(unix)", "cfg(windows)"):
+        operating_system = host.split("-")[2]
+        if operating_system not in ("linux", "darwin", "windows"):
+            fail(f"unsupported floor host {host} for {selector}")
+        return (operating_system == "windows") == (selector == "cfg(windows)")
+    if re.fullmatch(r"[A-Za-z0-9_]+(?:-[A-Za-z0-9_]+){2,}", selector):
+        return selector == host
+    fail(f"unsupported target selector {selector!r} for direct floors")
+
+
+def dependency_tables(owner, manifest):
+    tables = ("dependencies", "build-dependencies")
+    for table in tables:
+        yield table, manifest.get(table, {})
+    for selector, target in manifest.get("target", {}).items():
+        for table in tables:
+            if table not in target:
+                continue
+            qualified = f"target.{selector}.{table}"
+            if matches_host(selector):
+                yield qualified, target[table]
+            else:
+                excluded_targets.update(
+                    f"{owner} {qualified}.{dep}" for dep in target[table]
+                )
 
 # Package name <-> manifest directory, from the checked-in members.
 name_dir = {}
@@ -263,8 +297,8 @@ while stack:
         closure.append(name)
     manifest = tomllib.load(open(f"{name_dir[name]}/Cargo.toml", "rb"))
     features, feature_paths = expanded_features(manifest, requested[name])
-    for table in ("dependencies", "build-dependencies"):
-        for dep, spec in manifest.get(table, {}).items():
+    for table, dependencies in dependency_tables(name, manifest):
+        for dep, spec in dependencies.items():
             member_spec = spec
             member_optional = isinstance(spec, dict) and spec.get("optional")
             inherited = isinstance(spec, dict) and spec.get("workspace")
@@ -335,6 +369,7 @@ floors.sort(key=lambda row: row["package"])
 closure.sort()
 print(json.dumps({
     "roots": roots, "closure": closure, "floors": floors,
+    "excluded_targets": sorted(excluded_targets),
     "optional_dependencies": [optional_decisions[key] for key in sorted(optional_decisions)],
 }, indent=1))
 PY
@@ -651,6 +686,12 @@ else:
         "dependencies no default feature enables stay outside it",
     ]
 
+selection = json.loads(Path("target/floor-proof/floors-selection.json").read_text(encoding="utf-8"))
+if selection["excluded_targets"]:
+    limitations.append(
+        f"target-specific declarations outside {execution['host']}: "
+        + ", ".join(selection["excluded_targets"])
+    )
 limitations.append(
     f"observed rustc {execution['toolchain']}; cargo {execution['cargo']}; "
     f"rustdoc {execution['rustdoc']}; host {execution['host']}; "

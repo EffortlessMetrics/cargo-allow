@@ -9,6 +9,10 @@
 //! allow-diff, allow-policy-legacy) are internal implementation crates of
 //! the same product; cargo-intent and cargo-proof are separate optional
 //! sibling products and are not part of this CLI.
+//!
+//! cargo-allow 0.2 requires Rust 1.95. Increasing that minimum requires a
+//! minor release and explicit notice. See the [support policy](https://github.com/EffortlessMetrics/cargo-allow/blob/main/SUPPORT.md)
+//! for maintenance, platform evidence and private security reporting.
 
 use std::process;
 
@@ -50,6 +54,7 @@ mod hooks_tests;
 mod init;
 mod intent_delegate;
 mod intent_provider;
+mod isolated_command;
 mod kind_filter;
 mod list;
 mod migrate;
@@ -283,6 +288,8 @@ mod workspace_lint_ratchets_tests;
 mod cli_discovery_tests;
 #[cfg(test)]
 mod config_authority_denominator_tests;
+#[cfg(test)]
+mod fixture_test_support;
 #[cfg(test)]
 #[path = "package_topology_enforcement_tests.rs"]
 mod package_topology_enforcement_tests;

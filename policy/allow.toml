@@ -13799,112 +13799,6 @@ line = 1
 column = 1
 
 [[allow]]
-id = "allow-0633"
-kind = "unsafe"
-family = "unsafe_extern_block"
-path = "crates/allow-rust/src/root_bound_scan_cache.rs"
-owner = "core/rust-scanner"
-classification = "cache_root_identity"
-reason = "Reviewed 2026-08-28: required. The root-bound scan cache (#3915) must create and bind cache path components without symlink traversal; this raw call is the only std-reachable primitive for the no-follow guarantee, and every component is re-verified by identity before the store flushes."
-evidence = ["doc:docs/dogfood/root-bound-scan-cache-safety-analysis.md", "issue:3915", "test:root_bound_store_replaces_an_existing_destination_on_second_dirty_flush"]
-created = "2026-08-28"
-review_after = "2026-11-26"
-
-[allow.selector]
-ast_kind = "unsafe_extern_block"
-container = "extern \"C\""
-symbol = "extern \"C\":openat,mkdirat"
-normalized_snippet_hash = "fnv1a64:603b71ab5c0035d1"
-
-[allow.last_seen]
-line = 421
-column = 5
-
-[[allow]]
-id = "allow-0634"
-kind = "unsafe"
-family = "unsafe_block"
-path = "crates/allow-rust/src/root_bound_scan_cache.rs"
-owner = "core/rust-scanner"
-classification = "cache_root_identity"
-reason = "Reviewed 2026-08-28: required. The root-bound scan cache (#3915) must create and bind cache path components without symlink traversal; this raw call is the only std-reachable primitive for the no-follow guarantee, and every component is re-verified by identity before the store flushes."
-evidence = ["doc:docs/dogfood/root-bound-scan-cache-safety-analysis.md", "issue:3915", "test:root_bound_store_preserves_cached_and_uncached_scan_semantics"]
-created = "2026-08-28"
-review_after = "2026-11-26"
-
-[allow.selector]
-ast_kind = "unsafe_block"
-container = "ensure_owned_descendant"
-normalized_snippet_hash = "fnv1a64:cf4436add983ba68"
-
-[allow.last_seen]
-line = 436
-column = 22
-
-[[allow]]
-id = "allow-0635"
-kind = "unsafe"
-family = "unsafe_block"
-path = "crates/allow-rust/src/root_bound_scan_cache.rs"
-owner = "core/rust-scanner"
-classification = "cache_root_identity"
-reason = "Reviewed 2026-08-28: required. The root-bound scan cache (#3915) must create and bind cache path components without symlink traversal; this raw call is the only std-reachable primitive for the no-follow guarantee, and every component is re-verified by identity before the store flushes."
-evidence = ["doc:docs/dogfood/root-bound-scan-cache-safety-analysis.md", "issue:3915", "test:root_bound_store_replaces_an_existing_destination_on_second_dirty_flush"]
-created = "2026-08-28"
-review_after = "2026-11-26"
-
-[allow.selector]
-ast_kind = "unsafe_block"
-container = "ensure_owned_descendant"
-normalized_snippet_hash = "fnv1a64:0ac7ede4c146a522"
-
-[allow.last_seen]
-line = 449
-column = 16
-
-[[allow]]
-id = "allow-0636"
-kind = "unsafe"
-family = "unsafe_block"
-path = "crates/allow-rust/src/root_bound_scan_cache.rs"
-owner = "core/rust-scanner"
-classification = "cache_root_identity"
-reason = "Reviewed 2026-08-28: required. The root-bound scan cache (#3915) must create and bind cache path components without symlink traversal; this raw call is the only std-reachable primitive for the no-follow guarantee, and every component is re-verified by identity before the store flushes."
-evidence = ["doc:docs/dogfood/root-bound-scan-cache-safety-analysis.md", "issue:3915", "test:injected_temp_artifact_is_a_destination_change_not_an_instrument_failure"]
-created = "2026-08-28"
-review_after = "2026-11-26"
-
-[allow.selector]
-ast_kind = "unsafe_block"
-container = "ensure_owned_descendant"
-normalized_snippet_hash = "fnv1a64:83b83affd7c704eb"
-
-[allow.last_seen]
-line = 455
-column = 18
-
-[[allow]]
-id = "allow-0637"
-kind = "unsafe"
-family = "unsafe_block"
-path = "crates/allow-rust/src/root_bound_scan_cache.rs"
-owner = "core/rust-scanner"
-classification = "cache_root_identity"
-reason = "Reviewed 2026-08-28: required. The root-bound scan cache (#3915) must create and bind cache path components without symlink traversal; this raw call is the only std-reachable primitive for the no-follow guarantee, and every component is re-verified by identity before the store flushes."
-evidence = ["doc:docs/dogfood/root-bound-scan-cache-safety-analysis.md", "issue:3915", "test:root_bound_store_preserves_cached_and_uncached_scan_semantics"]
-created = "2026-08-28"
-review_after = "2026-11-26"
-
-[allow.selector]
-ast_kind = "unsafe_block"
-container = "ensure_owned_descendant"
-normalized_snippet_hash = "fnv1a64:9f3fe4ad38549e17"
-
-[allow.last_seen]
-line = 467
-column = 21
-
-[[allow]]
 id = "allow-0638"
 kind = "non_rust_file"
 family = "documentation"
@@ -20969,198 +20863,6 @@ line = 1
 column = 1
 
 [[allow]]
-id = "allow-11357"
-kind = "lint_exception"
-family = "expect_attribute"
-path = "crates/cargo-allow/src/add_from_plan.rs"
-owner = "core"
-classification = "reviewed_exception"
-reason = "Presence-only plan envelope enforcement (#4605): the field is parsed for published-schema presence and never consumed by the applier."
-evidence = ["issue:4605"]
-created = "2026-10-17"
-review_after = "2027-01-15"
-
-[allow.selector]
-ast_kind = "attribute"
-container = "LoadedPlan::tool_version"
-lint = "dead_code"
-symbol = "#[expect( dead_code, reason = \"policy:allow-11357: presence required by the published add-finding-plan schema (#4605); the applier never consumes this field\" )]"
-target_fingerprint = "policy:allow-11357"
-normalized_snippet_hash = "fnv1a64:dcfd9e6d8162989e"
-
-[allow.last_seen]
-line = 84
-column = 5
-
-[[allow]]
-id = "allow-11358"
-kind = "lint_exception"
-family = "expect_attribute"
-path = "crates/cargo-allow/src/add_from_plan.rs"
-owner = "core"
-classification = "reviewed_exception"
-reason = "Presence-only plan envelope enforcement (#4605): the field is parsed for published-schema presence and never consumed by the applier."
-evidence = ["issue:4605"]
-created = "2026-10-17"
-review_after = "2027-01-15"
-
-[allow.selector]
-ast_kind = "attribute"
-container = "LoadedPlan::claim_boundary"
-lint = "dead_code"
-symbol = "#[expect( dead_code, reason = \"policy:allow-11358: presence required by the published add-finding-plan schema (#4605); the applier never consumes this field\" )]"
-target_fingerprint = "policy:allow-11358"
-normalized_snippet_hash = "fnv1a64:dcfd9e6d8162989e"
-
-[allow.last_seen]
-line = 91
-column = 5
-
-[[allow]]
-id = "allow-11359"
-kind = "lint_exception"
-family = "expect_attribute"
-path = "crates/cargo-allow/src/add_from_plan.rs"
-owner = "core"
-classification = "reviewed_exception"
-reason = "Presence-only plan envelope enforcement (#4605): the field is parsed for published-schema presence and never consumed by the applier."
-evidence = ["issue:4605"]
-created = "2026-10-17"
-review_after = "2027-01-15"
-
-[allow.selector]
-ast_kind = "attribute"
-container = "LoadedPlan::scanner_limitations"
-lint = "dead_code"
-symbol = "#[expect( dead_code, reason = \"policy:allow-11359: presence required by the published add-finding-plan schema (#4605); the applier never consumes this field\" )]"
-target_fingerprint = "policy:allow-11359"
-normalized_snippet_hash = "fnv1a64:dcfd9e6d8162989e"
-
-[allow.last_seen]
-line = 98
-column = 5
-
-[[allow]]
-id = "allow-11360"
-kind = "lint_exception"
-family = "expect_attribute"
-path = "crates/cargo-allow/src/add_from_plan.rs"
-owner = "core"
-classification = "reviewed_exception"
-reason = "Presence-only plan envelope enforcement (#4605): the field is parsed for published-schema presence and never consumed by the applier."
-evidence = ["issue:4605"]
-created = "2026-10-17"
-review_after = "2027-01-15"
-
-[allow.selector]
-ast_kind = "attribute"
-container = "LoadedPlan::inventory"
-lint = "dead_code"
-symbol = "#[expect( dead_code, reason = \"policy:allow-11360: presence required by the published add-finding-plan schema (#4605); the applier never consumes this field\" )]"
-target_fingerprint = "policy:allow-11360"
-normalized_snippet_hash = "fnv1a64:dcfd9e6d8162989e"
-
-[allow.last_seen]
-line = 105
-column = 5
-
-[[allow]]
-id = "allow-11361"
-kind = "lint_exception"
-family = "expect_attribute"
-path = "crates/cargo-allow/src/add_from_plan.rs"
-owner = "core"
-classification = "reviewed_exception"
-reason = "Presence-only plan envelope enforcement (#4605): the field is parsed for published-schema presence and never consumed by the applier."
-evidence = ["issue:4605"]
-created = "2026-10-17"
-review_after = "2027-01-15"
-
-[allow.selector]
-ast_kind = "attribute"
-container = "LoadedPlan::evaluation"
-lint = "dead_code"
-symbol = "#[expect( dead_code, reason = \"policy:allow-11361: schema-optional evaluation object tolerated for producer compatibility (#4605); the applier never consumes this field\" )]"
-target_fingerprint = "policy:allow-11361"
-normalized_snippet_hash = "fnv1a64:dcfd9e6d8162989e"
-
-[allow.last_seen]
-line = 114
-column = 5
-
-[[allow]]
-id = "allow-11362"
-kind = "lint_exception"
-family = "expect_attribute"
-path = "crates/cargo-allow/src/add_from_plan.rs"
-owner = "core"
-classification = "reviewed_exception"
-reason = "Presence-only plan envelope enforcement (#4605): the field is parsed for published-schema presence and never consumed by the applier."
-evidence = ["issue:4605"]
-created = "2026-10-17"
-review_after = "2027-01-15"
-
-[allow.selector]
-ast_kind = "attribute"
-container = "LoadedPlan::candidates"
-lint = "dead_code"
-symbol = "#[expect( dead_code, reason = \"policy:allow-11362: presence required by the published add-finding-plan schema (#4605); the applier never consumes this field\" )]"
-target_fingerprint = "policy:allow-11362"
-normalized_snippet_hash = "fnv1a64:dcfd9e6d8162989e"
-
-[allow.last_seen]
-line = 127
-column = 5
-
-[[allow]]
-id = "allow-11363"
-kind = "lint_exception"
-family = "expect_attribute"
-path = "crates/cargo-allow/src/add_from_plan.rs"
-owner = "core"
-classification = "reviewed_exception"
-reason = "Presence-only plan envelope enforcement (#4605): the field is parsed for published-schema presence and never consumed by the applier."
-evidence = ["issue:4605"]
-created = "2026-10-17"
-review_after = "2027-01-15"
-
-[allow.selector]
-ast_kind = "attribute"
-container = "LoadedPlan::required_fields"
-lint = "dead_code"
-symbol = "#[expect( dead_code, reason = \"policy:allow-11363: presence required by the published add-finding-plan schema (#4605); the applier never consumes this field\" )]"
-target_fingerprint = "policy:allow-11363"
-normalized_snippet_hash = "fnv1a64:dcfd9e6d8162989e"
-
-[allow.last_seen]
-line = 134
-column = 5
-
-[[allow]]
-id = "allow-11364"
-kind = "lint_exception"
-family = "expect_attribute"
-path = "crates/cargo-allow/src/add_from_plan.rs"
-owner = "core"
-classification = "reviewed_exception"
-reason = "Presence-only plan envelope enforcement (#4605): the field is parsed for published-schema presence and never consumed by the applier."
-evidence = ["issue:4605"]
-created = "2026-10-17"
-review_after = "2027-01-15"
-
-[allow.selector]
-ast_kind = "attribute"
-container = "LoadedPlan::proof_plans"
-lint = "dead_code"
-symbol = "#[expect( dead_code, reason = \"policy:allow-11364: presence required by the published add-finding-plan schema (#4605); the applier never consumes this field\" )]"
-target_fingerprint = "policy:allow-11364"
-normalized_snippet_hash = "fnv1a64:dcfd9e6d8162989e"
-
-[allow.last_seen]
-line = 141
-column = 5
-
-[[allow]]
 id = "allow-2925-consumed-checksum-driver"
 kind = "non_rust_file"
 family = "python_tool"
@@ -21646,7 +21348,7 @@ receiver_fingerprint = "tail.0.lock()"
 normalized_snippet_hash = "fnv1a64:83c3d30aba7527db"
 
 [allow.last_seen]
-line = 149
+line = 174
 column = 40
 
 [[allow]]
@@ -21669,7 +21371,7 @@ target_fingerprint = "panic"
 normalized_snippet_hash = "fnv1a64:c4dd2fc89c07df53"
 
 [allow.last_seen]
-line = 150
+line = 175
 column = 13
 
 [[allow]]
@@ -25026,6 +24728,116 @@ ast_kind = "tracked_file"
 symbol = "scripts/dev/test_supplier_source_bytes.py"
 target_fingerprint = "py"
 glob = "scripts/dev/test_supplier_source_bytes.py"
+
+[allow.last_seen]
+line = 1
+column = 1
+
+[[allow]]
+id = "allow-3744-repo-edit-patch-guide"
+kind = "non_rust_file"
+family = "documentation"
+path = "docs/release/repo-edit-0.1.1.md"
+owner = "core/release"
+classification = "release_documentation"
+reason = "Records how to test the writer patch separately and verify its public checksum before qualifying the ten product packages."
+evidence = ["issue:3744", "test:scripts/test-release-topology-publisher.py"]
+created = "2026-12-24"
+review_after = "2027-03-24"
+
+[allow.selector]
+ast_kind = "tracked_file"
+symbol = "docs/release/repo-edit-0.1.1.md"
+target_fingerprint = "md"
+glob = "docs/release/repo-edit-0.1.1.md"
+
+[allow.last_seen]
+line = 1
+column = 1
+
+[[allow]]
+id = "allow-3744-published-topology-fixture"
+kind = "non_rust_file"
+family = "release_script"
+path = "scripts/release_test_fixtures.py"
+owner = "core/release"
+classification = "release_test_fixture"
+reason = "Builds a synthetic post-publication topology for offline tests while the real writer row has no verified public checksum."
+evidence = ["issue:3744", "test:scripts/test-final-registry-observation.py", "test:scripts/test-release-escaped-defect-corpus.py"]
+created = "2026-12-24"
+review_after = "2027-03-24"
+
+[allow.selector]
+ast_kind = "tracked_file"
+symbol = "scripts/release_test_fixtures.py"
+target_fingerprint = "py"
+glob = "scripts/release_test_fixtures.py"
+
+[allow.last_seen]
+line = 1
+column = 1
+
+[[allow]]
+id = "allow-3795-support-policy-projection"
+kind = "non_rust_file"
+family = "release_script"
+path = "scripts/release_support_policy.py"
+owner = "core/release"
+classification = "release_support_policy"
+reason = "Compute the support decision digest for package and rollback receipts. The release freeze independently checks it against the maintainer decision."
+evidence = ["issue:3795", "issue:3796", "test:scripts/test-final-package-docs.py", "test:scripts/test-exact-upgrade-rollback-journey.sh"]
+created = "2026-12-24"
+review_after = "2027-03-24"
+
+[allow.selector]
+ast_kind = "tracked_file"
+symbol = "scripts/release_support_policy.py"
+target_fingerprint = "py"
+glob = "scripts/release_support_policy.py"
+
+[allow.last_seen]
+line = 1
+column = 1
+
+[[allow]]
+id = "allow-3151-qualification-reader"
+kind = "non_rust_file"
+family = "python_tool"
+path = "scripts/exact-candidate-qualification.py"
+owner = "core/release"
+classification = "release_packaging_producer"
+reason = "Check the selected packages and installed executable before running the first-hour journey. The GNU export repeats the same receipt checks."
+evidence = ["issue:3151", "test:scripts/test-linux-gnu-candidate.py", "test:scripts/test-candidate-harness-lifecycle.py", "doc:docs/release/README.md"]
+created = "2026-12-24"
+review_after = "2027-03-24"
+
+[allow.selector]
+ast_kind = "tracked_file"
+symbol = "scripts/exact-candidate-qualification.py"
+target_fingerprint = "py"
+glob = "scripts/exact-candidate-qualification.py"
+
+[allow.last_seen]
+line = 1
+column = 1
+
+[[allow]]
+id = "allow-3151-harness-fields"
+kind = "non_rust_file"
+family = "shell_script"
+path = "scripts/candidate-harness-fields.sh"
+owner = "core/release"
+classification = "release_packaging_producer"
+reason = "Decode the harness allocation as NUL-delimited fields so the source, package and install checks preserve paths that contain whitespace."
+evidence = ["issue:3151", "test:scripts/test-candidate-harness-lifecycle.py", "test:scripts/test-exact-candidate-install-journey.py"]
+created = "2026-12-24"
+review_after = "2027-03-24"
+
+[allow.selector]
+ast_kind = "tracked_file"
+symbol = "scripts/candidate-harness-fields.sh"
+target_fingerprint = "sh"
+glob = "scripts/candidate-harness-fields.sh"
 
 [allow.last_seen]
 line = 1

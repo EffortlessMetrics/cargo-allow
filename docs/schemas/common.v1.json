@@ -502,6 +502,11 @@
           "type": "integer",
           "minimum": 0,
           "description": "Optional count of unstructured or unknown-prefix evidence or link references. These strings are retained as traceability but are not recognized as typed evidence by cargo-allow."
+        },
+        "blocking_divergence": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Expired federation drains that block the check. Emitted when non-zero and excluded from advisory.review_items."
         }
       }
     },

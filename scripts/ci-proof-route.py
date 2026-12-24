@@ -25,7 +25,7 @@ ambiguous, skipped, and base-moved proof stays wide. ``docs/schemas/``
 and any ``*.schema.json`` are source, not docs. Markdown is the only
 prose under ``docs/`` that may narrow. Markdown a guarded ``test`` step
 reads is pinned in ``MACHINE_CONSUMED_MARKDOWN`` and stays source, so
-that step still runs. ``docs/ci.md`` stays on that 73-path pin. Root
+that step still runs. ``docs/ci.md`` stays on that 74-path pin. Root
 markdown embedded by ``include_str!`` is ``INDIRECT_CONSUMED_PATHS``.
 ``path_kind`` checks that companion before the docs prose rule and
 before ``ROOT_DOCS``. The markdown pin scan does not see those reads.
@@ -38,7 +38,7 @@ another pin edit. A docs-only pull request cannot narrow on an
 architecture doc. A ``docs/*.md`` literal or same-file ``&str`` constant
 passed to a function whose body reads ``root.join`` of that parameter
 with ``fs::read_to_string`` or ``fs::read`` is ``HELPER_CONSUMED_MARKDOWN``
-when the 73-path pin and the root companion do not already name it.
+when the 74-path pin and the root companion do not already name it.
 ``docs/how-to/run-changie-sensor.md`` is in that set, so a docs-only edit
 does not skip the test that reads it. The CLI maturity test follows the
 primary guide links in SUPPORT_TIERS.md. ``CLI_GUIDE_MARKDOWN`` covers its
@@ -225,7 +225,6 @@ TEST_ONLY_SCRIPT_DECISIONS = frozenset(
         "scripts/test-release-escaped-defect-corpus.py",
         "scripts/test-release-final-tag.py",
         "scripts/test-release-identity-projection-reader.py",
-        "scripts/test-release-install-smoke.sh",
         "scripts/test-release-operation-store.py",
         "scripts/test-release-rehearsal.py",
         "scripts/test-release-source-candidate-smoke-gate.py",
@@ -316,7 +315,7 @@ ROOT_DOCS = {
 # docs path, product-doc kinds, a rehearsal copy, or the doc-artifact
 # ledger. scripts/test-ci-proof-route.py recomputes this set and fails
 # when the pin drifts. Architecture markdown is source by directory, so
-# this pin remains the 73-path recompute. docs/ci.md stays in it.
+# this pin remains the 74-path recompute. docs/ci.md stays in it.
 MACHINE_CONSUMED_MARKDOWN = frozenset({
     "docs/README.md",
     "docs/adr/CARGO-ALLOW-ADR-0001-multi-ledger-federation.md",
@@ -373,6 +372,7 @@ MACHINE_CONSUMED_MARKDOWN = frozenset({
     "docs/proposals/CARGO-ALLOW-PROP-0010-three-product-design.md",
     "docs/release/0.2.0-rc.1.md",
     "docs/release/0.2.0.md",
+    "docs/release/README.md",
     "docs/release/github/v0.2.0.md",
     "docs/release/incidents/2026-08-24-rc1-tag-movement.md",
     "docs/source-of-truth/agent-operating-model.md",
@@ -393,19 +393,21 @@ MACHINE_CONSUMED_MARKDOWN = frozenset({
     "docs/status/SUPPORT_TIERS.md",
 })
 
-# Root include_str! markdown the 73-path pin does not see.
+# Root include_str! markdown the 74-path pin does not see.
 # scripts/test-ci-proof-route.py recomputes this set. Architecture
 # markdown is not listed here: the config scan cannot see every reader
 # form, and a hand list misses the next one. path_kind checks this set
 # and is_architecture_markdown before the docs prose rule and before
 # ROOT_DOCS.
 INDIRECT_CONSUMED_PATHS = frozenset({
+    "CHANGELOG.md",
     "README.md",
+    "SECURITY.md",
     "SUPPORT.md",
 })
 
 # docs/*.md passed to a same-file helper whose body reads root.join of
-# that parameter. The 73-path pin misses this shape because the literal
+# that parameter. The 74-path pin misses this shape because the literal
 # is at the call and the join is inside the helper. Paths already in
 # MACHINE_CONSUMED_MARKDOWN or INDIRECT_CONSUMED_PATHS stay there.
 # scripts/test-ci-proof-route.py recomputes this set.
@@ -413,7 +415,6 @@ HELPER_CONSUMED_MARKDOWN = frozenset({
     "docs/how-to/run-changie-sensor.md",
     "docs/release/0.1.10.md",
     "docs/release/0.1.11.md",
-    "docs/release/README.md",
 })
 
 # discovery_tests.rs reads the primary guides through the command maturity
