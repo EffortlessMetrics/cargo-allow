@@ -712,7 +712,14 @@ fn list_rows_count_local_evidence_outside_source_tree_inventory_as_broken() {
     cfg.allow.push(entry);
     let source_tree_files = BTreeSet::new();
 
-    let rows = list_rows_with_source_tree_files(&root, &cfg, &[], &[], Some(&source_tree_files));
+    let rows = list_rows_with_source_tree_files(
+        &root,
+        &cfg,
+        &[],
+        &[],
+        Some(&source_tree_files),
+        allow_core::SimpleDate::today_utc_approx(),
+    );
     let row = rows
         .iter()
         .find(|row| row.id == "allow-evidence-health")

@@ -277,6 +277,36 @@ cargo-allow check --mode no-new --format sarif --output target/cargo-allow/check
 Use the full `markdown` spelling in shared documentation; `md` is a supported
 CLI alias for interactive use.
 
+### What the default check counts
+
+In 0.2.x the default covers Rust syntax **and** tracked files. A test
+assertion, a manifest and a Markdown file can each need a decision.
+A file finding tells you which path was added and how cargo-allow classified
+it. It cannot tell you whether the contents are safe. The same defaults
+apply to new and existing ledgers. No profile migration is required.
+
+Here is the first check on a small synthetic library after `init` and
+staging the starter policy. All three files are tracked.
+
+| Path | What the check found | Why |
+| --- | --- | --- |
+| `src/lib.rs` | 1 new | An `assert!` inside a test counts as a panic finding. |
+| `Cargo.toml` | 1 new | The manifest needs a decision about file presence. |
+| `policy/allow.toml` | 1 matched | The starter policy records its own path. |
+
+Expect **two new findings** and exit code 1 from `check --mode no-new`.
+This is a working check. Use `worklist` to inspect the rows. Review the
+test assertion in context and decide whether the manifest belongs in the
+repository. If you need to focus on one kind, try `check --kind panic`.
+Run the full check again before treating the repository as passing.
+
+In the [larger synthetic example](audits/default-sensor-burden-2026-09.md),
+the starter policy leaves eight new findings across eight files. A fresh
+tracked Markdown note still produces a new finding after the existing
+files have been accounted for. A passing baseline can contain temporary
+debt or stale entries. Review ownership, reason, scope and expiry before
+keeping a proposed row.
+
 ### Branch A — clean / zero findings
 
 When the audit summary shows no findings (JSON markers including

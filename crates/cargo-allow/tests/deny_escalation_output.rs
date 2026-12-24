@@ -205,6 +205,46 @@ fn audit_deny_failure_label_names_the_denied_class() {
 }
 
 #[test]
+fn audit_mode_respects_explicit_lifecycle_requirements() -> Result<(), Box<dyn std::error::Error>> {
+    for (requirement, reason) in [
+        ("stale_entries_fail", "1 stale"),
+        ("calendar_expiry_blocks_no_new", "1 expired"),
+    ] {
+        let root = temp_root(requirement);
+        if requirement == "stale_entries_fail" {
+            write_stale_deny_label_fixture(&root);
+        } else {
+            write_headroom_fixture_at(&root, SimpleDate::today_utc_approx().add_days(-120));
+        }
+        let path = root.join("policy/allow.toml");
+        let policy = fs::read_to_string(&path)?;
+        for enabled in [false, true] {
+            fs::write(
+                &path,
+                format!("{policy}\n[requirements]\n{requirement} = {enabled}\n"),
+            )?;
+            let check = cargo_allow_command()
+                .current_dir(&root)
+                .args(["check", "--mode", "audit"])
+                .output()?;
+            let text = std::str::from_utf8(&check.stdout)?;
+            if check.status.code() != Some(i32::from(enabled))
+                || (enabled && !text.contains(&format!("failed ({reason})")))
+            {
+                return Err(format!("{requirement}={enabled} in check audit mode: {text}").into());
+            }
+            let audit = cargo_allow_command()
+                .current_dir(&root)
+                .arg("audit")
+                .output()?;
+            assert_status("audit", &audit, true);
+        }
+        remove_temp_root(root);
+    }
+    Ok(())
+}
+
+#[test]
 fn quiet_check_keeps_the_stale_row_only_when_it_blocks() -> Result<(), Box<dyn std::error::Error>> {
     let root = temp_root("quiet-stale");
     write_stale_deny_label_fixture(&root);
@@ -308,7 +348,10 @@ glob = "legacy/removed.md"
 }
 
 fn write_counted_headroom_fixture(root: &std::path::Path) {
-    let today = SimpleDate::today_utc_approx();
+    write_headroom_fixture_at(root, SimpleDate::today_utc_approx());
+}
+
+fn write_headroom_fixture_at(root: &std::path::Path, today: SimpleDate) {
     let created = today;
     let review_after = today.add_days(30);
     let expires = today.add_days(90);

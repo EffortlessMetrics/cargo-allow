@@ -40,6 +40,24 @@ pub fn ledger_read_state_for_outcomes(
     ledger_read_state(entry, &outcome_refs, today)
 }
 
+/// Group outcomes once per report. Preserve the input order within each
+/// entry so that first-match details agree with the original scan. Findings
+/// without an assigned allow ID do not describe a ledger entry.
+pub fn ledger_outcomes_by_allow_id(
+    outcomes: &[MatchOutcome],
+) -> BTreeMap<&str, Vec<&MatchOutcome>> {
+    let mut outcomes_by_allow_id = BTreeMap::<&str, Vec<&MatchOutcome>>::new();
+    for outcome in outcomes {
+        if let Some(allow_id) = outcome.allow_id.as_deref() {
+            outcomes_by_allow_id
+                .entry(allow_id)
+                .or_default()
+                .push(outcome);
+        }
+    }
+    outcomes_by_allow_id
+}
+
 pub fn ledger_read_statuses<'a>(
     cfg: &'a AllowConfig,
     outcomes: &[MatchOutcome],
@@ -50,15 +68,7 @@ pub fn ledger_read_statuses<'a>(
         entries_by_id.entry(entry.id.as_str()).or_insert(entry);
     }
 
-    let mut outcomes_by_allow_id = BTreeMap::<&str, Vec<&MatchOutcome>>::new();
-    for outcome in outcomes {
-        if let Some(allow_id) = outcome.allow_id.as_deref() {
-            outcomes_by_allow_id
-                .entry(allow_id)
-                .or_default()
-                .push(outcome);
-        }
-    }
+    let outcomes_by_allow_id = ledger_outcomes_by_allow_id(outcomes);
 
     entries_by_id
         .iter()
@@ -84,19 +94,21 @@ pub fn ledger_read_statuses<'a>(
 /// a mandatory requirement was unmet. Equal-strength ambiguity and
 /// malformed-policy refusals keep the same protection.
 ///
-/// Every other row keeps the entry projection, so plain `Matched` rows stay
-/// annotated as `Expired`/`ReviewDue` for visibility (the L1/L6 surface).
+/// One allow entry can cover several findings. Its summary can say `New`
+/// when only the last occurrence exceeded the limit. Only a date annotation
+/// can change a plain `Matched` row. All other statuses belong to that row.
 pub fn ledger_outcome_status(
     projected_statuses: &BTreeMap<&str, MatchStatus>,
     outcome: &MatchOutcome,
 ) -> MatchStatus {
-    if outcome.status.is_failure_in_no_new() {
+    if outcome.status != MatchStatus::Matched {
         return outcome.status;
     }
     outcome
         .allow_id
         .as_deref()
         .and_then(|allow_id| projected_statuses.get(allow_id).copied())
+        .filter(|status| matches!(status, MatchStatus::Expired | MatchStatus::ReviewDue))
         .unwrap_or(outcome.status)
 }
 
@@ -260,6 +272,44 @@ mod tests {
         let projected = ledger_project_outcomes(&cfg, &[matched], today);
 
         assert_eq!(projected[0].status, MatchStatus::Matched);
+    }
+
+    #[test]
+    fn a_sibling_failure_preserves_each_occurrence_status() -> Result<(), String> {
+        let mut cfg = AllowConfig::empty();
+        cfg.allow.push(test_entry(Some(2)));
+        let today = SimpleDate {
+            year: 2026,
+            month: 7,
+            day: 14,
+        };
+        for failure in [
+            MatchStatus::New,
+            MatchStatus::Ambiguous,
+            MatchStatus::EvidenceMissing,
+            MatchStatus::InvalidSelector,
+            MatchStatus::MissingRequiredField,
+        ] {
+            let rows = [
+                test_outcome(MatchStatus::Matched),
+                test_outcome(MatchStatus::LocationDrift),
+                test_outcome(failure),
+            ];
+            let statuses = ledger_read_statuses(&cfg, &rows, today);
+            if statuses.get("allow-test") != Some(&failure) {
+                return Err(format!("entry summary lost {failure:?}"));
+            }
+            for row in &rows {
+                let projected = ledger_outcome_status(&statuses, row);
+                if projected != row.status {
+                    return Err(format!(
+                        "{:?} became {projected:?} because a sibling was {failure:?}",
+                        row.status
+                    ));
+                }
+            }
+        }
+        Ok(())
     }
 
     #[test]

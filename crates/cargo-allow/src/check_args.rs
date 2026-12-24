@@ -28,7 +28,12 @@ pub(crate) struct CheckArgs {
     /// convert a legacy policy permanently.
     #[arg(long)]
     pub(crate) compat: bool,
-    /// Filter findings by kind.
+    /// Limit the check to one kind, such as panic or non-rust.
+    ///
+    /// The default includes Rust test assertions and the presence of
+    /// tracked files such as Cargo.toml and Markdown docs. A file finding
+    /// records its path and family. It says nothing about content safety.
+    /// Run without --kind to check the full selection before merging.
     #[arg(long, value_parser = parse_kind_filter_arg)]
     pub(crate) kind: Option<String>,
     /// Include untracked files in addition to git-tracked files.
@@ -59,11 +64,13 @@ pub(crate) struct CheckArgs {
     ///          broad matches count as new. Set
     ///          requirements.calendar_expiry_blocks_no_new = true
     ///          to also block expired matches.
-    /// audit    Report match statuses without failing on them.
+    /// audit    Report match statuses by default. On blocking lanes,
+    ///          stale_entries_fail and calendar_expiry_blocks_no_new
+    ///          can still fail the check. --deny also applies.
     /// strict   Fail on every non-match except location_drift.
     ///          This includes stale/review_due/baseline_debt/expired.
     /// release  Currently equivalent to strict.
-    /// Advisory escalation is driven by --deny, even in audit.
+    /// Use cargo-allow audit for an advisory inventory without a gate.
     #[arg(long, verbatim_doc_comment, value_parser = allow_match::ACCEPTED_MODE_STRINGS, env = "CARGO_ALLOW_MODE")]
     pub(crate) mode: Option<String>,
     /// Fail on a nonzero advisory count such as occurrence_headroom. Repeat for multiple fields.

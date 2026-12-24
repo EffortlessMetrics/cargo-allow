@@ -109,7 +109,7 @@ cargo-allow check --mode no-new \
   --output target/cargo-allow/check.md
 ```
 
-The modes have distinct intent:
+Choose a mode based on what should block the check.
 
 - `no-new` fails on new, ambiguous, invalid-selector, missing-required-field
   and missing-evidence outcomes. Published `0.1.11` also fails on expired
@@ -117,11 +117,14 @@ The modes have distinct intent:
   An expired broad matcher can expose new findings that still fail the
   gate. Set `requirements.calendar_expiry_blocks_no_new = true` on current
   main to make expiry itself blocking.
-- `audit` reports all advisory statuses without failing the command.
+- `check --mode audit` reports findings by default. On a blocking lane,
+  `requirements.stale_entries_fail = true` still fails on stale entries and
+  `requirements.calendar_expiry_blocks_no_new = true` still fails on expired
+  matches. `--deny` also applies. Use `cargo-allow audit` for a separate
+  advisory inventory.
 - `check --mode strict` fails on every non-matched status except
   `location_drift`.
-- `check --mode release` is currently equivalent to `strict`; use it when the
-  command is being run as a release-facing gate.
+- `check --mode release` currently uses the same rules as `strict`.
 
 Optional `[lanes.<kind>]` tables declare per-kind enforcement posture without
 splitting the ledger. Supported modes are `advisory`, `shadow`, and `blocking`;
