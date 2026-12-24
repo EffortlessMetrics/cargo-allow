@@ -105,6 +105,17 @@ fn cache_fixture() -> Result<fixture_dir::FixtureDir, String> {
 }
 
 #[test]
+fn cache_fixtures_can_start_in_the_same_clock_tick() -> std::io::Result<()> {
+    let now = std::time::SystemTime::now();
+    let first = fixture_dir::FixtureDir(command_root::create_at("scan-cache", now)?);
+    let second = fixture_dir::FixtureDir(command_root::create_at("scan-cache", now)?);
+    if first.0 == second.0 || !first.0.is_dir() || !second.0.is_dir() {
+        return Err(std::io::Error::other("cache fixtures need separate roots"));
+    }
+    Ok(())
+}
+
+#[test]
 fn a_cache_filename_does_not_grant_permission_to_replace_a_selected_policy() -> Result<(), String> {
     use std::time::{Duration, SystemTime};
 
