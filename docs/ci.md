@@ -138,13 +138,15 @@ prose under `docs/` that narrows. Markdown a guarded `test` step reads
 is pinned in `scripts/ci-proof-route.py` and stays source, so a change
 to that file is not `docs_only` and the heavy `test` steps still run.
 `scripts/test-ci-proof-route.py` fails when a guarded step reads a
-`docs/*.md` path the pin does not name. That recompute is the 73-path
+`docs/*.md` path the pin does not name. That recompute is the 74-path
 markdown pin. `docs/ci.md` stays on that pin because guarded tests embed
 it. The 92-path fold is not restored: a counted equality set that lists
 architecture docs fails again when the next reader appears. A companion
 set, checked in `path_kind` before the docs rule and before `ROOT_DOCS`,
-holds repository-root markdown embedded with `include_str!` (`README.md`
-and `SUPPORT.md`). The config scan still reads
+holds repository-root markdown embedded with `include_str!`. It includes
+`CHANGELOG.md`, `README.md`, `SECURITY.md` and `SUPPORT.md`. The support
+matrix tests read these files and `docs/release/README.md` directly.
+The config scan still reads
 `policy/product-move-ledger.toml`
 (`projection = "docs/architecture/product-move-map.md"`) and
 `policy/extraction-parity.toml`, and it still fails when that projection
@@ -162,16 +164,17 @@ unread prose sample. A guarded test can also pass a `docs/*.md` literal,
 or a same-file `&str` constant, to a function whose body does
 `fs::read_to_string(root.join(param))` or `fs::read` of that join.
 `scripts/test-ci-proof-route.py` derives that helper form. Paths the
-73-path pin and the root companion do not already name stay in
+74-path pin and the root companion do not already name stay in
 `HELPER_CONSUMED_MARKDOWN`: `docs/how-to/run-changie-sensor.md`,
-`docs/release/README.md`, `docs/release/0.1.10.md`, and
-`docs/release/0.1.11.md`. `docs/how-to/run-changie-sensor.md` forces a
-wide plan. The same audit found no helper read of `docs/templates/*.md`,
+`docs/release/0.1.10.md` and `docs/release/0.1.11.md`.
+`docs/how-to/run-changie-sensor.md` forces a wide plan. The same audit
+found no helper read of `docs/templates/*.md`,
 `docs/identity.md`, `docs/design.md`, `docs/adr/README.md`, or
 `docs/source-of-truth/README.md`. Other `docs/release/*.md` files a
-guarded test reads, including `docs/release/0.2.0.md` and
-`docs/release/github/v0.2.0.md`, stay on the 73-path pin. A new helper
-literal fails that recompute until the pin names it. `.changes/` stays source: `.changie.yaml` sets
+guarded test reads, including `docs/release/README.md`,
+`docs/release/0.2.0.md` and `docs/release/github/v0.2.0.md`, stay on the
+74-path pin. A new helper literal fails that recompute until the pin
+names it. `.changes/` stays source because `.changie.yaml` sets
 `changesDir: .changes`, and the guarded Changie sensor self-dogfood step
 lints that tree, so a fragment-only diff is not `docs_only`.
 The feature-configuration matrix,
