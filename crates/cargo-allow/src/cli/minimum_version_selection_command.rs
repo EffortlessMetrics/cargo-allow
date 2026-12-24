@@ -18,8 +18,8 @@ use allow_report::{
 use clap::{Parser, Subcommand};
 
 use crate::minimum_version_selection::{
-    ProductSelection, derive_selection, lock_digest, manifest_set_digest, product_roots, products,
-    retained_receipt_path, selected_source_digest, workspace_msrv,
+    ProductSelection, RETAINED_HOST, derive_selection, lock_digest, manifest_set_digest,
+    product_roots, products, retained_receipt_path, selected_source_digest, workspace_msrv,
 };
 
 const REGENERATION: &str = "follow the floor-receipt-regeneration workflow in docs/ci/direct-floor-proof.md to collect fresh evidence.";
@@ -174,10 +174,7 @@ fn build_observation(
         msrv: workspace_msrv(root).map_err(|error| {
             CargoAllowError::with_kind(CargoAllowErrorKind::InvalidConfig, error)
         })?,
-        // The proof lane's constant target posture: the emitter records
-        // exactly this string, so a receipt produced under a different
-        // target is named by the drift evaluation.
-        target: "host (product closure default target)".to_string(),
+        target: format!("host:{RETAINED_HOST}"),
         manifest_set_digest: manifest_set_digest(root)
             .map_err(|error| CargoAllowError::with_kind(CargoAllowErrorKind::Inventory, error))?,
         lock_digest: lock_digest(root)

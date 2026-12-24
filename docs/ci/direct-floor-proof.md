@@ -42,6 +42,21 @@ The producer and static observer use manifest data only for this
 selection. This does not add Cargo metadata, compiler execution, or dependency
 resolution to a cargo-allow source-tree scan.
 
+The same rules apply to normal and build dependencies in target tables.
+The collector uses its observed proof host. It accepts literal triples,
+`cfg(unix)` and `cfg(windows)` for Linux, macOS and Windows hosts. A new
+predicate or an unknown host family stops selection until both the producer
+and static observer understand it. The receipt names declarations excluded
+by the target. Cargo may still resolve those packages into the workspace lock.
+Lockfile presence alone cannot certify a floor.
+
+The repository's drift checks require the regeneration runner's exact
+`host:x86_64-unknown-linux-gnu` target on every reader platform. For example,
+Windows contributors verify the retained Linux proof with `rustix` selected.
+A local Windows run selects `winapi-util` and provides separate evidence.
+Changing the retained host requires updating `RETAINED_HOST`, its selection
+tests and the four proofs together.
+
 The collector validates the observed `rustc -vV` and `cargo -vV` stable releases
 against the requested MSRV. It explicitly passes the observed Rust host triple
 as `--target` to every proof class. In the existing v1 receipt shape, `toolchain`
