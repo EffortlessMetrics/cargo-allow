@@ -11,6 +11,10 @@ use std::path::Path;
 
 use sha2::{Digest, Sha256};
 
+/// The retained proofs run on the Linux regeneration runner. A reader on a
+/// different platform must still require the same target and dependencies.
+pub(crate) const RETAINED_HOST: &str = "x86_64-unknown-linux-gnu";
+
 /// The proof products and the package roots whose dependency closure
 /// each receipt certifies. Mirrors scripts/proof-direct-floors.sh's
 /// `product_roots()` (asserted entry-by-entry by the registry mirror
@@ -138,6 +142,61 @@ fn normalize_member_path(base: &str, relative: &str) -> String {
     parts.join("/")
 }
 
+/// Mirror the producer's bounded selector support. An unknown predicate
+/// must stop collection and grading instead of silently losing a floor.
+fn matches_host(selector: &str, host: &str) -> Result<bool, String> {
+    if matches!(selector, "cfg(unix)" | "cfg(windows)") {
+        return match host.split('-').nth(2) {
+            Some("linux" | "darwin") => Ok(selector == "cfg(unix)"),
+            Some("windows") => Ok(selector == "cfg(windows)"),
+            _ => Err(format!("unsupported floor host {host} for {selector}")),
+        };
+    }
+    let mut parts = selector.split('-');
+    if parts.clone().count() >= 3
+        && parts.all(|part| {
+            !part.is_empty() && part.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+        })
+    {
+        return Ok(selector == host);
+    }
+    Err(format!(
+        "unsupported target selector {selector:?} for direct floors"
+    ))
+}
+
+fn dependency_tables(manifest: &toml::Table) -> Result<Vec<&toml::Table>, String> {
+    const TABLES: [&str; 2] = ["dependencies", "build-dependencies"];
+    let mut tables = Vec::new();
+    for table in TABLES {
+        if let Some(deps) = manifest.get(table) {
+            tables.push(
+                deps.as_table()
+                    .ok_or_else(|| format!("[{table}] must be a table"))?,
+            );
+        }
+    }
+    if let Some(targets) = manifest.get("target") {
+        for (selector, target) in targets.as_table().ok_or("[target] must be a table")? {
+            let target = target
+                .as_table()
+                .ok_or_else(|| format!("[target.{selector}] must be a table"))?;
+            for table in TABLES {
+                if let Some(deps) = target.get(table)
+                    && matches_host(selector, RETAINED_HOST)?
+                {
+                    tables.push(
+                        deps.as_table().ok_or_else(|| {
+                            format!("[target.{selector}.{table}] must be a table")
+                        })?,
+                    );
+                }
+            }
+        }
+    }
+    Ok(tables)
+}
+
 /// Derive one product's package closure and declared floors from the
 /// checked-in manifests. Fails closed on an unregistered product, a
 /// root outside the workspace, git dependencies, or a path dependency
@@ -185,10 +244,7 @@ pub(crate) fn derive_selection_for_roots(
         }
         let manifest = parse_manifest(&root.join(member).join("Cargo.toml"))?;
         let features = expanded_features(&manifest, &wanted);
-        for table in ["dependencies", "build-dependencies"] {
-            let Some(deps) = manifest.get(table).and_then(toml::Value::as_table) else {
-                continue;
-            };
+        for deps in dependency_tables(&manifest)? {
             for (dep, spec) in deps {
                 let member_optional = spec
                     .get("optional")
@@ -557,6 +613,62 @@ mod tests {
         let cleanup = std::fs::remove_dir_all(&root);
         result?;
         cleanup?;
+        Ok(())
+    }
+
+    #[test]
+    fn target_tables_select_normal_and_build_edges_and_reject_unknown_cfg() -> Result<(), String> {
+        let manifest: toml::Table = r#"
+            [target.'cfg(unix)'.build-dependencies]
+            builder = "1"
+            [target.x86_64-unknown-linux-gnu.dependencies]
+            native = "2"
+            [target.'cfg(windows)'.dependencies]
+            win = "3"
+            [target.'cfg(unix)'.dev-dependencies]
+            testing = "4"
+        "#
+        .parse()
+        .map_err(|error: toml::de::Error| error.to_string())?;
+        let names: BTreeSet<_> = dependency_tables(&manifest)?
+            .into_iter()
+            .flat_map(|table| table.keys().map(String::as_str))
+            .collect();
+        if names != BTreeSet::from(["builder", "native"]) {
+            return Err(format!("unexpected target dependencies: {names:?}"));
+        }
+        for (selector, host, expected) in [
+            ("cfg(windows)", "x86_64-pc-windows-msvc", Some(true)),
+            ("cfg(unix)", "x86_64-pc-windows-msvc", Some(false)),
+            ("cfg(unix)", "aarch64-apple-darwin", Some(true)),
+            ("cfg(unix)", "wasm32-unknown-unknown", None),
+            ("cfg(any(unix, windows))", RETAINED_HOST, None),
+        ] {
+            let selected = matches_host(selector, host);
+            if selected.as_ref().ok().copied() != expected {
+                return Err(format!(
+                    "{selector} on {host} returned {selected:?}, expected {expected:?}"
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn retained_selection_covers_unix_syntax_and_excludes_windows() -> Result<(), String> {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let selection = derive_selection(&root, "cargo-allow")?;
+        if !selection
+            .floors
+            .iter()
+            .any(|row| row.0 == "rustix" && row.2 == "1.1.6")
+            || selection.floors.iter().any(|row| row.0 == "winapi-util")
+        {
+            return Err(format!(
+                "wrong target floors on {RETAINED_HOST}: {:?}",
+                selection.floors
+            ));
+        }
         Ok(())
     }
 

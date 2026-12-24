@@ -42,6 +42,21 @@ The producer and static observer use manifest data only for this
 selection. This does not add Cargo metadata, compiler execution, or dependency
 resolution to a cargo-allow source-tree scan.
 
+The same rules apply to normal and build dependencies in target tables.
+The collector uses its observed proof host. It accepts literal triples,
+`cfg(unix)` and `cfg(windows)` for Linux, macOS and Windows hosts. A new
+predicate or an unknown host family stops selection until both the producer
+and static observer understand it. The receipt names declarations excluded
+by the target. Cargo may still resolve those packages into the workspace lock.
+Lockfile presence alone cannot certify a floor.
+
+The repository's drift checks require the regeneration runner's exact
+`host:x86_64-unknown-linux-gnu` target on every reader platform. For example,
+Windows contributors verify the retained Linux proof with `rustix` selected.
+A local Windows run selects `winapi-util` and provides separate evidence.
+Changing the retained host requires updating `RETAINED_HOST`, its selection
+tests and the four proofs together.
+
 The collector validates the observed `rustc -vV` and `cargo -vV` stable releases
 against the requested MSRV. It explicitly passes the observed Rust host triple
 as `--target` to every proof class. In the existing v1 receipt shape, `toolchain`
@@ -248,15 +263,18 @@ disables inherited compiler wrappers before running each proof class.
 
 | Product | Proven / observed direct floors | Executed classes | Selection evidence |
 | --- | ---: | --- | --- |
-| cargo-allow | 15 / 15 | check, test, single allow-core archive sample | [companion](receipts/direct-floor-proof-cargo-allow-v1.selection.md) |
+| cargo-allow | 16 / 16 | check, test, single allow-core archive sample | [companion](receipts/direct-floor-proof-cargo-allow-v1.selection.md) |
 | shared | 6 / 6 | check only, advisory | [companion](receipts/direct-floor-proof-shared-v1.selection.md) |
 | cargo-intent | 7 / 7 | check only, advisory | [companion](receipts/direct-floor-proof-cargo-intent-v1.selection.md) |
 | cargo-proof | 7 / 7 | check only, advisory | [companion](receipts/direct-floor-proof-cargo-proof-v1.selection.md) |
 
 The cargo-allow check, test, and single-package archive classes completed
-successfully. Its receipt proves the activated yaml-rust2 floor at 0.13.0;
-the companion retains the `allow-files/changie -> allow-files/dep:yaml-rust2`
-activation witness. Advisory outcomes remain visible in their own rows and
+successfully. The companion records how `allow-files/changie` enables
+`yaml-rust2` 0.13.0 and how the Unix cache selects `rustix` 1.1.6 through
+`allow-rust/default -> allow-rust/syntax -> allow-rust/dep:rustix`.
+The Linux receipts list the Windows-only `winapi-util` declarations under
+limitations. Verifying that floor requires a separate Windows run.
+Advisory outcomes remain visible in their own rows and
 do not become cargo-allow release gates.
 
 Five original-workspace topology tests passed before projection. Their

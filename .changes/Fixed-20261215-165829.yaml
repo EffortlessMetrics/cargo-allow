@@ -1,0 +1,3 @@
+kind: Fixed
+body: The Rust scan cache detects edits even when file size and modification time stay the same. Cached scans explain why each file was skipped. The CLI preserves tracked paths, local deletions and unrecognized files in the cache directory. On Unix, cache access no longer waits for a writer on a named pipe.
+time: 2026-12-15T16:58:29.645035319-05:00

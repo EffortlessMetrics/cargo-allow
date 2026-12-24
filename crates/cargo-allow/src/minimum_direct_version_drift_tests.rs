@@ -751,7 +751,7 @@ fn minimum_direct_version_drift_retained_receipts_are_current_with_the_live_tree
             product: product.to_string(),
             package_roots: selection.roots.clone(),
             msrv: msrv.clone(),
-            target: "host (product closure default target)".to_string(),
+            target: format!("host:{}", crate::minimum_version_selection::RETAINED_HOST),
             manifest_set_digest: manifest_set_digest(&root).expect("the digest derives"),
             lock_digest: crate::minimum_version_selection::lock_digest(&root)
                 .expect("the digest derives"),

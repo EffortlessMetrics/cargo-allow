@@ -12,7 +12,7 @@ const CHILD_WAIT_TIMEOUT: Duration = Duration::from_secs(10);
 
 struct RootGuard(PathBuf);
 impl RootGuard {
-    fn new(label: &str) -> Self {
+    fn new(label: &str) -> Result<Self, String> {
         let stamp = SystemTime::now()
             .duration_since(SystemTime::UNIX_EPOCH)
             .map(|d| d.as_nanos())
@@ -20,10 +20,13 @@ impl RootGuard {
         let temp_parent = std::env::temp_dir()
             .canonicalize()
             .unwrap_or_else(|_| std::env::temp_dir());
-        Self(temp_parent.join(format!(
+        let root = temp_parent.join(format!(
             "allow-rust-process-cache-{label}-{}-{stamp}",
             std::process::id()
-        )))
+        ));
+        // Cleanup may run only after we have claimed a fresh directory.
+        std::fs::create_dir(&root).map_err(|e| format!("create {}: {e}", root.display()))?;
+        Ok(Self(root))
     }
 }
 impl Drop for RootGuard {
@@ -305,10 +308,40 @@ fn wait_ready_with_timeout(
     Err(finish_failure(child, &tail, started, &phase))
 }
 
+#[cfg(unix)]
+#[test]
+fn cache_opens_do_not_wait_for_a_fifo_writer() -> Result<(), String> {
+    let root = RootGuard::new("fifo")?;
+    let fifo = root.0.join("scan-cache.v2.bin");
+    let status = Command::new("mkfifo")
+        .arg(&fifo)
+        .status()
+        .map_err(|e| e.to_string())?;
+    if !status.success() {
+        return Err(format!("mkfifo failed: {status}"));
+    }
+    // No writer connects. An ordinary blocking open must fail this test
+    // within the helper deadline, including when only identity is required.
+    let (mut child, stdout) = spawn_helper(&root.0, "fifo")?;
+    wait_ready(&mut child, stdout)?;
+    let status = child.wait()?;
+    if !status.success() {
+        return Err(format!("FIFO child failed: {status}"));
+    }
+    use std::os::unix::fs::FileTypeExt;
+    if !std::fs::symlink_metadata(&fifo)
+        .map_err(|e| e.to_string())?
+        .file_type()
+        .is_fifo()
+    {
+        return Err("the scanner replaced the named pipe".into());
+    }
+    Ok(())
+}
+
 #[test]
 fn child_process_lock_blocks_then_releases_for_flush() -> Result<(), String> {
-    let root = RootGuard::new("lock");
-    std::fs::create_dir_all(&root.0).map_err(|e| e.to_string())?;
+    let root = RootGuard::new("lock")?;
     let (mut child, stdout) = spawn_helper(&root.0, "hold")?;
     wait_ready(&mut child, stdout)?;
     let lock = OpenOptions::new()
@@ -366,8 +399,7 @@ fn child_process_lock_blocks_then_releases_for_flush() -> Result<(), String> {
 
 #[test]
 fn killed_lock_holder_releases_os_lock() -> Result<(), String> {
-    let root = RootGuard::new("kill-lock");
-    std::fs::create_dir_all(&root.0).map_err(|e| e.to_string())?;
+    let root = RootGuard::new("kill-lock")?;
     let (mut child, stdout) = spawn_helper(&root.0, "hold")?;
     wait_ready(&mut child, stdout)?;
     let status = child.kill_and_wait()?;
@@ -394,8 +426,7 @@ fn killed_lock_holder_releases_os_lock() -> Result<(), String> {
 #[test]
 fn killed_child_after_temp_sync_preserves_destination_and_allows_next_flush() -> Result<(), String>
 {
-    let root = RootGuard::new("kill-temp");
-    std::fs::create_dir_all(&root.0).map_err(|e| e.to_string())?;
+    let root = RootGuard::new("kill-temp")?;
     let mut initial = ScanCacheStore::open(&root.0, "generation");
     initial.put(
         Path::new("src/original.rs"),
@@ -467,7 +498,6 @@ fn killed_child_after_temp_sync_preserves_destination_and_allows_next_flush() ->
 }
 
 fn spawn_silent_child(root: &Path) -> Result<(ChildGuard, BufReader<ChildStdout>), String> {
-    std::fs::create_dir_all(root).map_err(|error| error.to_string())?;
     let (mut child, stdout) = spawn_helper(root, "silent-hold")?;
     let flushed = root.join("stdout-flushed");
     let deadline = Instant::now() + READY_TIMEOUT;
@@ -515,7 +545,7 @@ fn assert_silent_child_settled(child: &mut ChildGuard, message: &str) -> Result<
 
 #[test]
 fn expired_ready_deadline_reaps_child_and_joins_reader() -> Result<(), String> {
-    let root = RootGuard::new("expired-ready");
+    let root = RootGuard::new("expired-ready")?;
     let (mut child, stdout) = spawn_silent_child(&root.0)?;
     let Err(message) = wait_ready_with_timeout(&mut child, stdout, Duration::ZERO) else {
         return Err("already-expired READY deadline succeeded".to_string());
@@ -528,7 +558,7 @@ fn expired_ready_deadline_reaps_child_and_joins_reader() -> Result<(), String> {
 
 #[test]
 fn silent_child_timeout_reports_child_state_and_stdout_tail() -> Result<(), String> {
-    let root = RootGuard::new("silent-hold");
+    let root = RootGuard::new("silent-hold")?;
     let (mut child, stdout) = spawn_silent_child(&root.0)?;
     let silent_deadline = Duration::from_secs(3);
     let started = Instant::now();
@@ -547,8 +577,7 @@ fn silent_child_timeout_reports_child_state_and_stdout_tail() -> Result<(), Stri
 #[test]
 fn child_exit_before_ready_surfaces_immediately_with_exit_status() -> Result<(), String> {
     let started = std::time::Instant::now();
-    let root = RootGuard::new("exit-before-ready");
-    std::fs::create_dir_all(&root.0).map_err(|e| e.to_string())?;
+    let root = RootGuard::new("exit-before-ready")?;
     let (mut child, stdout) = spawn_helper(&root.0, "unknown")?;
     let message = wait_ready(&mut child, stdout).expect_err("exiting child must not be silent");
     if child.reader.is_some() {
@@ -572,8 +601,7 @@ fn child_exit_before_ready_surfaces_immediately_with_exit_status() -> Result<(),
 
 #[test]
 fn unknown_child_mode_fails_closed() -> Result<(), String> {
-    let root = RootGuard::new("unknown-mode");
-    std::fs::create_dir_all(&root.0).map_err(|e| e.to_string())?;
+    let root = RootGuard::new("unknown-mode")?;
     require_unknown_mode_failure(&root.0)
 }
 
@@ -620,6 +648,22 @@ fn child_helper() -> Result<(), String> {
     };
     let root = PathBuf::from(root);
     let mode = std::env::var("CACHE_PROCESS_MODE").map_err(|e| e.to_string())?;
+    #[cfg(unix)]
+    if mode == "fifo" {
+        // Enter at the open itself, as if a regular file had been replaced
+        // immediately after the caller's metadata check.
+        let fifo = root.join("scan-cache.v2.bin");
+        if bind_store_artifact(&fifo, true).is_some() || has_store_header(&fifo) {
+            return Err("a FIFO was accepted as a cache artifact".into());
+        }
+        if read_store_bytes(&fifo).is_some() {
+            return Err("a FIFO was accepted as store data".into());
+        }
+        if PathIdentity::from_path(&fifo).is_some() {
+            return Err("a FIFO was accepted as a cache identity".into());
+        }
+        return signal_ready().map_err(|e| e.to_string());
+    }
     if mode == "flush-temp" {
         let mut store = ScanCacheStore::open(&root, "generation");
         store.put(

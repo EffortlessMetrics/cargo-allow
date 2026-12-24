@@ -4,6 +4,7 @@
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 fn pasteable(path: &Path) -> bool {
@@ -32,12 +33,20 @@ fn base() -> PathBuf {
 }
 
 pub(super) fn create(label: &str) -> io::Result<PathBuf> {
-    let nonce = SystemTime::now()
+    create_at(label, SystemTime::now())
+}
+
+pub(super) fn create_at(label: &str, now: SystemTime) -> io::Result<PathBuf> {
+    // Parallel tests with the same label can observe the same clock tick.
+    // Only uniqueness within this process matters for the counter.
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let sequence = NEXT.fetch_add(1, Ordering::Relaxed);
+    let nonce = now
         .duration_since(UNIX_EPOCH)
         .map_err(io::Error::other)?
         .as_nanos();
     let root = base().join(format!(
-        "cargo-allow-{label}-{}-{nonce}",
+        "cargo-allow-{label}-{}-{nonce}-{sequence}",
         std::process::id()
     ));
     // Claim a new directory, never reuse an existing path in a shared temp area.
