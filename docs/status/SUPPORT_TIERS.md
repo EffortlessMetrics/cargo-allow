@@ -37,7 +37,7 @@ rows must name the exact current boundary and cannot imply publication or
 stability. Compatibility rows must name a canonical owner and explicit failure
 or retirement direction.
 
-## Maintenance
+## Release maintenance and security
 
 The [support policy](../../SUPPORT.md) covers the latest patch of the
 current stable minor. For 0.2, Linux GNU and Windows MSVC on x86-64 require
