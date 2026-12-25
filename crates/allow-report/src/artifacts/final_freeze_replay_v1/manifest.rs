@@ -146,7 +146,7 @@ fn validate(inputs: &CargoAllowFinalFreezeReplayInputsV1) -> Result<(), String> 
         FinalEvidenceNodeClassV1::AssetResult,
         &digest,
     )?;
-    let envelope: ReleaseManifestEnvelopeV2 = serde_json::from_slice(bytes)
+    let envelope: ReleaseManifestEnvelopeV2 = crate::decode_release_evidence(bytes)
         .map_err(|error| format!("invalid selected envelope: {error}"))?;
     if asset.producer.workflow_path.as_ref() != Some(&envelope.workflow_path)
         || asset.producer.workflow_run_id != envelope.workflow_run_id

@@ -206,7 +206,9 @@ inputs verifies the same manifest and checksum in place. If one is missing
 or differs, preserve the directory for inspection and start again in a
 fresh directory. Do not replace a file in a reviewed set.
 
-Use ordinary files for every input. The reader accepts up to 12 MiB for
+Use ordinary files for every input. Each JSON object must have unique
+keys. If a receipt repeats a field, recover the original from its producer
+before retrying. The reader accepts up to 12 MiB for
 the selected Linux archive and 8 MiB per other input. Give `--result-out`
 a fresh path outside the seven files. Reruns can update an empty file or
 a previous manifest result receipt. If you pass `--github-output`, use

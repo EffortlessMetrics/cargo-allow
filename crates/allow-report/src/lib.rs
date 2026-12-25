@@ -20,6 +20,8 @@ mod advisory_class;
 mod allow_entry_json;
 #[cfg(test)]
 mod allow_entry_json_tests;
+mod release_evidence_json;
+pub use release_evidence_json::decode_release_evidence;
 mod artifacts;
 pub use artifacts::{
     CADENCE_CLAIM_BOUNDARY, EXPIRING_SOON_DAYS, LifecycleCadenceAsOfSourceV1,

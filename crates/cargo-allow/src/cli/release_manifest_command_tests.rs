@@ -756,6 +756,43 @@ fn non_cargo_allow_receipt_mode_refuses() -> TestResult {
 }
 
 #[test]
+fn topology_rejects_duplicate_keys_and_empty_digest_expectations() -> TestResult {
+    let dir = fixture_dir("ambiguous-topology");
+    std::fs::create_dir_all(&dir)?;
+    let topology = dir.join("topology.json");
+    let mut args = generate_args(&dir, &topology);
+    let original = serde_json::to_string(&published_receipt_document())?;
+    for earlier in [
+        r#""complete":false"#,
+        r#""publ\u0069sh":false"#,
+        r#""other":[{"x":1,"x":2}]"#,
+    ] {
+        std::fs::write(
+            &topology,
+            original.replacen('{', &format!("{{{earlier},"), 1),
+        )?;
+        let error = expect_refusal(cmd_release_manifest(&args), "duplicate topology field")?;
+        if !error.to_string().contains("duplicate JSON object key") {
+            return Err(format!("unexpected topology refusal: {error}").into());
+        }
+    }
+    std::fs::write(&topology, original)?;
+    args.expected_topology_receipt_sha256 = Some(String::new());
+    let error = expect_refusal(
+        cmd_release_manifest(&args),
+        "empty expected topology digest",
+    )?;
+    if !error.to_string().contains("topology receipt digest")
+        || args.output.exists()
+        || args.output.with_extension("sha256").exists()
+        || args.result_out.exists()
+    {
+        return Err(format!("empty digest did not stop before output: {error}").into());
+    }
+    Ok(())
+}
+
+#[test]
 fn receipt_without_rows_refuses() -> TestResult {
     let error =
         topology_refusal_with("receipt-no-rows", |document| remove_field(document, "rows"))?;

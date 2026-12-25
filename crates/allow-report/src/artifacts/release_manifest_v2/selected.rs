@@ -58,9 +58,9 @@ fn project_binary(
         .next()
         .ok_or("missing archive name")?;
     let package_json: Value =
-        serde_json::from_slice(package.bytes).map_err(|error| error.to_string())?;
+        crate::decode_release_evidence(package.bytes).map_err(|error| error.to_string())?;
     let install_json: Value =
-        serde_json::from_slice(install.bytes).map_err(|error| error.to_string())?;
+        crate::decode_release_evidence(install.bytes).map_err(|error| error.to_string())?;
     let executable = package_json
         .get("executable_sha256")
         .and_then(Value::as_str)
@@ -189,7 +189,7 @@ pub fn project_prepublication_manifest_v2(
         "unexpected package or asset name/order",
     )?;
     let input: FinalRegistryPreflightInputV1 =
-        serde_json::from_slice(registry.bytes).map_err(|error| error.to_string())?;
+        crate::decode_release_evidence(registry.bytes).map_err(|error| error.to_string())?;
     let candidate = &input.candidate;
     let identity = ReleaseIdentityV1::parse(&candidate.root_package_version, "v0.2.0", false)
         .map_err(|error| error.to_string())?;

@@ -1467,6 +1467,31 @@ fn prepared_manifest_replays_selected_archives_and_pre_attestation_install() -> 
         "--require-result",
         "incomplete_pre_publication",
     ])?;
+    // An ordinary JSON map keeps the last value and hides the conflicting
+    // first one. Reject the input before reserving any of the seven files.
+    for (file, earlier) in [
+        ("release-binary.receipt.json", r#""commit":"wrong""#),
+        ("release-binary-install.receipt.json", r#""result":"fail""#),
+        (
+            "release-binary-install.receipt.json",
+            r#""attestati\u006fn_verified":true"#,
+        ),
+        ("preflight.json", r#""evaluated_at_unix_seconds":1"#),
+    ] {
+        let target = root.join(file);
+        let original = std::fs::read_to_string(&target)?;
+        let conflicting = original.replacen('{', &format!("{{{earlier},"), 1);
+        std::fs::write(&target, conflicting)?;
+        let outcome = cmd_release_manifest(&args);
+        std::fs::write(&target, original)?;
+        if !outcome.is_err_and(|error| error.to_string().contains("duplicate JSON object key"))
+            || path.exists()
+            || path.with_extension("sha256").exists()
+            || result.exists()
+        {
+            return Err(format!("ambiguous {file} reached snapshot generation").into());
+        }
+    }
     cmd_release_manifest(&args)?;
     let bytes = std::fs::read(&path)?;
     let envelope: allow_report::ReleaseManifestEnvelopeV2 = serde_json::from_slice(&bytes)?;

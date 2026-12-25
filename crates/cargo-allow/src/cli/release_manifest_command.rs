@@ -208,7 +208,7 @@ fn load_receipt(file: &ReceiptFile, schema: &str) -> CargoAllowResult<LoadedRece
     let path = Path::new(&file.reference);
     let digest = file.digest.clone();
     let bytes = &file.bytes;
-    let document: Value = serde_json::from_slice(bytes).map_err(|error| {
+    let document: Value = allow_report::decode_release_evidence(bytes).map_err(|error| {
         refusal(format!(
             "release-manifest: invalid receipt {}: {error}",
             path.display()
@@ -430,7 +430,7 @@ fn load_topology_evidence(
             "release-manifest: public release requires the downloaded topology receipt digest",
         ));
     }
-    if !expected_digest.is_empty() && expected_digest != topology.digest {
+    if args.expected_topology_receipt_sha256.is_some() && expected_digest != topology.digest {
         return Err(refusal(
             "release-manifest: topology receipt digest differs from the downloaded evidence",
         ));
@@ -998,13 +998,12 @@ fn reserve_outputs(
         ))
     })?;
     if !previous.is_empty()
-        && !serde_json::from_slice::<ReleaseManifestResultReceiptV1<'_>>(&previous).is_ok_and(
-            |old| {
+        && !allow_report::decode_release_evidence::<ReleaseManifestResultReceiptV1<'_>>(&previous)
+            .is_ok_and(|old| {
                 old.schema == RESULT_RECEIPT_SCHEMA
                     && matches!(old.mode, "generate" | "validate")
                     && parse_required_result(&old.result).is_ok()
-            },
-        )
+            })
     {
         return Err(refusal(
             "release-manifest: --result-out would overwrite an unrelated file. Choose a new result path.",
@@ -1212,12 +1211,13 @@ fn validate_manifest_bytes(
     manifest_path: &Path,
     destinations: Option<ResultOutputs>,
 ) -> CargoAllowResult<()> {
-    let envelope: ReleaseManifestEnvelopeV2 = serde_json::from_slice(bytes).map_err(|error| {
-        refusal(format!(
-            "release-manifest: manifest {} does not parse against the typed contract: {error}",
-            manifest_path.display()
-        ))
-    })?;
+    let envelope: ReleaseManifestEnvelopeV2 = allow_report::decode_release_evidence(bytes)
+        .map_err(|error| {
+            refusal(format!(
+                "release-manifest: manifest {} does not parse against the typed contract: {error}",
+                manifest_path.display()
+            ))
+        })?;
     let destinations = match destinations {
         Some(held) => held,
         None => reserve_outputs(args, manifest_path, &envelope)?,
@@ -1450,7 +1450,8 @@ pub(super) fn replay_selected(
     path: &Path,
     bytes: &[u8],
 ) -> CargoAllowResult<ReleaseManifestEnvelopeV2> {
-    let envelope: ReleaseManifestEnvelopeV2 = serde_json::from_slice(bytes).map_err(refusal)?;
+    let envelope: ReleaseManifestEnvelopeV2 =
+        allow_report::decode_release_evidence(bytes).map_err(refusal)?;
     if !selected::selected(&envelope)
         || validate_release_manifest_v2(&envelope).result
             != ReleaseManifestResultV2::IncompletePrePublication
