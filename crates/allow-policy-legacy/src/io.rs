@@ -4,20 +4,30 @@ use allow_core::{
 use std::path::Path;
 
 pub(crate) fn read_policy(path: &Path) -> CargoAllowResult<String> {
-    read_text_file_capped(path).map_err(|e| {
-        let message = format!(
-            "failed to read legacy policy {}: {e}",
-            allow_core::strip_win32_verbatim_prefix(&path.display().to_string())
-        );
-        match e {
-            CappedReadError::Io(err) if err.kind() == std::io::ErrorKind::NotFound => {
-                CargoAllowError::with_kind(CargoAllowErrorKind::InvalidPolicy, message)
-                    .with_next_step(
-                        "verify the project root and supply the selected legacy policy file for this kind.",
-                    )
+    // A byte limit cannot bound the initial open of a named pipe. Follow
+    // links to regular files, just as the capped text reader does.
+    let invalid = |reason: &str, next: &'static str| {
+        let name = allow_core::strip_win32_verbatim_prefix(&path.display().to_string());
+        CargoAllowError::with_kind(
+            CargoAllowErrorKind::InvalidPolicy,
+            format!("failed to read legacy policy {name}: {reason}"),
+        )
+        .with_next_step(next)
+    };
+    let input = "verify the project root and supply a readable legacy policy file for this kind.";
+    let metadata = std::fs::metadata(path).map_err(|err| invalid(&err.to_string(), input))?;
+    if !metadata.is_file() {
+        return Err(invalid("expected a regular file", input));
+    }
+    read_text_file_capped(path).map_err(|err| {
+        let next = match err {
+            CappedReadError::NotUtf8(_) => "supply a UTF-8 TOML file for the selected policy.",
+            CappedReadError::Oversized { .. } => {
+                "select a legacy policy file within the reported size limit."
             }
-            _ => CargoAllowError::new(message),
-        }
+            CappedReadError::Io(_) => input,
+        };
+        invalid(&err.to_string(), next)
     })
 }
 

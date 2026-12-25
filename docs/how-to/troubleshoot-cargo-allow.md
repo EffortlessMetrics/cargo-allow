@@ -27,7 +27,7 @@ The [examples below](#inspect-one-finding-or-entry) show the expected values.
 | Symptom | Meaning | Next step after [checking setup](#check-the-setup-before-writing) |
 | --- | --- | --- |
 | `no policy config found` / doctor suggests init | The selected directory has no discoverable ledger. | Verify the root and policy path first. If the project needs a ledger, choose a preview above. |
-| `failed to read legacy policy` | A compatibility check expects a legacy input file. | Check the named path. Kinds such as `workflow` need their original policy. For [native lint checks](migrate-from-bare-allow.md#step-2-see-what-you-have), omit `--compat`. |
+| `failed to read legacy policy` | A compatibility check or migration could not read the original policy. | Supply a readable UTF-8 TOML file with `--config` for checks or `--from` for single-file migration. A directory or a named pipe cannot serve as a policy. For [native lint checks](migrate-from-bare-allow.md#step-2-see-what-you-have), omit `--compat`. |
 | `add` refuses a bare `#[allow]` | The policy disallows receipts for this attribute. | [Review the source suppression](migrate-from-bare-allow.md#step-6-decide-how-to-handle-bare-allow-attributes) and rerun the check. No entry was added. |
 | Migration output already exists | A previous candidate occupies the requested path. | Keep existing files and [choose fresh paths](migrate-from-xtask.md#generate-canonical-policy) for the candidate and any summary. |
 | Empty inventory | The scanner found no files in scope. | Check the root and file count with `cargo-allow doctor --format json`. In Git, compare with `git ls-files`. |

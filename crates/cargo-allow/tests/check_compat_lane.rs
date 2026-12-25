@@ -734,18 +734,126 @@ fn migration_cli(root: &Path, command: &str) -> std::process::Command {
 #[test]
 fn missing_compat_policy_identifies_the_required_input() -> TestResult {
     let root = fixture_dir::FixtureDir(write_compat_fixture("missing-compat-policy"));
+    fs::remove_file(root.0.join("policy/network-allowlist.toml"))?;
     git_init(&root.0);
-    let output = migration_cli(&root.0, "check")
-        .args(["--compat", "--kind", "lint-exception"])
+    for command in ["check", "audit"] {
+        for lane in allow_policy_legacy::all_legacy_lane_descriptors() {
+            for selected in [None, Some("custom.toml")] {
+                let mut cmd = migration_cli(&root.0, command);
+                cmd.args([
+                    "--compat",
+                    "--kind",
+                    lane.compat_kind_id(),
+                    "--format",
+                    "json",
+                ]);
+                if let Some(path) = selected {
+                    cmd.args(["--config", path]);
+                }
+                let output = cmd.output()?;
+                let error = String::from_utf8(output.stderr)?;
+                writer_checks::equal(&output.status.code(), &Some(1), &error)?;
+                writer_checks::require(
+                    error.contains("E0003_INVALID_POLICY")
+                        && error.contains(selected.unwrap_or(lane.legacy_filename))
+                        && error.contains("Next: ")
+                        && error.contains("legacy policy file"),
+                    format!("{command} {} {selected:?}: {error}", lane.compat_kind_id()),
+                )?;
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn compat_rejects_directories_and_non_text_inputs_with_a_repair() -> TestResult {
+    let root = fixture_dir::FixtureDir(write_compat_fixture("invalid-compat-input"));
+    git_init(&root.0);
+    fs::write(root.0.join("invalid.toml"), [0xff])?;
+    for command in ["check", "audit"] {
+        for (path, hint) in [("policy", "regular file"), ("invalid.toml", "UTF-8")] {
+            let output = migration_cli(&root.0, command)
+                .args(["--compat", "--kind", "workflow", "--config", path])
+                .output()?;
+            let error = String::from_utf8(output.stderr)?;
+            writer_checks::require(
+                output.status.code() == Some(1)
+                    && error.contains("E0003_INVALID_POLICY")
+                    && error.contains(path)
+                    && error.contains(hint)
+                    && error.contains("Next: "),
+                error,
+            )?;
+        }
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn legacy_commands_never_wait_for_a_writer_to_supply_a_policy() -> TestResult {
+    use std::os::unix::fs::symlink;
+    use std::process::Stdio;
+    use std::time::{Duration, Instant};
+    let root = fixture_dir::FixtureDir(write_compat_fixture("compat-policy-pipe"));
+    git_init(&root.0);
+    let create = isolated_command::isolated("mkfifo")
+        .current_dir(&root.0)
+        .arg("unused.pipe")
         .output()?;
-    let error = String::from_utf8(output.stderr)?;
-    writer_checks::equal(&output.status.code(), &Some(1), &error)?;
     writer_checks::require(
-        error.contains("E0003_INVALID_POLICY")
-            && error.contains("clippy-exceptions.toml")
-            && error.contains("Next: ")
-            && error.contains("legacy policy file"),
-        error,
+        create.status.success(),
+        String::from_utf8_lossy(&create.stderr),
+    )?;
+    symlink("unused.pipe", root.0.join("linked.toml"))?;
+    symlink("policy/network-allowlist.toml", root.0.join("valid.toml"))?;
+    for (command, path) in [
+        ("check", "unused.pipe"),
+        ("audit", "linked.toml"),
+        ("migrate", "unused.pipe"),
+        ("migrate", "linked.toml"),
+    ] {
+        let mut cli = migration_cli(&root.0, command);
+        if command == "migrate" {
+            cli.args(["--from", path, "--out", "candidate.toml"]);
+        } else {
+            cli.args(["--compat", "--kind", "network", "--config", path]);
+        }
+        let mut child = cli.stdout(Stdio::null()).stderr(Stdio::piped()).spawn()?;
+        let start = Instant::now();
+        while child.try_wait()?.is_none() {
+            if start.elapsed() > Duration::from_secs(5) {
+                let _ = child.kill();
+                child.wait()?;
+                return Err(format!("{command} blocked opening {path}").into());
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let output = child.wait_with_output()?;
+        let error = String::from_utf8(output.stderr)?;
+        writer_checks::require(
+            output.status.code() == Some(1)
+                && error.contains("E0003_INVALID_POLICY")
+                && error.contains("regular file")
+                && !root.0.join("candidate.toml").exists(),
+            error,
+        )?;
+    }
+    let output = migration_cli(&root.0, "audit")
+        .args([
+            "--compat",
+            "--kind",
+            "network",
+            "--config",
+            "valid.toml",
+            "--format",
+            "json",
+        ])
+        .output()?;
+    writer_checks::require(
+        output.status.success(),
+        String::from_utf8_lossy(&output.stderr),
     )?;
     Ok(())
 }

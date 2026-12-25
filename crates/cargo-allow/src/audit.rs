@@ -72,20 +72,9 @@ pub(crate) fn cmd_audit(args: &ReportArgs) -> CargoAllowResult<()> {
         root,
         cfg,
         findings,
-        mut inventory_facts,
+        inventory_facts,
         federation,
     } = world;
-    // Keep the path selected during evaluation. Non-Rust compat also carries
-    // the digest from its diagnostic read. Only older adapters need a fallback.
-    if args.compat
-        && inventory_facts.policy_digest.is_none()
-        && let Some(legacy_policy) = selected_policy.as_deref()
-    {
-        let digest = std::fs::read_to_string(legacy_policy)
-            .ok()
-            .map(|text| allow_core::sha256_v1_bytes(text.as_bytes()));
-        inventory_facts = inventory_facts.with_optional_policy_digest(digest);
-    }
     // #4592: refuse an artifact directory that would contain the selected
     // policy BEFORE any report/receipt output is written, so a refusal
     // never leaves success-shaped evidence on disk.

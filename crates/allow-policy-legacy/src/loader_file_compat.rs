@@ -41,11 +41,14 @@ pub fn load_non_rust_compat_config_relaxed(
 
 /// The configuration, unmapped field names and digest of one legacy read.
 #[derive(Debug)]
-pub struct NonRustCompatRead {
+pub struct CompatRead {
     pub config: AllowConfig,
     pub unmapped_fields: Vec<UnmappedNonRustField>,
     pub policy_digest: String,
 }
+
+/// Backward-compatible name for the non-Rust reader's result.
+pub use CompatRead as NonRustCompatRead;
 
 /// Read a non-Rust policy once for `check --compat` or `audit --compat`.
 /// Unmapped fields belong to the source entries, even if none of their paths

@@ -489,7 +489,10 @@ fn assert_external_output_leaf_is_writable(
                 "external migrate output is not a regular file (#2491)",
             ));
         }
-        Ok(_) if !force => return Err(existing_migration_output("outside the repository")),
+        Ok(_) if !force => {
+            let path = allow_core::strip_win32_verbatim_prefix(&requested.display().to_string());
+            return Err(existing_migration_output(&path));
+        }
         Ok(_) => {}
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
         Err(error) => return Err(CargoAllowError::from(error)),

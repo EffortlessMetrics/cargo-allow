@@ -125,6 +125,7 @@ fn migrate_refuses_existing_output_without_force() {
     .expect_err("the default mode must preserve existing output");
     assert!(
         err.kind() == CargoAllowErrorKind::Artifact
+            && err.to_string().contains("allow.toml")
             && err.to_string().contains("already exists")
             && err
                 .next_step()

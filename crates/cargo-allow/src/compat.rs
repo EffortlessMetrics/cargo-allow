@@ -2,6 +2,7 @@ use allow_core::{
     AllowConfig, CargoAllowError, CargoAllowErrorKind, CargoAllowResult, Finding, FindingKind,
 };
 use allow_inventory::{InventoryOptions, InventorySource, inventory, resolve_source_tree_root};
+use allow_policy_legacy::{CompatKind, CompatRead, legacy_lane_descriptor, load_compat_read};
 use std::path::{Path, PathBuf};
 
 #[path = "compat_paths.rs"]
@@ -33,49 +34,55 @@ fn compat_kind_ignores_include_untracked(compat_kind: &str, parsed_filter: &Kind
         || parsed_filter.kind == FindingKind::GeneratedCode
 }
 
-/// The legacy policy path the compat world selects for `kind_filter` —
-/// the same `compat_policy_path` resolution the loaders use — so callers
-/// outside the world (the artifact-collision guard) can protect the file
-/// the run actually loads (#4576 review).
+/// Resolve the dialect once for both evaluation and the output collision
+/// guard. A custom filename never changes the dialect selected by --kind.
+fn compat_lane(kind: &str, parsed: FindingKind) -> Option<CompatKind> {
+    Some(if is_no_panic_allowlist_compat_kind(kind) {
+        CompatKind::NoPanicAllowlist
+    } else if is_panic_compat_kind(kind) {
+        CompatKind::PanicBaseline
+    } else if is_clippy_compat_kind(kind) {
+        CompatKind::LintException
+    } else if is_unsafe_compat_kind(kind) {
+        CompatKind::Unsafe
+    } else if is_executable_compat_kind(kind) {
+        CompatKind::Executable
+    } else if is_workflow_compat_kind(kind) {
+        CompatKind::Workflow
+    } else if is_dependency_surface_compat_kind(kind) {
+        CompatKind::DependencySurface
+    } else if is_process_compat_kind(kind) {
+        CompatKind::Process
+    } else if is_network_compat_kind(kind) {
+        CompatKind::Network
+    } else if parsed == FindingKind::GeneratedCode {
+        CompatKind::Generated
+    } else if parsed == FindingKind::NonRustFile {
+        CompatKind::NonRust
+    } else {
+        return None;
+    })
+}
+
+fn lane_path(config: Option<&Path>, root: &Path, lane: CompatKind) -> Option<PathBuf> {
+    let name = legacy_lane_descriptor(lane)?.legacy_filename;
+    Some(compat_policy_path(config, root, &format!("policy/{name}")))
+}
+
 pub(crate) fn compat_selected_policy_path(
     config: Option<&Path>,
     root: &Path,
     kind_filter: Option<&str>,
 ) -> Option<PathBuf> {
-    let compat_kind = kind_filter
+    let kind = kind_filter
         .unwrap_or("non-rust")
         .trim()
         .to_ascii_lowercase();
-    let default_policy_file = if is_no_panic_allowlist_compat_kind(&compat_kind) {
-        "policy/no-panic-allowlist.toml"
-    } else if is_panic_compat_kind(&compat_kind) {
-        "policy/no-panic-baseline.toml"
-    } else if is_clippy_compat_kind(&compat_kind) {
-        "policy/clippy-exceptions.toml"
-    } else if is_unsafe_compat_kind(&compat_kind) {
-        "policy/unsafe-allowlist.toml"
-    } else if is_executable_compat_kind(&compat_kind) {
-        "policy/executable-allowlist.toml"
-    } else if is_workflow_compat_kind(&compat_kind) {
-        "policy/workflow-allowlist.toml"
-    } else if is_dependency_surface_compat_kind(&compat_kind) {
-        "policy/dependency-surface-allowlist.toml"
-    } else if is_process_compat_kind(&compat_kind) {
-        "policy/process-allowlist.toml"
-    } else if is_network_compat_kind(&compat_kind) {
-        "policy/network-allowlist.toml"
-    } else if matches!(
-        // The parsed kind is case-insensitive (#4581 review): load_compat_world
-        // selects the generated policy through parse_kind_filter, so
-        // `--kind GENERATED` reaches this helper too.
-        parse_kind_filter(&compat_kind).map(|parsed| parsed.kind == FindingKind::GeneratedCode),
-        Ok(true)
-    ) {
-        "policy/generated-allowlist.toml"
-    } else {
-        "policy/non-rust-allowlist.toml"
-    };
-    Some(compat_policy_path(config, root, default_policy_file))
+    lane_path(
+        config,
+        root,
+        compat_lane(&kind, parse_kind_filter(&kind).ok()?.kind)?,
+    )
 }
 
 #[derive(Debug)]
@@ -90,16 +97,20 @@ pub(crate) struct CompatWorld {
 impl CompatWorld {
     fn new(
         root: PathBuf,
-        cfg: AllowConfig,
+        read: CompatRead,
         findings: Vec<Finding>,
         inventory_facts: InventoryFacts,
     ) -> Self {
         Self {
             root,
-            cfg,
+            cfg: read.config,
             findings,
-            inventory_facts,
-            legacy_compatibility: None,
+            inventory_facts: inventory_facts.with_policy_digest(read.policy_digest),
+            legacy_compatibility: allow_report::LegacyCompatibility::from_unmapped_fields(
+                read.unmapped_fields
+                    .into_iter()
+                    .map(|row| (row.entry_id, row.field)),
+            ),
         }
     }
 
@@ -157,129 +168,80 @@ pub(crate) fn load_compat_world(
     }
     let cwd = current_dir()?;
     let root = resolve_source_tree_root(explicit_root, cwd)?;
-    if is_no_panic_allowlist_compat_kind(&compat_kind) {
-        let policy_path = compat_policy_path(config, &root, "policy/no-panic-allowlist.toml");
-        let cfg = allow_policy_legacy::load_no_panic_allowlist_compat_config(policy_path)?;
-        let (findings, inventory_facts) =
-            scan_legacy_rust_compat(&root, &cfg, include_untracked, FindingKind::Panic)?;
-        return Ok(CompatWorld::new(root, cfg, findings, inventory_facts));
-    }
-    if is_panic_compat_kind(&compat_kind) {
-        let policy_path = compat_policy_path(config, &root, "policy/no-panic-baseline.toml");
-        let cfg = allow_policy_legacy::load_no_panic_baseline_compat_config(policy_path)?;
-        let (findings, inventory_facts) =
-            scan_legacy_rust_compat(&root, &cfg, include_untracked, FindingKind::Panic)?;
-        return Ok(CompatWorld::new(root, cfg, findings, inventory_facts));
-    }
-    if is_clippy_compat_kind(&compat_kind) {
-        let policy_path = compat_policy_path(config, &root, "policy/clippy-exceptions.toml");
-        let cfg = allow_policy_legacy::load_clippy_exceptions_compat_config(policy_path)?;
-        let (findings, inventory_facts) =
-            scan_legacy_rust_compat(&root, &cfg, include_untracked, FindingKind::LintException)?;
-        return Ok(CompatWorld::new(root, cfg, findings, inventory_facts));
-    }
-    if is_unsafe_compat_kind(&compat_kind) {
-        let policy_path = compat_policy_path(config, &root, "policy/unsafe-allowlist.toml");
-        let cfg = allow_policy_legacy::load_unsafe_allowlist_compat_config(policy_path)?;
-        let (findings, inventory_facts) =
-            scan_legacy_rust_compat(&root, &cfg, include_untracked, FindingKind::Unsafe)?;
-        return Ok(CompatWorld::new(root, cfg, findings, inventory_facts));
-    }
-    if is_executable_compat_kind(&compat_kind) {
-        let policy_path = compat_policy_path(config, &root, "policy/executable-allowlist.toml");
-        let cfg = allow_policy_legacy::load_executable_compat_config(policy_path)?;
-        let findings = allow_policy_legacy::executable_findings_from_git(&root)?;
-        return Ok(CompatWorld::new(
-            root,
-            cfg,
-            findings,
-            InventoryFacts::source_only(InventorySource::FilesystemFallback),
-        ));
-    }
-    if is_workflow_compat_kind(&compat_kind) {
-        let policy_path = compat_policy_path(config, &root, "policy/workflow-allowlist.toml");
-        let cfg = allow_policy_legacy::load_workflow_compat_config(policy_path)?;
-        let findings = allow_policy_legacy::workflow_findings_from_files(&root)?;
-        return Ok(CompatWorld::new(
-            root,
-            cfg,
-            findings,
-            InventoryFacts::source_only(InventorySource::GitTracked),
-        ));
-    }
-    if is_dependency_surface_compat_kind(&compat_kind) {
-        let policy_path =
-            compat_policy_path(config, &root, "policy/dependency-surface-allowlist.toml");
-        let cfg = allow_policy_legacy::load_dependency_surface_compat_config(policy_path)?;
-        let inventory = inventory(
-            &root,
-            &InventoryOptions {
-                include_untracked,
-                ..InventoryOptions::default()
-            },
-        )?;
-        let findings =
-            allow_policy_legacy::dependency_surface_findings_from_paths(&inventory.files, &cfg);
-        return Ok(CompatWorld::new(
-            root,
-            cfg,
-            findings,
-            InventoryFacts::scanned_inventory(&inventory),
-        ));
-    }
-    if is_process_compat_kind(&compat_kind) {
-        let policy_path = compat_policy_path(config, &root, "policy/process-allowlist.toml");
-        let cfg = allow_policy_legacy::load_process_compat_config(policy_path)?;
-        let findings = allow_policy_legacy::process_findings_from_config(&cfg);
-        return Ok(CompatWorld::new(
-            root,
-            cfg,
-            findings,
-            InventoryFacts::source_only(InventorySource::FilesystemFallback),
-        ));
-    }
-    if is_network_compat_kind(&compat_kind) {
-        let policy_path = compat_policy_path(config, &root, "policy/network-allowlist.toml");
-        let cfg = allow_policy_legacy::load_network_compat_config(policy_path)?;
-        let findings = allow_policy_legacy::network_findings_from_config(&cfg);
-        return Ok(CompatWorld::new(
-            root,
-            cfg,
-            findings,
-            InventoryFacts::source_only(InventorySource::FilesystemFallback),
-        ));
-    }
-    if parsed_filter.kind == FindingKind::GeneratedCode {
-        let policy_path = compat_policy_path(config, &root, "policy/generated-allowlist.toml");
-        let cfg = allow_policy_legacy::load_generated_compat_config(policy_path)?;
-        let findings = allow_policy_legacy::generated_findings_from_gitattributes(&root)?;
-        return Ok(CompatWorld::new(
-            root,
-            cfg,
-            findings,
-            InventoryFacts::source_only(InventorySource::FilesystemFallback),
-        ));
-    }
-    if parsed_filter.kind != FindingKind::NonRustFile {
+    let Some(lane) = compat_lane(&compat_kind, parsed_filter.kind) else {
         return Err(CargoAllowError::with_kind(
             CargoAllowErrorKind::Usage,
             "--compat currently supports only --kind non-rust, --kind generated, --kind panic, --kind no-panic-allowlist, --kind lint-exception, --kind unsafe, --kind executable, --kind workflow, --kind dependency-surface, --kind process, or --kind network",
         ));
-    }
-    let (findings, inventory_facts) = scan_non_rust_compat(&root, include_untracked)?;
-    let policy_path = compat_policy_path(config, &root, "policy/non-rust-allowlist.toml");
-    let read = allow_policy_legacy::load_non_rust_compat_read(policy_path, &findings)?;
-    Ok(CompatWorld {
-        root,
-        cfg: read.config,
-        findings,
-        inventory_facts: inventory_facts.with_policy_digest(read.policy_digest),
-        legacy_compatibility: allow_report::LegacyCompatibility::from_unmapped_fields(
-            read.unmapped_fields
-                .into_iter()
-                .map(|row| (row.entry_id, row.field)),
+    };
+    let path = lane_path(config, &root, lane)
+        .ok_or_else(|| CargoAllowError::new("missing legacy policy descriptor"))?;
+    // Only the non-Rust adapter expands selectors against discovered files.
+    let load = |files: &[Finding]| load_compat_read(&path, lane, files);
+    let fallback = || InventoryFacts::source_only(InventorySource::FilesystemFallback);
+    let (read, findings, facts) = match lane {
+        CompatKind::NonRust => {
+            let (findings, facts) = scan_non_rust_compat(&root, include_untracked)?;
+            (load(&findings)?, findings, facts)
+        }
+        CompatKind::PanicBaseline
+        | CompatKind::NoPanicAllowlist
+        | CompatKind::LintException
+        | CompatKind::Unsafe => {
+            let read = load(&[])?;
+            let (findings, facts) = scan_legacy_rust_compat(
+                &root,
+                &read.config,
+                include_untracked,
+                parsed_filter.kind,
+            )?;
+            (read, findings, facts)
+        }
+        CompatKind::Executable => (
+            load(&[])?,
+            allow_policy_legacy::executable_findings_from_git(&root)?,
+            fallback(),
         ),
-    })
+        CompatKind::Workflow => (
+            load(&[])?,
+            allow_policy_legacy::workflow_findings_from_files(&root)?,
+            InventoryFacts::source_only(InventorySource::GitTracked),
+        ),
+        CompatKind::Generated => (
+            load(&[])?,
+            allow_policy_legacy::generated_findings_from_gitattributes(&root)?,
+            fallback(),
+        ),
+        CompatKind::DependencySurface => {
+            let read = load(&[])?;
+            let inventory = inventory(
+                &root,
+                &InventoryOptions {
+                    include_untracked,
+                    ..InventoryOptions::default()
+                },
+            )?;
+            let findings = allow_policy_legacy::dependency_surface_findings_from_paths(
+                &inventory.files,
+                &read.config,
+            );
+            (
+                read,
+                findings,
+                InventoryFacts::scanned_inventory(&inventory),
+            )
+        }
+        CompatKind::Process | CompatKind::Network => {
+            let read = load(&[])?;
+            let findings = if lane == CompatKind::Process {
+                allow_policy_legacy::process_findings_from_config(&read.config)
+            } else {
+                allow_policy_legacy::network_findings_from_config(&read.config)
+            };
+            (read, findings, fallback())
+        }
+    };
+    Ok(CompatWorld::new(root, read, findings, facts))
 }
 
 #[cfg(test)]

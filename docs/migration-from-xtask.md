@@ -511,8 +511,12 @@ the call moved. Review the exception and its evidence. A location refresh
 cannot clear a due review.
 
 For an otherwise current match, a move of more than three lines or a change
-of column on the same line produces an advisory `location_drift`. If `why`
-shows that status, preview the new `last_seen` coordinates.
+of column on the same line normally produces an advisory `location_drift`.
+In `strict` and `release` modes a `baseline_debt` entry keeps that failing
+status. The message includes the change of location. Refreshing `last_seen`
+cannot clear the debt.
+
+When `why` reports a move, preview the new coordinates.
 
 ```bash
 cargo-allow refresh \

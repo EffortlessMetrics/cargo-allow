@@ -144,6 +144,43 @@ fn migration_fixture_matrix_characterizes_supported_legacy_lanes() {
 }
 
 #[test]
+fn compat_reads_bind_bytes_and_keep_each_adapter() -> Result<(), Box<dyn std::error::Error>> {
+    for descriptor in all_legacy_lane_descriptors() {
+        let lane = descriptor.lane;
+        let path =
+            stage_migration_fixture(descriptor.primary_fixture_file, descriptor.legacy_filename);
+        let raw = fs::read(&path)?;
+        let expected = match CompatLoader::from_lane(lane) {
+            Some(loader) => load_compat_config(loader, &path)?,
+            None => load_non_rust_compat_config_relaxed(&path, &[])?,
+        };
+        let read = load_compat_read(&path, lane, &[])?;
+        let changed = [raw.as_slice(), b"\r\n# edited after evaluation\r\n"].concat();
+        fs::write(&path, &changed)?;
+        let edited = load_compat_read(&path, lane, &[])?;
+        for (stage, loaded, bytes) in [("original", read, raw), ("edited", edited, changed)] {
+            if loaded.config != expected {
+                return Err(
+                    format!("{lane:?} {stage} configuration differs from its adapter").into(),
+                );
+            }
+            if loaded.policy_digest != allow_core::sha256_v1_bytes(&bytes) {
+                return Err(format!("{lane:?} digest does not match the {stage} policy").into());
+            }
+        }
+        let other = if lane == CompatKind::Workflow {
+            CompatKind::Network
+        } else {
+            CompatKind::Workflow
+        };
+        if load_compat_read(&path, other, &[]).is_ok() {
+            return Err(format!("{other:?} accepted a {lane:?} policy").into());
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn migration_fixture_matrix_rerun_is_deterministic_for_primary_lanes() {
     for descriptor in all_legacy_lane_descriptors() {
         let lane = descriptor.compat_kind_id();
