@@ -40,13 +40,6 @@ SOURCE_BYTES = (
     "pub fn a() {\n    panic!(\"intentional fixture finding\");\n}\n"
 )
 FINDING = {"kind": "panic", "path": "src/lib.rs", "line": 2}
-ADD_BASE = [
-    "--kind", "panic", "--path", "src/lib.rs", "--line", "2",
-    "--owner", "mutation-fixture",
-    "--reason", "controlled #4725 mutation fixture",
-    "--classification", "baseline_debt",
-    "--expires", "2027-01-11", "--review-after", "2026-12-15",
-]
 PLAN_OWNER = ["--owner", "mutation-fixture", "--reason", "controlled #4725 plan apply"]
 
 
@@ -473,7 +466,6 @@ def rollback_step(fixture_root, binary, git, env, timeout, store, prefix, index,
     return record
 
 
-CONTROLLED_ADD = ["BINARY:", "add", "--config", "ROOT:policy/allow.toml"] + ADD_BASE
 CONTROLLED_PROPOSE = ["BINARY:", "propose", "--config", "ROOT:policy/allow.toml"]
 CONTROLLED_WHY = [
     "BINARY:", "why", "--config", "ROOT:policy/allow.toml",
@@ -483,8 +475,23 @@ PLAN_WITH_OWNER = ["BINARY:", "add", "--config", "ROOT:policy/allow.toml",
                    "--from-plan", "ROOT:target/add-plan.json"] + PLAN_OWNER
 
 
-def c_cases():
+def controlled_add(day, *, config="ROOT:policy/allow.toml", path="src/lib.rs", line="2"):
+    # The CLI supplies created at execution. Keep the explicit baseline-debt
+    # dates ordered and well inside the 120-day limit, even across midnight.
+    return [
+        "BINARY:", "add", "--config", config,
+        "--kind", "panic", "--path", path, "--line", line,
+        "--owner", "mutation-fixture",
+        "--reason", "controlled #4725 mutation fixture",
+        "--classification", "baseline_debt",
+        "--expires", (day + datetime.timedelta(days=60)).isoformat(),
+        "--review-after", (day + datetime.timedelta(days=30)).isoformat(),
+    ]
+
+
+def c_cases(day):
     """The 20 accepted C-family mutation obligations of lane #4725."""
+    add = controlled_add(day)
     return [
         {
             "id": "C.init.preview",
@@ -727,12 +734,12 @@ def c_cases():
             "forbidden_paths": [],
             "steps": [
                 {"purpose": "dry-run previews the candidate entry without any mutation",
-                 "route": "preview", "argv": CONTROLLED_ADD + ["--dry-run"],
+                 "route": "preview", "argv": add + ["--dry-run"],
                  "declared_writes": [], "expected_exit": "zero"},
                 {"purpose": "probe: dry-run plus candidate path must not write",
                  "route": "preview", "observation_class": "contract_probe",
                  "probe_write_path": "policy/add-candidate.toml",
-                 "argv": CONTROLLED_ADD + ["--dry-run", "--write",
+                 "argv": add + ["--dry-run", "--write",
                                            "ROOT:policy/add-candidate.toml"],
                  "declared_writes": ["policy/add-candidate.toml"],
                  "expected_exit": "any"},
@@ -745,15 +752,15 @@ def c_cases():
             "steps": [
                 {"purpose": "candidate write owns exactly the requested new path",
                  "route": "candidate_write",
-                 "argv": CONTROLLED_ADD + ["--write", "ROOT:policy/add-candidate.toml"],
+                 "argv": add + ["--write", "ROOT:policy/add-candidate.toml"],
                  "declared_writes": ["policy/add-candidate.toml"], "expected_exit": "zero"},
                 {"purpose": "existing candidate refuses replacement without --force",
                  "route": "refusal",
-                 "argv": CONTROLLED_ADD + ["--write", "ROOT:policy/add-candidate.toml"],
+                 "argv": add + ["--write", "ROOT:policy/add-candidate.toml"],
                  "declared_writes": [], "expected_exit": "nonzero"},
                 {"purpose": "--force replaces the candidate with recovery bytes",
                  "route": "candidate_write",
-                 "argv": CONTROLLED_ADD + ["--write", "ROOT:policy/add-candidate.toml",
+                 "argv": add + ["--write", "ROOT:policy/add-candidate.toml",
                                            "--force"],
                  "declared_writes": ["policy/add-candidate.toml",
                                      "policy/add-candidate.toml.bak"],
@@ -766,7 +773,7 @@ def c_cases():
             "forbidden_paths": [],
             "steps": [
                 {"purpose": "live apply adds the reviewed entry to the ledger",
-                 "route": "mutation", "argv": CONTROLLED_ADD + ["--update"],
+                 "route": "mutation", "argv": add + ["--update"],
                  "declared_writes": ["policy/allow.toml"], "expected_exit": "zero"},
                 {"purpose": "full no-new gate after the targeted apply",
                  "route": "proof", "observation_class": "outcome",
@@ -792,23 +799,17 @@ def c_cases():
             "steps": [
                 {"purpose": "selector for a path without findings refuses mutation",
                  "route": "refusal",
-                 "argv": ["BINARY:", "add", "--config", "ROOT:policy/allow.toml",
-                          "--kind", "panic", "--path", "src/nonexistent.rs", "--line", "2",
-                          "--owner", "mutation-fixture",
-                          "--reason", "controlled #4725 mutation fixture",
-                          "--classification", "baseline_debt",
-                          "--expires", "2027-01-11", "--review-after", "2026-12-15",
-                          "--update"],
+                 "argv": controlled_add(day, path="src/nonexistent.rs") + ["--update"],
                  "declared_writes": [], "expected_exit": "nonzero"},
                 {"purpose": "observed: --update with --dry-run previews; dry-run "
                             "wins and no bytes are written",
-                 "route": "preview", "argv": CONTROLLED_ADD + ["--update", "--dry-run"],
+                 "route": "preview", "argv": add + ["--update", "--dry-run"],
                  "declared_writes": [], "expected_exit": "zero"},
                 {"purpose": "first valid apply seeds the replay state",
-                 "route": "mutation", "argv": CONTROLLED_ADD + ["--update"],
+                 "route": "mutation", "argv": add + ["--update"],
                  "declared_writes": ["policy/allow.toml"], "expected_exit": "zero"},
                 {"purpose": "replaying a receipted finding refuses and preserves bytes",
-                 "route": "refusal", "argv": CONTROLLED_ADD + ["--update"],
+                 "route": "refusal", "argv": add + ["--update"],
                  "declared_writes": [], "expected_exit": "nonzero"},
             ],
         },
@@ -818,21 +819,21 @@ def c_cases():
             "forbidden_paths": [],
             "steps": [
                 {"purpose": "human dry-run route",
-                 "route": "preview", "argv": CONTROLLED_ADD + ["--dry-run"],
+                 "route": "preview", "argv": add + ["--dry-run"],
                  "declared_writes": [], "expected_exit": "zero"},
                 {"purpose": "typed JSON summary route evaluates the same outcome",
                  "route": "preview",
-                 "argv": CONTROLLED_ADD + ["--dry-run", "--summary-format", "json",
+                 "argv": add + ["--dry-run", "--summary-format", "json",
                                            "--summary-output",
                                            "ROOT:target/add-summary.json"],
                  "declared_writes": [], "expected_exit": "zero",
                  "artifacts": {"summary": "target/add-summary.json"}},
                 {"purpose": "quiet dry-run route evaluates the same outcome",
-                 "route": "preview", "argv": CONTROLLED_ADD + ["--dry-run", "-q"],
+                 "route": "preview", "argv": add + ["--dry-run", "-q"],
                  "declared_writes": [], "expected_exit": "zero"},
                 {"purpose": "unsupported summary format value is refused without mutation",
                  "route": "refusal",
-                 "argv": CONTROLLED_ADD + ["--dry-run", "--summary-format", "markdown"],
+                 "argv": add + ["--dry-run", "--summary-format", "markdown"],
                  "declared_writes": [], "expected_exit": "nonzero"},
             ],
         },
@@ -976,8 +977,9 @@ def c_cases():
     ]
 
 
-def c_controls():
+def c_controls(day):
     """Adversarial route controls retained beside the 20 obligations."""
+    add = controlled_add(day)
     return [
         {
             "id": "control.init-summary-backup-collision",
@@ -1053,7 +1055,7 @@ def c_controls():
                                      "content": "not = [valid\n"},
                  "declared_writes": ["policy/allow.toml"], "expected_exit": "zero"},
                 {"purpose": "add refuses mutation against an invalid ledger",
-                 "route": "refusal", "argv": CONTROLLED_ADD + ["--update"],
+                 "route": "refusal", "argv": add + ["--update"],
                  "declared_writes": [], "expected_exit": "nonzero"},
                 {"purpose": "no-new gate refuses against an invalid ledger",
                  "route": "refusal", "observation_class": "outcome",
@@ -1075,8 +1077,7 @@ def c_controls():
                  "expected_exit": "zero"},
                 {"purpose": "mutation via the moved alias path owns that exact file",
                  "route": "mutation",
-                 "argv": ["BINARY:", "add", "--config", "ROOT:policy/allow-moved.toml"]
-                         + ADD_BASE + ["--update"],
+                 "argv": controlled_add(day, config="ROOT:policy/allow-moved.toml") + ["--update"],
                  "declared_writes": ["policy/allow-moved.toml"], "expected_exit": "zero"},
                 {"purpose": "harness restores the canonical ledger name",
                  "route": "fixture_control", "observation_class": "fixture_control",
@@ -1097,12 +1098,10 @@ def c_controls():
                                      "link": "policy/allow-link.toml",
                                      "target": "policy/allow.toml"},
                  "declared_writes": ["policy/allow-link.toml"], "expected_exit": "any"},
-                {"purpose": "when the alias exists, mutation through it is observed",
-                 "route": "mutation", "observation_class": "platform_probe",
-                 "argv": ["BINARY:", "add", "--config", "ROOT:policy/allow-link.toml"]
-                         + ADD_BASE + ["--update"],
-                 "declared_writes": ["policy/allow.toml", "policy/allow-link.toml"],
-                 "expected_exit": "any",
+                {"purpose": "atomic replacement refuses the symlink and preserves both paths",
+                 "route": "refusal", "observation_class": "platform_probe",
+                 "argv": controlled_add(day, config="ROOT:policy/allow-link.toml") + ["--update"],
+                 "declared_writes": [], "expected_exit": "nonzero",
                  "conditional_on_alias": True},
             ],
         },
@@ -1115,13 +1114,7 @@ def c_controls():
                             "a line matching no finding still receipts the located "
                             "finding",
                  "route": "mutation",
-                 "argv": ["BINARY:", "add", "--config", "ROOT:policy/allow.toml",
-                          "--kind", "panic", "--path", "src/lib.rs", "--line", "99",
-                          "--owner", "mutation-fixture",
-                          "--reason", "controlled #4725 mutation fixture",
-                          "--classification", "baseline_debt",
-                          "--expires", "2027-01-11", "--review-after", "2026-12-15",
-                          "--update"],
+                 "argv": controlled_add(day, line="99") + ["--update"],
                  "declared_writes": ["policy/allow.toml"],
                  "expected_exit": "zero"},
             ],
@@ -1201,10 +1194,12 @@ def collect(args):
     specs = {item["id"]: item for item in catalogue["cases"]}
     if len(specs) != len(catalogue["cases"]):
         raise ValueError("duplicate catalogue case")
-    selected = args.case or [case["id"] for case in c_cases()]
+    day = datetime.datetime.now(datetime.timezone.utc).date()
+    obligations = c_cases(day)
+    selected = args.case or [case["id"] for case in obligations]
     if len(set(selected)) != len(selected) or not selected:
         raise ValueError("case selection is empty or duplicated")
-    definitions = {case["id"]: case for case in c_cases() + c_controls()}
+    definitions = {case["id"]: case for case in obligations + c_controls(day)}
     if any((case not in specs and not case.startswith("control."))
            or case not in definitions for case in selected):
         raise ValueError("unknown case requested")
@@ -1344,7 +1339,7 @@ def skipped_alias_step(store, prefix, index, step):
             "timed_out": False,
         },
         "stdout": None, "stderr": None, "before": None, "after": None,
-        "changed_paths": [], "artifacts": [], "expected_exit": "any",
+        "changed_paths": [], "artifacts": [], "expected_exit": step["expected_exit"],
     }
     store.put(prefix + "/record.json", json_bytes(record))
     return record
