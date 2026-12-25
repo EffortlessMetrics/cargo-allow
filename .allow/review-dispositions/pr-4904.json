@@ -28,12 +28,15 @@
     "Rust 1.95 run 51754915392 on 87561d9c3d78 preceded only the eight proof files. Verified 36 dependency floors and eight negative controls. Rust 1.101 workspace on this source reported 6,305 passed and seven ignored. All 13 local steps passed. No-new found zero new and zero stale in 2,777 files. Diff additions are a change note and a test assertion.",
     "Traced duplicate-key rejection and the preparation producer checks. Seven negative cases keep surrounding hashes current but fail the manifest check. Repeated the missing and conflicting archive cases from the workspace root with an existing package unchanged. The CLI and report selections passed 179 and 62 tests respectively before importing the proof files.",
     "Full-size local replay and simulated small-provider readback gave the expected holds. The 2 MiB provider transport still blocks the observed Linux archive (#3792). #4900 has no public 0.1.1 checksum. Keep final qualification, authorization and delivery blocked. Roll back the producer and replay together and keep the incident record.",
-    "Read submitted reviews, all threads and conversation findings. The earlier coverage report is advisory. Neither Gemini nor CodeRabbit quota limits count as review. Check 160005661074 reports the absent record for this source pair. CI is running. Recheck feedback and the review-only delta on the next head before relying on admission checks or the native queue."
+    "Rechecked submitted reviews, all four resolved threads and conversation findings. Codecov counted 70 uncovered lines, including 25 in test files. Check 160020380475 passed at 94.94% against 86.93%. The CodeRabbit and Gemini limits and skipped Devin run supply no independent review.",
+    "Runs 51757709534 and 51758300723 each completed 32 jobs. Only the merge-group qualifier was inapplicable. Verified the literal proof plans, four target receipts and ten manifest and lineage regressions in each target log. The head after the source review added only this disposition.",
+    "Both isolated GNU installs replayed all 64 command cases. Verified the original archives, 1,269 source entries across 13 packages, 15 installed walkthrough cases and six retained originals. The rehearsal still reports incomplete authorization and the pending shared prerequisite.",
+    "GitHub refused admission at 09:24 UTC despite check 160008677892 succeeding at 08:55:05 UTC after Ready at 08:52:00. Its suite 139885678592 predates Ready. Readback confirmed an empty queue. Retain these observations for #4815 and qualify the updated record on the unchanged base."
   ],
   "evidence_class": "current_observation",
   "required_ci": {
     "owner": "The delivery lead verifies the subsequent review-only delta, all four admission checks and the native merge group separately, then compares the landed tree and follows its main replay. No release action.",
     "observation_ref": "https://github.com/EffortlessMetrics/cargo-allow/actions/runs/51757709534"
   },
-  "reviewed_at_utc": "2026-12-25T08:49:49Z"
+  "reviewed_at_utc": "2026-12-25T09:25:32Z"
 }
