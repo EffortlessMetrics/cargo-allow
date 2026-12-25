@@ -131,8 +131,8 @@ jobs:
       - name: Check workflow syntax (actionlint, pinned)
         id: actionlint
         env:
-          ACTIONLINT_VERSION: "1.7.7"
-          ACTIONLINT_SHA256: "023070a287cd8cccd71515fedc843f1985bf96c436b7effaecce67290e7e0757"
+          ACTIONLINT_VERSION: "1.7.12"
+          ACTIONLINT_SHA256: "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8"
         run: |
           set -euo pipefail
           curl --proto '=https' --tlsv1.2 --silent --show-error --fail --location             "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"             -o /tmp/actionlint.tar.gz
@@ -143,14 +143,9 @@ jobs:
           # lint findings (release.yml's deliberate interpolation);
           # widening the scope is recorded work for the tiering lane
           # after those are fixed.
-          # The pinned actionlint release predates GitHub's
-          # macos-15-intel and macos-26 labels (the current matrix names each
-          # lane), so those findings are ignored precisely. The embedded
-          # shellcheck layer stays off in stage 1: the retained scripts
-          # carry pre-existing style findings and shellcheck state is
-          # already visible in the editor/lane surfaces; wiring it in
-          # is recorded work for the tiering lane.
-          /tmp/actionlint -color -shellcheck=             -ignore 'label "macos-15-intel" is unknown'             -ignore 'label "macos-26" is unknown'             .github/workflows/ci.yml
+          # Keep the embedded shellcheck layer off in stage 1. The retained
+          # scripts carry pre-existing findings tracked by the tiering work.
+          /tmp/actionlint -color -shellcheck= .github/workflows/ci.yml
       - name: Merge-group checkout refs
         id: checkout_ref
         # A merge_group workflow must not check out github.ref or
@@ -235,6 +230,8 @@ jobs:
       - uses: ./.github/actions/rust-cache
         with:
           lane: workflow-syntax
+      - name: Check actionlint archive and executable rejection
+        run: python3 scripts/test-pre-push-meta-gate.py PinnedActionlint
       - name: Pinned syntax lane over the construction denominator
         run: bash scripts/check-workflow-syntax.sh
 
@@ -718,9 +715,8 @@ jobs:
           path: target/cargo-allow/release-rehearsal-required.json
           if-no-files-found: error
 
-  # Prove the workspace rust-version pin (1.95) still builds and runs the
-  # fast package proof. Stable/full suite stays on the `test` job below so
-  # the MSRV lane stays short and release-claim oriented (#1901).
+  # Package and install on glibc 2.35 with the same compiler as the test
+  # job. The separate msrv job verifies the Rust 1.95 floor (#1901).
   package-smoke:
     needs: [pregate, proof-route, queue-subject]
     if: ${{ !cancelled() && needs.pregate.result == 'success' && (needs.proof-route.result != 'success' || (needs.proof-route.outputs.class != 'docs_only' && needs.proof-route.outputs.class != 'test_only')) }}
@@ -733,7 +729,7 @@ jobs:
       # Match the exact lint lane. The action tag alone is inert because
       # rust-toolchain.toml outranks rustup default; RUSTUP_TOOLCHAIN is the
       # effective pin. Kept literal so the profiles checker resolves it.
-      RUSTUP_TOOLCHAIN: "1.100.0"
+      RUSTUP_TOOLCHAIN: "1.101.0"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -744,11 +740,11 @@ jobs:
           python-version: '3.12'
       - uses: dtolnay/rust-toolchain@stable
         with:
-          toolchain: "1.100.0"
+          toolchain: "1.101.0"
       - uses: ./.github/actions/rust-cache
         with:
           lane: package-smoke-glibc235
-          toolchain: "1.100.0"
+          toolchain: "1.101.0"
       - name: GNU candidate ABI and binding falsifiers (#3151)
         run: python3 scripts/test-linux-gnu-candidate.py
       - name: Private install root and executable selection (#2475)
@@ -1234,11 +1230,11 @@ jobs:
       # Advance the pin by bumping LINT_TOOLCHAIN and rerunning the release-set
       # clippy. Do not raise the workspace `rust-version` for this job: the
       # `msrv` job must keep proving the declared 1.95 MSRV.
-      LINT_TOOLCHAIN: "1.100.0"
+      LINT_TOOLCHAIN: "1.101.0"
       # The env context is not available in a job-level env block, so the
       # value is written literally here; the guard fails if it drifts from
       # LINT_TOOLCHAIN.
-      RUSTUP_TOOLCHAIN: "1.100.0"
+      RUSTUP_TOOLCHAIN: "1.101.0"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

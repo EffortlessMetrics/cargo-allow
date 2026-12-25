@@ -30,7 +30,7 @@ class FloorSelectionTests(unittest.TestCase):
     def test_proof_host_selects_live_target_dependencies(self):
         linux = select(REPO, ["cargo-allow"])
         floors = {row["package"]: row["floor"] for row in linux["floors"]}
-        self.assertEqual(floors.get("rustix"), "1.1.6")
+        self.assertEqual(floors.get("rustix"), "1.1.7")
         self.assertNotIn("winapi-util", floors)
         rustix = next(row for row in linux["optional_dependencies"]
                       if row["dependency"] == "rustix")

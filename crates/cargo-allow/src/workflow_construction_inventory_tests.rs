@@ -189,14 +189,14 @@ fn workflow_construction_inventory_tool_selections_match_the_workflow_pins() {
         .find(|tool| tool.tool == "actionlint")
         .expect("actionlint is a declared selection");
     assert_eq!(actionlint.status, WorkflowSecurityToolStatusV1::Selected);
-    assert_eq!(actionlint.version.as_deref(), Some("1.7.7"));
+    assert_eq!(actionlint.version.as_deref(), Some("1.7.12"));
     let pin = actionlint.pin_identity.as_deref().expect("pin identity");
     assert!(pin.starts_with("sha256:"));
 
     let ci_text = std::fs::read_to_string(workspace_root().join(".github/workflows/ci.yml"))
         .expect("ci.yml reads");
     assert!(
-        ci_text.contains("ACTIONLINT_VERSION: \"1.7.7\""),
+        ci_text.contains("ACTIONLINT_VERSION: \"1.7.12\""),
         "the workflow pins the declared version"
     );
     assert!(
