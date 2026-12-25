@@ -8,6 +8,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 import tomllib
@@ -54,9 +55,20 @@ def observe(binary: Path) -> list[dict]:
     """Never execute guide text. Stage only the two files in the example."""
     binary = binary.resolve(strict=True)
     with tempfile.TemporaryDirectory(prefix="installed-core-") as directory:
-        root = Path(directory).resolve()
-        require(not root.is_relative_to(ROOT), "walkthrough must run outside the checkout")
-        env = {"PATH": os.environ["PATH"], "LC_ALL": "C", "NO_COLOR": "1",
+        scratch = Path(directory).resolve()
+        require(not scratch.is_relative_to(ROOT), "walkthrough must run outside the checkout")
+        root = scratch / "repository"
+        root.mkdir()
+        # Doctor reports optional tools on PATH. Test the installed core
+        # without importing the operator's tool set into the transcript.
+        tools = scratch / "bin"
+        require(os.pathsep not in str(tools), "choose a temporary directory without a PATH separator")
+        tools.mkdir()
+        git_path = shutil.which("git")
+        if git_path is None:
+            raise ValueError("the installed walkthrough requires Git")
+        (tools / "git").symlink_to(Path(git_path).resolve(strict=True))
+        env = {"PATH": str(tools), "LC_ALL": "C", "NO_COLOR": "1",
                "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull,
                "GIT_TERMINAL_PROMPT": "0"}
 

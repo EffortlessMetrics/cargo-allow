@@ -5,6 +5,7 @@ import importlib.util
 import json
 import runpy
 from pathlib import Path
+import shutil
 import struct
 import subprocess
 import sys
@@ -302,6 +303,45 @@ class QualificationTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "inputs changed"):
                 self.exercise_walkthrough()
         self.assertFalse(self.output.exists())
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "the installed-core producer targets Linux GNU")
+    def test_walkthrough_exposes_only_git_to_the_installed_candidate(self):
+        # An unrelated cargo-intent on the operator's PATH changes doctor.
+        # Check the child's environment without launching a candidate.
+        tools = self.root / "optional tools"
+        tools.mkdir()
+        git = Path(shutil.which("git")).resolve(strict=True)
+        for name in ("git", "cargo-intent"):
+            (tools / name).symlink_to(git)
+
+        class Inspected(Exception):
+            pass
+
+        def inspect(argv, *, env, cwd, **kwargs):
+            self.assertEqual(argv, ["git", "init", "-q"])
+            path = env["PATH"]
+            self.assertIsNone(shutil.which("cargo-intent", path=path))
+            self.assertEqual(Path(shutil.which("git", path=path)).resolve(strict=True), git)
+            self.assertEqual([p.name for p in Path(path).iterdir()], ["git"])
+            self.assertFalse(Path(path).is_relative_to(cwd))
+            raise Inspected
+
+        with (mock.patch.dict("os.environ", PATH=str(tools)),
+              mock.patch.object(subprocess, "run", side_effect=inspect), self.assertRaises(Inspected)):
+            self.module.walkthrough.observe(self.binary)
+
+    def test_walkthrough_stops_before_launch_without_a_private_git_path(self):
+        with (mock.patch("shutil.which", return_value=None),
+              mock.patch.object(subprocess, "run") as launch):
+            with self.assertRaisesRegex(ValueError, "requires Git"):
+                self.module.walkthrough.observe(self.binary)
+            if sys.platform.startswith("linux"):
+                parent = self.root / "multiple:paths"
+                parent.mkdir()
+                with mock.patch.object(tempfile, "tempdir", str(parent)):
+                    with self.assertRaisesRegex(ValueError, "PATH separator"):
+                        self.module.walkthrough.observe(self.binary)
+            launch.assert_not_called()
 
     def test_walkthrough_replaces_quoted_root_without_hiding_other_command_text(self):
         root = Path("/scratch/a project's walkthrough")

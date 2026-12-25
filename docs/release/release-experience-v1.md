@@ -48,8 +48,12 @@ The reference at
 [`installed_core_v2.json`](../../crates/cargo-allow/src/cli/installed_core_v2.json)
 records the documented commands, full stdout and stderr lines including
 line endings, exits, Git file list, source and policy digests, ordered
-lifecycle IDs and schema results. The producer checks the actual creation
-date and the 365-day review interval. It substitutes `<ROOT>`, `<CREATED>`
+lifecycle IDs and schema results. The producer invokes the isolated binary
+by absolute path and exposes only Git on its private PATH. On a developer
+machine, `doctor` can also report an optional `cargo-intent` installation.
+
+The producer checks the creation date and the 365-day review interval.
+It substitutes `<ROOT>`, `<CREATED>`
 and `<REVIEW>` for the temporary path and these two dates. The reader
 compares the entire portable transcript. When intentionally changing a
 command, rerun the isolated qualification and review the actual output,
