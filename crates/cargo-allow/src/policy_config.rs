@@ -360,6 +360,11 @@ pub(crate) fn load_policy_at_path_with_digest(
             {
                 with_policy_path_hint(root, path, failure)
             }
+            allow_core::CappedReadError::Io(cause)
+                if cause.kind() == std::io::ErrorKind::InvalidInput =>
+            {
+                failure.with_next_step("pass the path to a regular UTF-8 TOML file with --config.")
+            }
             _ => failure,
         }
     })?;

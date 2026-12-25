@@ -792,7 +792,7 @@ fn compat_rejects_directories_and_non_text_inputs_with_a_repair() -> TestResult 
 
 #[cfg(unix)]
 #[test]
-fn legacy_commands_never_wait_for_a_writer_to_supply_a_policy() -> TestResult {
+fn policy_readers_never_wait_for_a_writer_to_supply_a_policy() -> TestResult {
     use std::os::unix::fs::symlink;
     use std::process::Stdio;
     use std::time::{Duration, Instant};
@@ -808,37 +808,55 @@ fn legacy_commands_never_wait_for_a_writer_to_supply_a_policy() -> TestResult {
     )?;
     symlink("unused.pipe", root.0.join("linked.toml"))?;
     symlink("policy/network-allowlist.toml", root.0.join("valid.toml"))?;
-    for (command, path) in [
-        ("check", "unused.pipe"),
-        ("audit", "linked.toml"),
-        ("migrate", "unused.pipe"),
-        ("migrate", "linked.toml"),
-    ] {
-        let mut cli = migration_cli(&root.0, command);
-        if command == "migrate" {
-            cli.args(["--from", path, "--out", "candidate.toml"]);
-        } else {
-            cli.args(["--compat", "--kind", "network", "--config", path]);
-        }
-        let mut child = cli.stdout(Stdio::null()).stderr(Stdio::piped()).spawn()?;
-        let start = Instant::now();
-        while child.try_wait()?.is_none() {
-            if start.elapsed() > Duration::from_secs(5) {
-                let _ = child.kill();
-                child.wait()?;
-                return Err(format!("{command} blocked opening {path}").into());
+    for path in ["unused.pipe", "linked.toml"] {
+        for (command, compatibility) in [
+            ("check", true),
+            ("audit", true),
+            ("migrate", false),
+            ("check", false),
+            ("audit", false),
+            ("list", false),
+            ("doctor", false),
+        ] {
+            let mut cli = migration_cli(&root.0, command);
+            if command == "migrate" {
+                cli.args(["--from", path, "--out", "candidate.toml"]);
+            } else if compatibility {
+                cli.args(["--compat", "--kind", "network", "--config", path]);
+            } else {
+                cli.args(["--config", path]);
+                if command == "doctor" {
+                    cli.arg("--require-clean");
+                }
             }
-            std::thread::sleep(Duration::from_millis(10));
+            let mut child = cli.stdout(Stdio::null()).stderr(Stdio::piped()).spawn()?;
+            let start = Instant::now();
+            while child.try_wait()?.is_none() {
+                if start.elapsed() > Duration::from_secs(5) {
+                    let _ = child.kill();
+                    child.wait()?;
+                    return Err(format!("{command} blocked opening {path}").into());
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            let output = child.wait_with_output()?;
+            let error = String::from_utf8(output.stderr)?;
+            let expected = if compatibility || command == "migrate" {
+                error.contains("E0003_INVALID_POLICY") && error.contains("regular file")
+            } else if command == "doctor" {
+                error.contains("E0003_INVALID_POLICY") && error.contains("policy config")
+            } else {
+                error.contains("E0002_INVALID_CONFIG")
+                    && error.contains("regular file")
+                    && error.contains("--config")
+            };
+            writer_checks::require(
+                output.status.code() == Some(1)
+                    && expected
+                    && !root.0.join("candidate.toml").exists(),
+                format!("{command} {path} compat={compatibility}: {error}"),
+            )?;
         }
-        let output = child.wait_with_output()?;
-        let error = String::from_utf8(output.stderr)?;
-        writer_checks::require(
-            output.status.code() == Some(1)
-                && error.contains("E0003_INVALID_POLICY")
-                && error.contains("regular file")
-                && !root.0.join("candidate.toml").exists(),
-            error,
-        )?;
     }
     let output = migration_cli(&root.0, "audit")
         .args([

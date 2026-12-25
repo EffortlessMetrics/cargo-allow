@@ -128,14 +128,15 @@ pub fn find_config(start: impl AsRef<Path>) -> Option<PathBuf> {
 
 fn read_policy_text(path: &Path) -> CargoAllowResult<String> {
     read_text_file_capped(path).map_err(|error| match error {
-        CappedReadError::Io(source) => CargoAllowError::from(source)
-            .with_message_prefix(format!("failed to read {}: ", path.display())),
-        CappedReadError::Oversized { .. } | CappedReadError::NotUtf8(_) => {
-            CargoAllowError::with_kind(
-                CargoAllowErrorKind::InvalidPolicy,
-                format!("failed to read {}: {error}", path.display()),
-            )
+        CappedReadError::Io(source) if source.kind() != std::io::ErrorKind::InvalidInput => {
+            CargoAllowError::from(source)
+                .with_message_prefix(format!("failed to read {}: ", path.display()))
         }
+        error => CargoAllowError::with_kind(
+            CargoAllowErrorKind::InvalidPolicy,
+            format!("failed to read {}: {error}", path.display()),
+        )
+        .with_next_step("select a regular UTF-8 TOML policy file within the source-read limit."),
     })
 }
 
@@ -162,24 +163,9 @@ pub fn load_policy_with_reportable_evidence_and_digest(
     path: impl AsRef<Path>,
 ) -> CargoAllowResult<(AllowConfig, String)> {
     let path = path.as_ref();
-    let bytes = allow_core::read_file_capped(path).map_err(|error| match error {
-        CappedReadError::Io(source) => CargoAllowError::from(source)
-            .with_message_prefix(format!("failed to read {}: ", path.display())),
-        CappedReadError::Oversized { .. } | CappedReadError::NotUtf8(_) => {
-            CargoAllowError::with_kind(
-                CargoAllowErrorKind::InvalidPolicy,
-                format!("failed to read {}: {error}", path.display()),
-            )
-        }
-    })?;
-    let text = std::str::from_utf8(&bytes).map_err(|error| {
-        CargoAllowError::with_kind(
-            CargoAllowErrorKind::InvalidPolicy,
-            format!("failed to read {}: {error}", path.display()),
-        )
-    })?;
-    let config = parse_policy_with_reportable_evidence_at(path, text)?;
-    Ok((config, allow_core::sha256_v1_bytes(&bytes)))
+    let text = read_policy_text(path)?;
+    let config = parse_policy_with_reportable_evidence_at(path, &text)?;
+    Ok((config, allow_core::sha256_v1_bytes(text.as_bytes())))
 }
 
 pub fn parse_policy(input: &str) -> CargoAllowResult<AllowConfig> {

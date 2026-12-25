@@ -37,6 +37,9 @@ class FloorSelectionTests(unittest.TestCase):
         self.assertEqual(rustix["table"], "target.cfg(unix).dependencies")
         self.assertIn(["allow-rust/default", "allow-rust/syntax", "allow-rust/dep:rustix"],
                       rustix["activation_paths"])
+        core = select(REPO, ["allow-core"])
+        self.assertEqual({row["package"]: row["floor"] for row in core["floors"]}["rustix"],
+                         floors["rustix"])
         windows = select(REPO, ["cargo-allow"], "x86_64-pc-windows-msvc")
         floors = {row["package"]: row["floor"] for row in windows["floors"]}
         self.assertEqual(floors.get("winapi-util"), "0.1.11")
