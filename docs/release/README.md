@@ -235,7 +235,10 @@ cargo run --locked -p cargo-allow -- release-manifest \
 The typed command binds 16 inputs. It derives the time from the observation
 and writes `release-manifest-v2.json` and `release-manifest-v2.sha256`.
 These two and the five Linux files are the reviewed assets. Keep the
-preflight, ten package archives and separate command result for replay.
+preflight and ten package archives for replay. Save the separate
+`--result-out` file for diagnosis. Its location is up to the operator.
+Replay derives the required `incomplete_pre_publication` verdict from
+the originals and never uses a saved command status to establish it.
 Never attach a fixture as provider evidence. A `TestFixture` observation
 can exercise the command locally but cannot qualify a release.
 
@@ -247,6 +250,12 @@ Preserve all seven original names at the custody root and keep the original
 relative paths for the registry input and packages. Replay reconstructs
 the envelope and checksum and compares them byte for byte. An unchanged
 result string cannot compensate for a missing or changed member.
+
+Local composition records 19 members for a valid snapshot. These are the
+seven assets, ten package archives, preflight and freeze receipt. Expect
+an incomplete local freeze even when the bytes match. Only the
+[authenticated qualifier](final-freeze-qualification-v1.md#selection-file-and-member-mapping)
+checks external retention, readback and provider identity.
 
 ### Verify a retained release manifest
 

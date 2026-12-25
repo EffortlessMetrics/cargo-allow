@@ -1330,6 +1330,79 @@ fn status_only_prepublication_record_cannot_be_an_exact_manifest() -> TestResult
     Ok(())
 }
 
+fn verify_local_snapshot(
+    root: &Path,
+    subject: &SubjectIdentity,
+    packages: &[FinalEvidencePackageSubjectV1],
+    members: Vec<super::DiagnosticMember>,
+) -> TestResult {
+    let mut archives = std::collections::BTreeMap::new();
+    for row in packages.iter().take(super::EXPECTED_UPLOAD_ROWS as usize) {
+        let filename = format!("packages/{}-{}.crate", row.package_name, row.version);
+        archives.insert(
+            row.package_name.clone(),
+            std::fs::read(root.join(filename))?,
+        );
+    }
+    let (custody, retained) = super::diagnostic_inventory(
+        subject,
+        packages,
+        super::ArchiveSet { archives },
+        b"freeze receipt",
+        members,
+    )?;
+    if retained.len() != 19 || custody.items.len() != retained.len() {
+        return Err(
+            "expected ten archives, one receipt, the registry input and seven assets".into(),
+        );
+    }
+    let expected = std::iter::once((
+        "evidence:registry-observation",
+        "preflight.json",
+        "Evidence:registry-observation",
+    ))
+    .chain(
+        allow_report::RELEASE_OPERATION_ASSET_SELECTION
+            .into_iter()
+            .map(|(id, path)| {
+                if id == "release-manifest" {
+                    ("release-manifest-v2", path, "ReleaseManifest")
+                } else {
+                    (id, path, "ReleaseAsset")
+                }
+            }),
+    );
+    for (id, name, role) in expected {
+        let raw = std::fs::read(root.join(name))?;
+        let digest = allow_core::sha256_v1_bytes(&raw);
+        let item = custody
+            .items
+            .iter()
+            .find(|item| item.artifact_id == id)
+            .ok_or(id)?;
+        let copy = retained
+            .iter()
+            .find(|item| item.artifact_id == id)
+            .ok_or(id)?;
+        if item.role != role
+            || copy.role != role
+            || copy.bytes != allow_report::RetainedArtifactBytesV1::new(raw.clone())
+            || copy.declared_sha256 != digest
+            || item.readback_verified
+            || item.readback_sha256.is_some()
+            || !item.storage_locator.is_empty()
+            || !item.retention_expiry_utc.is_empty()
+            || !matches!(item.files.as_slice(), [one] if one.sha256 == digest
+                    && one.size_bytes == raw.len() as u64 && one.path == name)
+        {
+            return Err(
+                format!("local inventory changed {id} or claimed provider readback").into(),
+            );
+        }
+    }
+    Ok(())
+}
+
 fn prepared_manifest_inputs(
     root: &Path,
     subject: &SubjectIdentity,
@@ -1532,10 +1605,17 @@ fn prepared_manifest_replays_selected_archives_and_pre_attestation_install() -> 
             },
         ];
         let (binding, retained) = super::manifest_binding(&mut inputs, subject, packages)?;
-        if retained.as_ref() != Some(&bytes)
+        if !retained
+            .iter()
+            .any(|member| member.id == "release-manifest-v2" && member.bytes == bytes)
             || binding.payload_sha256 != allow_core::sha256_v1_bytes(&bytes)
         {
             return Err("retention or the raw envelope checksum changed".into());
+        }
+        if binding.result == Exact {
+            verify_local_snapshot(&root, subject, packages, retained)?;
+        } else if retained.len() != 1 {
+            return Err("a rejected snapshot retained unverified companions".into());
         }
         Ok(binding.result)
     };
@@ -1543,6 +1623,18 @@ fn prepared_manifest_replays_selected_archives_and_pre_attestation_install() -> 
     if disposition()? != Exact {
         return Err("valid prepublication envelope lost its exact byte binding".into());
     }
+    // This path is operator-selected and can be outside the bundle. A
+    // missing or stale diagnostic cannot change the derived verdict.
+    let diagnostic = std::fs::read(&result)?;
+    std::fs::rename(&result, root.join("operator-diagnostic.json"))?;
+    if disposition()? != Exact {
+        return Err("snapshot depended on a separate command result".into());
+    }
+    std::fs::write(&result, br#"{"result":"complete"}"#)?;
+    if disposition()? != Exact {
+        return Err("unrelated diagnostic changed the snapshot".into());
+    }
+    std::fs::write(&result, diagnostic)?;
     let validate = ReleaseManifestArgs::try_parse_from([
         "release-manifest",
         "--manifest",

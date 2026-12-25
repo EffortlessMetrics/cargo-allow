@@ -122,8 +122,20 @@ original envelope's inventory. A selected subset is insufficient.
 | Each of the ten upload package names | `PackageArchive` |
 | `evidence:<existing evidence role>` | `Evidence:<existing evidence role>` |
 | `release-manifest-v2` | `ReleaseManifest` |
+| `release-manifest-checksum` | `ReleaseAsset` |
+| `linux-archive`, `linux-archive-checksum`, `linux-executable-checksum` | `ReleaseAsset` |
+| `linux-package-receipt`, `linux-install-receipt` | `ReleaseAsset` |
+| `evidence:registry-observation` | `Evidence:registry-observation` |
 | `final-freeze-receipt` | `FreezeReceipt` |
 | `final-freeze-evidence-graph` | `EvidenceGraph` |
+
+Use the [prepared bundle layout](README.md#prepare-the-seven-files-for-review).
+Preserve the manifest, checksum and five Linux files beside the preflight
+and `packages/` as one original bundle. The local `release-freeze compose`
+command retains the bytes it validated with empty provider locators and
+unverified readback. Only the authenticated qualifier can establish custody.
+The separate preparation command result is diagnostic and can live outside
+the bundle. Verification checks the required prepublication verdict directly.
 
 Evidence roles are the existing composer roles: candidate preparation,
 package set, package docs, rehearsal, install journey, upgrade/rollback,

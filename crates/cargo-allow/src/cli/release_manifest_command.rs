@@ -1085,11 +1085,14 @@ fn write_manifest_and_sidecar(
 
 /// Rebuild the release claims using the same readers as generation. The
 /// raw file check alone would accept a replacement with a new digest.
+type OriginalFiles = std::collections::BTreeMap<String, Vec<u8>>;
+
 fn replay_receipts(
     args: &ReleaseManifestArgs,
     manifest_path: &Path,
     envelope: &ReleaseManifestEnvelopeV2,
     bytes: &[u8],
+    mut retain: impl FnMut(ReceiptFile),
 ) -> CargoAllowResult<Vec<EvidenceGap>> {
     use ReleaseManifestResultV2::{ChecksumConflict, IdentityConflict, MalformedArtifact};
     let payload = &envelope.payload;
@@ -1103,6 +1106,7 @@ fn replay_receipts(
         ));
     }
     let selected = selected::selected(envelope);
+    let mut checksum = None;
     let registry_observation = if selected {
         if render_envelope_bytes(envelope)? != bytes {
             issues.push((
@@ -1122,7 +1126,7 @@ fn replay_receipts(
                 ChecksumConflict,
                 "the selected manifest sidecar differs from the original bytes".to_owned(),
             )),
-            Ok(_) => {}
+            Ok(file) => checksum = Some(file),
         }
         let Some(registry) = payload
             .consumed_evidence
@@ -1190,7 +1194,13 @@ fn replay_receipts(
         ..args.clone()
     };
     match project_manifest(&replay, &files, Some(&envelope.generated_at)) {
-        Ok(derived) if derived == *envelope => {}
+        Ok(derived) if derived == *envelope => {
+            // Retain only the exact reads that reproduced this envelope. No
+            // second pass over a mutable directory can supply these bytes.
+            for file in files.into_iter().chain(checksum) {
+                retain(file);
+            }
+        }
         Ok(_) => issues.push((
             IdentityConflict,
             "manifest claims differ from the retained receipts".to_string(),
@@ -1224,7 +1234,7 @@ fn validate_manifest_bytes(
         .map(parse_required_result)
         .transpose()?;
     let mut validation = validate_release_manifest_v2(&envelope);
-    let issues = replay_receipts(args, manifest_path, &envelope, bytes)?;
+    let issues = replay_receipts(args, manifest_path, &envelope, bytes, |_| {})?;
     let invalid_evidence = !issues.is_empty();
     if let Some((result, _)) = issues.first()
         && validation.gaps.is_empty()
@@ -1445,7 +1455,7 @@ fn cmd_generate(args: &ReleaseManifestArgs) -> CargoAllowResult<()> {
 pub(super) fn replay_selected(
     path: &Path,
     bytes: &[u8],
-) -> CargoAllowResult<ReleaseManifestEnvelopeV2> {
+) -> CargoAllowResult<(ReleaseManifestEnvelopeV2, OriginalFiles)> {
     let envelope: ReleaseManifestEnvelopeV2 =
         allow_report::decode_release_evidence(bytes).map_err(refusal)?;
     if !selected::selected(&envelope)
@@ -1457,11 +1467,14 @@ pub(super) fn replay_selected(
         ));
     }
     let args = ReleaseManifestArgs::try_parse_from(["release-manifest"]).map_err(refusal)?;
-    let issues = replay_receipts(&args, path, &envelope, bytes)?;
+    let mut originals = OriginalFiles::new();
+    let issues = replay_receipts(&args, path, &envelope, bytes, |file| {
+        originals.insert(file.reference, file.bytes);
+    })?;
     if let Some((_, reason)) = issues.first() {
         return Err(refusal(reason));
     }
-    Ok(envelope)
+    Ok((envelope, originals))
 }
 
 fn cmd_validate(args: &ReleaseManifestArgs) -> CargoAllowResult<()> {

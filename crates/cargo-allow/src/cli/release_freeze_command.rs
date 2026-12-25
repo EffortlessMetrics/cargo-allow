@@ -448,7 +448,7 @@ struct PreparedInputs {
     graph: FinalEvidenceGraphV1,
     package_rows: Vec<FinalEvidencePackageSubjectV1>,
     archives: ArchiveSet,
-    manifest_bytes: Option<Vec<u8>>,
+    manifest_bytes: Vec<DiagnosticMember>,
     receipt: CargoAllowFinalFreezeReceiptV1,
     receipt_bytes: Vec<u8>,
     registry: (
@@ -486,16 +486,14 @@ fn compose_with_registry_context(
     let evaluation = evaluate_final_evidence_graph(&graph);
     let readiness = readiness_decision_inputs_observed(&subject, &selection, &evidence, None, None)
         .map(|inputs| aggregate_final_readiness(&graph, &inputs));
-    let custody = build_custody(
+    let (custody, retained_artifacts) = diagnostic_inventory(
         &subject,
         &package_rows,
-        &archives,
+        archives,
         &receipt_bytes,
-        manifest_bytes.as_deref(),
+        manifest_bytes,
     )?;
     let transfers = Vec::new();
-    let retained_artifacts =
-        build_retained_artifacts(&archives, &receipt_bytes, manifest_bytes.as_deref());
 
     let replay_inputs = CargoAllowFinalFreezeReplayInputsV1 {
         custody,
@@ -1861,27 +1859,56 @@ fn readiness_decision_inputs_known(
     }
 }
 
-fn build_custody(
+/// A locally verified member has bytes and a path, but no provider locator,
+/// retention guarantee or authenticated readback.
+struct DiagnosticMember {
+    role: &'static str,
+    id: String,
+    path: String,
+    bytes: Vec<u8>,
+}
+
+fn diagnostic_inventory(
     subject: &SubjectIdentity,
     rows: &[FinalEvidencePackageSubjectV1],
-    archives: &ArchiveSet,
+    mut archives: ArchiveSet,
     receipt_bytes: &[u8],
-    manifest_bytes: Option<&[u8]>,
-) -> CargoAllowResult<CargoAllowFrozenCandidateCustodyV1> {
-    let mut items = Vec::new();
+    manifest: Vec<DiagnosticMember>,
+) -> CargoAllowResult<(
+    CargoAllowFrozenCandidateCustodyV1,
+    Vec<RetainedExactArtifactV1>,
+)> {
+    let mut members = Vec::new();
     for row in rows.iter().take(EXPECTED_UPLOAD_ROWS as usize) {
         let bytes = archives
             .archives
-            .get(&row.package_name)
+            .remove(&row.package_name)
             .ok_or_else(|| instrument(format!("no archive bytes for {}", row.package_name)))?;
-        let sha256 = sha256_v1_bytes(bytes);
+        members.push(DiagnosticMember {
+            role: "PackageArchive",
+            id: row.package_name.clone(),
+            path: format!("packages/{}-{}.crate", row.package_name, row.version),
+            bytes,
+        });
+    }
+    members.push(DiagnosticMember {
+        role: "FreezeReceipt",
+        id: "final-freeze-receipt".to_string(),
+        path: "final-freeze.receipt.json".to_string(),
+        bytes: receipt_bytes.to_vec(),
+    });
+    members.extend(manifest);
+    let mut items = Vec::new();
+    let mut artifacts = Vec::new();
+    for member in members {
+        let digest = sha256_v1_bytes(&member.bytes);
         items.push(RetainedCustodyItemV1 {
-            role: "PackageArchive".to_string(),
-            artifact_id: row.package_name.clone(),
+            role: member.role.to_string(),
+            artifact_id: member.id.clone(),
             files: vec![CustodyFileV1 {
-                path: format!("packages/{}-{}.crate", row.package_name, row.version),
-                size_bytes: bytes.len() as u64,
-                sha256: sha256.clone(),
+                path: member.path,
+                size_bytes: member.bytes.len() as u64,
+                sha256: digest.clone(),
             }],
             storage_locator: String::new(),
             retention_expiry_utc: String::new(),
@@ -1889,37 +1916,11 @@ fn build_custody(
             readback_sha256: None,
             confidentiality_class: ConfidentialityClassV1::Public,
         });
-    }
-    let receipt_sha256 = sha256_v1_bytes(receipt_bytes);
-    items.push(RetainedCustodyItemV1 {
-        role: "FreezeReceipt".to_string(),
-        artifact_id: "final-freeze-receipt".to_string(),
-        files: vec![CustodyFileV1 {
-            path: "final-freeze.receipt.json".to_string(),
-            size_bytes: receipt_bytes.len() as u64,
-            sha256: receipt_sha256.clone(),
-        }],
-        storage_locator: String::new(),
-        retention_expiry_utc: String::new(),
-        readback_verified: false,
-        readback_sha256: None,
-        confidentiality_class: ConfidentialityClassV1::Public,
-    });
-    if let Some(manifest) = manifest_bytes {
-        let manifest_sha256 = sha256_v1_bytes(manifest);
-        items.push(RetainedCustodyItemV1 {
-            role: "ReleaseManifest".to_string(),
-            artifact_id: "release-manifest-v2".to_string(),
-            files: vec![CustodyFileV1 {
-                path: "release-manifest-v2.json".to_string(),
-                size_bytes: manifest.len() as u64,
-                sha256: manifest_sha256.clone(),
-            }],
-            storage_locator: String::new(),
-            retention_expiry_utc: String::new(),
-            readback_verified: false,
-            readback_sha256: None,
-            confidentiality_class: ConfidentialityClassV1::Public,
+        artifacts.push(RetainedExactArtifactV1 {
+            role: member.role.to_string(),
+            artifact_id: member.id,
+            declared_sha256: digest,
+            bytes: RetainedArtifactBytesV1::new(member.bytes),
         });
     }
     let mut custody = CargoAllowFrozenCandidateCustodyV1::new(CandidateCustodyInitV1 {
@@ -1936,39 +1937,7 @@ fn build_custody(
         "independent_readback_not_verified".to_string(),
         "release_authorization_not_granted".to_string(),
     ];
-    Ok(custody)
-}
-
-fn build_retained_artifacts(
-    archives: &ArchiveSet,
-    receipt_bytes: &[u8],
-    manifest_bytes: Option<&[u8]>,
-) -> Vec<RetainedExactArtifactV1> {
-    let mut artifacts = archives
-        .archives
-        .iter()
-        .map(|(name, bytes)| RetainedExactArtifactV1 {
-            role: "PackageArchive".to_string(),
-            artifact_id: name.clone(),
-            declared_sha256: sha256_v1_bytes(bytes),
-            bytes: RetainedArtifactBytesV1::new(bytes.clone()),
-        })
-        .collect::<Vec<_>>();
-    artifacts.push(RetainedExactArtifactV1 {
-        role: "FreezeReceipt".to_string(),
-        artifact_id: "final-freeze-receipt".to_string(),
-        declared_sha256: sha256_v1_bytes(receipt_bytes),
-        bytes: RetainedArtifactBytesV1::new(receipt_bytes.to_vec()),
-    });
-    if let Some(manifest) = manifest_bytes {
-        artifacts.push(RetainedExactArtifactV1 {
-            role: "ReleaseManifest".to_string(),
-            artifact_id: "release-manifest-v2".to_string(),
-            declared_sha256: sha256_v1_bytes(manifest),
-            bytes: RetainedArtifactBytesV1::new(manifest.to_vec()),
-        });
-    }
-    artifacts
+    Ok((custody, artifacts))
 }
 
 /// Keep the raw digest, graph and custody bytes on one admitted read. A
@@ -1977,7 +1946,7 @@ fn manifest_binding(
     evidence: &mut [EvidenceInput],
     subject: &SubjectIdentity,
     rows: &[FinalEvidencePackageSubjectV1],
-) -> CargoAllowResult<(FinalFreezeManifestBindingV1, Option<Vec<u8>>)> {
+) -> CargoAllowResult<(FinalFreezeManifestBindingV1, Vec<DiagnosticMember>)> {
     use FinalFreezeManifestResultV1::{Exact, Failed, NotRun};
     let artifact_id = "release-manifest-v2".to_string();
     let mut registry = evidence
@@ -1997,7 +1966,7 @@ fn manifest_binding(
                 artifact_id,
                 payload_sha256: sha256_v1_bytes(b"release-manifest-not-run"),
             },
-            None,
+            Vec::new(),
         ));
     };
     if manifests.next().is_some() {
@@ -2008,11 +1977,12 @@ fn manifest_binding(
     if digest != manifest.sha256 {
         return Err(instrument("release manifest changed during composition"));
     }
+    let mut members = Vec::new();
     match super::release_manifest_command::replay_selected(&manifest.path, &bytes) {
         Err(error) => manifest
             .binding_notes
             .push(format!("fail:release-manifest: {error}")),
-        Ok(envelope) => {
+        Ok((envelope, mut originals)) => {
             let payload = &envelope.payload;
             let matches = payload.repository == REPOSITORY
                 && payload.tag_or_authorization == subject.tag
@@ -2054,15 +2024,49 @@ fn manifest_binding(
                         .to_string(),
                 );
             }
+            if manifest.bound_ok() {
+                let registry = payload
+                    .consumed_evidence
+                    .first()
+                    .ok_or_else(|| instrument("verified snapshot lacks the registry input"))?;
+                let selected = std::iter::once((
+                    "evidence:registry-observation",
+                    registry.path.as_str(),
+                    "Evidence:registry-observation",
+                ))
+                .chain(
+                    allow_report::RELEASE_OPERATION_ASSET_SELECTION
+                        .into_iter()
+                        .filter(|(id, _)| *id != "release-manifest")
+                        .map(|(id, path)| (id, path, "ReleaseAsset")),
+                );
+                for (id, path, role) in selected {
+                    let bytes = originals
+                        .remove(path)
+                        .ok_or_else(|| instrument(format!("verified snapshot lacks {path}")))?;
+                    members.push(DiagnosticMember {
+                        role,
+                        id: id.to_string(),
+                        path: path.to_string(),
+                        bytes,
+                    });
+                }
+            }
         }
     }
+    members.push(DiagnosticMember {
+        role: "ReleaseManifest",
+        id: artifact_id.clone(),
+        path: "release-manifest-v2.json".to_string(),
+        bytes,
+    });
     Ok((
         FinalFreezeManifestBindingV1 {
             result: if manifest.bound_ok() { Exact } else { Failed },
             artifact_id,
             payload_sha256: digest,
         },
-        Some(bytes),
+        members,
     ))
 }
 
