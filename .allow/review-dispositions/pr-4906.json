@@ -1,0 +1,38 @@
+{
+  "schema_id": "cargo-allow.review-disposition.v1",
+  "schema_version": 1,
+  "repository": "EffortlessMetrics/cargo-allow",
+  "pr_number": 4906,
+  "base_ref": "main",
+  "base_sha": "4557e5e599f7c72782b80dd881e0b5eb1f3df793",
+  "head_ref": "fix/3925-linux-freeze-readback",
+  "head_sha": "3de38b39245f0ffd4dec50b6543743a9ca93bed3",
+  "merge_base": "4557e5e599f7c72782b80dd881e0b5eb1f3df793",
+  "review_protocol": "review-current-head-gen1",
+  "scope_claim_boundary": "pull-request:4906",
+  "reviewed_diff_digest": "sha256:v2:f30deede88106c35ac78b7849713f50178330a491467bbadc81d6bdd7c0c140b",
+  "actor_class": "same_maintainer",
+  "reviewer_identity": "Codex, same-thread directed author review. I stopped editing to check the live source, callers, counterexamples and feedback. No independent reviewer is claimed.",
+  "independent_review": "not_retained",
+  "claimed_verdict": "review_clean",
+  "findings": [],
+  "threads_inspected": [
+    "Inspected all 21 paths at 3de38b39245f against 4557e5e599f7, including the handoff since a67281c4cfb6. GitHub preview 8c051cc6dc65 has the same tree 8f990cc1f82a. This addresses a readback failure in the #3925 and #2501 path. It grants no publication, queue or tag authority.",
+    "On the same 41,052,366-byte readback, the isolated 4557e5e5 CLI refused the archive. The private combined #4906 and #4907 executable prepared it with the expected Incomplete status. Tested only through a simulated provider. No local test is evidence of authenticated custody.",
+    "Traced the selected tuple through the Python store, ZIP inspection, cross-object total and Rust decoder. Only linux-archive with role ReleaseAsset and the exact root path can spend the separate nonempty 12 MiB limit. The manifest cap, digest checks and ordinary read path remain independent.",
+    "Tested wrong ID, role and nested path, an escaped duplicate JSON key, 48 MiB plus one, the adjusted bound plus one and 96 MiB plus one. All failed closed. A separate boundary test passed with 64 files, exactly 8 MiB ordinary and 12 MiB selected. Rejected an extra ordinary byte, a 65th member and duplicate identity.",
+    "Followed the documented Linux preparation on Ubuntu 22.04 with the isolated executable. The CI export has blank tag fields. The proposed review bundle bound the same executable without creating a tag. Verified all 18 inputs through release-manifest with fixture registry facts. Changed copies of either the manifest or installation receipt failed. Freeze and live registry verification remain separate.",
+    "Rust 1.95.0 proved all 36 direct dependency rows at 64704917. The locked workspace suite passed at b844b1a2 with private temporary roots. Checked the subsequent note and operator documentation, four current source projections, no-new guard and local pre-push result.",
+    "Checked the interaction with #4905 at 948ea62d. Only eight generated files conflict. A private combined build passed 53 focused Rust and 34 Python tests. All four source projections were stale with the incumbent receipts. Regenerate on the actual combined source if that change lands first.",
+    "Review and Conversation inspection found no submitted reviews or inline threads. Gemini reported quota exhaustion. CodeRabbit covered only a67281c4 and requested verification of CI and readiness. Codecov identified one uncovered qualifier line at 96.30% patch coverage. Checked the real CLI wire refusals separately. None of these is independent approval.",
+    "Run 51801469752 attempt 1 passed 32 jobs. Only queue-qualification was inapplicable. Read all four platform logs for the archive, qualifier and replay tests. Job 160146544327 verified 13 staged rows, isolated install, qualification and rollback. Its GNU archive was 8,261,388 bytes. Verified metadata for installed-core-experience 17855965179, without access to its hosted ZIP bytes.",
+    "Checked the two failing readiness results at this author head. Check 160145730552 correctly reported no retained disposition for this pair. The local projector also withheld readiness without the record. This review cannot substitute for live admission checks on the next head.",
+    "The #3930 path still rejects the expanded replay before a tag operation. Preserve the separate writer, registry, authenticated walkthrough, rehearsal, release controls and authorization gates. Keep #2466 and exhaustive #3151 examples unproven and 0.1.11 with policy restoration as rollback."
+  ],
+  "evidence_class": "current_observation",
+  "required_ci": {
+    "owner": "The delivery lead checks the subsequent disposition-only delta, the current base, all four admission checks and conditional landing authority separately. Any actual merge group and main replay need their own results. No release action.",
+    "observation_ref": "https://github.com/EffortlessMetrics/cargo-allow/actions/runs/51801469752"
+  },
+  "reviewed_at_utc": "2026-12-25T15:18:00Z"
+}
