@@ -12,13 +12,65 @@ const VERSION: &str = "0.2.0";
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
-fn fixture_dir(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!(
-        "cargo-allow-release-manifest-{}-{name}",
+/// Only remove a directory whose exclusive creation succeeded. A stale
+/// fixture with the same process ID may belong to an earlier invocation.
+struct ManifestFixture(PathBuf);
+
+impl std::ops::Deref for ManifestFixture {
+    type Target = Path;
+
+    fn deref(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for ManifestFixture {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn reserve_fixture(parent: &Path, name: &str) -> std::io::Result<ManifestFixture> {
+    for attempt in 0..128 {
+        let dir = parent.join(format!(
+            "cargo-allow-release-manifest-{}-{name}-{attempt}",
+            std::process::id()
+        ));
+        match std::fs::create_dir(&dir) {
+            Ok(()) => return Ok(ManifestFixture(dir)),
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(error),
+        }
+    }
+    Err(std::io::Error::new(
+        std::io::ErrorKind::AlreadyExists,
+        "no free manifest fixture directory",
+    ))
+}
+
+fn fixture_dir(name: &str) -> std::io::Result<ManifestFixture> {
+    reserve_fixture(&std::env::temp_dir(), name)
+}
+
+#[test]
+fn manifest_fixture_preserves_occupied_directories() -> TestResult {
+    let parent = fixture_dir("ownership")?;
+    let occupied = parent.join(format!(
+        "cargo-allow-release-manifest-{}-case-0",
         std::process::id()
     ));
-    let _ = std::fs::remove_dir_all(&dir);
-    dir
+    std::fs::create_dir(&occupied)?;
+    let sentinel = occupied.join("keep");
+    std::fs::write(&sentinel, b"existing")?;
+    let owned = {
+        let child = reserve_fixture(&parent, "case")?;
+        std::fs::write(child.join("temp"), b"temporary")?;
+        child.to_path_buf()
+    };
+    if owned.try_exists()? || std::fs::read(sentinel)? != b"existing" {
+        return Err("manifest fixture ownership mismatch".into());
+    }
+    Ok(())
 }
 
 fn digest(character: char) -> String {
@@ -46,10 +98,6 @@ fn rows_fixture() -> Vec<Value> {
             "state": "published_verified",
         }),
     ]
-}
-
-fn prepare_fixture_dir(dir: &Path) -> TestResult {
-    Ok(std::fs::create_dir_all(dir).map_err(|error| format!("fixture directory: {error}"))?)
 }
 
 fn write_receipt(path: &Path, document: &Value) -> TestResult {
@@ -209,8 +257,7 @@ fn binary_receipt_document(schema: &str, attestation_verified: bool) -> Value {
 
 #[test]
 fn published_manifest_generates_and_revalidates_complete() -> TestResult {
-    let dir = fixture_dir("published-complete");
-    prepare_fixture_dir(&dir)?;
+    let dir = fixture_dir("published-complete")?;
     let receipt = dir.join("topology-publish.receipt.json");
     write_receipt(&receipt, &published_receipt_document())?;
     let mut args = generate_args(&dir, &receipt);
@@ -300,8 +347,7 @@ fn published_manifest_generates_and_revalidates_complete() -> TestResult {
 
 #[test]
 fn row_version_not_the_selected_identity_is_refused_without_manifest() -> TestResult {
-    let dir = fixture_dir("version-mismatch");
-    prepare_fixture_dir(&dir)?;
+    let dir = fixture_dir("version-mismatch")?;
     let receipt = dir.join("topology-publish.receipt.json");
     let mut document = published_receipt_document();
     mutate_row(&mut document, 1, "version", json!("0.1.11"))?;
@@ -322,8 +368,7 @@ fn row_version_not_the_selected_identity_is_refused_without_manifest() -> TestRe
 
 #[test]
 fn published_incident_refuses() -> TestResult {
-    let dir = fixture_dir("incident");
-    prepare_fixture_dir(&dir)?;
+    let dir = fixture_dir("incident")?;
     let receipt = dir.join("topology-publish.receipt.json");
     let mut document = published_receipt_document();
     set_field(&mut document, "incident_state", json!("partial"))?;
@@ -341,8 +386,7 @@ fn published_incident_refuses() -> TestResult {
 
 #[test]
 fn published_checksum_disagreement_refuses() -> TestResult {
-    let dir = fixture_dir("checksum-disagreement");
-    prepare_fixture_dir(&dir)?;
+    let dir = fixture_dir("checksum-disagreement")?;
     let receipt = dir.join("topology-publish.receipt.json");
     let mut document = published_receipt_document();
     mutate_row(&mut document, 0, "registry_checksum", json!(digest('0')))?;
@@ -363,8 +407,7 @@ fn published_checksum_disagreement_refuses() -> TestResult {
 
 #[test]
 fn require_published_demands_published_topology() -> TestResult {
-    let dir = fixture_dir("require-published");
-    prepare_fixture_dir(&dir)?;
+    let dir = fixture_dir("require-published")?;
     let receipt = dir.join("topology-publish.receipt.json");
     let mut document = published_receipt_document();
     candidate_posture(&mut document)?;
@@ -384,8 +427,7 @@ fn require_published_demands_published_topology() -> TestResult {
 
 #[test]
 fn unknown_published_row_state_refuses() -> TestResult {
-    let dir = fixture_dir("unknown-state");
-    prepare_fixture_dir(&dir)?;
+    let dir = fixture_dir("unknown-state")?;
     let receipt = dir.join("topology-publish.receipt.json");
     let mut document = published_receipt_document();
     mutate_row(
@@ -405,8 +447,7 @@ fn unknown_published_row_state_refuses() -> TestResult {
 
 #[test]
 fn duplicate_package_identity_refuses() -> TestResult {
-    let dir = fixture_dir("duplicate");
-    prepare_fixture_dir(&dir)?;
+    let dir = fixture_dir("duplicate")?;
     let receipt = dir.join("topology-publish.receipt.json");
     let mut document = published_receipt_document();
     mutate_row(&mut document, 0, "release_order", json!(20))?;
@@ -421,8 +462,7 @@ fn duplicate_package_identity_refuses() -> TestResult {
 
 #[test]
 fn phase_requirement_fails_closed_and_records_diagnostics() -> TestResult {
-    let dir = fixture_dir("phase-fail-closed");
-    prepare_fixture_dir(&dir)?;
+    let dir = fixture_dir("phase-fail-closed")?;
     let receipt = dir.join("topology-publish.receipt.json");
     write_receipt(&receipt, &published_receipt_document())?;
     let package_receipt = dir.join("release-binary.receipt.json");
@@ -458,8 +498,7 @@ fn phase_requirement_fails_closed_and_records_diagnostics() -> TestResult {
 
 #[test]
 fn unpublished_candidate_records_instrument_failure_without_phase_failure() -> TestResult {
-    let dir = fixture_dir("unpublished-candidate");
-    prepare_fixture_dir(&dir)?;
+    let dir = fixture_dir("unpublished-candidate")?;
     let receipt = dir.join("topology-publish.receipt.json");
     let mut document = published_receipt_document();
     candidate_posture(&mut document)?;
@@ -500,8 +539,7 @@ fn unpublished_candidate_records_instrument_failure_without_phase_failure() -> T
 
 #[test]
 fn validate_mode_records_typed_diagnostics_for_incomplete_payloads() -> TestResult {
-    let dir = fixture_dir("validate-incomplete");
-    prepare_fixture_dir(&dir)?;
+    let dir = fixture_dir("validate-incomplete")?;
     let receipt = dir.join("topology-publish.receipt.json");
     write_receipt(&receipt, &published_receipt_document())?;
     let args = generate_args(&dir, &receipt);
@@ -541,8 +579,7 @@ fn validate_mode_records_typed_diagnostics_for_incomplete_payloads() -> TestResu
 
 #[test]
 fn topology_digest_binding_is_enforced() -> TestResult {
-    let dir = fixture_dir("digest-binding");
-    prepare_fixture_dir(&dir)?;
+    let dir = fixture_dir("digest-binding")?;
     let receipt = dir.join("topology-publish.receipt.json");
     write_receipt(&receipt, &published_receipt_document())?;
     let mut args = generate_args(&dir, &receipt);
@@ -608,8 +645,7 @@ fn topology_refusal_with<F>(
 where
     F: FnOnce(&mut Value) -> TestResult,
 {
-    let dir = fixture_dir(name);
-    prepare_fixture_dir(&dir)?;
+    let dir = fixture_dir(name)?;
     let receipt = dir.join("topology-publish.receipt.json");
     let mut document = published_receipt_document();
     mutate(&mut document)?;
@@ -629,8 +665,7 @@ where
     F: FnOnce(&mut Value, &mut Value) -> TestResult,
     G: FnOnce(&mut ReleaseManifestArgs),
 {
-    let dir = fixture_dir(name);
-    prepare_fixture_dir(&dir)?;
+    let dir = fixture_dir(name)?;
     let receipt = dir.join("topology-publish.receipt.json");
     write_receipt(&receipt, &published_receipt_document())?;
     let mut package = binary_receipt_document(BINARY_PACKAGE_RECEIPT_SCHEMA, false);
@@ -653,8 +688,7 @@ where
 
 #[test]
 fn missing_receipt_file_refuses() -> TestResult {
-    let dir = fixture_dir("receipt-missing");
-    prepare_fixture_dir(&dir)?;
+    let dir = fixture_dir("receipt-missing")?;
     let args = generate_args(&dir, &dir.join("absent-topology-publish.receipt.json"));
     let error = expect_refusal(cmd_release_manifest(&args), "missing receipt")?;
     expect_message(&error, "invalid receipt", "missing receipt")
@@ -662,8 +696,7 @@ fn missing_receipt_file_refuses() -> TestResult {
 
 #[test]
 fn malformed_json_receipt_refuses() -> TestResult {
-    let dir = fixture_dir("receipt-malformed-json");
-    prepare_fixture_dir(&dir)?;
+    let dir = fixture_dir("receipt-malformed-json")?;
     let receipt = dir.join("topology-publish.receipt.json");
     std::fs::write(&receipt, b"not json at all")
         .map_err(|error| format!("write {}: {error}", receipt.display()))?;
@@ -674,8 +707,7 @@ fn malformed_json_receipt_refuses() -> TestResult {
 
 #[test]
 fn non_object_receipt_refuses() -> TestResult {
-    let dir = fixture_dir("receipt-array");
-    prepare_fixture_dir(&dir)?;
+    let dir = fixture_dir("receipt-array")?;
     let receipt = dir.join("topology-publish.receipt.json");
     write_receipt(&receipt, &json!(["not", "an", "object"]))?;
     let args = generate_args(&dir, &receipt);
@@ -709,8 +741,7 @@ fn unsupported_receipt_schema_version_refuses() -> TestResult {
 
 #[test]
 fn require_published_demands_expected_digest() -> TestResult {
-    let dir = fixture_dir("require-published-digest");
-    prepare_fixture_dir(&dir)?;
+    let dir = fixture_dir("require-published-digest")?;
     let receipt = dir.join("topology-publish.receipt.json");
     write_receipt(&receipt, &published_receipt_document())?;
     let mut args = generate_args(&dir, &receipt);
@@ -725,8 +756,7 @@ fn require_published_demands_expected_digest() -> TestResult {
 
 #[test]
 fn topology_identity_disagreement_refuses() -> TestResult {
-    let dir = fixture_dir("identity-drift");
-    prepare_fixture_dir(&dir)?;
+    let dir = fixture_dir("identity-drift")?;
     let receipt = dir.join("topology-publish.receipt.json");
     write_receipt(&receipt, &published_receipt_document())?;
     let mut args = generate_args(&dir, &receipt);
@@ -757,8 +787,7 @@ fn non_cargo_allow_receipt_mode_refuses() -> TestResult {
 
 #[test]
 fn topology_rejects_duplicate_keys_and_empty_digest_expectations() -> TestResult {
-    let dir = fixture_dir("ambiguous-topology");
-    std::fs::create_dir_all(&dir)?;
+    let dir = fixture_dir("ambiguous-topology")?;
     let topology = dir.join("topology.json");
     let mut args = generate_args(&dir, &topology);
     let original = serde_json::to_string(&published_receipt_document())?;
@@ -869,8 +898,7 @@ fn malformed_lock_digest_refuses() -> TestResult {
 
 #[test]
 fn publication_authorization_gate_refuses() -> TestResult {
-    let dir = fixture_dir("authorization-gate");
-    prepare_fixture_dir(&dir)?;
+    let dir = fixture_dir("authorization-gate")?;
     let receipt = dir.join("topology-publish.receipt.json");
     write_receipt(&receipt, &published_receipt_document())?;
     let mut args = generate_args(&dir, &receipt);
@@ -893,11 +921,7 @@ fn require_published_demands_package_archive_evidence() -> TestResult {
     // directory. Never depend on (or touch) a developer's packaged crates.
     const CHILD: &str = "CARGO_ALLOW_TEST_MANIFEST_ARCHIVE";
     let Some(case) = std::env::var_os(CHILD) else {
-        let work = std::env::temp_dir().join(format!(
-            "cargo-allow-archive-checkout-{}",
-            std::process::id()
-        ));
-        std::fs::create_dir(&work)?;
+        let work = fixture_dir("archive-checkout")?;
         let test = "cli::release_manifest_command::tests::require_published_demands_package_archive_evidence";
         let package = work.join("target/package");
         std::fs::create_dir_all(&package)?;
@@ -907,7 +931,7 @@ fn require_published_demands_package_archive_evidence() -> TestResult {
             }
             let child = std::process::Command::new(std::env::current_exe()?)
                 .args(["--exact", test, "--nocapture", "--color", "never"])
-                .current_dir(&work)
+                .current_dir(&*work)
                 .env(CHILD, case)
                 .output()?;
             let stdout = String::from_utf8_lossy(&child.stdout);
@@ -919,10 +943,9 @@ fn require_published_demands_package_archive_evidence() -> TestResult {
                 .into());
             }
         }
-        return Ok(std::fs::remove_dir_all(work)?);
+        return Ok(());
     };
-    let dir = fixture_dir("require-published-archive");
-    prepare_fixture_dir(&dir)?;
+    let dir = fixture_dir("require-published-archive")?;
     let receipt = dir.join("topology-publish.receipt.json");
     let mut document = published_receipt_document();
     set_field(&mut document, "authorization", json!(digest('f')))?;
@@ -1231,8 +1254,7 @@ fn malformed_binary_digest_refuses() -> TestResult {
 
 #[test]
 fn verified_attestation_binary_completes_without_diagnostics() -> TestResult {
-    let dir = fixture_dir("binary-attested");
-    prepare_fixture_dir(&dir)?;
+    let dir = fixture_dir("binary-attested")?;
     let receipt = dir.join("topology-publish.receipt.json");
     write_receipt(&receipt, &published_receipt_document())?;
     let package_path = dir.join("release-binary.receipt.json");
@@ -1282,8 +1304,7 @@ fn verified_attestation_binary_completes_without_diagnostics() -> TestResult {
 
 #[test]
 fn missing_generate_input_refuses() -> TestResult {
-    let dir = fixture_dir("input-version");
-    prepare_fixture_dir(&dir)?;
+    let dir = fixture_dir("input-version")?;
     let mut args = generate_args(&dir, &dir.join("unused-topology-publish.receipt.json"));
     args.version = None;
     let error = expect_refusal(cmd_release_manifest(&args), "missing version")?;
@@ -1296,8 +1317,7 @@ fn missing_generate_input_refuses() -> TestResult {
 
 #[test]
 fn binary_receipts_require_each_other_refuses() -> TestResult {
-    let dir = fixture_dir("input-binary-pair");
-    prepare_fixture_dir(&dir)?;
+    let dir = fixture_dir("input-binary-pair")?;
     let mut args = generate_args(&dir, &dir.join("unused-topology-publish.receipt.json"));
     args.binary_package_receipt = Some(dir.join("only-package.receipt.json"));
     let error = expect_refusal(cmd_release_manifest(&args), "lone package receipt")?;
@@ -1310,8 +1330,7 @@ fn binary_receipts_require_each_other_refuses() -> TestResult {
 
 #[test]
 fn unsupported_auth_source_refuses() -> TestResult {
-    let dir = fixture_dir("input-auth-source");
-    prepare_fixture_dir(&dir)?;
+    let dir = fixture_dir("input-auth-source")?;
     let mut args = generate_args(&dir, &dir.join("unused-topology-publish.receipt.json"));
     args.auth_source = Some("github_token".to_string());
     let error = expect_refusal(cmd_release_manifest(&args), "auth source")?;
@@ -1324,8 +1343,7 @@ fn unsupported_auth_source_refuses() -> TestResult {
 
 #[test]
 fn unknown_required_result_refuses() -> TestResult {
-    let dir = fixture_dir("input-required-result");
-    prepare_fixture_dir(&dir)?;
+    let dir = fixture_dir("input-required-result")?;
     let receipt = dir.join("topology-publish.receipt.json");
     write_receipt(&receipt, &published_receipt_document())?;
     let mut args = generate_args(&dir, &receipt);
@@ -1342,8 +1360,7 @@ fn unknown_required_result_refuses() -> TestResult {
 
 #[test]
 fn workflow_run_id_is_optional_in_the_authorization_reference() -> TestResult {
-    let dir = fixture_dir("workflow-reference-optional");
-    prepare_fixture_dir(&dir)?;
+    let dir = fixture_dir("workflow-reference-optional")?;
     let receipt = dir.join("topology-publish.receipt.json");
     write_receipt(&receipt, &published_receipt_document())?;
     let mut args = generate_args(&dir, &receipt);
@@ -1365,8 +1382,7 @@ fn workflow_run_id_is_optional_in_the_authorization_reference() -> TestResult {
 #[test]
 fn manifest_reads_are_bounded_and_only_the_selected_gnu_archive_uses_the_larger_limit() -> TestResult
 {
-    let dir = fixture_dir("bounded-inputs");
-    prepare_fixture_dir(&dir)?;
+    let dir = fixture_dir("bounded-inputs")?;
     let mut args = generate_args(&dir, &dir.join("unused-topology-publish.receipt.json"));
     let path = dir.join("other.tar.gz");
     let above_limit = allow_core::SOURCE_FILE_READ_MAX_BYTES + 1;
@@ -1391,14 +1407,12 @@ fn manifest_reads_are_bounded_and_only_the_selected_gnu_archive_uses_the_larger_
     ) {
         return Err("a Linux archive outside the transfer budget was accepted".into());
     }
-    std::fs::remove_dir_all(dir)?;
     Ok(())
 }
 
 #[test]
 fn validate_mode_missing_manifest_refuses() -> TestResult {
-    let dir = fixture_dir("validate-missing");
-    prepare_fixture_dir(&dir)?;
+    let dir = fixture_dir("validate-missing")?;
     let mut args = generate_args(&dir, &dir.join("unused-topology-publish.receipt.json"));
     args.manifest = Some(dir.join("absent-manifest.json"));
     let error = expect_refusal(cmd_release_manifest(&args), "missing manifest")?;
@@ -1407,8 +1421,7 @@ fn validate_mode_missing_manifest_refuses() -> TestResult {
 
 #[test]
 fn validate_mode_unparseable_manifest_refuses_without_diagnostics() -> TestResult {
-    let dir = fixture_dir("validate-garbage");
-    prepare_fixture_dir(&dir)?;
+    let dir = fixture_dir("validate-garbage")?;
     let manifest_path = dir.join("garbage-manifest.json");
     std::fs::write(&manifest_path, b"not a manifest at all")
         .map_err(|error| format!("write {}: {error}", manifest_path.display()))?;
@@ -1433,8 +1446,7 @@ fn validate_mode_unparseable_manifest_refuses_without_diagnostics() -> TestResul
 
 #[test]
 fn unwritable_manifest_directory_refuses() -> TestResult {
-    let dir = fixture_dir("output-parent-blocked");
-    prepare_fixture_dir(&dir)?;
+    let dir = fixture_dir("output-parent-blocked")?;
     let receipt = dir.join("topology-publish.receipt.json");
     write_receipt(&receipt, &published_receipt_document())?;
     let blocker = dir.join("blocker");
@@ -1448,8 +1460,7 @@ fn unwritable_manifest_directory_refuses() -> TestResult {
 
 #[test]
 fn unwritable_result_directory_refuses() -> TestResult {
-    let dir = fixture_dir("result-parent-blocked");
-    prepare_fixture_dir(&dir)?;
+    let dir = fixture_dir("result-parent-blocked")?;
     let receipt = dir.join("topology-publish.receipt.json");
     write_receipt(&receipt, &published_receipt_document())?;
     let blocker = dir.join("blocker");
@@ -1467,8 +1478,7 @@ fn unwritable_result_directory_refuses() -> TestResult {
 
 #[test]
 fn unwritable_github_output_refuses() -> TestResult {
-    let dir = fixture_dir("github-output-blocked");
-    prepare_fixture_dir(&dir)?;
+    let dir = fixture_dir("github-output-blocked")?;
     let receipt = dir.join("topology-publish.receipt.json");
     write_receipt(&receipt, &published_receipt_document())?;
     let blocked = dir.join("blocked-github-output");
@@ -1516,11 +1526,11 @@ fn generated_at_utc_rejects_a_clock_beyond_the_calendar() -> TestResult {
 
 #[test]
 fn receipt_locations_follow_the_manifest_even_outside_the_checkout() -> TestResult {
-    let dir = fixture_dir("release-root");
+    let dir = fixture_dir("release-root")?;
     let conventional = dir.join("target/cargo-allow");
     let receipt = conventional.join("receipt.json");
     let root = evidence_root(&conventional.join("release-manifest-v2.json"), false)?;
-    if root != dir || artifact_reference(&root, &receipt)? != "target/cargo-allow/receipt.json" {
+    if root != dir.0 || artifact_reference(&root, &receipt)? != "target/cargo-allow/receipt.json" {
         return Err("workspace layout changed".into());
     }
     let nested = dir.join("bundle");
@@ -1536,8 +1546,7 @@ fn receipt_locations_follow_the_manifest_even_outside_the_checkout() -> TestResu
 
 #[test]
 fn null_marker_with_verified_existing_rows_completes() -> TestResult {
-    let dir = fixture_dir("verified-existing-null-marker");
-    prepare_fixture_dir(&dir)?;
+    let dir = fixture_dir("verified-existing-null-marker")?;
     let receipt = dir.join("topology-publish.receipt.json");
     let mut document = published_receipt_document();
     set_field(&mut document, "first_irreversible_row", Value::Null)?;
@@ -1567,10 +1576,13 @@ fn null_marker_with_verified_existing_rows_completes() -> TestResult {
     Ok(())
 }
 
-fn retained_manifest(name: &str) -> Result<ReleaseManifestArgs, Box<dyn std::error::Error>> {
-    let dir = fixture_dir(name);
+fn retained_manifest(
+    name: &str,
+) -> Result<(ManifestFixture, ReleaseManifestArgs), Box<dyn std::error::Error>> {
+    let root = fixture_dir(name)?;
+    let dir = root.join("bundle");
     let assets = dir.join("release-assets");
-    prepare_fixture_dir(&assets)?;
+    std::fs::create_dir_all(&assets)?;
     let topology = dir.join("topology.receipt.json");
     let package = assets.join("package.receipt.json");
     let install = assets.join("install.receipt.json");
@@ -1591,7 +1603,7 @@ fn retained_manifest(name: &str) -> Result<ReleaseManifestArgs, Box<dyn std::err
     args.manifest = Some(args.output.clone());
     args.result_out = dir.join("replay.json");
     cmd_release_manifest(&args)?;
-    Ok(args)
+    Ok((root, args))
 }
 
 fn verify_refused_evidence(args: &ReleaseManifestArgs, result: &str, gaps: usize) -> TestResult {
@@ -1621,7 +1633,7 @@ fn verify_refused_evidence(args: &ReleaseManifestArgs, result: &str, gaps: usize
 
 #[test]
 fn validation_checks_each_explicit_identity_before_replaying_the_bundle() -> TestResult {
-    let retained = retained_manifest("explicit-expectations")?;
+    let (_root, retained) = retained_manifest("explicit-expectations")?;
     let path = retained.output.to_str().ok_or("non-UTF-8 fixture path")?;
     let original = receipt_bytes(&retained.output)?;
     for (flag, wrong, right) in [
@@ -1721,8 +1733,7 @@ fn cli_refuses_generation_options_that_would_be_ignored() -> TestResult {
 
 #[test]
 fn supplied_authorization_digest_is_checked_without_a_separate_switch() -> TestResult {
-    let dir = fixture_dir("explicit-gate-digest");
-    prepare_fixture_dir(&dir)?;
+    let dir = fixture_dir("explicit-gate-digest")?;
     let path = dir.join("topology-publish.receipt.json");
     let mut doc = published_receipt_document();
     set_field(&mut doc, "authorization", json!(digest('b')))?;
@@ -1738,7 +1749,7 @@ fn supplied_authorization_digest_is_checked_without_a_separate_switch() -> TestR
 
 #[test]
 fn retained_receipts_must_still_exist_and_match_every_byte() -> TestResult {
-    let mut args = retained_manifest("retained-evidence")?;
+    let (_root, mut args) = retained_manifest("retained-evidence")?;
     let exact = receipt_bytes(&args.output)?;
     let envelope: ReleaseManifestEnvelopeV2 = serde_json::from_slice(&exact)?;
     let dir = args.output.parent().ok_or("no manifest directory")?;
@@ -1784,7 +1795,7 @@ fn retained_receipts_must_still_exist_and_match_every_byte() -> TestResult {
 
 #[test]
 fn retained_receipts_cannot_be_removed_or_relabelled() -> TestResult {
-    let args = retained_manifest("retained-labels")?;
+    let (_root, args) = retained_manifest("retained-labels")?;
     let original: ReleaseManifestEnvelopeV2 =
         serde_json::from_slice(&receipt_bytes(&args.output)?)?;
     for change in [
@@ -1837,7 +1848,7 @@ fn retained_receipts_cannot_be_removed_or_relabelled() -> TestResult {
 
 #[test]
 fn retained_receipts_are_checked_even_if_a_substitution_is_rehashed() -> TestResult {
-    let args = retained_manifest("retained-rehashed")?;
+    let (_root, args) = retained_manifest("retained-rehashed")?;
     let mut envelope: ReleaseManifestEnvelopeV2 =
         serde_json::from_slice(&receipt_bytes(&args.output)?)?;
     let install = args
@@ -1859,9 +1870,9 @@ fn retained_receipts_are_checked_even_if_a_substitution_is_rehashed() -> TestRes
 
 #[test]
 fn retained_receipts_travel_with_the_bundle_and_reject_path_aliases() -> TestResult {
-    let mut args = retained_manifest("retained-relocation")?;
+    let (root, mut args) = retained_manifest("retained-relocation")?;
     let before = args.output.parent().ok_or("missing directory")?;
-    let moved = fixture_dir("retained-moved");
+    let moved = root.join("retained-moved");
     std::fs::rename(before, &moved)?;
     args.output = moved.join("release-manifest-v2.json");
     args.manifest = Some(args.output.clone());
@@ -1896,7 +1907,7 @@ fn retained_receipts_travel_with_the_bundle_and_reject_path_aliases() -> TestRes
 #[cfg(unix)]
 #[test]
 fn retained_receipts_reject_symlinks_even_to_matching_bytes() -> TestResult {
-    let args = retained_manifest("retained-link")?;
+    let (_root, args) = retained_manifest("retained-link")?;
     let dir = args.output.parent().ok_or("missing directory")?;
     let original = dir.join("renamed");
     std::fs::rename(&args.topology_receipt, &original)?;
@@ -1913,7 +1924,7 @@ fn retained_receipts_reject_symlinks_even_to_matching_bytes() -> TestResult {
 
 #[test]
 fn result_and_workflow_outputs_cannot_replace_a_selected_artifact() -> TestResult {
-    let original = retained_manifest("retained-outputs")?;
+    let (_root, original) = retained_manifest("retained-outputs")?;
     for path in [
         original.output.clone(),
         original.output.with_extension("sha256"),
@@ -1947,7 +1958,7 @@ fn result_and_workflow_outputs_cannot_replace_a_selected_artifact() -> TestResul
 
 #[test]
 fn damaged_manifest_cannot_turn_an_omitted_input_into_a_report() -> TestResult {
-    let args = retained_manifest("omitted-input")?;
+    let (_root, args) = retained_manifest("omitted-input")?;
     let mut envelope: ReleaseManifestEnvelopeV2 =
         serde_json::from_slice(&receipt_bytes(&args.output)?)?;
     let omitted = envelope
@@ -1977,7 +1988,7 @@ fn damaged_manifest_cannot_turn_an_omitted_input_into_a_report() -> TestResult {
 
 #[test]
 fn replay_updates_its_prior_receipt_and_preserves_other_step_outputs() -> TestResult {
-    let mut args = retained_manifest("prior-outputs")?;
+    let (_root, mut args) = retained_manifest("prior-outputs")?;
     let output = args.result_out.with_extension("txt");
     args.github_output = Some(output.clone());
     let previous = "previous-value=one=two\r\nkey_2=three\n";
@@ -2009,8 +2020,7 @@ fn replay_updates_its_prior_receipt_and_preserves_other_step_outputs() -> TestRe
 
 #[test]
 fn topology_generation_never_replaces_a_previous_manifest_or_checksum() -> TestResult {
-    let dir = fixture_dir("protected-pair");
-    prepare_fixture_dir(&dir)?;
+    let dir = fixture_dir("protected-pair")?;
     let topology = dir.join("topology.json");
     let mut document = published_receipt_document();
     candidate_posture(&mut document)?;
@@ -2057,8 +2067,7 @@ fn topology_generation_never_replaces_a_previous_manifest_or_checksum() -> TestR
 
 #[test]
 fn unpublished_candidate_cannot_satisfy_public_completion() -> TestResult {
-    let dir = fixture_dir("unpublished-snapshot");
-    prepare_fixture_dir(&dir)?;
+    let dir = fixture_dir("unpublished-snapshot")?;
     let topology = dir.join("topology.json");
     let mut receipt = published_receipt_document();
     candidate_posture(&mut receipt)?;
@@ -2081,8 +2090,7 @@ fn unpublished_candidate_cannot_satisfy_public_completion() -> TestResult {
 
 #[test]
 fn release_identity_rejects_a_different_tag_even_without_binary_receipts() -> TestResult {
-    let dir = fixture_dir("identity-tag-drift");
-    prepare_fixture_dir(&dir)?;
+    let dir = fixture_dir("identity-tag-drift")?;
     let receipt = dir.join("topology.json");
     write_receipt(&receipt, &published_receipt_document())?;
     let mut args = generate_args(&dir, &receipt);
@@ -2097,7 +2105,7 @@ fn release_identity_rejects_a_different_tag_even_without_binary_receipts() -> Te
 
 #[test]
 fn retained_envelope_rejects_unknown_claims_at_every_level() -> TestResult {
-    let args = retained_manifest("retained-unknown")?;
+    let (_root, args) = retained_manifest("retained-unknown")?;
     let original: Value = serde_json::from_slice(&receipt_bytes(&args.output)?)?;
     for location in [
         "",

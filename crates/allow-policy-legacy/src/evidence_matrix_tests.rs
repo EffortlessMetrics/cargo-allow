@@ -1,7 +1,6 @@
 use super::*;
 use allow_core::{AllowConfig, AllowEntry};
 use std::fs;
-use std::path::PathBuf;
 
 #[test]
 fn legacy_migration_preserves_evidence_matrix() {
@@ -697,8 +696,8 @@ container = "ffi_call"
     ]
 }
 
-fn write_policy(file_name: &str, text: &str) -> PathBuf {
-    let path = test_support::fixture_dir().join(file_name);
+fn write_policy(file_name: &str, text: &str) -> test_support::FixturePath {
+    let path = test_support::fixture_dir().file(file_name);
     let written = fs::write(&path, text);
     assert!(
         written.is_ok(),
