@@ -242,11 +242,23 @@ prepared receipt bytes, the qualification denominator/reruns, clock/window,
 and caller-supplied verified flags. Missing native tooling fails that gate; the
 Python-only suite claims protocol behavior only. No fixture is release proof.
 
-The provider's existing ceilings remain 2 MiB per file, 8 MiB total payload,
-16 MiB per ZIP and 64 members. The whole selected frozen payload set is also
-bounded to 8 MiB/64 members here. Actual selected package/evidence sizes must
-fit; a separately reviewed retrieval/streaming correction is required under
-#3925 if they do not. Synthetic fixture size is not evidence of real capacity.
+### Size limits for the original files
+
+The read-only freeze path reserves up to 12 MiB for one nonempty Linux
+archive. Select `linux-archive` with role `ReleaseAsset` and path
+`cargo-allow-v0.2.0-x86_64-unknown-linux-gnu.tar.gz` at the bundle root.
+The provider and the Rust qualifier check all three fields. The archive
+counts toward the 64-member limit and its ZIP must still fit within 16 MiB.
+Every other member remains limited to 2 MiB, with 8 MiB total across those
+members in all selected objects. These limits also apply during qualification
+when the prepared pair joins the original objects.
+
+The native test sends a 12 MiB fixture through both phases and checks the
+persisted bytes, original envelope and remaining holds. Verify the actual
+bundle sizes and digests for the selected run. If a limit is exceeded,
+stop and retain the originals for #3925. Do not split the archive, omit a
+member or substitute a smaller file. The generic store and final-tag
+transaction retain their separate limits.
 
 This change preserves the canonical rehearsal's seven real proof holds and
 the required registry node. It does not manufacture independent current
@@ -254,10 +266,3 @@ registry context or current live-control observations; their production
 assembly remains #3792/#2284. Qualification and complete custody can therefore
 be proven while the overall freeze remains `Incomplete`. Registry diagnostics
 are observations, not accepted support limitations.
-
-**The Linux archive currently blocks full provider readback.** The local
-manifest reader accepts the original archive up to 12 MiB. The provider's
-2 MiB file limit rejects an 8 MiB candidate even when local verification
-succeeds. Stop at this point until the provider and the typed qualifier
-support the same archive. Do not split the archive, omit a member or
-substitute smaller test data for a release.
