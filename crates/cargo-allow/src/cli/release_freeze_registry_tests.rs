@@ -1336,32 +1336,31 @@ fn verify_local_snapshot(
     packages: &[FinalEvidencePackageSubjectV1],
     members: Vec<super::DiagnosticMember>,
 ) -> TestResult {
-    let mut archives = std::collections::BTreeMap::new();
-    for row in packages.iter().take(super::EXPECTED_UPLOAD_ROWS as usize) {
-        let filename = format!("packages/{}-{}.crate", row.package_name, row.version);
-        archives.insert(
-            row.package_name.clone(),
-            std::fs::read(root.join(filename))?,
-        );
+    let mut rows = packages.to_vec();
+    for row in &mut rows {
+        row.expected_digest = super::canonical_digest(&row.expected_digest);
     }
-    let (custody, retained) = super::diagnostic_inventory(
-        subject,
-        packages,
-        super::ArchiveSet { archives },
-        b"freeze receipt",
-        members,
-    )?;
+    let package_set = EvidenceInput {
+        role: FreezeEvidenceRole::PackageSet,
+        path: root.join("package-set.json"),
+        sha256: allow_core::sha256_v1_bytes(b"{}"),
+        value: json!({}),
+        binding_notes: vec![],
+    };
+    let archives = super::ArchiveSet::collect(&[package_set], &rows)?;
+    let (custody, retained) =
+        super::diagnostic_inventory(subject, &rows, archives, b"freeze receipt", members)?;
     if retained.len() != 19 || custody.items.len() != retained.len() {
         return Err(
             "expected ten archives, one receipt, the registry input and seven assets".into(),
         );
     }
-    let expected = std::iter::once((
+    let mut expected = vec![(
         "evidence:registry-observation",
         "preflight.json",
         "Evidence:registry-observation",
-    ))
-    .chain(
+    )];
+    expected.extend(
         allow_report::RELEASE_OPERATION_ASSET_SELECTION
             .into_iter()
             .map(|(id, path)| {
@@ -1372,8 +1371,32 @@ fn verify_local_snapshot(
                 }
             }),
     );
+    let names = rows
+        .iter()
+        .filter(|row| row.role == FinalEvidencePackageRoleV1::UploadCandidate)
+        .map(|row| {
+            (
+                row.package_name.as_str(),
+                format!("packages/{}-{}.crate", row.package_name, row.version),
+            )
+        })
+        .collect::<Vec<_>>();
+    expected.extend(
+        names
+            .iter()
+            .map(|(id, name)| (*id, name.as_str(), "PackageArchive")),
+    );
+    expected.push((
+        "final-freeze-receipt",
+        "final-freeze.receipt.json",
+        "FreezeReceipt",
+    ));
     for (id, name, role) in expected {
-        let raw = std::fs::read(root.join(name))?;
+        let raw = if role == "FreezeReceipt" {
+            b"freeze receipt".to_vec()
+        } else {
+            std::fs::read(root.join(name))?
+        };
         let digest = allow_core::sha256_v1_bytes(&raw);
         let item = custody
             .items

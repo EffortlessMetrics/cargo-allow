@@ -1347,6 +1347,15 @@ struct ArchiveSet {
     archives: BTreeMap<String, Vec<u8>>,
 }
 
+// The candidate's dependency order can interleave the three registry
+// prerequisites with the ten product crates. Only the latter have archives.
+fn upload_rows(
+    rows: &[FinalEvidencePackageSubjectV1],
+) -> impl Iterator<Item = &FinalEvidencePackageSubjectV1> {
+    rows.iter()
+        .filter(|row| row.role == FinalEvidencePackageRoleV1::UploadCandidate)
+}
+
 impl ArchiveSet {
     /// Read the real packaged archive bytes named by the package-set receipt.
     /// The archives are the custody payload; a missing archive fails the
@@ -1363,7 +1372,7 @@ impl ArchiveSet {
             .map(Path::to_path_buf)
             .unwrap_or_else(|| PathBuf::from("."));
         let mut archives = BTreeMap::new();
-        for row in rows.iter().take(EXPECTED_UPLOAD_ROWS as usize) {
+        for row in upload_rows(rows) {
             let crate_name = format!("{}-{}.crate", row.package_name, row.version);
             let candidates = [
                 parent.join("packages").join(&crate_name),
@@ -1879,7 +1888,7 @@ fn diagnostic_inventory(
     Vec<RetainedExactArtifactV1>,
 )> {
     let mut members = Vec::new();
-    for row in rows.iter().take(EXPECTED_UPLOAD_ROWS as usize) {
+    for row in upload_rows(rows) {
         let bytes = archives
             .archives
             .remove(&row.package_name)
