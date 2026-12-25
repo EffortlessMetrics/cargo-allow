@@ -2253,9 +2253,12 @@ def exercise_publication_handoff() -> None:
         bind(directory, context)
         result = invoke(directory, context, names[1])
         assert result.returncode == 0, result.stdout + result.stderr
-        fail_at(directory, context, names[2], "is not the selected release identity",
+        fail_at(directory, context, names[2], "does not match expected tag",
                 RELEASE_VERSION="0.1.11")
-        scenarios += 1
+        # Even a consistent tag/version pair cannot relabel other packages.
+        fail_at(directory, context, names[2], "is not the selected release identity",
+                RELEASE_VERSION="0.1.11", TAG="v0.1.11")
+        scenarios += 2
 
         for name in ("same-output-path", "hard-linked-output"):
             directory, receipt, context = fixture(name)

@@ -185,6 +185,89 @@ cargo-allow itself.
    cargo-intent and cargo-proof packages are not part of the cargo-allow
    candidate.
 
+### Prepare the seven files for review
+
+Prepare the snapshot once in a dedicated directory outside
+`target/cargo-allow`. This layout keeps the custody paths relative to the
+bundle root. Keep the following original inputs there.
+
+- `preflight.json` is the full `FinalRegistryPreflightInputV1` from the
+  registry observer. It binds the selected source, ten absent uploads and
+  three verified prerequisites. A status summary cannot replace this file.
+- `packages/` contains the ten original `<name>-0.2.0.crate` archives.
+- The root contains `cargo-allow-v0.2.0-x86_64-unknown-linux-gnu.tar.gz`,
+  the adjacent `.sha256` and `.executable.sha256` files, and
+  `release-binary.receipt.json` and `release-binary-install.receipt.json`.
+
+From the checkout, set `bundle` to that directory. Supply the full source
+commit and tree from the candidate and the GitHub run ID and attempt that
+prepared the files. Check that the output names are unused. The command
+below records the authentication **class** and uses no registry token.
+
+```sh
+cargo run --locked -p cargo-allow -- release-manifest \
+  --version 0.2.0 --repository EffortlessMetrics/cargo-allow --tag v0.2.0 \
+  --commit "$commit" --tree "$tree" --auth-source crates_io_api_token \
+  --workflow-run-id "$run_id" --workflow-attempt "$attempt" \
+  --registry-observation "$bundle/preflight.json" \
+  --output "$bundle/release-manifest-v2.json" \
+  --result-out "$bundle/../manifest-preparation.result.json" \
+  --require-result incomplete_pre_publication
+```
+
+The typed command binds 16 inputs. It derives the time from the observation
+and writes `release-manifest-v2.json` and `release-manifest-v2.sha256`.
+These two and the five Linux files are the reviewed assets. Keep the
+preflight, ten package archives and separate command result for replay.
+Never attach a fixture as provider evidence. A `TestFixture` observation
+can exercise the command locally but cannot qualify a release.
+
+For `release-freeze compose`, pass both
+`--evidence "registry-observation=$bundle/preflight.json"` and
+`--evidence "release-manifest=$bundle/release-manifest-v2.json"` with the
+other required evidence. The graph uses `asset-result` for the manifest.
+Preserve all seven original names at the custody root and keep the original
+relative paths for the registry input and packages. Replay reconstructs
+the envelope and checksum and compares them byte for byte. An unchanged
+result string cannot compensate for a missing or changed member.
+
+### Verify a retained release manifest
+
+The [0.2.0 decision](https://github.com/EffortlessMetrics/cargo-allow/issues/3761#issuecomment-8039789161)
+keeps the seven reviewed files unchanged. Treat the selected manifest as a
+snapshot taken **before** upload. Keep the manifest, its checksum, the Linux
+archive, the archive and executable checksums, and the package and install
+receipts together. Preserve actual upload, registry, attestation and GitHub
+observations separately. Do not regenerate a selected file to reflect a later
+result.
+
+Use the retained inputs for verification. For a standalone bundle, keep
+the files below the directory containing the manifest. For the conventional
+`target/cargo-allow/release-manifest-v2.json` layout, retain paths relative
+to the checkout. Move the entire layout together. Absolute references,
+parent traversals, links and missing or changed receipt files are invalid.
+The validation output needs its own path.
+
+```sh
+cargo run --locked -p cargo-allow -- release-manifest \
+  --manifest "$bundle/release-manifest-v2.json" \
+  --require-result incomplete_pre_publication \
+  --result-out "$bundle/../release-manifest-replay.json"
+```
+
+The command checks receipt bytes and replays their claims. Read `result`
+and `gaps` in the saved output. For `missing_artifact`, recover the original
+bundle. For `checksum_conflict` or `identity_conflict`, stop and reconcile
+the source and receipts. Replacing a digest cannot repair an inconsistent
+package, tag or installation. An unpublished result cannot satisfy
+`--require-result complete`.
+
+A valid snapshot alone proves neither final admission nor public completion.
+Historical published manifests use the separate `complete` check. Before
+the first final cut, require the freeze and publication consumers to verify
+the same reviewed bytes and the actual provider observations. Keep the cut
+blocked while any required checks remain unavailable.
+
 ### Historical namespace publication
 
 [#3729](https://github.com/EffortlessMetrics/cargo-allow/pull/3729) ran
@@ -461,11 +544,13 @@ The packager emits the executable and archive checksum sidecars plus bounded
 package/install receipts. The verifier extracts outside the source checkout,
 rejects unexpected or unsafe archive entries, checks the executable version,
 and runs the first-hour command surface from a clean temporary repository.
-These scripts prove packaging and clean-install behavior only. On an exact
-version tag, the release workflow builds the tagged Linux binary, passes the
+These scripts prove packaging and clean-install behavior only. The existing
+tag workflow is a migration dependency for #3726 and #3933. It builds the
+tagged Linux binary, passes the
 tag/commit/tree identity into both receipts, attests the exact archive, verifies
 that attestation with `gh attestation verify`, and only then regenerates the
 manifest and attaches the archive, sidecars, receipts, and manifest together.
+This regeneration path cannot ship the [reviewed snapshot](#verify-a-retained-release-manifest).
 The `ATTESTATION_VERIFIED=true` receipt flag is reserved for that verified
 workflow handoff; the verifier does not claim an attestation on its own.
 Windows/macOS archives,

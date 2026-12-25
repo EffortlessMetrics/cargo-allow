@@ -21,365 +21,18 @@
 //! The numbered-control fixtures live in the module doc of
 //! `final_freeze_replay_v1.rs`.
 use allow_core::sha256_v1_bytes;
-use allow_report::{
-    ArtifactTransferFileV1, ArtifactTransferInitV1, CandidateCustodyInitV1,
-    CargoAllowFinalFreezeReceiptV1, CargoAllowFinalFreezeReplayInputsV1,
-    CargoAllowFrozenCandidateCustodyV1, CargoAllowReleaseArtifactTransferV1,
-    ConfidentialityClassV1, CustodyDispositionV1, CustodyFileV1, FinalEvidenceAuthorityScopeV1,
-    FinalEvidenceCurrentnessV1, FinalEvidenceEdgeKindV1, FinalEvidenceEdgeV1,
-    FinalEvidenceGraphModeV1, FinalEvidenceGraphV1, FinalEvidenceInvalidationDimensionV1,
-    FinalEvidenceNodeClassV1, FinalEvidenceNodeResultV1, FinalEvidenceNodeV1,
-    FinalEvidenceOriginV1, FinalEvidencePackageRoleV1, FinalEvidencePackageSubjectV1,
-    FinalEvidenceProducerV1, FinalEvidenceReleaseIdentityV1, FinalEvidenceSelectedSubjectV1,
-    FinalEvidenceSubjectBindingV1, FinalFreezeManifestBindingV1, FinalFreezeManifestResultV1,
-    FinalFreezeReceiptInitV1, FinalFreezeReplayResultV1, ObservationFreshnessV1,
-    ObservationReadingV1, ProducerIdentityV1, RefreshableObservationAdapterV1,
-    RefreshableObservationKindV1, RefreshableObservationV1, RetainedArtifactBytesV1,
-    RetainedCustodyItemV1, RetainedExactArtifactV1, TrustClassV1, UntrustedInputPostureV1,
-    replay_final_freeze,
-};
+use allow_report::*;
 use std::io;
+
+#[path = "support/frozen_candidate.rs"]
+mod frozen_candidate;
+use frozen_candidate::*;
 
 fn require(condition: bool, message: &str) -> Result<(), io::Error> {
     if !condition {
         return Err(io::Error::other(message));
     }
     Ok(())
-}
-
-const REPOSITORY: &str = "EffortlessMetrics/cargo-allow";
-const COMMIT: &str = "0123456789abcdef0123456789abcdef01234567";
-const TREE: &str = "fedcba9876543210fedcba9876543210fedcba98";
-const VERSION: &str = "0.2.0";
-const TAG: &str = "v0.2.0";
-const CUSTODY_ID: &str = "candidate-custody-0.2.0-final";
-const RECEIPT_ARTIFACT_ID: &str = "final-freeze-receipt";
-const MANIFEST_ARTIFACT_ID: &str = "release-manifest-v2";
-const INCIDENT_HANDOFF_ID: &str = "incident-handoff";
-const REPLAYED_AT: &str = "2026-08-28T00:00:00Z";
-
-fn digest(seed: u64) -> String {
-    format!("sha256:v1:{seed:064x}")
-}
-
-fn upload_names() -> Vec<String> {
-    [
-        "allow-core",
-        "allow-policy",
-        "allow-policy-legacy",
-        "allow-inventory",
-        "allow-files",
-        "allow-rust",
-        "allow-match",
-        "allow-report",
-        "allow-diff",
-        "cargo-allow",
-    ]
-    .iter()
-    .map(|name| (*name).to_string())
-    .collect()
-}
-
-fn archive_bytes(name: &str) -> Vec<u8> {
-    format!("exact-archive-bytes:{name}:{VERSION}").into_bytes()
-}
-
-fn archive_digest(name: &str) -> String {
-    sha256_v1_bytes(&archive_bytes(name))
-}
-
-fn manifest_bytes() -> Vec<u8> {
-    format!("exact-manifest-bytes:{VERSION}").into_bytes()
-}
-
-fn package_rows() -> Vec<FinalEvidencePackageSubjectV1> {
-    let mut rows = upload_names()
-        .iter()
-        .map(|name| FinalEvidencePackageSubjectV1 {
-            logical_id: name.clone(),
-            package_name: name.clone(),
-            version: VERSION.to_string(),
-            role: FinalEvidencePackageRoleV1::UploadCandidate,
-            expected_digest: archive_digest(name),
-            observed_digest: Some(archive_digest(name)),
-        })
-        .collect::<Vec<_>>();
-    for (index, name) in [
-        "effortless-repo-edit",
-        "effortless-repo-protocol",
-        "effortless-repo-snapshot",
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        rows.push(FinalEvidencePackageSubjectV1 {
-            logical_id: name.to_string(),
-            package_name: name.to_string(),
-            version: "0.1.0".to_string(),
-            role: FinalEvidencePackageRoleV1::ExistingSharedPrerequisite,
-            expected_digest: digest(300 + index as u64),
-            observed_digest: Some(digest(300 + index as u64)),
-        });
-    }
-    rows
-}
-
-fn release_identity() -> FinalEvidenceReleaseIdentityV1 {
-    FinalEvidenceReleaseIdentityV1 {
-        version: VERSION.to_string(),
-        tag: TAG.to_string(),
-        github_prerelease: false,
-    }
-}
-
-fn binding() -> FinalEvidenceSubjectBindingV1 {
-    FinalEvidenceSubjectBindingV1 {
-        repository: REPOSITORY.to_string(),
-        commit: Some(COMMIT.to_string()),
-        tree: Some(TREE.to_string()),
-        cargo_lock_digest: Some(digest(1)),
-        topology_digest: Some(digest(2)),
-        release_identity: Some(release_identity()),
-        package_rows: Vec::new(),
-    }
-}
-
-fn node(
-    evidence_id: &str,
-    class: FinalEvidenceNodeClassV1,
-    origin: FinalEvidenceOriginV1,
-    authority: FinalEvidenceAuthorityScopeV1,
-    required: bool,
-) -> FinalEvidenceNodeV1 {
-    FinalEvidenceNodeV1 {
-        schema_id: "cargo-allow.final-evidence-node.v1".to_string(),
-        schema_version: 1,
-        evidence_id: evidence_id.to_string(),
-        class,
-        origin,
-        authority_scope: authority,
-        required,
-        producer: FinalEvidenceProducerV1 {
-            producer_id: format!("producer:{evidence_id}"),
-            tool: "cargo-allow".to_string(),
-            generation: 1,
-            identity_digest: digest(9_000),
-            workflow_path: Some(".github/workflows/release.yml".to_string()),
-            workflow_run_id: Some(7),
-            workflow_attempt: Some(1),
-            job: Some(evidence_id.to_string()),
-        },
-        producer_expectation: None,
-        subject: binding(),
-        semantic_digest: digest(3_000),
-        expected_semantic_digest: Some(digest(3_000)),
-        artifact_digest: Some(digest(4_000)),
-        expected_artifact_digest: Some(digest(4_000)),
-        result: FinalEvidenceNodeResultV1::Complete,
-        currentness: FinalEvidenceCurrentnessV1::Current,
-        invalidation_dimensions: vec![FinalEvidenceInvalidationDimensionV1::Source],
-        rerun_owner: Some(format!("owner:{evidence_id}")),
-        limitations: Vec::new(),
-        claim_boundary: format!("Exact bounded evidence for {evidence_id}."),
-    }
-}
-
-fn edge(from: &str, to: &str, kind: FinalEvidenceEdgeKindV1) -> FinalEvidenceEdgeV1 {
-    FinalEvidenceEdgeV1 {
-        schema_id: "cargo-allow.final-evidence-edge.v1".to_string(),
-        schema_version: 1,
-        from: from.to_string(),
-        to: to.to_string(),
-        kind,
-        claim_boundary: format!("{from} supplies the selected {kind:?} relationship to {to}."),
-    }
-}
-
-fn evidence_graph() -> FinalEvidenceGraphV1 {
-    let nodes = vec![
-        node(
-            "package-archive",
-            FinalEvidenceNodeClassV1::PackageArchive,
-            FinalEvidenceOriginV1::CandidateBytes,
-            FinalEvidenceAuthorityScopeV1::FinalExact,
-            true,
-        ),
-        node(
-            "installed-journey",
-            FinalEvidenceNodeClassV1::InstalledJourney,
-            FinalEvidenceOriginV1::WorkflowArtifact,
-            FinalEvidenceAuthorityScopeV1::FinalExact,
-            true,
-        ),
-        node(
-            "support-selection",
-            FinalEvidenceNodeClassV1::SupportSelection,
-            FinalEvidenceOriginV1::SourceAuthority,
-            FinalEvidenceAuthorityScopeV1::FinalExact,
-            true,
-        ),
-        node(
-            "manifest-result",
-            FinalEvidenceNodeClassV1::ManifestResult,
-            FinalEvidenceOriginV1::WorkflowArtifact,
-            FinalEvidenceAuthorityScopeV1::FinalExact,
-            true,
-        ),
-        node(
-            INCIDENT_HANDOFF_ID,
-            FinalEvidenceNodeClassV1::IncidentHandoff,
-            FinalEvidenceOriginV1::HistoricalObservation,
-            FinalEvidenceAuthorityScopeV1::HistoricalIncident,
-            false,
-        ),
-    ];
-    let required = nodes
-        .iter()
-        .filter(|node| node.required)
-        .map(|node| node.evidence_id.clone())
-        .collect();
-    FinalEvidenceGraphV1 {
-        schema_id: "cargo-allow.final-evidence-graph.v1".to_string(),
-        schema_version: 1,
-        mode: FinalEvidenceGraphModeV1::Production,
-        repository: REPOSITORY.to_string(),
-        selected_subject: FinalEvidenceSelectedSubjectV1 {
-            repository: REPOSITORY.to_string(),
-            commit: COMMIT.to_string(),
-            tree: TREE.to_string(),
-            cargo_lock_digest: digest(1),
-            topology_digest: digest(2),
-            release_identity: release_identity(),
-            expected_upload_rows: 10,
-            expected_shared_rows: 3,
-            package_rows: package_rows(),
-        },
-        required_node_ids: required,
-        nodes,
-        edges: vec![
-            edge(
-                "package-archive",
-                "installed-journey",
-                FinalEvidenceEdgeKindV1::ProducedFrom,
-            ),
-            edge(
-                "support-selection",
-                "installed-journey",
-                FinalEvidenceEdgeKindV1::Projects,
-            ),
-            edge(
-                "manifest-result",
-                "installed-journey",
-                FinalEvidenceEdgeKindV1::ConsumedBy,
-            ),
-        ],
-        limitations: Vec::new(),
-        claim_boundary: "Exact final-release evidence fixture.".to_string(),
-    }
-}
-
-fn freeze_receipt(
-    graph: &FinalEvidenceGraphV1,
-) -> Result<CargoAllowFinalFreezeReceiptV1, io::Error> {
-    let recorded_graph_digest = match allow_report::final_evidence_graph_digest(graph) {
-        Ok(value) => value,
-        Err(error) => return Err(io::Error::other(error)),
-    };
-    Ok(CargoAllowFinalFreezeReceiptV1::new(
-        FinalFreezeReceiptInitV1 {
-            freeze_id: "freeze-0.2.0-final".to_string(),
-            frozen_custody_id: CUSTODY_ID.to_string(),
-            frozen_at_utc: "2026-08-26T12:00:00Z".to_string(),
-            release_identity: release_identity(),
-            repository: REPOSITORY.to_string(),
-            commit: COMMIT.to_string(),
-            tree: TREE.to_string(),
-            cargo_lock_digest: digest(1),
-            topology_digest: digest(2),
-            expected_upload_rows: 10,
-            expected_shared_rows: 3,
-            package_rows: package_rows(),
-            prepublication_manifest: FinalFreezeManifestBindingV1 {
-                result: FinalFreezeManifestResultV1::Exact,
-                artifact_id: MANIFEST_ARTIFACT_ID.to_string(),
-                payload_sha256: sha256_v1_bytes(&manifest_bytes()),
-            },
-            rc1_excluded: true,
-            rc1_version: Some("0.2.0-rc.1".to_string()),
-            incident_handoff_id: Some(INCIDENT_HANDOFF_ID.to_string()),
-            recorded_graph_digest,
-            remaining_irreversible_operations: vec![
-                "push tag v0.2.0".to_string(),
-                "upload 10 package rows to crates.io".to_string(),
-                "publish the GitHub release".to_string(),
-            ],
-        },
-    ))
-}
-
-fn custody_item(
-    role: &str,
-    artifact_id: &str,
-    path: &str,
-    payload: &[u8],
-) -> RetainedCustodyItemV1 {
-    let sha256 = sha256_v1_bytes(payload);
-    RetainedCustodyItemV1 {
-        role: role.to_string(),
-        artifact_id: artifact_id.to_string(),
-        files: vec![CustodyFileV1 {
-            path: path.to_string(),
-            size_bytes: payload.len() as u64,
-            sha256: sha256.clone(),
-        }],
-        storage_locator: format!("s3://release-custody-2026/0.2.0/{artifact_id}"),
-        retention_expiry_utc: "2027-01-01T00:00:00Z".to_string(),
-        readback_verified: true,
-        readback_sha256: Some(sha256),
-        confidentiality_class: ConfidentialityClassV1::Public,
-    }
-}
-
-fn retained_artifact(role: &str, artifact_id: &str, payload: Vec<u8>) -> RetainedExactArtifactV1 {
-    RetainedExactArtifactV1 {
-        role: role.to_string(),
-        artifact_id: artifact_id.to_string(),
-        declared_sha256: sha256_v1_bytes(&payload),
-        bytes: RetainedArtifactBytesV1::new(payload),
-    }
-}
-
-fn transfer_envelope(artifact_id: &str, payload: &[u8]) -> CargoAllowReleaseArtifactTransferV1 {
-    CargoAllowReleaseArtifactTransferV1::new(ArtifactTransferInitV1 {
-        transfer_id: format!("transfer:{artifact_id}"),
-        role: "PackageArchive".to_string(),
-        stable_artifact_id: artifact_id.to_string(),
-        producer: ProducerIdentityV1 {
-            repository: REPOSITORY.to_string(),
-            workflow_path: ".github/workflows/release.yml".to_string(),
-            git_ref: format!("refs/tags/{TAG}"),
-            run_id: 7,
-            run_attempt: 1,
-            job_id: format!("job:{artifact_id}"),
-            commit_sha: COMMIT.to_string(),
-            tree_sha: TREE.to_string(),
-            release_version: VERSION.to_string(),
-            tool_name: "cargo-allow".to_string(),
-            schema_id: "cargo-allow.release-artifact-transfer.v1".to_string(),
-            producer_generation: 1,
-        },
-        provider_id: "github-actions".to_string(),
-        provider_artifact_name: artifact_id.to_string(),
-        files: vec![ArtifactTransferFileV1 {
-            path: format!("{artifact_id}.bin"),
-            size_bytes: payload.len() as u64,
-            sha256: sha256_v1_bytes(payload),
-        }],
-        semantic_payload_digest: None,
-        trust_class: TrustClassV1::TagWorkflow,
-        untrusted_input_posture: UntrustedInputPostureV1::StrictByteMatch,
-        created_at_utc: "2026-08-26T12:00:00Z".to_string(),
-    })
 }
 
 /// Deterministic observation adapter with per-kind freshness overrides.
@@ -411,106 +64,25 @@ impl RefreshableObservationAdapterV1 for FixtureAdapter {
     }
 }
 
-/// Build the retained input set around a customized graph, applying an
-/// optional receipt customization before every derived digest is computed.
 fn fixture_with(
-    graph: FinalEvidenceGraphV1,
     customize_receipt: impl FnOnce(&mut CargoAllowFinalFreezeReceiptV1),
-) -> Result<CargoAllowFinalFreezeReplayInputsV1, io::Error> {
-    let mut receipt = freeze_receipt(&graph)?;
-    customize_receipt(&mut receipt);
-    let receipt_payload = serde_json::to_vec(&receipt).map_err(io::Error::other)?;
-
-    let mut artifacts = upload_names()
-        .iter()
-        .map(|name| retained_artifact("PackageArchive", name, archive_bytes(name)))
-        .collect::<Vec<_>>();
-    artifacts.push(retained_artifact(
-        "FreezeReceipt",
-        RECEIPT_ARTIFACT_ID,
-        receipt_payload.clone(),
-    ));
-    artifacts.push(retained_artifact(
-        "ReleaseManifest",
-        MANIFEST_ARTIFACT_ID,
-        manifest_bytes(),
-    ));
-
-    let retained_transfers = upload_names()
-        .iter()
-        .map(|name| transfer_envelope(name, &archive_bytes(name)))
-        .chain([
-            transfer_envelope(RECEIPT_ARTIFACT_ID, &receipt_payload),
-            transfer_envelope(MANIFEST_ARTIFACT_ID, &manifest_bytes()),
-        ])
-        .collect::<Vec<_>>();
-
-    let mut items = upload_names()
-        .iter()
-        .map(|name| {
-            custody_item(
-                "PackageArchive",
-                name,
-                &format!("packages/{name}-{VERSION}.crate"),
-                &archive_bytes(name),
-            )
-        })
-        .collect::<Vec<_>>();
-    items.push(custody_item(
-        "FreezeReceipt",
-        RECEIPT_ARTIFACT_ID,
-        "candidate-freeze.receipt.json",
-        &receipt_payload,
-    ));
-    items.push(custody_item(
-        "ReleaseManifest",
-        MANIFEST_ARTIFACT_ID,
-        "release-manifest.v2.json",
-        &manifest_bytes(),
-    ));
-
-    Ok(CargoAllowFinalFreezeReplayInputsV1 {
-        custody: CargoAllowFrozenCandidateCustodyV1::new(CandidateCustodyInitV1 {
-            custody_id: CUSTODY_ID.to_string(),
-            candidate_version: VERSION.to_string(),
-            git_commit: COMMIT.to_string(),
-            git_tree: TREE.to_string(),
-            items,
-            created_at_utc: "2026-08-26T06:00:00Z".to_string(),
-        }),
-        evidence_graph: graph,
-        freeze_receipt: receipt,
-        retained_transfers,
-        retained_artifacts: artifacts,
-        observations: vec![
-            RefreshableObservationV1 {
-                observation_id: "obs:source-live-control".to_string(),
-                kind: RefreshableObservationKindV1::SourceLiveControl,
-                observed_at_utc: "2026-08-27T00:00:00Z".to_string(),
-            },
-            RefreshableObservationV1 {
-                observation_id: "obs:registry-feasibility".to_string(),
-                kind: RefreshableObservationKindV1::RegistryFeasibility,
-                observed_at_utc: "2026-08-27T00:00:00Z".to_string(),
-            },
-            RefreshableObservationV1 {
-                observation_id: "obs:ambient-cache".to_string(),
-                kind: RefreshableObservationKindV1::AmbientCache,
-                observed_at_utc: "2026-08-27T00:00:00Z".to_string(),
-            },
-        ],
-        replayed_at_utc: REPLAYED_AT.to_string(),
-    })
+) -> io::Result<CargoAllowFinalFreezeReplayInputsV1> {
+    build_snapshot(
+        &preflight_fixture()?,
+        &digest(55),
+        &mut std::collections::BTreeMap::new(),
+        customize_receipt,
+    )
 }
 
 fn fixture() -> Result<CargoAllowFinalFreezeReplayInputsV1, io::Error> {
-    fixture_with(evidence_graph(), |_| {})
+    fixture_with(|_| {})
 }
 
 #[test]
 fn historical_receipt_claim_survives_serialization_and_replay() -> Result<(), io::Error> {
     let historical = "The final-freeze receipt records the completed #2501 candidate freeze: the bound custody aggregate, the exact evidence graph digest, the selected 10+3 denominator, the prepublication manifest result, the RC.1 exclusion with its incident handoff, and the remaining irreversible operations. It records a completed freeze; it does not authorize publication.";
-    let inputs = fixture_with(evidence_graph(), |receipt| {
+    let inputs = fixture_with(|receipt| {
         receipt.claim_boundary = historical.to_string();
     })?;
     let retained = serde_json::to_vec(&inputs).map_err(io::Error::other)?;
@@ -593,6 +165,9 @@ fn provider_members_fixture() -> Result<CargoAllowFinalFreezeReplayInputsV1, io:
 fn original_numeric_multi_member_envelopes_replay_after_serialization() -> Result<(), io::Error> {
     let inputs = provider_members_fixture()?;
     let original = inputs.retained_transfers.clone();
+    // Ten upload archives, one preflight, seven assets, one receipt and two
+    // extra members with distinct paths and identical payloads.
+    let expected_members = 10 + 1 + RELEASE_OPERATION_ASSET_SELECTION.len() + 1 + 2;
     let bytes = serde_json::to_vec(&inputs).map_err(io::Error::other)?;
     let parsed: CargoAllowFinalFreezeReplayInputsV1 =
         serde_json::from_slice(&bytes).map_err(io::Error::other)?;
@@ -603,7 +178,7 @@ fn original_numeric_multi_member_envelopes_replay_after_serialization() -> Resul
         "complete numeric provider-object/member coverage must replay CompleteEquivalent",
     )?;
     require(
-        parsed.retained_transfers == original && parsed.custody.items.len() == 14,
+        parsed.retained_transfers == original && parsed.custody.items.len() == expected_members,
         "serialized replay must preserve original numeric envelopes and all distinct members",
     )?;
     Ok(())
@@ -875,7 +450,7 @@ fn final_freeze_replay_rc1_custody_replayed_as_final_mismatches() -> Result<(), 
 
 #[test]
 fn final_freeze_replay_omitted_irreversible_operations_force_incomplete() -> Result<(), io::Error> {
-    let inputs = fixture_with(evidence_graph(), |receipt| {
+    let inputs = fixture_with(|receipt| {
         receipt.remaining_irreversible_operations = Vec::new();
     })?;
     let replayed = replay_final_freeze(&inputs, &FixtureAdapter::current());
@@ -896,7 +471,7 @@ fn final_freeze_replay_foreign_receipt_schema_fails_closed() -> Result<(), io::E
     // so the retained-byte chain is fully self-consistent: only the declared
     // schema generation may reject this receipt, and serde's willingness to
     // deserialize an unknown generation into the V1 type must not help it.
-    let inputs = fixture_with(evidence_graph(), |receipt| {
+    let inputs = fixture_with(|receipt| {
         receipt.schema_id = "cargo-allow.final-freeze-receipt.v2".to_string();
     })?;
     let replayed = replay_final_freeze(&inputs, &FixtureAdapter::current());

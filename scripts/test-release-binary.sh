@@ -5,8 +5,9 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "${ROOT}"
 work="$(mktemp -d "${TMPDIR:-/tmp}/cargo-allow-release-test.XXXXXX")"
-receipt_path="${RECEIPT_PATH:-${ROOT}/target/release-binary-contract/release-binary-test.receipt.json}"
-mkdir -p "$(dirname "${receipt_path}")"
+contract_path="${RECEIPT_PATH:-${ROOT}/target/release-binary-contract/release-binary-test.receipt.json}"
+mkdir -p "$(dirname "${contract_path}")"
+receipt_path="${work}/initial-install.receipt.json"
 package_fixture_paths=()
 cleanup() {
   rm -rf "${work:-}"
@@ -55,7 +56,6 @@ umask_archive_077="${work}/umask-077/$(basename "${archive}")"
    "$(sha256sum "${umask_archive_077}" | awk '{print $1}')" ]] \
   || { printf 'archive changed with umask\n' >&2; exit 1; }
 bash scripts/verify-release-binary.sh --version 9.9.9 "${archive}" >/dev/null
-rm -f "${receipt_path}"
 RELEASE_TAG=v9.9.9 RELEASE_COMMIT=fixture-commit RELEASE_TREE=fixture-tree \
   bash scripts/verify-release-binary.sh --version 9.9.9 --receipt "${receipt_path}" "${archive}" >/dev/null
 
@@ -471,6 +471,8 @@ expect_failure env VERSION=9.9.9 REPOSITORY=EffortlessMetrics/cargo-allow \
   TOPOLOGY_RECEIPT="${bad_publish_receipt}" OUTPUT="${work}/bad-publish-manifest.json" \
   bash scripts/generate-release-manifest.sh
 
+# Keep the original install observation intact when modeling later proof.
+receipt_path="${work}/attested-install.receipt.json"
 ATTESTATION_VERIFIED=true RELEASE_TAG=v9.9.9 RELEASE_COMMIT=fixture-commit \
   RELEASE_TREE=fixture-tree \
   bash scripts/verify-release-binary.sh --version 9.9.9 --receipt "${receipt_path}" "${archive}" >/dev/null
@@ -478,7 +480,7 @@ VERSION=9.9.9 REPOSITORY=EffortlessMetrics/cargo-allow TAG=v9.9.9 \
   COMMIT=fixture-commit TREE=fixture-tree AUTH_SOURCE=crates_io_api_token MSRV=1.95 \
   PLATFORMS=linux WORKFLOW_RUN_ID=123 RUST_TOOLCHAIN=stable RUNNER=ubuntu-latest \
   BINARY_PACKAGE_RECEIPT="${output}/release-binary.receipt.json" \
-  BINARY_INSTALL_RECEIPT="${receipt_path}" TOPOLOGY_RECEIPT="${topology_receipt}" OUTPUT="${work}/complete-manifest.json" \
+  BINARY_INSTALL_RECEIPT="${receipt_path}" TOPOLOGY_RECEIPT="${topology_receipt}" OUTPUT="${work}/complete-manifest.json" REQUIRED_RESULT=incomplete_pre_publication \
   bash scripts/generate-release-manifest.sh >/dev/null
 python3 - "${work}/complete-manifest.json" "${ROOT}/docs/dogfood/fixtures/release/candidate-crate-set.toml" <<'PY'
 import json
@@ -505,7 +507,7 @@ VERSION=9.9.9 REPOSITORY=EffortlessMetrics/cargo-allow TAG=v9.9.9 \
   COMMIT=fixture-commit TREE=fixture-tree AUTH_SOURCE=crates_io_api_token MSRV=1.95 \
   PLATFORMS=linux WORKFLOW_RUN_ID=123 RUST_TOOLCHAIN=stable RUNNER=ubuntu-latest \
   BINARY_PACKAGE_RECEIPT="${output}/release-binary.receipt.json" \
-  BINARY_INSTALL_RECEIPT="${receipt_path}" TOPOLOGY_RECEIPT="${topology_receipt}" OUTPUT="${work}/authorized-manifest.json" \
+  BINARY_INSTALL_RECEIPT="${receipt_path}" TOPOLOGY_RECEIPT="${published_receipt}" OUTPUT="${work}/authorized-manifest.json" REQUIRED_RESULT=complete \
   bash scripts/generate-release-manifest.sh >/dev/null
 python3 - "${work}/authorized-manifest.json" <<'PY'
 import json
@@ -520,6 +522,7 @@ import json
 import sys
 
 manifest = json.loads(open(sys.argv[1], encoding="utf-8").read())
+assert "authorization_reference" not in manifest, "a snapshot cannot imply an authorized upload"
 assert "authorization_digest" not in manifest, "historical manifests must not gain digest keys"
 PY
 printf 'ok typed manifest records the authorization provenance reference\n'
@@ -646,13 +649,14 @@ bad_archive="${work}/cargo-allow-v9.9.9-x86_64-unknown-linux-gnu-bad.tar.gz"
 cp "${archive}" "${bad_archive}"
 expect_failure bash scripts/verify-release-binary.sh --version 9.9.9 "${bad_archive}"
 
-python3 - "${receipt_path}" <<'PY'
+python3 - "${receipt_path}" "${contract_path}" <<'PY'
 import json
 import pathlib
 import sys
+import tempfile
 
-path = pathlib.Path(sys.argv[1])
-receipt = json.loads(path.read_text(encoding="utf-8"))
+path = pathlib.Path(sys.argv[2])
+receipt = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
 receipt["schema_id"] = "cargo-allow.release-binary-contract-test.v1"
 receipt["negative_controls"] = [
     "candidate_rejects_release_tag",
@@ -677,7 +681,9 @@ receipt["negative_controls"] = [
     "invalid_archive_name",
 ]
 receipt["claim_boundary"] = "Fixture packaging and verification controls passed; Linux release publication and GitHub attestation are not claimed."
-path.write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
+with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=path.parent, delete=False) as draft:
+    draft.write(json.dumps(receipt, indent=2) + "\n")
+pathlib.Path(draft.name).replace(path)
 PY
 
 printf 'ok release binary packaging and verification negative controls\n'

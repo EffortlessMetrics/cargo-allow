@@ -24,15 +24,12 @@ This dated map records sequencing and blocker classification. [#3768](https://gi
 owns the moving PR queue, exact branch/check state and integration order. Child
 issues own implementation acceptance. Reload those live authorities when source,
 ownership, evidence or a maintainer decision changes; do not reuse this
-checkpoint as a current-pair review. Recommendations below remain unratified
-except #3877 and the O3 objective, both ratified 2026-11-12: the implemented
-configuration precedence is preserved unchanged for 0.2.x, with advanced opt-in
-and changed precedence deferred to 0.3 under #3878. #3761 is a live owner
-decision - its six proof suites landed 2026-11-03 in #4730 (`ba6f8ab0`, an
-ancestor of main) and the `release-manifest` release role consumes them, but
-the issue's last comment is a 04:43Z finding that widens scope, so it does not
-close. Its remaining real-release generation proof is #2501's package-set
-obligation; the frozen-manifest role stays a live owner decision.
+checkpoint as a current-pair review. See the linked decisions for the current rulings. #3877
+and the O3 objective were ratified on 12 November 2026. The implemented
+configuration precedence stays in place for 0.2.x. #3878 defers advanced
+opt-in and changed precedence to 0.3. The #3761 ruling keeps the reviewed
+files unchanged. #2501 still requires the exact prepublication manifest
+for the selected package set. #2502 records publication separately.
 
 ## Current bounded objective (O3, ratified 2026-11-12)
 
@@ -94,7 +91,7 @@ fixture repairs are merged at the checkpoint above:
 | [#4444](https://github.com/EffortlessMetrics/cargo-allow/pull/4444), under #3790/#3792 | Shared-registry preflight runs before selected-token environment expressions are evaluated, using the actual runner ordering. The bounded source repair preserves token-free nonpublishing paths; full authorization, custody and rehearsal isolation remain unproven. |
 | [#4442](https://github.com/EffortlessMetrics/cargo-allow/pull/4442), under #4441/#3792 | The rehearsal rejects selected-token key presence before admission/output work and checks again after its phases and final checkout. Owned child environments exclude those keys before retrieving values. This bounded foundation does not establish whole-process credential or mutation prevention. |
 | [#4443](https://github.com/EffortlessMetrics/cargo-allow/pull/4443), under #4362 | Actual outer hooks CLI tests prove selected child-root inheritance, clean/finding results and missing-policy refusal without the override. Hostile Git-selector controls preserve the foreign index/canary bytes and prevent outside policy writes. Production hook behavior is unchanged. |
-| [#4457](https://github.com/EffortlessMetrics/cargo-allow/pull/4457), one #3761 slice (#3761 is a live owner decision; its six proof suites landed 2026-11-03 in #4730) | Matching checksums require a confirming publication state before typed package rows become manifest-ready. Missing/ProviderUnavailable and malformed-evidence distinctions survive both package classes, row/batch consumers and the real CLI. The shell manifest generator already refused those incomplete states; the `release-manifest` release role now consumes the typed evidence, and the real-release generation proof remains #2501's package-set obligation. |
+| [#4457](https://github.com/EffortlessMetrics/cargo-allow/pull/4457), one #3761 slice (the six proof suites landed 2026-11-03 in #4730) | Matching checksums require a confirming publication state before typed package rows become manifest-ready. Missing/ProviderUnavailable and malformed-evidence distinctions survive both package classes, row/batch consumers and the real CLI. The shell manifest generator already refused those incomplete states; the `release-manifest` release role now consumes the typed evidence, and the real-release generation proof remains #2501's package-set obligation. |
 
 The two latest merges retain separate process exceptions:
 
@@ -141,7 +138,7 @@ handoff. Finish them before trusting a successor final freeze.
 | Owner | Required production result |
 | --- | --- |
 | [#4426](https://github.com/EffortlessMetrics/cargo-allow/issues/4426), under #2501/#3842/#3774; PR #4438 | Replace shared-row-count currentness with the existing typed registry evaluator. Bind all 10+3 identities/checksums, independently assembled expected context, a real evaluation clock and a selected freshness window. Missing authority remains NotProven; stale, malformed and provider-failed observations remain non-clean. #3792/#2501 retain the production-input wiring. |
-| [#3761](https://github.com/EffortlessMetrics/cargo-allow/issues/3761) | Live owner decision: the six proof suites landed 2026-11-03 in #4730 (an ancestor of main), but the issue's last comment is a 04:43Z finding that widens scope, so it does not close. The bounded #4457 classifier repair is merged and the `release-manifest` release role consumes the typed evidence. What remains is the real-release generation proof for the selected package set, which is #2501's obligation, and the frozen-manifest role stays a live owner decision. |
+| [#3761](https://github.com/EffortlessMetrics/cargo-allow/issues/3761) | The [maintainer decision](https://github.com/EffortlessMetrics/cargo-allow/issues/3761#issuecomment-8039789161) separates the prepublication snapshot from later proof of upload. The command verifies retained receipt bytes and replays the claims. #2501 still needs the exact package set and freeze. #3726 and #3933 own unchanged delivery and actual provider observations. |
 | [#3792](https://github.com/EffortlessMetrics/cargo-allow/issues/3792), then #2501 | Prove the real rehearsal's canonical reversible phases and complete-except-unconsumed-authorization posture. #4444's preflight and #4442's selected-key foundation are merged. The first slice is one Linux worker profile plus the tag-mutation denial family end to end, with the invocation-boundary guard inside that slice, and it produces the first true flag; a usable qualifying-worker enforcement path for the remaining families follows. Neither foundation establishes every prevention control or a Complete producer. |
 
 The delivered #4425 rehearsal admission and #4427 receipt-preservation repairs
@@ -199,10 +196,10 @@ proves this complete sequence:
    downloaded checkpoints and exact registry checksum equality before unlocking
    dependent rows. Retain partial, conflicting and ambiguous outcomes with their
    original-candidate recovery lineage.
-5. **#2497/#3726/#3933 (#3761 is a live owner decision):** preserve publication/install evidence, produce
-   the typed public manifest, verify provenance, and independently read back the
-   actual draft asset set before public finalization. Draft creation plus
-   upload success is not actual-asset closeout.
+5. **#2497/#3726/#3933** preserve publication and installation evidence.
+   Deliver the seven files selected before authorization. Verify provenance,
+   then download and check each actual asset before public finalization.
+   Record the result separately from the manifest and install receipt.
 
 Ordinary PR, push and default dispatch remain nonpublishing. Skipped, cancelled,
 stale, malformed or failed predecessors cannot admit a token-bearing step.
@@ -219,12 +216,12 @@ current clock or borrowing a fixture freshness window supplies no independent
 authority. These adapters can be developed and negatively tested reversibly;
 the product decisions below do not block that engineering.
 
-The `release-manifest` release role and the later public completion result are
-implemented and wired through the actual manifest/workflow consumers. Preserve
-attested frozen asset bytes through publication; do not rewrite them to break an
-authorization/manifest dependency. The bounded classifier repair in #4457 and
-that role do not by themselves produce the real-release generation proof, which
-remains #2501's package-set obligation.
+The approved `release-manifest` role is a prepublication snapshot.
+An unpublished candidate cannot satisfy the historical public `complete`
+check. Verify the [retained receipts](../release/README.md#verify-a-retained-release-manifest)
+and require a separate publication result. The #4457 classifier and command
+checks alone cannot prove package bytes, custody, registry state or GitHub
+delivery. Replace the tag workflow's regeneration path before the final cut.
 
 ## Stage 3 — settle the supported core and first-hour contract
 
@@ -396,8 +393,9 @@ controls are admitted, #2502:
 4. reads the publication token downstream of all gates and publishes ten rows
    in dependency order, with observed equality before dependent uploads;
 5. executes exact public-registry installed journeys for selected claims;
-6. produces the public Complete manifest, verifies exact provenance/checksums,
-   and requires actual draft-asset closeout before public release visibility;
+6. compares the seven downloaded assets with the frozen set, verifies
+   provenance and checksums, and records the actual draft-asset result
+   separately before public release visibility;
 7. publishes once and reconciles crates.io, docs.rs, stable/support/install and
    command projections, changelog, main and controlling issues.
 
@@ -453,7 +451,9 @@ starting, and hand the finished head to independent review. After merge,
 verify current main, retain required guards/evidence, reconcile the child and
 controller, and clean only the lane's owned disposable work.
 
-- [ ] Remaining #4426/#3792 and selected core regressions have current closure; preserve the already merged bounded repairs. #3761 is a live owner decision, with its real-release generation proof under #2501.
+- [ ] Remaining #4426/#3792 and selected core regressions have current closure.
+      Preserve the merged repairs. #2501 must replay the #3761 snapshot
+      over the reviewed files before requesting release authorization.
 - [ ] Production pre-tag, custody, durable state, registry and actual-asset
       composition is proven under its existing owners.
 - [ ] Config/default/support/pilot decisions and shipped projections agree.

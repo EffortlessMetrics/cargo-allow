@@ -474,7 +474,8 @@ fn checksum(value: u32) -> String {
     format!("sha256:{value:064x}")
 }
 
-fn fixture() -> Result<FinalRegistryPreflightInputV1, Box<dyn std::error::Error>> {
+pub(in crate::artifacts) fn fixture()
+-> Result<FinalRegistryPreflightInputV1, Box<dyn std::error::Error>> {
     let identities = [
         ("allow-core", 10),
         ("allow-policy", 20),

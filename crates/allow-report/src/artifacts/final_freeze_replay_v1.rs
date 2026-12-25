@@ -11,6 +11,8 @@
 //! `NotProven`, `Unsupported`, `ProviderUnavailable`, or incident facts. It
 //! never tags, uploads, publishes, authorizes, or mutates any live setting.
 
+mod manifest;
+
 use super::final_evidence_graph_v1::{
     FinalEvidenceAuthorityScopeV1, FinalEvidenceEvaluationResultV1, FinalEvidenceGraphModeV1,
     FinalEvidenceGraphV1, FinalEvidenceNodeClassV1, FinalEvidencePackageRoleV1,
@@ -1519,6 +1521,9 @@ fn replay_manifest_binding(
             "the retained prepublication manifest artifact is absent from the replay input set",
         ),
         Some(recomputed) => {
+            if manifest.result == FinalFreezeManifestResultV1::Exact {
+                manifest::replay(inputs, digests, rows);
+            }
             if recomputed != &manifest.payload_sha256 {
                 push_row(
                     rows,
@@ -1803,13 +1808,127 @@ mod tests {
         allow_core::sha256_v1_bytes(&archive_bytes(name))
     }
 
-    fn manifest_bytes() -> Vec<u8> {
-        format!("exact-manifest-bytes:{VERSION}").into_bytes()
+    struct SnapshotMember {
+        id: &'static str,
+        role: &'static str,
+        path: String,
+        bytes: Vec<u8>,
+    }
+
+    fn snapshot_members() -> Result<Vec<SnapshotMember>, String> {
+        use crate::artifacts::{
+            FinalRegistryPublishAuthorityV1, FinalRegistryVersionResponseV1,
+            PackageCandidateFamilyV2, RELEASE_OPERATION_ASSET_SELECTION,
+            final_registry_bindings_v1,
+        };
+        use serde_json::json;
+        let mut input = crate::artifacts::final_registry_preflight_v1::tests::fixture()
+            .map_err(|error| error.to_string())?;
+        let unversioned = |digest: String| digest.replacen("sha256:v1:", "sha256:", 1);
+        let candidate = &mut input.candidate;
+        candidate.repository_commit = COMMIT.to_owned();
+        candidate.repository_tree = TREE.to_owned();
+        candidate.cargo_lock_digest = unversioned(digest(1));
+        candidate.topology_digest = Some(unversioned(digest(2)));
+        let mut members = Vec::new();
+        for (row, observation) in candidate.rows.iter_mut().zip(&mut input.observations) {
+            observation.publish_authority = FinalRegistryPublishAuthorityV1::Proven;
+            let name = &row.cargo_package_name;
+            if row.product_family == PackageCandidateFamilyV2::Shared01 {
+                let selected = shared_rows()
+                    .into_iter()
+                    .find(|shared| shared.package_name == *name)
+                    .ok_or("missing shared authority")?;
+                let shared = input
+                    .shared_authorities
+                    .iter_mut()
+                    .find(|shared| shared.package_name == *name)
+                    .ok_or("missing registry authority")?;
+                shared.expected_checksum = unversioned(selected.expected_digest);
+                observation.version = FinalRegistryVersionResponseV1::Found {
+                    checksum: shared.expected_checksum.clone(),
+                    yanked: false,
+                };
+            } else {
+                let bytes = archive_bytes(name);
+                row.crate_digest = Some(unversioned(archive_digest(name)));
+                row.crate_size_bytes = Some(bytes.len() as u64);
+                let id = crate::artifacts::RELEASE_AUTHORIZATION_SELECTION
+                    .iter()
+                    .find(|(_, package, _, _)| package == name)
+                    .ok_or("missing upload row")?
+                    .1;
+                members.push(SnapshotMember {
+                    id,
+                    role: PACKAGE_ARCHIVE_ROLE,
+                    path: format!("packages/{name}-{VERSION}.crate"),
+                    bytes,
+                });
+            }
+        }
+        let (binding, denominator) =
+            final_registry_bindings_v1(candidate, &input.shared_authorities)
+                .map_err(|error| error.to_string())?;
+        input.current_context.candidate_digest = binding;
+        input.current_context.denominator_digest = denominator;
+        input.observed_context = input.current_context.clone();
+        members.insert(
+            0,
+            SnapshotMember {
+                id: "evidence:registry-observation",
+                role: "Evidence:registry-observation",
+                path: "preflight.input.json".to_owned(),
+                bytes: serde_json::to_vec(&input).map_err(|error| error.to_string())?,
+            },
+        );
+        let archive = b"prepared archive fixture";
+        let archive_name = "cargo-allow-v0.2.0-x86_64-unknown-linux-gnu.tar.gz";
+        let archive_sha = unversioned(allow_core::sha256_v1_bytes(archive));
+        let exe_sha = unversioned(digest(700));
+        let package = json!({
+            "schema_id":"cargo-allow.release-binary-package.v1","schema_version":1,"result":"packaged",
+            "version":VERSION,"tag":TAG,"commit":COMMIT,"tree":TREE,"archive_format":"tar.gz",
+            "target_triple":"x86_64-unknown-linux-gnu","executable_name":"cargo-allow",
+            "archive_name":archive_name,"archive_sha256":archive_sha,"executable_sha256":exe_sha,
+            "claim_boundary":"Bytes were built and packaged for one exact Linux target; attestation, clean-install proof, and publication are not claimed."
+        });
+        let install = json!({
+            "schema_id":"cargo-allow.release-binary-install.v1","schema_version":1,"result":"pass",
+            "version":VERSION,"tag":TAG,"commit":COMMIT,"tree":TREE,
+            "target_triple":"x86_64-unknown-linux-gnu","executable_name":"cargo-allow",
+            "archive_name":archive_name,"archive_sha256":archive_sha,"executable_sha256":exe_sha,
+            "attestation_verified":false,
+            "clean_install_commands":["cargo-allow --version","cargo-allow doctor","cargo-allow audit","cargo-allow init --root .","cargo-allow check --mode no-new","cargo-allow --help"],
+            "claim_boundary":"The archive checksum, envelope, executable version, and clean-repository command surface passed; GitHub attestation and publication are not claimed."
+        });
+        for (id, path) in RELEASE_OPERATION_ASSET_SELECTION {
+            let bytes = match id {
+                "linux-archive" => archive.to_vec(),
+                "linux-archive-checksum" => format!(
+                    "{}  {archive_name}\n",
+                    archive_sha.trim_start_matches("sha256:")
+                )
+                .into_bytes(),
+                "linux-executable-checksum" => {
+                    format!("{}  cargo-allow\n", exe_sha.trim_start_matches("sha256:")).into_bytes()
+                }
+                "linux-package-receipt" => package.to_string().into_bytes(),
+                "linux-install-receipt" => install.to_string().into_bytes(),
+                _ => continue,
+            };
+            members.push(SnapshotMember {
+                id,
+                role: "ReleaseAsset",
+                path: path.to_owned(),
+                bytes,
+            });
+        }
+        Ok(members)
     }
 
     fn shared_rows() -> Vec<FinalEvidencePackageSubjectV1> {
         [
-            ("effortless-repo-edit", "0.1.0"),
+            ("effortless-repo-edit", "0.1.1"),
             ("effortless-repo-protocol", "0.1.0"),
             ("effortless-repo-snapshot", "0.1.0"),
         ]
@@ -1944,6 +2063,20 @@ mod tests {
                 true,
             ),
             node(
+                "asset-result",
+                FinalEvidenceNodeClassV1::AssetResult,
+                FinalEvidenceOriginV1::WorkflowArtifact,
+                FinalEvidenceAuthorityScopeV1::FinalExact,
+                true,
+            ),
+            node(
+                "registry-observation",
+                FinalEvidenceNodeClassV1::RegistryObservation,
+                FinalEvidenceOriginV1::ProviderObservation,
+                FinalEvidenceAuthorityScopeV1::FinalExact,
+                true,
+            ),
+            node(
                 INCIDENT_HANDOFF_ID,
                 FinalEvidenceNodeClassV1::IncidentHandoff,
                 FinalEvidenceOriginV1::HistoricalObservation,
@@ -1980,6 +2113,16 @@ mod tests {
             nodes,
             edges: vec![
                 edge(
+                    "registry-observation",
+                    "asset-result",
+                    FinalEvidenceEdgeKindV1::ProducedFrom,
+                ),
+                edge(
+                    "package-archive",
+                    "asset-result",
+                    FinalEvidenceEdgeKindV1::ProducedFrom,
+                ),
+                edge(
                     "package-archive",
                     "installed-journey",
                     FinalEvidenceEdgeKindV1::ProducedFrom,
@@ -2000,7 +2143,10 @@ mod tests {
         }
     }
 
-    fn freeze_receipt(graph: &FinalEvidenceGraphV1) -> CargoAllowFinalFreezeReceiptV1 {
+    fn freeze_receipt(
+        graph: &FinalEvidenceGraphV1,
+        manifest: &[u8],
+    ) -> CargoAllowFinalFreezeReceiptV1 {
         let recorded_graph_digest = final_evidence_graph_digest(graph)
             .map_err(|error| format!("fixture graph digest failed: {error}"))
             .unwrap_or_else(|error| error);
@@ -2020,7 +2166,7 @@ mod tests {
             prepublication_manifest: FinalFreezeManifestBindingV1 {
                 result: FinalFreezeManifestResultV1::Exact,
                 artifact_id: MANIFEST_ARTIFACT_ID.to_string(),
-                payload_sha256: allow_core::sha256_v1_bytes(&manifest_bytes()),
+                payload_sha256: allow_core::sha256_v1_bytes(manifest),
             },
             rc1_excluded: true,
             rc1_version: Some("0.2.0-rc.1".to_string()),
@@ -2114,56 +2260,75 @@ mod tests {
         graph: FinalEvidenceGraphV1,
         customize_receipt: impl FnOnce(&mut CargoAllowFinalFreezeReceiptV1),
     ) -> Result<RetainedFixture, String> {
-        let mut receipt = freeze_receipt(&graph);
+        fixture_with_snapshot(graph, customize_receipt, |_| {})
+    }
+
+    fn fixture_with_snapshot(
+        mut graph: FinalEvidenceGraphV1,
+        customize_receipt: impl FnOnce(&mut CargoAllowFinalFreezeReceiptV1),
+        change: impl FnOnce(&mut Vec<u8>),
+    ) -> Result<RetainedFixture, String> {
+        let mut originals = snapshot_members()?;
+        let files: Vec<_> = originals
+            .iter()
+            .map(|file| (file.path.as_str(), file.bytes.as_slice()))
+            .collect();
+        let snapshot = crate::project_prepublication_manifest_v2(&files, 7, 1)?;
+        let mut manifest =
+            serde_json::to_vec_pretty(&snapshot).map_err(|error| error.to_string())?;
+        manifest.push(b'\n');
+        change(&mut manifest);
+        let manifest_digest = allow_core::sha256_v1_bytes(&manifest);
+        let registry_digest =
+            allow_core::sha256_v1_bytes(&originals.first().ok_or("missing preflight")?.bytes);
+        for node in &mut graph.nodes {
+            let digest = match node.evidence_id.as_str() {
+                "registry-observation" => &registry_digest,
+                "asset-result" => &manifest_digest,
+                _ => continue,
+            };
+            node.semantic_digest = digest.clone();
+            node.expected_semantic_digest = Some(digest.clone());
+            node.artifact_digest = Some(digest.clone());
+            node.expected_artifact_digest = Some(digest.clone());
+        }
+        let mut receipt = freeze_receipt(&graph, &manifest);
         customize_receipt(&mut receipt);
         let receipt_payload = serde_json::to_vec(&receipt)
             .map_err(|error| format!("fixture receipt serialization failed: {error}"))?;
 
-        let mut artifacts = upload_names()
-            .iter()
-            .map(|name| retained_artifact(PACKAGE_ARCHIVE_ROLE, name, archive_bytes(name)))
-            .collect::<Vec<_>>();
-        artifacts.push(retained_artifact(
-            FREEZE_RECEIPT_ROLE,
-            RECEIPT_ARTIFACT_ID,
-            receipt_payload.clone(),
-        ));
-        artifacts.push(retained_artifact(
-            "ReleaseManifest",
-            MANIFEST_ARTIFACT_ID,
-            manifest_bytes(),
-        ));
-
-        let mut envelopes = upload_names()
-            .iter()
-            .map(|name| transfer_envelope(name, &archive_bytes(name)))
-            .collect::<Vec<_>>();
-        envelopes.push(transfer_envelope(RECEIPT_ARTIFACT_ID, &receipt_payload));
-        envelopes.push(transfer_envelope(MANIFEST_ARTIFACT_ID, &manifest_bytes()));
-
-        let mut items = upload_names()
-            .iter()
-            .map(|name| {
-                custody_item(
-                    PACKAGE_ARCHIVE_ROLE,
-                    name,
-                    &format!("packages/{name}-{VERSION}.crate"),
-                    &archive_bytes(name),
+        originals.extend([
+            SnapshotMember {
+                id: RECEIPT_ARTIFACT_ID,
+                role: FREEZE_RECEIPT_ROLE,
+                path: "candidate-freeze.receipt.json".to_owned(),
+                bytes: receipt_payload,
+            },
+            SnapshotMember {
+                id: MANIFEST_ARTIFACT_ID,
+                role: "ReleaseManifest",
+                path: "release-manifest-v2.json".to_owned(),
+                bytes: manifest,
+            },
+            SnapshotMember {
+                id: "release-manifest-checksum",
+                role: "ReleaseAsset",
+                path: "release-manifest-v2.sha256".to_owned(),
+                bytes: format!(
+                    "{}  release-manifest-v2.json\n",
+                    manifest_digest.trim_start_matches("sha256:v1:")
                 )
-            })
-            .collect::<Vec<_>>();
-        items.push(custody_item(
-            FREEZE_RECEIPT_ROLE,
-            RECEIPT_ARTIFACT_ID,
-            "candidate-freeze.receipt.json",
-            &receipt_payload,
-        ));
-        items.push(custody_item(
-            "ReleaseManifest",
-            MANIFEST_ARTIFACT_ID,
-            "release-manifest.v2.json",
-            &manifest_bytes(),
-        ));
+                .into_bytes(),
+            },
+        ]);
+        let mut artifacts = Vec::new();
+        let mut envelopes = Vec::new();
+        let mut items = Vec::new();
+        for file in originals {
+            envelopes.push(transfer_envelope(file.id, &file.bytes));
+            items.push(custody_item(file.role, file.id, &file.path, &file.bytes));
+            artifacts.push(retained_artifact(file.role, file.id, file.bytes));
+        }
 
         let custody = CargoAllowFrozenCandidateCustodyV1::new(CandidateCustodyInitV1 {
             custody_id: CUSTODY_ID.to_string(),
@@ -2243,14 +2408,41 @@ mod tests {
     }
 
     #[test]
+    fn consistently_rehashed_untyped_or_noncanonical_manifest_fails_replay() -> Result<(), String> {
+        for status in [true, false] {
+            let fixture = fixture_with_snapshot(
+                evidence_graph(),
+                |_| {},
+                |bytes| {
+                    if status {
+                        *bytes = br#"{"result":"complete"}"#.to_vec();
+                    } else {
+                        bytes.push(b' ');
+                    }
+                },
+            )?;
+            let result = replay(&fixture);
+            if !result.rows.iter().any(|row| {
+                row.kind == FinalFreezeReplayRowKindV1::Mismatch
+                    && row.subject.as_deref() == Some(MANIFEST_ARTIFACT_ID)
+            }) {
+                return Err(
+                    "consistently refreshed checksums admitted an invalid envelope".to_owned(),
+                );
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
     fn complete_retained_set_replays_complete_equivalent_and_deterministic() -> Result<(), String> {
         let fixture = fixture()?;
         let first = replay(&fixture);
         let second = replay(&fixture);
         if first.result != FinalFreezeReplayResultV1::CompleteEquivalent {
             return Err(format!(
-                "expected complete_equivalent, got {:?}",
-                first.result
+                "expected complete_equivalent, got {:?} with {:?}",
+                first.result, first.rows
             ));
         }
         if first != second {

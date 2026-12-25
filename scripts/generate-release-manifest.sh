@@ -14,6 +14,9 @@
 #   AUTH_SOURCE    authentication class (crates_io_api_token) [required]
 #   AUTHORIZATION_DIGEST  compiled one-use authorization digest
 #   WORKFLOW_RUN_ID  GitHub Actions run id
+#   WORKFLOW_ATTEMPT  attempt number for selected snapshot preparation
+#   REGISTRY_OBSERVATION  final registry preflight input beside packages/
+#                         (snapshot mode, before release authorization)
 #   PLATFORMS      space-separated proven platforms (default: linux)
 #   RUST_TOOLCHAIN  toolchain used for the binary (default: stable)
 #   RUNNER          runner used for the binary (default: ubuntu-latest)
@@ -33,7 +36,7 @@
 #
 # Outputs:
 #   <OUTPUT> — the typed ReleaseManifestV2 envelope
-#   <OUTPUT>.sha256 — SHA-256 checksum record of the manifest bytes
+#   <OUTPUT with .json replaced by .sha256> — checksum of the manifest bytes
 #   <RESULT_OUT> — cargo-allow.release-manifest-result.v1 typed receipt
 set -euo pipefail
 
@@ -63,6 +66,8 @@ args=(
 )
 [ -n "${AUTHORIZATION_DIGEST:-}" ] && args+=(--authorization-digest "${AUTHORIZATION_DIGEST}")
 [ -n "${WORKFLOW_RUN_ID:-}" ] && args+=(--workflow-run-id "${WORKFLOW_RUN_ID}")
+[ -n "${WORKFLOW_ATTEMPT:-}" ] && args+=(--workflow-attempt "${WORKFLOW_ATTEMPT}")
+[ -n "${REGISTRY_OBSERVATION:-}" ] && args+=(--registry-observation "${REGISTRY_OBSERVATION}")
 [ -n "${BINARY_PACKAGE_RECEIPT:-}" ] && args+=(--binary-package-receipt "${BINARY_PACKAGE_RECEIPT}")
 [ -n "${BINARY_INSTALL_RECEIPT:-}" ] && args+=(--binary-install-receipt "${BINARY_INSTALL_RECEIPT}")
 [ -n "${TOPOLOGY_RECEIPT:-}" ] && args+=(--topology-receipt "${TOPOLOGY_RECEIPT}")

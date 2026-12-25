@@ -469,3 +469,70 @@ fn package_and_rollback_evidence_expire_when_the_support_ruling_changes()
     }
     Ok(())
 }
+
+#[test]
+fn shared_prerequisites_come_from_the_topology_checksum_authority()
+-> Result<(), Box<dyn std::error::Error>> {
+    let checksum = format!("sha256:{}", "b".repeat(64));
+    let source = format!(
+        r#"
+[[package]]
+cargo_package_name = "cargo-allow"
+product_family = "cargo-allow"
+candidate_inclusion = true
+package_version = "0.2.0"
+
+[[package]]
+cargo_package_name = "effortless-repo-edit"
+product_family = "shared"
+candidate_inclusion = true
+package_version = "0.1.1"
+expected_registry_checksum = "{checksum}"
+
+[[package]]
+cargo_package_name = "cargo-intent"
+product_family = "intent"
+candidate_inclusion = true
+package_version = "0.3.0"
+"#
+    );
+    let rows = subject::parse_shared_prerequisites(&source)?;
+    if rows
+        != [(
+            "effortless-repo-edit".into(),
+            "0.1.1".into(),
+            checksum.clone(),
+        )]
+    {
+        return Err(
+            format!("the topology did not select exactly the shared package: {rows:?}").into(),
+        );
+    }
+    for malformed in [
+        String::new(),
+        "sha256:".to_string(),
+        "sha256:bbbb".to_string(),
+        "b".repeat(64),
+        format!("sha256:v1:{}", "a".repeat(64)),
+        format!("sha256:{}", "A".repeat(64)),
+        format!("sha256:{}", "z".repeat(64)),
+        format!("sha256:{}", "a".repeat(65)),
+    ] {
+        let changed = source.replace(&checksum, &malformed);
+        let error = subject::parse_shared_prerequisites(&changed)
+            .err()
+            .ok_or_else(|| format!("accepted invalid registry checksum {malformed:?}"))?;
+        let help = error.next_step().ok_or("missing registry guidance")?;
+        if !help.contains("crates.io")
+            || !help.contains(subject::TOPOLOGY_PATH)
+            || !help.contains("unpublished")
+            || !error.message().contains("effortless-repo-edit")
+            || !error.message().contains("0.1.1")
+        {
+            return Err(
+                format!("missing recovery detail for {malformed:?}: {error} ({help})").into(),
+            );
+        }
+    }
+    Ok(())
+}
