@@ -161,4 +161,27 @@ grep -q "not the selected release identity" "${work}/err.log" \
 [[ ! -e "${work}/rejected-manifest.json" ]] \
   || { printf 'a refused run must not write the manifest\n' >&2; exit 1; }
 
+if [[ "$(uname -s)" == Linux ]]; then
+  # Run after the normal Cargo invocation has built this exact binary.
+  # A blocking open on a pipe with no writer must fail this test promptly.
+  python3 - "$work" <<'PY'
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+root = Path(sys.argv[1])
+pipe = root / "manifest.pipe"
+result = root / "blocked.result.json"
+os.mkfifo(pipe)
+run = subprocess.run(
+    ["cargo", "run", "--quiet", "-p", "cargo-allow", "--locked", "--",
+     "release-manifest", "--manifest", str(pipe), "--result-out", str(result)],
+    capture_output=True, timeout=30,
+)
+if run.returncode != 1 or b"expected a regular file" not in run.stderr or result.exists():
+    raise SystemExit("a pipe must be refused before reading or writing any receipt")
+PY
+fi
+
 printf 'ok generate-release-manifest contract: typed envelope embedded, non-selected row version refused\n'

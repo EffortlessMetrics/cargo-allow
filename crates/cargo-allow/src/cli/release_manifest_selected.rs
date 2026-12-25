@@ -5,6 +5,22 @@ use allow_report::{
     RELEASE_OPERATION_ASSET_SELECTION,
 };
 
+/// Ordinary inputs use the source reader's limit. Only the selected GNU
+/// archive needs the larger transfer budget. A file extension is not enough.
+pub(super) fn read_input(path: &Path) -> Result<Vec<u8>, allow_core::CappedReadError> {
+    let archive = RELEASE_OPERATION_ASSET_SELECTION
+        .iter()
+        .any(|(role, name)| {
+            *role == "linux-archive"
+                && path.file_name().and_then(|value| value.to_str()) == Some(*name)
+        });
+    if archive {
+        allow_core::read_file_capped_with_limit(path, 12 * 1024 * 1024)
+    } else {
+        allow_core::read_file_capped(path)
+    }
+}
+
 pub(super) fn selected(envelope: &ReleaseManifestEnvelopeV2) -> bool {
     envelope
         .payload

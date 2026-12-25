@@ -1289,6 +1289,39 @@ fn workflow_run_id_is_optional_in_the_authorization_reference() -> TestResult {
 // ---------------------------------------------------------------------------
 
 #[test]
+fn manifest_reads_are_bounded_and_only_the_selected_gnu_archive_uses_the_larger_limit() -> TestResult
+{
+    let dir = fixture_dir("bounded-inputs");
+    prepare_fixture_dir(&dir)?;
+    let mut args = generate_args(&dir, &dir.join("unused-topology-publish.receipt.json"));
+    let path = dir.join("other.tar.gz");
+    let above_limit = allow_core::SOURCE_FILE_READ_MAX_BYTES + 1;
+    std::fs::File::create(&path)?.set_len(above_limit)?;
+    args.manifest = Some(path.clone());
+    let error = expect_refusal(cmd_release_manifest(&args), "oversized manifest")?;
+    expect_message(&error, "exceeds", "oversized manifest")?;
+    if args.result_out.try_exists()? || read_receipt(&dir, "other.tar.gz").is_ok() {
+        return Err("an oversized ordinary input was accepted".into());
+    }
+    let selected = "cargo-allow-v0.2.0-x86_64-unknown-linux-gnu.tar.gz";
+    let archive = dir.join(selected);
+    std::fs::rename(path, &archive)?;
+    let file = read_receipt(&dir, selected).map_err(|(_, message)| message)?;
+    if file.bytes.len() as u64 != above_limit {
+        return Err("the selected Linux archive was truncated".into());
+    }
+    std::fs::File::create(&archive)?.set_len(12 * 1024 * 1024 + 1)?;
+    if !matches!(
+        read_receipt(&dir, selected),
+        Err((ReleaseManifestResultV2::MalformedArtifact, _))
+    ) {
+        return Err("a Linux archive outside the transfer budget was accepted".into());
+    }
+    std::fs::remove_dir_all(dir)?;
+    Ok(())
+}
+
+#[test]
 fn validate_mode_missing_manifest_refuses() -> TestResult {
     let dir = fixture_dir("validate-missing");
     prepare_fixture_dir(&dir)?;
@@ -1717,6 +1750,68 @@ fn result_and_workflow_outputs_cannot_replace_a_selected_artifact() -> TestResul
                 }
             }
         }
+    }
+    Ok(())
+}
+
+#[test]
+fn damaged_manifest_cannot_turn_an_omitted_input_into_a_report() -> TestResult {
+    let args = retained_manifest("omitted-input")?;
+    let mut envelope: ReleaseManifestEnvelopeV2 =
+        serde_json::from_slice(&receipt_bytes(&args.output)?)?;
+    let omitted = envelope
+        .payload
+        .consumed_evidence
+        .pop()
+        .ok_or("missing row")?;
+    let input = evidence_root(&args.output)?.join(omitted.path);
+    let original = receipt_bytes(&input)?;
+    let previous = receipt_bytes(&args.result_out)?;
+    write_receipt(&args.output, &serde_json::to_value(envelope)?)?;
+
+    for workflow in [true, false] {
+        let mut replay = args.clone();
+        if workflow {
+            replay.github_output = Some(input.clone());
+        } else {
+            replay.result_out = input.clone();
+        }
+        expect_refusal(cmd_release_manifest(&replay), "omitted input")?;
+        if receipt_bytes(&input)? != original || receipt_bytes(&args.result_out)? != previous {
+            return Err("a failed output check changed retained evidence".into());
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn replay_updates_its_prior_receipt_and_preserves_other_step_outputs() -> TestResult {
+    let mut args = retained_manifest("prior-outputs")?;
+    let output = args.result_out.with_extension("txt");
+    args.github_output = Some(output.clone());
+    let previous = "previous-value=one=two\r\nkey_2=three\n";
+    std::fs::write(&output, previous)?;
+    cmd_release_manifest(&args)?;
+    if std::fs::read_to_string(&output)? != format!("{previous}result=complete\n") {
+        return Err("an earlier workflow output changed".into());
+    }
+    for text in [
+        "unfinished=value",
+        "not a workflow output\n",
+        "{\"arbitrary\":true}\n",
+    ] {
+        std::fs::write(&output, text)?;
+        expect_refusal(cmd_release_manifest(&args), "unrelated workflow file")?;
+        if receipt_bytes(&output)? != text.as_bytes() {
+            return Err("a refused workflow output changed".into());
+        }
+    }
+    args.github_output = None;
+    let marker = serde_json::to_vec(&serde_json::json!({"schema": RESULT_RECEIPT_SCHEMA}))?;
+    std::fs::write(&args.result_out, &marker)?;
+    expect_refusal(cmd_release_manifest(&args), "unrelated receipt file")?;
+    if receipt_bytes(&args.result_out)? != marker {
+        return Err("a schema string alone allowed an overwrite".into());
     }
     Ok(())
 }

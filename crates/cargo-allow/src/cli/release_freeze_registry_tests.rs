@@ -1556,11 +1556,41 @@ fn prepared_manifest_replays_selected_archives_and_pre_attestation_install() -> 
     if disposition()? != Failed || cmd_release_manifest(&validate).is_ok() {
         return Err("selected manifest validated without its sidecar".into());
     }
-    std::fs::write(&sum, original)?;
+    std::fs::write(&sum, &original)?;
     cmd_release_manifest(&validate)?;
+    let prior = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000);
+    for target in [&path, &sum] {
+        std::fs::File::options()
+            .write(true)
+            .open(target)?
+            .set_modified(prior)?;
+    }
     cmd_release_manifest(&args)?;
-    if std::fs::read(&path)? != bytes || envelope.generated_at != "1970-01-01T00:01:50Z" {
-        return Err("snapshot time must derive from the retained preflight evaluation".into());
+    if std::fs::read(&path)? != bytes
+        || std::fs::read(&sum)? != original
+        || std::fs::metadata(&path)?.modified()? != prior
+        || std::fs::metadata(&sum)?.modified()? != prior
+        || envelope.generated_at != "1970-01-01T00:01:50Z"
+    {
+        return Err("an identical retry must verify the original pair in place".into());
+    }
+    let saved_result = std::fs::read(&result)?;
+    for (target, restored) in [(&path, &bytes), (&sum, &original)] {
+        std::fs::write(target, b"previous review")?;
+        if cmd_release_manifest(&args).is_ok() || std::fs::read(target)? != b"previous review" {
+            return Err("existing snapshot member was silently replaced".into());
+        }
+        std::fs::remove_file(target)?;
+        if cmd_release_manifest(&args).is_ok() || target.try_exists()? {
+            return Err("partial snapshot was silently completed".into());
+        }
+        std::fs::write(target, restored)?;
+        if std::fs::read(&path)? != bytes
+            || std::fs::read(&sum)? != original
+            || std::fs::read(&result)? != saved_result
+        {
+            return Err("refusal changed an earlier output".into());
+        }
     }
     let mut foreign = super::tests::subject();
     foreign.tree = "b".repeat(40);

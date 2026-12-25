@@ -127,10 +127,11 @@ pub(crate) struct ReleaseManifestArgs {
 
 /// The typed progression receipt: schema identity, the exact manifest bytes
 /// it names, the required phase result, and the validator's typed outcome.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-struct ReleaseManifestResultReceiptV1 {
-    schema: &'static str,
-    mode: &'static str,
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ReleaseManifestResultReceiptV1<'a> {
+    schema: &'a str,
+    mode: &'a str,
     manifest_path: String,
     manifest_sha256: Option<String>,
     required_result: Option<String>,
@@ -374,7 +375,13 @@ fn read_receipt(root: &Path, reference: &str) -> Result<ReceiptFile, EvidenceGap
             return Err(invalid());
         }
     }
-    let bytes = std::fs::read(path).map_err(unavailable)?;
+    let bytes = selected::read_input(&path).map_err(|error| match error {
+        allow_core::CappedReadError::Io(source) => unavailable(source),
+        other => (
+            MalformedArtifact,
+            format!("invalid receipt {reference}: {other}"),
+        ),
+    })?;
     Ok(ReceiptFile {
         reference: reference.to_owned(),
         digest: canonical_sha256(&bytes),
@@ -648,7 +655,7 @@ fn manifest_row_from_candidate(
                 "release-manifest: invalid package archive identity",
             ));
         }
-        let crate_bytes = std::fs::read(&crate_file).map_err(|error| {
+        let crate_bytes = allow_core::read_file_capped(&crate_file).map_err(|error| {
             refusal(format!(
                 "release-manifest: package archive unavailable for {}: {error}",
                 row.name
@@ -926,7 +933,37 @@ fn render_envelope_bytes(envelope: &ReleaseManifestEnvelopeV2) -> CargoAllowResu
 /// output and must not replace the manifest, checksum, or an input receipt.
 struct ResultOutputs {
     receipt: Destination,
-    workflow: Option<Destination>,
+    workflow: Option<(Destination, String)>,
+}
+
+/// A damaged manifest can omit an input entirely. Its evidence list alone
+/// cannot tell us which existing files are safe to update with diagnostics.
+fn prior_output(output: &Destination) -> CargoAllowResult<Vec<u8>> {
+    let Some(digest) = output.checked_digest()? else {
+        return Ok(Vec::new());
+    };
+    let bytes = allow_core::read_file_capped(output.target().normalized_absolute())
+        .map_err(artifact_failure)?;
+    if allow_core::sha256_v1_bytes(&bytes) != digest {
+        return Err(artifact_failure(
+            "release-manifest: output changed during inspection",
+        ));
+    }
+    Ok(bytes)
+}
+
+fn workflow_lines(content: &str) -> bool {
+    content.is_empty()
+        || (content.ends_with('\n')
+            && content.lines().all(|line| {
+                line.is_empty()
+                    || line.split_once('=').is_some_and(|(name, _)| {
+                        !name.is_empty()
+                            && name
+                                .bytes()
+                                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+                    })
+            }))
 }
 
 fn reserve_outputs(
@@ -951,11 +988,24 @@ fn reserve_outputs(
         false,
         &inputs,
     )?;
-    receipt.checked_digest().map_err(|error| {
+    let previous = prior_output(&receipt).map_err(|error| {
         artifact_failure(format!(
             "release-manifest: cannot create result receipt directory or file: {error}"
         ))
     })?;
+    if !previous.is_empty()
+        && !serde_json::from_slice::<ReleaseManifestResultReceiptV1<'_>>(&previous).is_ok_and(
+            |old| {
+                old.schema == RESULT_RECEIPT_SCHEMA
+                    && matches!(old.mode, "generate" | "validate")
+                    && parse_required_result(&old.result).is_ok()
+            },
+        )
+    {
+        return Err(refusal(
+            "release-manifest: --result-out would overwrite an unrelated file. Choose a new result path.",
+        ));
+    }
     inputs.push(cwd.join(&args.result_out));
     let workflow = args
         .github_output
@@ -963,12 +1013,16 @@ fn reserve_outputs(
         .map(|file| {
             let output =
                 Destination::hold(&cwd, "--github-output", cwd.join(file), false, &inputs)?;
-            output.checked_digest().map_err(|error| {
+            let previous = prior_output(&output).map_err(|error| {
                 artifact_failure(format!(
                     "release-manifest: cannot open GitHub output: {error}"
                 ))
             })?;
-            Ok::<Destination, CargoAllowError>(output)
+            let lines = String::from_utf8(previous).ok().filter(|text| workflow_lines(text))
+                .ok_or_else(|| refusal(
+                    "release-manifest: --github-output requires a fresh file or complete name=value lines.",
+                ))?;
+            Ok::<_, CargoAllowError>((output, lines))
         })
         .transpose()?;
     Ok(ResultOutputs { receipt, workflow })
@@ -995,8 +1049,8 @@ fn write_manifest_and_sidecar(
         false,
         &inputs,
     )?;
-    manifest.checked_digest()?;
-    sidecar.checked_digest()?;
+    let existing_manifest = manifest.checked_digest()?;
+    let existing_sidecar = sidecar.checked_digest()?;
     let digest = canonical_sha256(bytes);
     let hex = digest.strip_prefix("sha256:").unwrap_or_default();
     let basename = output
@@ -1004,14 +1058,29 @@ fn write_manifest_and_sidecar(
         .and_then(|name| name.to_str())
         .filter(|name| !name.contains(['\n', '\r', '\\']))
         .ok_or_else(|| refusal("release-manifest: invalid manifest filename"))?;
-    manifest.write(
-        std::str::from_utf8(bytes).map_err(artifact_failure)?,
-        SingleTargetApplyMode::AtomicReplace,
-    )?;
-    sidecar.write(
-        &format!("{hex}  {basename}\n"),
-        SingleTargetApplyMode::AtomicReplace,
-    )?;
+    let checksum = format!("{hex}  {basename}\n");
+    // A retry may verify the exact pair in place. Do not replace either
+    // reviewed file or fill a gap in an interrupted selection.
+    if args.registry_observation.is_some()
+        && (existing_manifest.is_some() || existing_sidecar.is_some())
+    {
+        if existing_manifest == Some(allow_core::sha256_v1_bytes(bytes))
+            && existing_sidecar == Some(allow_core::sha256_v1_bytes(checksum.as_bytes()))
+        {
+            return Ok(digest);
+        }
+        return Err(refusal(
+            "release-manifest: existing snapshot is incomplete or differs. Preserve the original files and prepare both outputs in a fresh directory.",
+        ));
+    }
+    // Destination also enforces create-only when the held target was absent.
+    let mode = if args.registry_observation.is_some() {
+        SingleTargetApplyMode::CreateNewOnly
+    } else {
+        SingleTargetApplyMode::AtomicReplace
+    };
+    manifest.write(std::str::from_utf8(bytes).map_err(artifact_failure)?, mode)?;
+    sidecar.write(&checksum, mode)?;
     Ok(digest)
 }
 
@@ -1209,7 +1278,7 @@ fn validate_manifest_bytes(
 
 fn emit_result_receipt(
     destinations: ResultOutputs,
-    receipt: &ReleaseManifestResultReceiptV1,
+    receipt: &ReleaseManifestResultReceiptV1<'_>,
 ) -> CargoAllowResult<()> {
     let rendered = serde_json::to_string_pretty(receipt).map_err(|error| {
         CargoAllowError::with_kind(
@@ -1222,25 +1291,11 @@ fn emit_result_receipt(
         SingleTargetApplyMode::AtomicReplace,
     )?;
     crate::emit_text(None, &rendered)?;
-    if let Some(held) = destinations.workflow {
-        held.checked_digest()?;
-        let github_output = held.target().normalized_absolute();
-        use std::io::Write as _;
-        let mut output = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(github_output)
-            .map_err(|error| {
-                artifact_failure(format!(
-                    "release-manifest: cannot open GitHub output {}: {error}",
-                    github_output.display()
-                ))
-            })?;
-        writeln!(output, "result={}", receipt.result).map_err(|error| {
-            artifact_failure(format!(
-                "release-manifest: cannot write GitHub output: {error}"
-            ))
-        })?;
+    if let Some((held, lines)) = destinations.workflow {
+        held.write(
+            &format!("{lines}result={}\n", receipt.result),
+            SingleTargetApplyMode::AtomicReplace,
+        )?;
     }
     Ok(())
 }
@@ -1354,7 +1409,7 @@ fn cmd_generate(args: &ReleaseManifestArgs) -> CargoAllowResult<()> {
     let manifest_digest = write_manifest_and_sidecar(args, &bytes, &files)?;
     // The exact bytes written are the exact bytes validated: re-read and
     // re-validate them so the emitted result names the retained evidence.
-    let written = std::fs::read(&args.output).map_err(|error| {
+    let written = allow_core::read_file_capped(&args.output).map_err(|error| {
         artifact_failure(format!(
             "release-manifest: cannot read back manifest {}: {error}",
             args.output.display()
@@ -1393,7 +1448,7 @@ pub(super) fn replay_selected(
 
 fn cmd_validate(args: &ReleaseManifestArgs) -> CargoAllowResult<()> {
     let manifest_path = args.manifest.as_deref().unwrap_or_else(|| Path::new(""));
-    let bytes = std::fs::read(manifest_path).map_err(|error| {
+    let bytes = allow_core::read_file_capped(manifest_path).map_err(|error| {
         refusal(format!(
             "release-manifest: cannot read manifest {}: {error}",
             manifest_path.display()

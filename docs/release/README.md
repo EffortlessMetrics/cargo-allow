@@ -201,8 +201,18 @@ bundle root. Keep the following original inputs there.
 
 From the checkout, set `bundle` to that directory. Supply the full source
 commit and tree from the candidate and the GitHub run ID and attempt that
-prepared the files. Check that the output names are unused. The command
-below records the authentication **class** and uses no registry token.
+prepared the files. Start with unused output names. A repeat with identical
+inputs verifies the same manifest and checksum in place. If one is missing
+or differs, preserve the directory for inspection and start again in a
+fresh directory. Do not replace a file in a reviewed set.
+
+Use ordinary files for every input. The reader accepts up to 12 MiB for
+the selected Linux archive and 8 MiB per other input. Give `--result-out`
+a fresh path outside the seven files. Reruns can update an empty file or
+a previous manifest result receipt. If you pass `--github-output`, use
+an empty file or one with complete, single-line `name=value` entries.
+The command below records the authentication **class** and uses no
+registry token.
 
 ```sh
 cargo run --locked -p cargo-allow -- release-manifest \
