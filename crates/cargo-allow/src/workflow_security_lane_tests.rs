@@ -403,14 +403,20 @@ fn workflow_security_lane_disposition_labels_are_stable() {
 }
 
 #[test]
-fn workflow_security_lane_wrong_tool_name_fails_closed() {
+fn workflow_security_lane_wrong_tool_name_fails_closed() -> Result<(), String> {
     if crate::fixture_test_support::reran_isolated() {
-        return;
+        return Ok(());
     }
     let inventory = live_inventory();
     let mut wrong = matching_tool_run(&inventory);
     wrong.tool = "actionlint".to_string();
-    wrong.version = "1.7.7".to_string();
+    // Isolate the role mismatch even when the selected syntax pin moves.
+    wrong.version = inventory
+        .tool_selections
+        .iter()
+        .find(|tool| tool.tool == wrong.tool)
+        .and_then(|tool| tool.version.clone())
+        .ok_or("missing syntax tool version")?;
     let report = evaluate_workflow_security_run(&wrong, &inventory, &[], TODAY);
     assert_eq!(
         report.result,
@@ -424,6 +430,17 @@ fn workflow_security_lane_wrong_tool_name_fails_closed() {
         "the wrong analyzer is named: {:?}",
         report.limitations
     );
+    if report
+        .limitations
+        .iter()
+        .any(|row| row.contains("tool version drifted"))
+    {
+        return Err(format!(
+            "expected only a role mismatch: {:?}",
+            report.limitations
+        ));
+    }
+    Ok(())
 }
 
 #[test]
