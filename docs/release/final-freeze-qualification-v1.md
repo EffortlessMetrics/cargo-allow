@@ -163,6 +163,50 @@ omissions, changed trust/schema/provenance and digest-only substitutions
 cannot supply coverage. The existing transfer evaluator consumes the complete
 downloaded inventory; no alternate eligibility model is introduced.
 
+## Prepare the five Linux files before review
+
+The ordinary [GNU candidate export](README.md#nonpublishing-gnu-candidate-compatibility)
+intentionally leaves `tag` empty in both receipts. Its archive also contains
+candidate instructions. The selected manifest requires the intended
+`v0.2.0` identity. Keep the CI export intact. Produce the five files
+together **before** preparing the manifest.
+
+Use the clean selected checkout on the glibc 2.35 producer. Set
+`ISOLATED_INSTALL_DIR` and `QUALIFICATION_DIR` if the run used custom
+directories. A fresh GNU export checks the source commit, tree and
+installed executable digest against the
+[qualified installation](release-experience-v1.md#required-02-core-walkthrough-v2)
+before building a separate review archive from the same executable.
+
+```bash
+(
+  set -eu
+  work="$(mktemp -d "$PWD/target/linux-review-XXXXXXXX")"
+  export ISOLATED_INSTALL_DIR="${ISOLATED_INSTALL_DIR:-$PWD/target/exact-candidate-isolated-install}"
+  python3 scripts/linux-gnu-candidate.py package --output "$work/candidate" \
+    --qualification-dir "${QUALIFICATION_DIR:-$PWD/target/exact-candidate-qualification}"
+  RELEASE_COMMIT="$(git rev-parse HEAD)"
+  RELEASE_TREE="$(git rev-parse 'HEAD^{tree}')"
+  export RELEASE_COMMIT RELEASE_TREE RELEASE_TAG=v0.2.0 ATTESTATION_VERIFIED=false
+  export CARGO_ALLOW_BIN="$ISOLATED_INSTALL_DIR/install/bin/cargo-allow"
+  bundle="$work/review"
+  archive="cargo-allow-v0.2.0-x86_64-unknown-linux-gnu.tar.gz"
+  bash scripts/package-release-binary.sh --version 0.2.0 --output-dir "$bundle"
+  cmp "$work/candidate/$archive.executable.sha256" "$bundle/$archive.executable.sha256"
+  bash scripts/verify-release-binary.sh "$bundle/$archive" \
+    --version 0.2.0 --receipt "$bundle/release-binary-install.receipt.json"
+  printf '%s\n' "$bundle"
+)
+```
+
+`RELEASE_TAG` labels the proposed release in these receipts. Neither
+command creates a Git tag, attests or publishes. Check the executable
+digest in both receipts against the isolated install. Use this fresh
+directory for the [seven-file preparation](README.md#prepare-the-seven-files-for-review)
+with the original ten archives and registry preflight. Once reviewed, keep
+the exact files through readback and upload. Do not edit the receipts or
+repackage the archive to record later observations.
+
 ## Invocation and retained output
 
 Use the reviewed compiled `cargo-allow` executable and a clean checkout of the
