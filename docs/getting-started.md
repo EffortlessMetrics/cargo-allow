@@ -26,6 +26,10 @@ The recurring policy and selector terms in this guide are defined in the
 | **Prerelease** `0.2.0-rc.1` | `cargo install cargo-allow --version 0.2.0-rc.1 --locked` then `cargo-allow …` | Published set plus the adoption-plan workflow (`adopt`) |
 | **Source candidate** (this checkout / current `main`) | `cargo run -p cargo-allow -- …` | Prerelease set plus any later explicitly labeled unreleased surfaces (currently `--artifact-dir`/`--emit` artifact emission; verified absent from the published `0.2.0-rc.1` binary, #4567) |
 
+Already have the unpublished 0.2 candidate installed in isolation?
+[Try a failing check and fix it](how-to/check-installed-candidate.md)
+in a temporary Git repository. The example needs no Cargo project.
+
 Mechanical published-vs-candidate command registry enforcement uses the offline
 snapshot
 [`published-command-registry.toml`](dogfood/fixtures/getting-started/published-command-registry.toml)

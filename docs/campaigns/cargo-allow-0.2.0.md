@@ -40,7 +40,7 @@ Release-path closeout. Checkpoints: 2026-11-19 = #4744 landed, #3792 first slice
 
 1. #4744 — land the merge-queue step-1 cutover with the frozen-subject invalidation record and the sentinel concurrency fix. It merged through the queue as entry 1; the AGENTS.md reconciliation to the pre-enqueue judgment did not land with it.
 2. #3792 — the seven `zero_mutation_proof` flags in `scripts/release-rehearsal.py` become measured outcomes with falsifiers instead of hardcoded `False`. First slice: one Linux worker profile plus the tag-mutation denial family end to end, producing the first true flag; the invocation-boundary guard is part of that slice, not a separate first step.
-3. #3151 - produce installed-surface evidence and a named residual. The `release_freeze_experience.rs::retain_dependencies` node stays `NotProven`: it records `#2466` (clean-pilot producer/reader) and `#3151` (selected-case documentation producer and byte oracle) unconditionally, and `#3149` for `CommandCaseJoin::Absent`. A Complete freeze needs a v2 docs-execution contract plus the `#2466` and `#3149` producers; that is a campaign, not a slice, and the contract amendment is a user decision.
+3. #3151 — qualify the [installed core walkthrough](../release/release-experience-v1.md) on one checked main job. The [0.2 decision](https://github.com/EffortlessMetrics/cargo-allow/issues/2501#issuecomment-8039799007) requires the core commands and records external adoption and exhaustive installed documentation coverage as unproven. The original V1 reader retains its broader holds.
 4. #2501 — refreeze on the post-#4744 merged tree.
 5. Stop at #2502/#3760 for the user's authorization.
 
@@ -329,16 +329,10 @@ qualification; issue prose cannot waive a required Complete input. Brownfield
 #2467 remains post-first-final by default.
 
 The [#2466 pilot producer/reader packet](https://github.com/EffortlessMetrics/cargo-allow/issues/2466#issuecomment-6102119549)
-identifies the other concrete experience dependency. Its already-specified
-`CoreAdoptionPilotV1` has no current implementation; the three-field experience
-pilot reference validates supplied result/digest declarations without proving
-target identity, executed steps, CI red/repair-green, rollback or friction.
-Implement that existing contract and derive the pilot result from the original
-selected-candidate, target, command and control records. Preserve the #3150
-selection/consent gate: env-check remains an initial-audit proposal, and audit
-alone neither completes a clean pilot nor waives required Complete experience.
-Synthetic controls remain model validation until the selected pilot actually
-runs and its original evidence is admitted.
+describes the additional evidence needed to claim external adoption.
+Preserve the #3150 target selection and consent requirements. Synthetic
+controls cannot prove external adoption. The V2 installed core has its
+own evidence requirement for 0.2 and keeps that limitation visible.
 
 ## Stage 4 — qualify one settled final subject
 

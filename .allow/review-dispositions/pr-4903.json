@@ -1,0 +1,36 @@
+{
+  "schema_id": "cargo-allow.review-disposition.v1",
+  "schema_version": 1,
+  "repository": "EffortlessMetrics/cargo-allow",
+  "pr_number": 4903,
+  "base_ref": "main",
+  "base_sha": "d98964ca17e4411a9c28ed43c39a944caf85adfa",
+  "head_ref": "feat/3151-installed-walkthrough",
+  "head_sha": "2aacbf8255e91d9210a287047003efa6e0f856ad",
+  "merge_base": "d98964ca17e4411a9c28ed43c39a944caf85adfa",
+  "review_protocol": "review-current-head-gen1",
+  "scope_claim_boundary": "pull-request:4903",
+  "reviewed_diff_digest": "sha256:v2:9f9d725cd1e4d819bc21ead043276d1c70485e321fff874d1aaafaf1161d81c3",
+  "actor_class": "same_maintainer",
+  "reviewer_identity": "Codex, same-thread directed author review. I stopped editing to inspect the live source, callers, test results and limits. No independent review is claimed.",
+  "independent_review": "not_retained",
+  "claimed_verdict": "review_clean",
+  "findings": [],
+  "threads_inspected": [
+    "Compared all 33 paths against d98964ca, the #2501 scope decision and the two claims left open by #2466 and #3151. Replayed the guide with the preceding main GNU candidate through both direct and Cargo entry points. Each matched 15 commands and six setup operations. The selected local installation and development binary also matched the walkthrough with an optional provider on the parent PATH.",
+    "Traced the guide through the installed Git fixture, the two expected exits of 1, the advisory ledger item, the source repair and both successful checks. Checked raw dates, tracked inventory, policy bytes and the handling of quoted paths. The runner uses a fixed argument list, not executable guide text. Linux qualification isolates Git and refuses an unusable temporary PATH before launch.",
+    "Traced package, install, executable and lifecycle identities through the six originals, CI member names, provider readback, graph and both experience readers. V2 requires a checked main dispatch and both limitations. Tested omitted steps, false success, rehashed output, changed binary, wrong provider, split originals and incomplete evidence. The V1 pilot holds remain in effect for that scope.",
+    "Checked the three exact-path policy rows and matching revision records, documentation links, wide proof routing and four dependency receipts from run 51715751690. Local no-new checked 2,770 files. Both policy comparisons had three review items and zero failures. Pre-push and the locked 1.101 workspace passed with 6,278 tests and seven ignored.",
+    "At source review, read comments 8054968380 and 8054973281. The first reported a quota limit. The second requested checking package smoke and review readiness, with no code findings. No inline threads or submitted reviews. The original source check recorded the expected missing disposition. No public install, external adoption or release authorization.",
+    "Read the four conversation comments on 98345b47, all submitted reviews and all inline threads. No unresolved findings. The hosted review services reported quota limits. Codecov comment 8055678573 reported five uncovered lines. The coverage job and patch check passed. A local Rust 1.101 coverage run passed 90 tests, and I exercised the validator error paths separately in a disposable checkout.",
+    "With the original validator I removed and duplicated each of the six originals, then changed each logical ID or duplicated another without changing the member count. All 24 cases were refused. In a separate fault injection, a truncated embedded walkthrough produced InstrumentFailure. None of these temporary changes is in the PR.",
+    "Checked all 32 applicable jobs in runs 51718934986 and 51719912028, both sets of 13 packages and 1264 Git source entries, the six walkthrough originals, 15 commands and both limitations. Each Linux executable matched its own isolated installation. The public prerequisite effortless-repo-edit 0.1.1 and release authorization are still absent.",
+    "Between the reviewed source 2aacbf82 and 98345b47 only this disposition changed. The Ready publisher updated check 159885227146 but kept its earlier completion time, and queue admission reported the missing context described in #4815. Recheck this evidence-only update and all required results before admission."
+  ],
+  "evidence_class": "current_observation",
+  "required_ci": {
+    "owner": "The delivery lead verifies the subsequent review-only delta, all four admission checks and the native merge group separately, then compares the landed tree and follows its main replay. No release action.",
+    "observation_ref": "https://github.com/EffortlessMetrics/cargo-allow/actions/runs/51718934986"
+  },
+  "reviewed_at_utc": "2026-12-25T04:41:15Z"
+}

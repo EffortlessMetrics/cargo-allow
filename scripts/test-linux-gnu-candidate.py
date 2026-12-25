@@ -5,6 +5,7 @@ import importlib.util
 import json
 import runpy
 from pathlib import Path
+import shutil
 import struct
 import subprocess
 import sys
@@ -227,8 +228,27 @@ class QualificationTests(unittest.TestCase):
                 self.assertFalse(self.output.exists())
 
     def test_complete_journey_keeps_actual_base_and_preserves_prior_output(self):
-        with mock.patch.object(subprocess, "run", side_effect=self.journey_child) as child:
+        with (mock.patch.object(subprocess, "run", side_effect=self.journey_child) as child,
+              mock.patch.object(self.module.walkthrough, "observe", return_value=self.observations()) as run):
             receipt = self.module.qualify()
+            run.assert_called_once_with(self.binary)
+            folder = self.output / "experience"
+            originals = {
+                "package-candidate-v2.json": self.package, "isolated-install.receipt.json": self.install,
+                "exact-candidate.receipt.v2.json": receipt,
+                "check-installed-candidate.md": self.module.walkthrough.GUIDE,
+            }
+            self.assertEqual({p.name for p in folder.iterdir()},
+                             set(originals) | {"release-experience.json", "experience-input.json"})
+            for name, source in originals.items():
+                artifact = folder / name
+                self.assertFalse(artifact.is_symlink())
+                self.assertEqual(artifact.read_bytes(), source.read_bytes())
+            record = folder / "experience-input.json"
+            result = json.loads((folder / "release-experience.json").read_bytes())
+            self.assertEqual(result["input_digest"], self.module.digest(record))
+            self.assertEqual(json.loads(record.read_bytes())["journey_digest"], self.module.digest(receipt))
+            self.assertEqual(len(result["limitations"]), 2)
             saved = receipt.read_bytes()
             result = json.loads(saved)
             self.assertEqual(result["diff_base_identity"], self.journey["journey"]["diff_base"])
@@ -237,6 +257,112 @@ class QualificationTests(unittest.TestCase):
                 self.module.qualify()
             child.assert_called_once()
             self.assertEqual(receipt.read_bytes(), saved)
+
+    def test_changed_install_is_not_repackaged_as_the_verified_predecessor(self):
+        def change_install(binary):
+            self.assertEqual(binary, self.binary)
+            self.install.write_bytes(self.install.read_bytes() + b" ")
+            return self.observations()
+
+        with (mock.patch.object(subprocess, "run", side_effect=self.journey_child),
+              mock.patch.object(self.module.walkthrough, "observe", side_effect=change_install)):
+            with self.assertRaisesRegex(ValueError, "predecessor changed: isolated-install"):
+                self.module.qualify()
+        self.assertFalse((self.output / "exact-candidate.receipt.v2.json").exists())
+        self.assertFalse((self.output / "experience" / "isolated-install.receipt.json").exists())
+
+    def test_walkthrough_rejects_an_omitted_step_false_green_changed_output_or_policy(self):
+        walkthrough = self.module.walkthrough
+        for field, index, replacement in (("exit_code", 6, 0), ("stdout", 7, ["{}"]),
+                ("policy", 5, "absent"), ("tracked", 6, []), ("command", 1, "cargo-allow audit"),
+                ("stderr", 6, []), ("source", 13, "old")):
+            records = self.observations()
+            records[index][field] = replacement
+            with self.subTest(field=field), mock.patch.object(walkthrough, "observe", return_value=records):
+                with self.assertRaisesRegex(ValueError, field + " differs"):
+                    self.exercise_walkthrough()
+                self.assertFalse(self.output.exists())
+        with mock.patch.object(walkthrough, "observe", return_value=self.observations()[:-1]):
+            with self.assertRaisesRegex(ValueError, "missing walkthrough step"):
+                self.exercise_walkthrough()
+
+    def test_walkthrough_checks_guide_before_execution_and_rereads_binary(self):
+        walkthrough = self.module.walkthrough
+        guide = self.root / "other-guide.md"
+        guide.write_bytes(walkthrough.GUIDE.read_bytes() + b"changed")
+        with mock.patch.object(walkthrough, "GUIDE", guide), mock.patch.object(walkthrough, "observe") as run:
+            with self.assertRaisesRegex(ValueError, "guide changed"):
+                self.exercise_walkthrough()
+            run.assert_not_called()
+
+        def changed(path):
+            path.write_bytes(b"replaced")
+            return self.observations()
+
+        with mock.patch.object(walkthrough, "observe", side_effect=changed):
+            with self.assertRaisesRegex(ValueError, "inputs changed"):
+                self.exercise_walkthrough()
+        self.assertFalse(self.output.exists())
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "the installed-core producer targets Linux GNU")
+    def test_walkthrough_exposes_only_git_to_the_installed_candidate(self):
+        # An unrelated cargo-intent on the operator's PATH changes doctor.
+        # Check the child's environment without launching a candidate.
+        tools = self.root / "optional tools"
+        tools.mkdir()
+        git = Path(shutil.which("git")).resolve(strict=True)
+        for name in ("git", "cargo-intent"):
+            (tools / name).symlink_to(git)
+
+        class Inspected(Exception):
+            pass
+
+        def inspect(argv, *, env, cwd, **kwargs):
+            self.assertEqual(argv, ["git", "init", "-q"])
+            path = env["PATH"]
+            self.assertIsNone(shutil.which("cargo-intent", path=path))
+            self.assertEqual(Path(shutil.which("git", path=path)).resolve(strict=True), git)
+            self.assertEqual([p.name for p in Path(path).iterdir()], ["git"])
+            self.assertFalse(Path(path).is_relative_to(cwd))
+            raise Inspected
+
+        with (mock.patch.dict("os.environ", PATH=str(tools)),
+              mock.patch.object(subprocess, "run", side_effect=inspect), self.assertRaises(Inspected)):
+            self.module.walkthrough.observe(self.binary)
+
+    def test_walkthrough_stops_before_launch_without_a_private_git_path(self):
+        with (mock.patch("shutil.which", return_value=None),
+              mock.patch.object(subprocess, "run") as launch):
+            with self.assertRaisesRegex(ValueError, "requires Git"):
+                self.module.walkthrough.observe(self.binary)
+            if sys.platform.startswith("linux"):
+                parent = self.root / "multiple:paths"
+                parent.mkdir()
+                with mock.patch.object(tempfile, "tempdir", str(parent)):
+                    with self.assertRaisesRegex(ValueError, "PATH separator"):
+                        self.module.walkthrough.observe(self.binary)
+            launch.assert_not_called()
+
+    def test_walkthrough_replaces_quoted_root_without_hiding_other_command_text(self):
+        root = Path("/scratch/a project's walkthrough")
+        argument = r"'/scratch/a project'\''s walkthrough'"
+        command = "cargo-allow audit --root " + argument
+        for raw in (command, json.dumps(command), str(root)):
+            portable = self.module.walkthrough.normalize_root(raw.encode(), root)
+            self.assertIn("<ROOT>", portable)
+            self.assertNotIn("scratch", portable)
+            if raw != str(root):
+                self.assertIn("cargo-allow audit --root <ROOT>", portable)
+        other = b"cargo-allow check --root /somewhere/else"
+        self.assertEqual(self.module.walkthrough.normalize_root(other, root), other.decode())
+
+    def observations(self):
+        return json.loads(self.module.walkthrough.ORACLE.read_bytes())["commands"]
+
+    def exercise_walkthrough(self):
+        contract = json.loads(self.module.walkthrough.ORACLE.read_bytes())
+        contract["installed_executable_digest"] = self.module.digest(self.binary)
+        self.module.walkthrough.write_experience(self.binary, self.output, contract, b"fixture")
 
     def test_replacement_after_launch_does_not_publish_a_receipt(self):
         def replace_binary(*args, **kwargs):

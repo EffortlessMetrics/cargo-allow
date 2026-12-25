@@ -1,4 +1,74 @@
-# Release experience v1
+# Installed release experience
+
+## Required 0.2 core walkthrough (V2)
+
+The [0.2 scope decision](https://github.com/EffortlessMetrics/cargo-allow/issues/2501#issuecomment-8039799007)
+requires the installed core and the
+[first-run walkthrough](../how-to/check-installed-candidate.md). Two limits
+stay on the receipt, final evidence graph and user guide. External adoption
+remains unproven (#2466). Automated execution of every installed example
+also remains unproven (#3151). Neither claim follows from a successful core
+walkthrough.
+
+In CI, `package-smoke` runs `scripts/exact-candidate-qualification.sh` after
+the isolated local-registry installation. It first checks the selected
+source, package graph and executable, runs the existing 15-step lifecycle,
+then executes all 15 guide commands on the same executable in a fresh Git
+repository outside the checkout. A failure stops qualification before it
+can write its final receipt. The two no-new checks with an unreceipted
+unwrap must both exit 1. The same checks must exit 0 after the source fix.
+
+Use a successful manual dispatch of `.github/workflows/ci.yml` on
+`refs/heads/main` for the final candidate. Ordinary push, PR and queue
+builds test the same commands but are ineligible for this transfer. Select
+the `installed-core-experience` artifact from that dispatch with the
+authenticated `scripts/qualify-release-freeze.py` driver. The qualifier
+collects six originals under `experience/` in the run's qualification
+directory. Each file appears at the root of the downloaded ZIP. Preserve
+the run, attempt, job, artifact ID and digests. Use the `ManualDispatch`
+trust class.
+
+| Logical member | Transport role | Original member |
+| --- | --- | --- |
+| `evidence:experience-input` | `Evidence:experience-input` | `experience-input.json` |
+| `evidence:release-experience` | `Evidence:release-experience` | `release-experience.json` |
+| `experience:docs:installed-core` | `ExperienceReference` | `check-installed-candidate.md` |
+| `experience:package-candidate` | `ExperienceReference` | `package-candidate-v2.json` |
+| `experience:isolated-install` | `ExperienceReference` | `isolated-install.receipt.json` |
+| `experience:exact-candidate` | `ExperienceReference` | `exact-candidate.receipt.v2.json` |
+
+The result binds the exact input bytes. The input binds the three
+predecessors, guide and installed executable by SHA-256. Checked provider
+time, producer, transfer, retention and currentness checks still apply.
+One local pair is insufficient. Leave the separate full-catalogue #3149
+projections out of this smaller claim. Keep the other platform, rollback,
+registry and authorization checks in force.
+
+The reference at
+[`installed_core_v2.json`](../../crates/cargo-allow/src/cli/installed_core_v2.json)
+records the documented commands, full stdout and stderr lines including
+line endings, exits, Git file list, source and policy digests, ordered
+lifecycle IDs and schema results. The producer invokes the isolated binary
+by absolute path and exposes only Git on its private PATH. On a developer
+machine, `doctor` can also report an optional `cargo-intent` installation.
+
+The producer checks the creation date and the 365-day review interval.
+It substitutes `<ROOT>`, `<CREATED>`
+and `<REVIEW>` for the temporary path and these two dates. The reader
+compares the entire portable transcript. When intentionally changing a
+command, rerun the isolated qualification and review the actual output,
+the guide and the reference together. Do not regenerate expectations
+from a failing run without checking the behavior.
+
+The two release-experience nodes can reach `Complete` for this selection.
+That result does not authorize publication, prove an external pilot or
+extend coverage to the rest of the documentation.
+
+## Historical V1 contract
+
+The sections below describe the original broader V1 claim. Its existing
+checks and unresolved holds remain in force for V1 inputs. Mixed generations
+cannot qualify.
 
 Issue [#3151](https://github.com/EffortlessMetrics/cargo-allow/issues/3151)
 owns the installed-experience receipt under #2371/#2460. The
@@ -8,7 +78,7 @@ one exact installed candidate presents a coherent first-hour and
 finding-to-green experience. They install nothing, execute no candidate, and
 mutate nothing.
 
-## Evaluation
+### Evaluation
 
 `ReleaseExperienceInputV1` binds installed truth without recomputing it:
 package-candidate, isolated-install, and journey digests, binary digest and
@@ -23,7 +93,7 @@ open blockers. A `Complete` claim without pilot proof mismatches instead of
 compiling. Brownfield `IncludedWithReceipt` requires a receipt digest;
 `NotIncludedPendingPublishedPilot` must not carry one.
 
-## The NotProven path
+### The NotProven path
 
 When a clean external pilot has not run, the input must state an explicit
 `NotProven` reason and narrowed claims. It may retain the exact candidate's
@@ -34,7 +104,7 @@ contract, `NotProven` does not satisfy release evidence reconciliation.
 Selecting a target and actually producing its evidence remain separate work;
 a proposed applicability exception is not an accepted exception.
 
-## Consumers and proof
+### Consumers and proof
 
 #2496/#2497/#2501 consume this receipt; only `Complete` satisfies them.
 Cross-truth reconciliation (package, scanner, mutation, release) stays with
@@ -53,7 +123,7 @@ The evidence inventory retains experience evaluation as typed model
 validation with `may_satisfy_release_gate = false`. The receipt tells the
 truth about adoption proof; it does not manufacture it.
 
-## Required original-bundle admission
+### Required original-bundle admission
 
 The final-freeze composer accepts two additional evidence roles:
 `experience-input=path` selects the original `ReleaseExperienceInputV1`, and

@@ -511,6 +511,10 @@ invoking its absolute path. Static inspection does not execute the candidate:
 python3 scripts/linux-gnu-candidate.py inspect /absolute/path/cargo-allow --max-glibc 2.35
 ```
 
+Use the separate [installed core receipt](release-experience-v1.md)
+for the documented 0.2 walkthrough. It records both remaining limits on
+external adoption and installed example coverage.
+
 This proves the unpublished candidate on the named baseline, not a published
 archive channel, every Linux distribution/CPU, an external adoption pilot or
 the complete #3151 release experience. Release workflow behavior and the final
