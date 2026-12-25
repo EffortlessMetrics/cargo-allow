@@ -861,9 +861,9 @@ pub fn workflow_construction_inventory(
             tool: "actionlint".to_string(),
             role: "pinned syntax and expression analyzer".to_string(),
             status: WorkflowSecurityToolStatusV1::Selected,
-            version: Some("1.7.7".to_string()),
+            version: Some("1.7.12".to_string()),
             pin_identity: Some(
-                "sha256:023070a287cd8cccd71515fedc843f1985bf96c436b7effaecce67290e7e0757"
+                "sha256:8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8"
                     .to_string(),
             ),
             scope: "the pregate job pins the release digest and grades repository workflows; stage 1 scopes execution to ci.yml".to_string(),

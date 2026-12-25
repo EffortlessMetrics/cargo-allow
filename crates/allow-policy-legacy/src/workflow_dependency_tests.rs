@@ -159,7 +159,7 @@ fn workflow_compat_preserves_missing_and_stale_drift() {
 
 #[test]
 fn workflow_migration_preserves_legacy_evidence_when_present() {
-    let path = fixture_dir().join("workflow-allowlist.toml");
+    let path = fixture_dir().file("workflow-allowlist.toml");
     std::fs::write(
         &path,
         r#"schema_version = 1
@@ -276,7 +276,7 @@ fn migrates_dependency_surface_allowlist_to_policy_exception_entries() {
 
 #[test]
 fn dependency_surface_migration_accepts_covered_by_as_legacy_evidence() {
-    let path = fixture_dir().join("dependency-surface-allowlist.toml");
+    let path = fixture_dir().file("dependency-surface-allowlist.toml");
     std::fs::write(
         &path,
         r#"schema_version = 1

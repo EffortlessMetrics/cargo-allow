@@ -67,7 +67,7 @@ fn migration_fixture_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/migration")
 }
 
-fn stage_advisory_drift_fixture() -> PathBuf {
+fn stage_advisory_drift_fixture() -> crate::test_support::FixturePath {
     let dir = crate::test_support::fixture_dir();
     let source = migration_fixture_root().join("clippy-exceptions-advisory-drift.toml");
     let text = fs::read_to_string(&source)
@@ -84,7 +84,7 @@ fn stage_advisory_drift_fixture() -> PathBuf {
         "review_after = \"2026-09-09\"",
         &format!("review_after = \"{review_after}\""),
     );
-    let path = dir.join("clippy-exceptions-advisory-drift.toml");
+    let path = dir.file("clippy-exceptions-advisory-drift.toml");
     fs::write(&path, text).unwrap_or_else(|err| {
         std::panic::panic_any(format!("stage advisory drift fixture: {err}"))
     });

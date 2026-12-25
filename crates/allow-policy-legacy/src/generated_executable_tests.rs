@@ -117,7 +117,7 @@ fn generated_compat_preserves_missing_and_stale_drift() {
 
 #[test]
 fn generated_migration_preserves_legacy_evidence_when_present() {
-    let path = fixture_dir().join("generated-allowlist.toml");
+    let path = fixture_dir().file("generated-allowlist.toml");
     std::fs::write(
         &path,
         r#"schema_version = 1
@@ -210,7 +210,7 @@ fn migrates_executable_allowlist_to_policy_exception_entries() {
 
 #[test]
 fn executable_migration_accepts_covered_by_as_legacy_evidence() {
-    let path = fixture_dir().join("executable-allowlist.toml");
+    let path = fixture_dir().file("executable-allowlist.toml");
     std::fs::write(
         &path,
         r#"schema_version = 1

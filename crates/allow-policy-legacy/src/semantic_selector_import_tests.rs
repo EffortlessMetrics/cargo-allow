@@ -71,13 +71,13 @@ fn migration_fixture_path(fixture_file: &str) -> PathBuf {
     migration_fixture_root().join(fixture_file)
 }
 
-fn stage_semantic_selector_fixture() -> PathBuf {
+fn stage_semantic_selector_fixture() -> crate::test_support::FixturePath {
     let dir = crate::test_support::fixture_dir();
     let source = migration_fixture_path("no-panic-allowlist-semantic-selectors.toml");
     let text = fs::read_to_string(&source).unwrap_or_else(|err| {
         std::panic::panic_any(format!("read semantic selector fixture: {err}"))
     });
-    let path = dir.join("no-panic-allowlist.toml");
+    let path = dir.file("no-panic-allowlist.toml");
     fs::write(&path, text).unwrap_or_else(|err| {
         std::panic::panic_any(format!("stage semantic selector fixture: {err}"))
     });

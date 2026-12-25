@@ -133,7 +133,7 @@ fn migrates_no_panic_allowlist_to_structural_panic_entries() {
 
 #[test]
 fn no_panic_allowlist_preserves_legacy_evidence_when_present() {
-    let path = fixture_dir().join("no-panic-allowlist-with-evidence.toml");
+    let path = fixture_dir().file("no-panic-allowlist-with-evidence.toml");
     fs::write(
         &path,
         r#"schema_version = 1
@@ -177,7 +177,7 @@ callee = "unwrap"
 
 #[test]
 fn no_panic_allowlist_accepts_covered_by_as_legacy_evidence() {
-    let path = fixture_dir().join("no-panic-allowlist-covered-by.toml");
+    let path = fixture_dir().file("no-panic-allowlist-covered-by.toml");
     fs::write(
         &path,
         r#"schema_version = 1
@@ -287,7 +287,7 @@ fn no_panic_allowlist_loader_requires_allowlist_policy() {
 
 #[test]
 fn no_panic_baseline_preserves_legacy_evidence_when_present() {
-    let path = fixture_dir().join("no-panic-baseline-with-evidence.toml");
+    let path = fixture_dir().file("no-panic-baseline-with-evidence.toml");
     fs::write(
         &path,
         r#"schema_version = 1
@@ -343,7 +343,7 @@ expires = "2026-06-09"
 
 #[test]
 fn no_panic_baseline_without_evidence_keeps_visible_debt_markers() {
-    let path = fixture_dir().join("no-panic-baseline-debt.toml");
+    let path = fixture_dir().file("no-panic-baseline-debt.toml");
     fs::write(
         &path,
         r#"schema_version = 1

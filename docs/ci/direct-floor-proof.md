@@ -167,6 +167,38 @@ Never copy those files into the retained set. If no current file was produced,
 there is no archive. Check the first failing product's log and correct the
 cause before retrying. The workflow never pushes changes.
 
+## Updating a dependency
+
+Batch related Cargo upgrades on a maintainer branch each week. Review the
+manifest and lockfile changes together. Commit the intended inputs before
+collecting proof. Follow the [runner instructions](#local-environment-limitation-and-runner-based-regeneration)
+above for all four products. This checks minimum versions. The `package-smoke`
+job also checks the selected packages and lockfile.
+
+If the package baseline check fails, derive a candidate from the clean source
+commit and inspect the differences before replacing anything. In Bash, run these
+commands from the repository root.
+
+```bash
+script=scripts/exact-candidate-package-candidate.py
+baseline=docs/dogfood/receipts/package-candidate-v2.example.json
+candidate=target/cargo-allow/upgrade-review-v2.json
+python3 "$script" --mode derive --output "$candidate"
+git diff --no-index -- "$baseline" "$candidate"
+```
+
+`git diff` exits with status 1 when the files differ. A new commit or tree
+alone does not require a baseline update. Check the lock digest and every
+changed package. If the differences match the intended upgrade, copy the
+derived file over the baseline and run
+`python3 "$script" --mode baseline`. Commit the reviewed baseline and the
+four verified receipt pairs. Run `bash scripts/pre-push-meta-gate.sh`.
+
+If `review-readiness` still reports a missing [review disposition](../ci.md#why-review-readiness-can-change-after-a-push),
+review the final changes and add the record in its own commit. This also
+applies to bot proposals. If an earlier check blocked `package-smoke`,
+verify the baseline locally and confirm the job runs on the updated PR.
+
 ## Retained execution
 
 ### Producer protocol controls
@@ -270,7 +302,7 @@ disables inherited compiler wrappers before running each proof class.
 
 The cargo-allow check, test, and single-package archive classes completed
 successfully. The companion records how `allow-files/changie` enables
-`yaml-rust2` 0.13.0 and how the Unix cache selects `rustix` 1.1.6 through
+`yaml-rust2` 0.13.0 and how the Unix cache selects `rustix` 1.1.7 through
 `allow-rust/default -> allow-rust/syntax -> allow-rust/dep:rustix`.
 On Unix, `allow-core` also uses `rustix` directly for nonblocking reads of
 source files and policies. Both paths select the same package version.
