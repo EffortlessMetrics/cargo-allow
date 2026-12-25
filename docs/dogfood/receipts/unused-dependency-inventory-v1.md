@@ -10,6 +10,7 @@
 | package | configuration | dependency | class | optional | target | inventory verdict | disposition | note |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | allow-core | allow-core.default | proptest | dev | false |  | used | retain_with_evidence | implicit retain: exact reference evidence exists in the scanned inputs, so no reviewed row is required |
+| allow-core | allow-core.default | rustix | target_specific | false | cfg(unix) | used | retain_with_evidence | implicit retain: exact reference evidence exists in the scanned inputs, so no reviewed row is required |
 | allow-core | allow-core.default | sha2 | normal | false |  | used | retain_with_evidence | implicit retain: exact reference evidence exists in the scanned inputs, so no reviewed row is required |
 | allow-core | allow-core.default | unicode-normalization | normal | false |  | used | retain_with_evidence | implicit retain: exact reference evidence exists in the scanned inputs, so no reviewed row is required |
 | allow-diff | allow-diff.default | allow-core | normal | false |  | used | retain_with_evidence | implicit retain: exact reference evidence exists in the scanned inputs, so no reviewed row is required |
