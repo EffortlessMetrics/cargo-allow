@@ -137,6 +137,13 @@ unverified readback. Only the authenticated qualifier can establish custody.
 The separate preparation command result is diagnostic and can live outside
 the bundle. Verification checks the required prepublication verdict directly.
 
+Under [#3761](https://github.com/EffortlessMetrics/cargo-allow/issues/3761#issuecomment-8039789161),
+the seven files describe the candidate before publication. The manifest's
+`experimental` support posture and `incomplete_pre_publication` verdict
+describe that snapshot. Keep the original files unchanged after upload.
+Use the [support policy](../../SUPPORT.md) for the maintained release and
+separate registry, attestation and GitHub records to verify publication.
+
 Evidence roles are the existing composer roles: candidate preparation,
 package set, package docs, rehearsal, install journey, upgrade/rollback,
 controls, optional interop, and registry observation when supplied. The
@@ -247,11 +254,9 @@ assembly remains #3792/#2284. Qualification and complete custody can therefore
 be proven while the overall freeze remains `Incomplete`. Registry diagnostics
 are observations, not accepted support limitations.
 
-Manifest handling retains the existing exact-byte binding only. The frozen
-manifest/publication-envelope role decision and actual valid frozen manifest
-producer remain #3761/#2501. No placeholder digest, changed seven-asset
-denominator, semver parser, replacement manifest, blanket existing-checksum
-rule or competing publication authority is introduced. Actual final Complete
-freeze, selected workflow retention, exact authorization mint and production
-release-driver continuation remain subsequent prerequisites under #3930 and
-their existing owners.
+**The Linux archive currently blocks full provider readback.** The local
+manifest reader accepts the original archive up to 12 MiB. The provider's
+2 MiB file limit rejects an 8 MiB candidate even when local verification
+succeeds. Stop at this point until the provider and the typed qualifier
+support the same archive. Do not split the archive, omit a member or
+substitute smaller test data for a release.
