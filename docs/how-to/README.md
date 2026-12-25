@@ -3,6 +3,7 @@
 Use these guides when you already know the task you want to complete.
 
 - [Adopt cargo-allow in a new repository](adopt-cargo-allow.md)
+- [Check an isolated 0.2 candidate](check-installed-candidate.md)
 - [Adopt no-new-debt](adopt-no-new-debt.md)
 - [Manage an exception](manage-an-exception.md)
 - [Run in CI](run-in-ci.md)

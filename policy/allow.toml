@@ -24842,3 +24842,69 @@ glob = "scripts/candidate-harness-fields.sh"
 [allow.last_seen]
 line = 1
 column = 1
+
+[[allow]]
+id = "allow-3151-walkthrough-oracle"
+kind = "non_rust_file"
+family = "configuration"
+path = "crates/cargo-allow/src/cli/installed_core_v2.json"
+owner = "core/release"
+classification = "release_reference"
+reason = "Compare both the installed runner and the freeze reader with the same reviewed transcript, file states and lifecycle steps."
+evidence = ["issue:3151", "issue:2501", "test:crates/cargo-allow/src/cli/release_freeze_walkthrough_tests.rs"]
+created = "2026-12-24"
+review_after = "2027-03-24"
+
+[allow.selector]
+ast_kind = "tracked_file"
+symbol = "crates/cargo-allow/src/cli/installed_core_v2.json"
+target_fingerprint = "json"
+glob = "crates/cargo-allow/src/cli/installed_core_v2.json"
+
+[allow.last_seen]
+line = 1
+column = 1
+
+[[allow]]
+id = "allow-3151-walkthrough-guide"
+kind = "non_rust_file"
+family = "documentation"
+path = "docs/how-to/check-installed-candidate.md"
+owner = "core/release"
+classification = "release_documentation"
+reason = "Teach the expected failure and source repair on a disposable repository. The runner checks every documented command."
+evidence = ["issue:3151", "issue:2501", "test:crates/cargo-allow/src/cli/release_freeze_walkthrough_tests.rs"]
+created = "2026-12-24"
+review_after = "2027-03-24"
+
+[allow.selector]
+ast_kind = "tracked_file"
+symbol = "docs/how-to/check-installed-candidate.md"
+target_fingerprint = "md"
+glob = "docs/how-to/check-installed-candidate.md"
+
+[allow.last_seen]
+line = 1
+column = 1
+
+[[allow]]
+id = "allow-3151-walkthrough-runner"
+kind = "non_rust_file"
+family = "python_tool"
+path = "scripts/installed-core-walkthrough.py"
+owner = "core/release"
+classification = "release_packaging_producer"
+reason = "Execute the documented walkthrough using the checked isolated executable and retain the actual output and exit status for replay."
+evidence = ["issue:3151", "issue:2501", "test:crates/cargo-allow/src/cli/release_freeze_walkthrough_tests.rs"]
+created = "2026-12-24"
+review_after = "2027-03-24"
+
+[allow.selector]
+ast_kind = "tracked_file"
+symbol = "scripts/installed-core-walkthrough.py"
+target_fingerprint = "py"
+glob = "scripts/installed-core-walkthrough.py"
+
+[allow.last_seen]
+line = 1
+column = 1

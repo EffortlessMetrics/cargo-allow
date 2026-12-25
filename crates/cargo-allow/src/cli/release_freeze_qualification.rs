@@ -235,6 +235,14 @@ impl ReadbackInput {
             .map(|member| member.map(|(_, member)| (member.role.as_str(), member.bytes.as_slice())))
     }
 
+    pub(super) fn experience_transfer(
+        &self,
+        id: &str,
+    ) -> CargoAllowResult<Option<&CargoAllowReleaseArtifactTransferV1>> {
+        self.member(id)
+            .map(|member| member.map(|(artifact, _)| &artifact.transfer))
+    }
+
     pub(super) fn experience_observed_at(
         &self,
         subject: &SubjectIdentity,

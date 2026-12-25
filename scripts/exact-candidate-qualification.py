@@ -25,6 +25,7 @@ def sibling(name: str):
 
 validator = sibling("validate-exact-candidate-install-journey")
 owned = sibling("candidate-harness-owned-dir")
+walkthrough = sibling("installed-core-walkthrough")
 
 
 def require(condition: bool, message: str) -> None:
@@ -282,9 +283,30 @@ def qualify() -> Path:
     validate_predecessors([candidate, install, payload], before[:2], commit, tree, before[2], host["host"])
     require([digest(path) for path in inputs] == before and command("git", "rev-parse", "HEAD") == commit,
             "qualification inputs changed during the journey")
+    data = (json.dumps(payload, indent=2) + "\n").encode()
+    experience = output / "experience"
+    walkthrough.write_experience(binary, experience, payload, data)
+    # Select the very bytes checked above, including run-specific install
+    # paths. upload-artifact can silently omit a missing path in a list.
+    for name, raw, expected in (
+        ("package-candidate-v2.json", candidate_path.read_bytes(), before[0]),
+        ("isolated-install.receipt.json", receipt_path.read_bytes(), before[1]),
+        ("exact-candidate.receipt.v2.json", data, walkthrough.sha(data)),
+    ):
+        require(walkthrough.sha(raw) == expected, f"walkthrough predecessor changed: {name}")
+        dest = experience / name
+        with dest.open("xb") as stream:
+            stream.write(raw)
+        require(digest(dest) == expected, f"walkthrough predecessor copy differs: {name}")
+    require({path.name for path in experience.iterdir()} == {
+        "package-candidate-v2.json", "isolated-install.receipt.json", "exact-candidate.receipt.v2.json",
+        "check-installed-candidate.md", "experience-input.json", "release-experience.json",
+    }, "unexpected walkthrough artifact members")
+    require([digest(path) for path in inputs] == before and command("git", "rev-parse", "HEAD") == commit,
+            "qualification inputs changed during the installed walkthrough")
     result = output / "exact-candidate.receipt.v2.json"
-    with result.open("x", encoding="utf-8") as stream:
-        stream.write(json.dumps(payload, indent=2) + "\n")
+    with result.open("xb") as stream:
+        stream.write(data)
     return result
 
 

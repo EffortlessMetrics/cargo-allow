@@ -104,7 +104,7 @@ class World(BASE_FIXTURE.Provider):
         self.source["body"] = self.source_body.decode()
         self.selection["qualification_source"] = self.source_input()
 
-    def add_object(self, object_id, files, members, *, commit=None, run=101, job=303, prepared=False):
+    def add_object(self, object_id, files, members, *, commit=None, run=101, job=303, prepared=False, core=False):
         identity = {**BASE_FIXTURE.producer(), "commit_sha":commit or self.head, "tree_sha":self.tree,
                     "run_id":run, "job_id":str(job)}
         metadata = copy.deepcopy(self.artifact)
@@ -114,6 +114,9 @@ class World(BASE_FIXTURE.Provider):
                                          "head_sha":identity["commit_sha"]}})
         attempt = {**self.run, "id":run, "head_sha":identity["commit_sha"]}
         job_record = {**self.jobs[0], "id":job, "run_id":run, "head_sha":identity["commit_sha"]}
+        if core:
+            attempt["path"] = identity["workflow_path"] = ".github/workflows/ci.yml"
+            metadata["name"] = "installed-core-experience"
         if prepared:
             job_record.update({"status":"in_progress", "conclusion":None, "completed_at":None})
         transfer = {**self.transfer(), "transfer_id":f"original-{object_id}", "role":"SelectedEvidenceBundle",
@@ -760,9 +763,51 @@ def join_forged_command_case_projection(originals, members, original_input, comm
         members.append({"logical_id":"evidence:" + role, "role":"Evidence:" + role, "path":path})
 
 
+def installed_core_originals(originals, members, case):
+    """Exercise the real narrow reader using a synthetic provider object."""
+    retained = {"experience:package-candidate", "experience:isolated-install",
+                "experience:exact-candidate", "evidence:experience-input", "evidence:release-experience"}
+    members[:] = [row for row in members if row["logical_id"] in retained]
+    for path in list(originals):
+        if path not in {row["path"] for row in members}:
+            del originals[path]
+    guide = (ROOT / "docs/how-to/check-installed-candidate.md").read_bytes().replace(b"\r\n", b"\n")
+    originals["check-installed-candidate.md"] = guide if case != "core_changed_guide" else guide + b"!"
+    members.append({"logical_id": "experience:docs:installed-core", "role": "ExperienceReference",
+                    "path": "check-installed-candidate.md"})
+    oracle = json.loads((ROOT / "crates/cargo-allow/src/cli/installed_core_v2.json").read_bytes())
+    install = json.loads(originals["experience-isolated-install.json"])
+    install["toolchain"] = "1.95.0"
+    originals["experience-isolated-install.json"] = BASE_FIXTURE.encode(install)
+    journey = json.loads(originals["experience-exact-candidate.json"])
+    journey.update(toolchain=install["toolchain"], support_matrix_generation="1",
+                   isolated_install_receipt_digest=BASE_FIXTURE.digest(originals["experience-isolated-install.json"]),
+                   journey_steps=oracle["journey_steps"], artifact_schema_results=oracle["artifact_schema_results"],
+                   diff_base_identity="3" * 40)
+    if case == "core_missing_step":
+        journey["journey_steps"].pop()
+    originals["experience-exact-candidate.json"] = BASE_FIXTURE.encode(journey)
+    if case == "core_false_green":
+        oracle["commands"][6]["exit_code"] = 0
+    record = {"schema_id": "cargo-allow.release-experience-input.v2", "schema_version": 2,
+              "candidate_digest": journey["candidate_artifact_digest"],
+              "install_digest": journey["isolated_install_receipt_digest"],
+              "journey_digest": BASE_FIXTURE.digest(originals["experience-exact-candidate.json"]),
+              "binary_digest": journey["installed_executable_digest"],
+              "documentation_digest": BASE_FIXTURE.digest(guide), "commands": oracle["commands"]}
+    raw = json.dumps(record, indent=2).encode() + b"\n"
+    receipt = {"schema_id": "cargo-allow.release-experience.v2", "schema_version": 2,
+               "result": "complete", "scope": "installed_core_0_2",
+               "repository_commit": journey["repository_commit"], "repository_tree": journey["repository_tree"],
+               "input_digest": BASE_FIXTURE.digest(raw),
+               "limitations": ["#2466: external adoption unproven", "#3151: exhaustive installed examples unproven"]}
+    return record, receipt
+
+
 def experience_native_controls(binary):
     """Run actual prepare/readback/qualify/replay; never substitute an evaluator."""
-    cases = ("not_proven", "forged_complete", "missing_input", "missing_result",
+    cases = ("core_complete", "core_false_green", "core_changed_guide", "core_missing_step", "core_split",
+             "not_proven", "forged_complete", "missing_input", "missing_result",
              "missing_reference", "changed_reference", "reference_role", "foreign_journey",
              "expired", "changed_result", "duplicate_json", "producer",
              "unknown_package_top", "unknown_package_nested", "unknown_install_top",
@@ -800,7 +845,9 @@ def experience_native_controls(binary):
             originals, original_members = experience_originals(root, head, tree, json.loads(files["package-set.json"]))
             original_input = json.loads(originals["evidence-experience-input.json"])
             original_result = json.loads(originals["evidence-release-experience.json"])
-            if case == "forged_complete":
+            if case.startswith("core_"):
+                original_input, original_result = installed_core_originals(originals, original_members, case)
+            elif case == "forged_complete":
                 for name in ("clean-pilot", "clean-pilot-friction"):
                     path = "experience-" + name + ".json"
                     originals[path] = ("arbitrary " + name).encode()
@@ -875,16 +922,26 @@ def experience_native_controls(binary):
                 originals["evidence-experience-input.json"] = originals["evidence-experience-input.json"].replace(
                     b'"schema_version": 1,', b'"schema_version": 1, "schema_version": 1,', 1)
             world.selection["artifacts"] = [world.add_object(505, files, members)]
-            # Each predecessor stays in a distinct original object/producer.
-            for object_id, logical_id in ((506, "experience:package-candidate"),
-                                          (507, "experience:isolated-install"),
-                                          (508, "experience:exact-candidate")):
-                group = [member for member in original_members if member["logical_id"] == logical_id]
-                payload = {member["path"]:originals.pop(member["path"]) for member in group}
-                original_members = [member for member in original_members if member["logical_id"] != logical_id]
-                world.selection["artifacts"].append(world.add_object(object_id, payload, group,
-                    run=object_id - 404, job=object_id - 202))
-            world.selection["artifacts"].append(world.add_object(509, originals, original_members, run=105, job=307))
+            if case.startswith("core_"):
+                if case == "core_split":
+                    guide = "check-installed-candidate.md"
+                    split = [row for row in original_members if row["path"] == guide]
+                    original_members = [row for row in original_members if row["path"] != guide]
+                    world.selection["artifacts"].append(world.add_object(
+                        508, {guide: originals.pop(guide)}, split, run=104, job=306, core=True))
+                world.selection["artifacts"].append(world.add_object(
+                    509, originals, original_members, run=105, job=307, core=True))
+            else:
+                # Each predecessor stays in a distinct original object/producer.
+                for object_id, logical_id in ((506, "experience:package-candidate"),
+                                              (507, "experience:isolated-install"),
+                                              (508, "experience:exact-candidate")):
+                    group = [member for member in original_members if member["logical_id"] == logical_id]
+                    payload = {member["path"]:originals.pop(member["path"]) for member in group}
+                    original_members = [member for member in original_members if member["logical_id"] != logical_id]
+                    world.selection["artifacts"].append(world.add_object(object_id, payload, group,
+                        run=object_id - 404, job=object_id - 202))
+                world.selection["artifacts"].append(world.add_object(509, originals, original_members, run=105, job=307))
             bridge_calls = []
             def checked_bridge(phase, wire, evidence, out):
                 bridge_calls.append(phase)
@@ -920,7 +977,9 @@ def experience_native_controls(binary):
                 qualified = case_root / "qualified"
                 result = world.qualifier().run("qualify", qualified, checked_bridge)
                 replay = json.loads((qualified / "final-freeze.replay-inputs.json").read_bytes())
-                expected = {"not_proven":"not_proven", "forged_complete":"not_proven",
+                expected = {"core_complete":"complete", "core_false_green":"mismatch", "core_changed_guide":"mismatch",
+                    "core_missing_step":"mismatch", "core_split":"mismatch",
+                    "not_proven":"not_proven", "forged_complete":"not_proven",
                     "missing_input":"incomplete", "missing_result":"incomplete", "missing_reference":"incomplete",
                     "changed_reference":"mismatch", "reference_role":"mismatch", "foreign_journey":"mismatch",
                     "expired":"stale", "changed_result":"mismatch",
@@ -938,11 +997,17 @@ def experience_native_controls(binary):
                     raise AssertionError("unrelated qualifier/custody boundary failed: " + case)
                 for logical_id in ("release-experience-input", "release-experience"):
                     node = next(item for item in replay["evidence_graph"]["nodes"] if item["evidence_id"] == logical_id)
+                    required = [row for row in readiness["required_evidence"] if row["evidence_id"] == logical_id]
+                    blocked = any(row.get("evidence_id") == logical_id for row in readiness["rows"])
                     if (node["result"] != expected or not node["required"]
                             or node["authority_scope"] != "final_exact"
                             or logical_id not in replay["evidence_graph"]["required_node_ids"]
-                            or not any(row.get("evidence_id") == logical_id for row in readiness["rows"])):
+                            or len(required) != 1 or blocked != (expected != "complete")):
                         raise AssertionError(f"actual required experience row was masked or lost: {case}/{logical_id} {node}")
+                    if case == "core_complete" and (required[0]["currentness"] != "current"
+                            or required[0]["result"] != "complete"
+                            or any(owner not in node["claim_boundary"] for owner in ("#2466", "#3151"))):
+                        raise AssertionError("installed core lost its checked result or a required limitation")
                     if case in ("not_proven", "forged_complete", "optional_fields") and any(owner not in node["claim_boundary"] for owner in ("#2466", "#3149", "#3151")):
                         raise AssertionError("matching model output fabricated an absent semantic producer")
                     if case.startswith("command_cases_"):

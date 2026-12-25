@@ -1080,6 +1080,16 @@ def check_workflow() -> None:
         fail("proof-route does not publish release_lanes")
     check_test_docs_only_steps(jobs["test"])
     smoke = jobs["package-smoke"]
+    qualification = "target/exact-candidate-qualification-${{ github.run_id }}-${{ github.run_attempt }}"
+    if "OUTPUT_DIR: ${{ github.workspace }}/" + qualification + "\n" not in smoke:
+        fail("installed qualification must own a fresh directory for the run and attempt")
+    experience = smoke.split("name: installed-core-experience\n")
+    if len(experience) != 2:
+        fail("package-smoke needs one installed core artifact")
+    selection = [line.strip() for line in experience[1].split("\n      - ", 1)[0].splitlines()
+                 if line.strip() and not line.lstrip().startswith("#")]
+    if selection != ["path: " + qualification + "/experience/", "if-no-files-found: error"]:
+        fail("upload the one verified experience directory for the selected qualification")
     if not {"pregate", "proof-route"} <= needs_jobs(smoke) or PACKAGE_SMOKE_IF not in smoke:
         fail("package-smoke is not conditional on docs_only and test_only")
     if "outputs.narrow" in smoke:
@@ -2144,7 +2154,7 @@ def _scan_indirect_readers() -> tuple[set[str], set[str], set[str], set[str], fr
 
 
 def derive_indirect_readers() -> set[str]:
-    """Readers the 74-path markdown pin does not keep.
+    """Readers the 75-path markdown pin does not keep.
 
     Repository-root markdown embedded with include_str!, an assigned
     ``join("docs/...md")`` later passed to ``read_to_string`` or ``fs::read``,
@@ -2421,8 +2431,8 @@ def check_helper_readers() -> None:
     problems = helper_reader_problems(pinned, fresh)
     if problems:
         fail("helper readers " + "; ".join(problems))
-    if len(machine) != 74:
-        fail("helper scan changed the 74-path markdown pin")
+    if len(machine) != 75:
+        fail("helper scan changed the 75-path markdown pin")
     if pinned & machine or pinned & indirect:
         fail("helper pin overlaps an existing pin")
     if set(route.INDIRECT_CONSUMED_PATHS) != {"CHANGELOG.md", "README.md", "SECURITY.md", "SUPPORT.md"}:
@@ -2453,7 +2463,7 @@ def check_helper_readers() -> None:
     )
     for path in already:
         if path not in derived or path not in machine or path in pinned:
-            fail(f"{path} should stay on the 74-path pin")
+            fail(f"{path} should stay on the 75-path pin")
     absent = (
         "docs/identity.md",
         "docs/design.md",
@@ -2693,8 +2703,8 @@ def check_consumed_markdown() -> None:
         missing = sorted(derived - pinned)
         extra = sorted(pinned - derived)
         fail(f"machine-consumed markdown pin drifted missing={missing} extra={extra}")
-    if len(pinned) != 74:
-        fail(f"machine-consumed markdown pin count {len(pinned)}, expected 74")
+    if len(pinned) != 75:
+        fail(f"machine-consumed markdown pin count {len(pinned)}, expected 75")
     prose = PROSE_DOC
     if prose in pinned or route.path_kind(prose) != "docs":
         fail(f"{prose} no longer samples prose docs_only")
