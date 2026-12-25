@@ -1971,6 +1971,54 @@ fn replay_updates_its_prior_receipt_and_preserves_other_step_outputs() -> TestRe
 }
 
 #[test]
+fn topology_generation_never_replaces_a_previous_manifest_or_checksum() -> TestResult {
+    let dir = fixture_dir("protected-pair");
+    prepare_fixture_dir(&dir)?;
+    let topology = dir.join("topology.json");
+    let mut document = published_receipt_document();
+    candidate_posture(&mut document)?;
+    write_receipt(&topology, &document)?;
+    let mut args = generate_args(&dir, &topology);
+    cmd_release_manifest(&args)?;
+    let original = receipt_bytes(&args.output)?;
+    let checksum = args.output.with_extension("sha256");
+    let sidecar = receipt_bytes(&checksum)?;
+    let report = receipt_bytes(&args.result_out)?;
+    args.workflow_run_id = Some(4428);
+    for (index, (manifest, digest)) in [
+        (Some(original.as_slice()), Some(sidecar.as_slice())),
+        (None, Some(sidecar.as_slice())),
+        (Some(original.as_slice()), None),
+        (Some(b"other work".as_slice()), None),
+        (None, Some(b"other work".as_slice())),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        args.output = dir.join(format!("position-{index}.json"));
+        let target_checksum = args.output.with_extension("sha256");
+        let pair = [(&args.output, manifest), (&target_checksum, digest)];
+        for (path, bytes) in pair {
+            if let Some(bytes) = bytes {
+                std::fs::write(path, bytes)?;
+            }
+        }
+        let error = expect_refusal(cmd_release_manifest(&args), "occupied topology outputs")?;
+        if !error.to_string().contains("--manifest") || receipt_bytes(&args.result_out)? != report {
+            return Err(format!("expected guidance and an unchanged receipt, got {error}").into());
+        }
+        for (path, bytes) in pair {
+            if path.try_exists()? != bytes.is_some()
+                || (bytes.is_some() && Some(receipt_bytes(path)?.as_slice()) != bytes)
+            {
+                return Err(format!("generation changed {}", path.display()).into());
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn unpublished_candidate_cannot_satisfy_public_completion() -> TestResult {
     let dir = fixture_dir("unpublished-snapshot");
     prepare_fixture_dir(&dir)?;

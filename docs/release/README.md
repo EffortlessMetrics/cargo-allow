@@ -206,6 +206,11 @@ inputs verifies the same manifest and checksum in place. If one is missing
 or differs, preserve the directory for inspection and start again in a
 fresh directory. Do not replace a file in a reviewed set.
 
+The same protection applies to the older `--topology-receipt` mode. It
+includes the generation time in its output, so rerunning it can produce
+different bytes. Use `--manifest` to check an existing pair. Give a new
+generation its own output directory.
+
 Use ordinary files for every input. Each JSON object must have unique
 keys. If a receipt repeats a field, recover the original from its producer
 before retrying. The reader accepts up to 12 MiB for

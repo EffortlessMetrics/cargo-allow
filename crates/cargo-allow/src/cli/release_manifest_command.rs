@@ -111,7 +111,8 @@ pub(crate) struct ReleaseManifestArgs {
     #[arg(long, conflicts_with_all = ["output", "topology_receipt", "binary_package_receipt",
           "binary_install_receipt", "auth_source", "platforms", "rust_toolchain", "runner"])]
     manifest: Option<PathBuf>,
-    /// Output manifest path (generate mode).
+    /// Choose a fresh manifest and .sha256 path. A matching pair is checked
+    /// in place. To verify an existing manifest use --manifest.
     #[arg(long, default_value = "target/cargo-allow/release-manifest-v2.json")]
     output: PathBuf,
     /// Required typed result for progression; a different result fails closed.
@@ -1064,24 +1065,19 @@ fn write_manifest_and_sidecar(
     let checksum = format!("{hex}  {basename}\n");
     // A retry may verify the exact pair in place. Do not replace either
     // reviewed file or fill a gap in an interrupted selection.
-    if args.registry_observation.is_some()
-        && (existing_manifest.is_some() || existing_sidecar.is_some())
-    {
+    if existing_manifest.is_some() || existing_sidecar.is_some() {
         if existing_manifest == Some(allow_core::sha256_v1_bytes(bytes))
             && existing_sidecar == Some(allow_core::sha256_v1_bytes(checksum.as_bytes()))
         {
             return Ok(digest);
         }
         return Err(refusal(
-            "release-manifest: existing snapshot is incomplete or differs. Preserve the original files and prepare both outputs in a fresh directory.",
+            "release-manifest: existing snapshot is incomplete or differs. Keep both files and use --manifest to verify an existing pair, or prepare new outputs in a fresh directory.",
         ));
     }
-    // Destination also enforces create-only when the held target was absent.
-    let mode = if args.registry_observation.is_some() {
-        SingleTargetApplyMode::CreateNewOnly
-    } else {
-        SingleTargetApplyMode::AtomicReplace
-    };
+    // The legacy topology producer can target the same directory as a
+    // reviewed snapshot. Neither producer may replace a file in the pair.
+    let mode = SingleTargetApplyMode::CreateNewOnly;
     manifest.write(std::str::from_utf8(bytes).map_err(artifact_failure)?, mode)?;
     sidecar.write(&checksum, mode)?;
     Ok(digest)
