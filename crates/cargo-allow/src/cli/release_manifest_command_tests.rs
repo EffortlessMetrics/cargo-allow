@@ -1651,7 +1651,7 @@ fn supplied_authorization_digest_is_checked_without_a_separate_switch() -> TestR
     prepare_fixture_dir(&dir)?;
     let path = dir.join("topology-publish.receipt.json");
     let mut doc = published_receipt_document();
-    doc["authorization"] = json!(digest('b'));
+    set_field(&mut doc, "authorization", json!(digest('b')))?;
     write_receipt(&path, &doc)?;
     let mut args = generate_args(&dir, &path);
     args.authorization_digest = Some(digest('c'));
