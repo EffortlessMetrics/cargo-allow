@@ -12,10 +12,12 @@ approves exceptions.
 
 import argparse
 import copy
+from datetime import date
 import hashlib
 import importlib.util
 import json
 from pathlib import Path
+import runpy
 import shutil
 import subprocess
 import sys
@@ -318,6 +320,64 @@ def run_collection_admission(root):
     catalogue_bytes = CATALOGUE.read_bytes()
     return VERIFY.admit_collection(catalogue_bytes, context, bundle, str(root),
                                    context_bytes)
+
+
+class MutationFixtureTests(unittest.TestCase):
+    collector = runpy.run_path(str(SCRIPT.with_name("command-mutation-evidence.py")))
+
+    def test_explicit_add_dates_follow_one_utc_day_for_cases_and_controls(self):
+        for day in (date(2026, 12, 25), date(2028, 1, 30), date(2031, 12, 31)):
+            with self.subTest(day=day):
+                cases = self.collector["c_cases"](day) + self.collector["c_controls"](day)
+                checked = set()
+                for case in cases:
+                    for step in case["steps"]:
+                        argv = step.get("argv", [])
+                        if argv[1:2] != ["add"] or "--from-plan" in argv:
+                            continue
+                        self.assertEqual(argv.count("--review-after"), 1)
+                        self.assertEqual(argv.count("--expires"), 1)
+                        review = date.fromisoformat(argv[argv.index("--review-after") + 1])
+                        expiry = date.fromisoformat(argv[argv.index("--expires") + 1])
+                        self.assertEqual((review - day).days, 30)
+                        self.assertEqual((expiry - day).days, 60)
+                        checked.add(tuple(argv[argv.index(flag) + 1]
+                                          for flag in ("--config", "--path", "--line")))
+                self.assertEqual(checked, {
+                    ("ROOT:policy/allow.toml", "src/lib.rs", "2"),
+                    ("ROOT:policy/allow.toml", "src/nonexistent.rs", "2"),
+                    ("ROOT:policy/allow.toml", "src/lib.rs", "99"),
+                    ("ROOT:policy/allow-moved.toml", "src/lib.rs", "2"),
+                    ("ROOT:policy/allow-link.toml", "src/lib.rs", "2"),
+                })
+
+    def test_available_symlink_must_refuse_without_changing_either_file(self):
+        controls = self.collector["c_controls"](date(2026, 12, 25))
+        alias = next(c for c in controls if c["id"] == "control.symlink-alias")
+        creation, attempt = alias["steps"]
+        self.assertEqual(creation["fixture_control"]["action"], "symlink")
+        self.assertTrue(attempt["conditional_on_alias"])
+        self.assertEqual(attempt["observation_class"], "platform_probe")
+        self.assertIn("ROOT:policy/allow-link.toml", attempt["argv"])
+        self.assertEqual(attempt["route"], "refusal")
+        self.assertEqual(attempt["expected_exit"], "nonzero")
+        self.assertEqual(attempt["declared_writes"], [])
+        self.assertEqual(self.collector["change_expectation"](attempt), "none")
+
+    def test_unavailable_symlink_is_not_a_successful_refusal(self):
+        controls = self.collector["c_controls"](date(2026, 12, 25))
+        alias = next(c for c in controls if c["id"] == "control.symlink-alias")
+        attempt = alias["steps"][1]
+        with tempfile.TemporaryDirectory() as root:
+            step = self.collector["skipped_alias_step"](Store(root), "alias", 1, attempt)
+            errors, gaps = [], []
+            VERIFY.admit_step(step, attempt, root, errors, gaps, [])
+        self.assertEqual(step["expected_exit"], attempt["expected_exit"])
+        self.assertIsNone(step["process"]["exit_code"])
+        self.assertFalse(errors)
+        self.assertTrue(any("never started" in gap for gap in gaps))
+        self.assertEqual(VERIFY.derive_disposition(alias["id"], [step], {1: attempt}),
+                         "not_proven_platform")
 
 
 class CollectionAdmissionTests(unittest.TestCase):
