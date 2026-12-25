@@ -15,7 +15,7 @@ pub(super) fn read_input(path: &Path) -> Result<Vec<u8>, allow_core::CappedReadE
                 && path.file_name().and_then(|value| value.to_str()) == Some(*name)
         });
     if archive {
-        allow_core::read_file_capped_with_limit(path, 12 * 1024 * 1024)
+        allow_core::read_file_capped_with_limit(path, crate::cli::MAX_LINUX_ARCHIVE_BYTES)
     } else {
         allow_core::read_file_capped(path)
     }

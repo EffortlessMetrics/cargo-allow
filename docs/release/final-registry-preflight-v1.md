@@ -12,9 +12,9 @@ credential, package code, prove supplied evidence authentic, or authorize releas
 `FinalRegistryPreflightInputV1` carries a `PackageCandidatePayloadV2`, three
 `FinalRegistrySharedAuthorityV1` records, ordered observations, observed and
 current contexts, evaluation time, and a positive maximum observation age.
-`FinalRegistryProviderV1` is the deterministic observation boundary for fixtures
-and a future external adapter. The evaluator accepts its returned observations
-as data and never invokes an adapter itself.
+`FinalRegistryProviderV1` is the deterministic observation boundary for
+fixtures and adapters. The evaluator accepts observations as data and never
+invokes an adapter itself.
 
 The existing candidate validator owns supplied candidate structure, internal
 dependency version equality, and dependency order. Complete dependency-graph
@@ -25,17 +25,22 @@ This generation additionally requires the exact current selection: allow-core
 (10), allow-policy (20), allow-inventory (30), allow-files (40), allow-rust (50),
 allow-match (60), allow-report (70), allow-policy-legacy (75), shared repo-protocol
 (80), repo-snapshot (85), repo-edit (90), allow-diff (95), and cargo-allow (100).
-The ten final rows are 0.2.0; shared package names use the `effortless-` prefix
-and version 0.1.0. Observations follow this full order. Outputs separate the ten
-upload candidates and three prerequisites without changing relative order.
-Missing, duplicated, substituted, additional, or reordered rows are malformed.
+The ten upload candidates use `0.2.0`. The shared prerequisites are
+`effortless-repo-protocol 0.1.0`, `effortless-repo-snapshot 0.1.0` and
+[`effortless-repo-edit 0.1.1`](repo-edit-0.1.1.md). Observations follow this
+full order. Outputs separate the ten upload candidates and three prerequisites
+without changing relative order. Missing, duplicated, substituted, additional,
+or reordered rows are malformed.
 
-Final expected checksums come from the candidate's `crate_digest`. Shared
-expected checksums come from separately retained namespace authority (#3744),
-not locally repackaged shared bytes. The latter remain diagnostic. Expected and
-observed checksums and evidence identities use `sha256:` plus 64 hexadecimal
-digits. Hexadecimal letter case does not change checksum or context-digest
-equality; the renderer retains the supplied spelling. Principal and environment
+Final expected checksums come from the candidate's `crate_digest`. The two
+shared `0.1.0` checksums come from retained namespace evidence (#3744).
+The writer patch needs its own verified registry checksum before the
+[observer](final-registry-observation-v1.md) can run. Locally repackaged
+shared bytes remain diagnostic.
+
+Expected and observed checksums and evidence identities use `sha256:` plus 64
+hexadecimal digits. Checksum and context-digest comparisons ignore letter case.
+The renderer retains the supplied spelling. Principal and environment
 identities remain case-sensitive. A shared local checksum is optional, but when
 present it must have valid digest shape; malformed diagnostic bytes are retained
 with a malformed finding. The shared authority digest identifies retained
@@ -104,10 +109,13 @@ evidence at their own trust boundary.
 
 ## Consumers and proof
 
-The future #3850/#3774 external adapter can construct this same input for #2501
-freeze, #3789 authorization evaluation, #3389 evidence graph, and #2502 execution.
-This change does not wire those consumers, close #3744, qualify hosted evidence,
-or make a release permission oracle available.
+The [public observer](final-registry-observation-v1.md) under #3850/#3774 can
+supply version observations for the
+[final freeze](README.md#registry-admission-to-the-final-freeze) under #2501.
+Ownership, publication authority, current context and freshness still need
+independent evidence. Keep these limits visible in the evidence graph (#3389),
+authorization evaluation (#3789) and execution (#2502). A local preflight
+cannot authorize publication.
 
 Production evaluator fixtures live beside the model. The cargo-allow integration
 test consumes current topology through the same evaluator in a repository

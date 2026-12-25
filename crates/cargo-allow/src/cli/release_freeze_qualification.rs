@@ -27,10 +27,13 @@ use super::{
     EvidenceInput, FreezeEvidenceRole, FreezeObservationAdapter, REPOSITORY,
     ReleaseFreezeComposeArgs, SubjectIdentity, instrument,
 };
+use crate::cli::MAX_LINUX_ARCHIVE_BYTES;
 
 const MAX_MEMBER_BYTES: usize = 2 * 1024 * 1024;
-const MAX_TOTAL_BYTES: usize = 8 * 1024 * 1024;
-const MAX_WIRE_BYTES: u64 = 48 * 1024 * 1024;
+const MAX_ORDINARY_BYTES: usize = 8 * 1024 * 1024;
+const ORDINARY_WIRE_BYTES: u64 = 48 * 1024 * 1024;
+// The compact JSON bridge represents one byte as at most "255,".
+const MAX_WIRE_BYTES: u64 = ORDINARY_WIRE_BYTES + 4 * MAX_LINUX_ARCHIVE_BYTES;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -59,6 +62,29 @@ struct MemberReadback {
     role: String,
     path: String,
     bytes: Vec<u8>,
+}
+
+impl MemberReadback {
+    fn is_linux_archive(&self) -> bool {
+        self.logical_id == "linux-archive"
+            && self.role == "ReleaseAsset"
+            && allow_report::RELEASE_OPERATION_ASSET_SELECTION
+                .contains(&(self.logical_id.as_str(), self.path.as_str()))
+    }
+
+    fn ordinary_bytes(&self) -> CargoAllowResult<usize> {
+        let size = self.bytes.len();
+        if self.is_linux_archive() {
+            if size == 0 || size as u64 > MAX_LINUX_ARCHIVE_BYTES {
+                return Err(instrument("empty or oversized selected Linux archive"));
+            }
+            Ok(0)
+        } else if size > MAX_MEMBER_BYTES {
+            Err(instrument("selected member exceeds its size bound"))
+        } else {
+            Ok(size)
+        }
+    }
 }
 
 pub(super) fn write_json<T: Serialize + ?Sized>(path: &Path, value: &T) -> CargoAllowResult<()> {
@@ -117,10 +143,17 @@ fn read_input(path: &Path) -> CargoAllowResult<ReadbackInput> {
     if bytes.len() as u64 > MAX_WIRE_BYTES {
         return Err(instrument("readback input exceeds its bound"));
     }
-    let value = super::rehearsal::decode(&bytes)
-        .map_err(|error| instrument(format!("readback JSON: {error}")))?;
-    serde_json::from_value(value)
-        .map_err(|error| instrument(format!("readback input contract: {error}")))
+    // Keep duplicate-key detection without materializing a JSON Value per byte.
+    let input: ReadbackInput = allow_report::decode_release_evidence(&bytes)
+        .map_err(|error| instrument(format!("readback input contract: {error}")))?;
+    let archive_bytes = input
+        .member("linux-archive")?
+        .filter(|(_, member)| member.is_linux_archive())
+        .map_or(0, |(_, member)| member.bytes.len() as u64);
+    if bytes.len() as u64 > ORDINARY_WIRE_BYTES + 4 * archive_bytes {
+        return Err(instrument("readback input exceeds its bound"));
+    }
+    Ok(input)
 }
 
 fn utc(value: &str) -> CargoAllowResult<&str> {
@@ -329,7 +362,7 @@ impl ReadbackInput {
         }
         let mut objects = BTreeSet::new();
         let mut logical = BTreeSet::new();
-        let mut total = 0usize;
+        let mut ordinary = 0usize;
         let mut count = 0usize;
         if self.artifacts.is_empty() || self.artifacts.len() > 64 {
             return Err(instrument(
@@ -380,8 +413,8 @@ impl ReadbackInput {
             let mut paths = BTreeSet::new();
             let mut actual = Vec::new();
             for member in &artifact.members {
-                total = total
-                    .checked_add(member.bytes.len())
+                ordinary = ordinary
+                    .checked_add(member.ordinary_bytes()?)
                     .ok_or_else(|| instrument("retained byte total overflow"))?;
                 count += 1;
                 if !token(&member.logical_id)
@@ -389,8 +422,7 @@ impl ReadbackInput {
                     || !path_valid(&member.path)
                     || !logical.insert(&member.logical_id)
                     || !paths.insert(&member.path)
-                    || member.bytes.len() > MAX_MEMBER_BYTES
-                    || total > MAX_TOTAL_BYTES
+                    || ordinary > MAX_ORDINARY_BYTES
                     || count > 64
                 {
                     return Err(instrument(

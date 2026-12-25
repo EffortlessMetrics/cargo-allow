@@ -34,6 +34,9 @@ mod workflow_date;
 mod workflow_security_command;
 mod workflow_syntax_command;
 
+/// The selected GNU archive has the same bound at manifest and freeze readback.
+const MAX_LINUX_ARCHIVE_BYTES: u64 = 12 * 1024 * 1024;
+
 /// The one authoritative `--command-summary-output` supported set (#4393).
 ///
 /// This is the exact set of router arms in `configure_summary_output` below.
