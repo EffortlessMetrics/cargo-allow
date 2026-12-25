@@ -250,6 +250,55 @@ fn workflow_syntax_lane_tool_pin_drift_is_an_instrument_failure() {
 }
 
 #[test]
+fn workflow_syntax_lane_requires_one_explanation_per_local_action() -> Result<(), String> {
+    if crate::fixture_test_support::reran_isolated() {
+        return Ok(());
+    }
+    let inventory = live_inventory();
+    let mut run = matching_tool_run(&inventory);
+    run.uncovered.reverse();
+    let first = run
+        .uncovered
+        .first_mut()
+        .ok_or("expected an inventoried local action")?;
+    first.reason = "The syntax tool only checks workflows".to_string();
+    let action = first.clone();
+    let report = evaluate_workflow_syntax_run(&run, &inventory);
+    if report.result != WorkflowSyntaxLaneResultV1::Clean {
+        return Err(format!(
+            "valid local action explanations refused: {report:?}"
+        ));
+    }
+
+    let check_failure = |input: &WorkflowSyntaxToolRunV1, problem: &str| {
+        let report = evaluate_workflow_syntax_run(input, &inventory);
+        if report.result != WorkflowSyntaxLaneResultV1::InstrumentFailure
+            || !report
+                .limitations
+                .iter()
+                .any(|line| line.contains(problem) && line.contains(&action.path))
+        {
+            return Err(format!(
+                "expected {problem} for {}: {report:?}",
+                action.path
+            ));
+        }
+        Ok(())
+    };
+    let mut duplicate = run.clone();
+    duplicate.uncovered.push(action.clone());
+    check_failure(&duplicate, "duplicate uncovered path")?;
+    for reason in ["", " \t\n"] {
+        run.uncovered
+            .first_mut()
+            .ok_or("expected the original action")?
+            .reason = reason.to_string();
+        check_failure(&run, "missing reason")?;
+    }
+    Ok(())
+}
+
+#[test]
 fn workflow_syntax_lane_denominator_mismatch_is_an_instrument_failure() {
     if crate::fixture_test_support::reran_isolated() {
         return;

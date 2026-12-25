@@ -155,11 +155,18 @@ fn check_denominator_laws(
         .filter(|surface| surface.kind == WorkflowConstructionSurfaceKindV1::LocalAction)
         .map(|surface| surface.path.as_str())
         .collect();
-    let uncovered_paths: std::collections::BTreeSet<&str> = tool_run
-        .uncovered
-        .iter()
-        .map(|surface| surface.path.as_str())
-        .collect();
+    let mut uncovered_paths = std::collections::BTreeSet::new();
+    for surface in &tool_run.uncovered {
+        if !uncovered_paths.insert(surface.path.as_str()) {
+            instrument.push(format!("duplicate uncovered path: {}", surface.path));
+        }
+        if surface.reason.trim().is_empty() {
+            instrument.push(format!(
+                "missing reason for uncovered path: {}",
+                surface.path
+            ));
+        }
+    }
     if uncovered_paths != action_paths {
         instrument.push(format!(
             "uncovered surfaces do not match the inventoried local actions: run {uncovered_paths:?} vs inventory {action_paths:?}"

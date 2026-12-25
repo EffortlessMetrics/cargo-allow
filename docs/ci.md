@@ -102,6 +102,13 @@ A local build with the same version can have different bytes. If the digest
 check fails, use the matching official archive. When updating the tool, check
 the archive digests against the release checksums and update the extracted
 executable digests for all four hosts together with the CI and inventory pins.
+
+The syntax report covers workflows and checked examples. It lists each local
+action once with a reason for excluding it. A missing workflow, a repeated
+action or a blank reason makes the run incomplete. If the CLI reports
+`instrument_failure`, rerun the script against the same checkout and check
+the named paths, arguments and tool version before using the report.
+
 Run `python3 scripts/test-pre-push-meta-gate.py` after editing the mirror.
 
 ### Hosted checks
