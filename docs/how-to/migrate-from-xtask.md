@@ -21,8 +21,9 @@ suppress cargo-allow findings just to match the old checker.
 
 ## Generate Canonical Policy
 
-For a bespoke xtask/ripr ledger file (`dialect = "xtask-ripr"`), migrate the
-single file instead of `--repo-policy`:
+The source candidate can import a single ledger with
+`dialect = "xtask-ripr"`. Published `0.1.11` lacks this importer. For a
+supported legacy directory, skip to the `--repo-policy` example below.
 
 ```bash
 cargo-allow migrate \
@@ -52,9 +53,10 @@ three ways.
   its `.toml.bak` sibling. An existing backup stops replacement. Retain it
   until you have inspected the new file and verified the intended gate.
 
-The older published channel can replace unrelated entries during an
-update. On that channel, use a separate candidate and review the diff
-before adopting it.
+On published `0.1.11`, use a fresh `--out` path without `--force` or
+`--update`. That version can overwrite an existing backup with `--force`
+or drop unrelated entries with `--update`. Review the diff before adopting
+the new file.
 
 See [Bespoke xtask/ripr ledger migration](../migration-from-xtask.md#bespoke-xtaskripr-ledger-migration)
 for selector triples, advisory drift, and claim boundary.
@@ -76,6 +78,11 @@ output is written. Fix the legacy dates to a span of 120 days or less and
 re-run. See [Migration from xtask](../migration-from-xtask.md).
 
 Review the generated output before replacing `policy/allow.toml`.
+For non-Rust files, `--repo-policy` writes entries for today's findings.
+Keep the original policy to review rules for files that may appear later.
+Single-file imports can preserve overlapping globs that tie during a
+canonical check. See [Check overlapping non-Rust file rules](../migration-from-xtask.md#check-overlapping-non-rust-file-rules).
+
 On the source candidate, `mutation_receipt.next_commands` selects the file
 just written for `list` and `check`. Commands in `follow_up_queues`,
 `evidence_repair_queues` and `closeout.next_queues` carry the same

@@ -241,20 +241,9 @@ fn cmd_check_source_tree(args: &CheckArgs, persistent_cache: bool) -> CargoAllow
         root,
         cfg,
         findings,
-        mut inventory_facts,
+        inventory_facts,
         federation,
     } = world;
-    // Keep the path selected during evaluation. Non-Rust compat also carries
-    // the digest from its diagnostic read. Only older adapters need a fallback.
-    if args.compat
-        && inventory_facts.policy_digest.is_none()
-        && let Some(legacy_policy) = &selected_policy
-    {
-        let digest = std::fs::read_to_string(legacy_policy)
-            .ok()
-            .map(|text| allow_core::sha256_v1_bytes(text.as_bytes()));
-        inventory_facts = inventory_facts.with_optional_policy_digest(digest);
-    }
     if let Some(dir) = &args.artifact_dir {
         artifact_emit::ensure_artifact_dir_separate(dir, selected_policy.as_deref())
             .map_err(|error| CargoAllowError::with_kind(CargoAllowErrorKind::Usage, error))?;

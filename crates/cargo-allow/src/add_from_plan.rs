@@ -533,6 +533,7 @@ pub(super) fn cmd_add_from_plan(args: &AddArgs, plan_path: &Path) -> CargoAllowR
             .unwrap_or_else(default_add_review_after),
         expires: args.expires.clone(),
     });
+    super::add_entry::validate_lint_receipt(&cfg.requirements, &entry, scope)?;
     let added_allow_id = entry.id.clone();
     // #4628: same advisory as cmd_add — warn (never refuse) when the applied
     // entry pins selector fields that identity redaction clears before

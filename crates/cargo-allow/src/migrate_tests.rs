@@ -122,8 +122,15 @@ fn migrate_refuses_existing_output_without_force() {
         summary_format: HumanJsonFormat::Human,
         summary_output: None,
     })
-    .expect_err("existing output should require --force");
-    assert!(err.to_string().contains("use --force to overwrite"));
+    .expect_err("the default mode must preserve existing output");
+    assert!(
+        err.kind() == CargoAllowErrorKind::Artifact
+            && err.to_string().contains("allow.toml")
+            && err.to_string().contains("already exists")
+            && err
+                .next_step()
+                .is_some_and(|hint| hint.contains("fresh --out") && !hint.contains("--force"))
+    );
 }
 
 #[test]

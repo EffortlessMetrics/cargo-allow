@@ -272,6 +272,8 @@ The cargo-allow check, test, and single-package archive classes completed
 successfully. The companion records how `allow-files/changie` enables
 `yaml-rust2` 0.13.0 and how the Unix cache selects `rustix` 1.1.6 through
 `allow-rust/default -> allow-rust/syntax -> allow-rust/dep:rustix`.
+On Unix, `allow-core` also uses `rustix` directly for nonblocking reads of
+source files and policies. Both paths select the same package version.
 The Linux receipts list the Windows-only `winapi-util` declarations under
 limitations. Verifying that floor requires a separate Windows run.
 Advisory outcomes remain visible in their own rows and

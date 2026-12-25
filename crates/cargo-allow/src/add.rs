@@ -530,6 +530,7 @@ pub(crate) fn cmd_add(args: &AddArgs) -> CargoAllowResult<()> {
         (entry, summary)
     };
 
+    add_entry::validate_lint_receipt(&cfg.requirements, &entry, input_scope)?;
     // #4628: warn (never refuse) when the entry about to be written pins
     // selector fields that identity redaction clears before matching — such an
     // entry only matches unredacted scans, and the operator may be receipting

@@ -36,6 +36,7 @@ name = "allow-core"
 version = "0.2.0"
 dependencies = [
  "proptest",
+ "rustix",
  "sha2",
  "unicode-normalization",
 ]

@@ -1,0 +1,34 @@
+{
+  "schema_id": "cargo-allow.review-disposition.v1",
+  "schema_version": 1,
+  "repository": "EffortlessMetrics/cargo-allow",
+  "pr_number": 4894,
+  "base_ref": "main",
+  "base_sha": "fffd3dc8038e8adc07a91f7826883e1f55f49344",
+  "head_ref": "docs/1785-operator-recovery",
+  "head_sha": "32bcd2b4609d30614f623c91734d5687a97a66ba",
+  "merge_base": "fffd3dc8038e8adc07a91f7826883e1f55f49344",
+  "review_protocol": "review-current-head-gen1",
+  "scope_claim_boundary": "pull-request:4894",
+  "reviewed_diff_digest": "sha256:v2:64ea1ed2975ee370c210034379ace96677b94033a13cb68acc90fdea7c2b82df",
+  "actor_class": "same_maintainer",
+  "reviewer_identity": "Codex, same-thread directed author review. I stopped editing to inspect the live source, callers, test results and limits. No independent review is claimed.",
+  "independent_review": "not_retained",
+  "claimed_verdict": "review_clean",
+  "findings": [],
+  "threads_inspected": [
+    "Compared all 47 changes from fffd3dc8 through 32bcd2b4 with the operator guides and release-package consumers. Replayed 33 guide commands in disposable repositories. Both direct and plan-based lint refusals keep the original input scope in the suggested check. Six repeat attempts named and preserved the existing internal or external file.",
+    "Checked inline findings 5015873345, 5015979646, 5015979655 and 5016931975 against the audit JSON, published 0.1.11 behavior, bespoke importer availability and same-line lint examples. Checked 5051200177 and 5051200184 against named paths and 24 status combinations. In strict and release, drift does not clear baseline debt. Confirmed replies 5051603260 and 5051603589 and the resolved states.",
+    "Reproduced blocking pipe inputs on the earlier build. Checked 36 missing policies, 18 invalid legacy inputs and 60 native combinations, including 30 pipe and linked-pipe cases. Verified regular links and byte limits, pre-open metadata, nonblocking Unix open and handle checks. This is not a guarantee against all concurrent path changes.",
+    "Traced all 11 adapters from the selected dialect into the single capped read, check and audit receipts, including edits to the input bytes. Explicit migration alone admits the bespoke importer. The non-Rust read-only adapter keeps its diagnostic behavior. Missing input, invalid syntax and wrong dialect fail without converting a different policy.",
+    "Traced the shared read model through list and worklist and checked 30 commands across nine lifecycle cases. A tie is visible to each candidate and awards no count or package. Only the date projection changes a plain matched finding. A hard failure stays actionable. No matcher precedence, policy or suppression changes.",
+    "Verified the Unix dependency and all four retained floor selections from run 51698093946, the generated dependency inventory and the updated lock identity with unchanged package rows. No-new passed for 2,762 files. Both comparisons had zero current and policy failures and no missing notes. Local pre-push passed. The Rust 1.101 workspace run on 32bcd2b4 passed 6,273 tests across 227 suites, with seven ignored and zero filtered at the top level.",
+    "Read the ordinary conversation, nine submitted reviews and all six threads, including outdated lines. All six are resolved. The earlier coverage note names migrate.rs. I replayed the refusal branches directly and inspected the complete change including generated records excluded by automated review. No outstanding source blocker. Recheck any new feedback and the hosted results before queue admission."
+  ],
+  "evidence_class": "current_observation",
+  "required_ci": {
+    "owner": "The delivery lead verifies the subsequent review-only delta, all four admission checks and the native merge group separately, then compares the landed tree and follows its main replay. No release action.",
+    "observation_ref": "https://github.com/EffortlessMetrics/cargo-allow/actions/runs/51702171906 tracks the reviewed source. At review time the local gates passed and hosted platform and package checks were running. The subsequent disposition and required admission checks are separate."
+  },
+  "reviewed_at_utc": "2026-12-25T01:35:15Z"
+}

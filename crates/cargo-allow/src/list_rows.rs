@@ -45,21 +45,20 @@ pub(super) fn list_rows_with_source_tree_files(
                 .get(entry.id.as_str())
                 .map(Vec::as_slice)
                 .unwrap_or_default();
+            let assigned = entry_outcomes
+                .iter()
+                .filter(|outcome| outcome.allow_id.is_some())
+                .filter_map(|outcome| outcome.finding_index);
             ListRow {
                 id: entry.id.clone(),
                 status: allow_report::ledger_read_state(entry, entry_outcomes, today).status,
-                matches: entry_outcomes
-                    .iter()
-                    .filter(|outcome| outcome.finding_index.is_some())
-                    .count(),
+                matches: assigned.clone().count(),
                 kind: entry.kind,
                 family: entry.family.clone(),
                 owner: entry.owner.clone(),
                 classification: entry.classification.clone(),
                 scope: entry.path_or_glob(),
-                source_package: entry_outcomes
-                    .iter()
-                    .filter_map(|outcome| outcome.finding_index)
+                source_package: assigned
                     .filter_map(|index| findings.get(index))
                     .find_map(|finding| finding.source_package_name().map(ToOwned::to_owned)),
                 evidence_count: entry.evidence.len(),

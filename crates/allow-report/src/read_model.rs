@@ -41,8 +41,9 @@ pub fn ledger_read_state_for_outcomes(
 }
 
 /// Group outcomes once per report. Preserve the input order within each
-/// entry so that first-match details agree with the original scan. Findings
-/// without an assigned allow ID do not describe a ledger entry.
+/// entry so that first-match details agree with the original scan. A tie
+/// affects the status of every top candidate, but assigns the finding to
+/// none of them. For a winner, ignore any lower-ranked candidates.
 pub fn ledger_outcomes_by_allow_id(
     outcomes: &[MatchOutcome],
 ) -> BTreeMap<&str, Vec<&MatchOutcome>> {
@@ -53,6 +54,13 @@ pub fn ledger_outcomes_by_allow_id(
                 .entry(allow_id)
                 .or_default()
                 .push(outcome);
+        } else if outcome.status == MatchStatus::Ambiguous {
+            for candidate in &outcome.candidate_ids {
+                outcomes_by_allow_id
+                    .entry(candidate.as_str())
+                    .or_default()
+                    .push(outcome);
+            }
         }
     }
     outcomes_by_allow_id

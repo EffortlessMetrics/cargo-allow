@@ -1,6 +1,6 @@
 use allow_core::{CargoAllowError, CargoAllowErrorKind, CargoAllowResult, FindingKind};
 use allow_inventory::{InventoryOptions, inventory, resolve_source_tree_root};
-use allow_policy::import_bespoke_ledger_at;
+use allow_policy_legacy::{SingleFileMigrationSource, load_single_file_policy};
 use allow_report::MigrateBaselineDebtProjection;
 use std::path::{Path, PathBuf};
 
@@ -13,12 +13,6 @@ use crate::{current_dir, root_relative_path};
 fn baseline_debt_projection(legacy_compat_kinds: &[&'static str]) -> MigrateBaselineDebtProjection {
     let (signal, label) = allow_policy_legacy::baseline_debt_projection(legacy_compat_kinds);
     MigrateBaselineDebtProjection { signal, label }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum SingleFileMigrationSource {
-    BespokeLedger,
-    LegacyOrCanonical,
 }
 
 pub(super) fn load_single_file_migration_config(
@@ -66,18 +60,6 @@ pub(super) fn load_single_file_migration_config(
         inventory_completeness,
         root: Some(root),
     })
-}
-
-fn load_single_file_policy(
-    from: &Path,
-) -> CargoAllowResult<(allow_core::AllowConfig, SingleFileMigrationSource)> {
-    if let Some(cfg) = import_bespoke_ledger_at(from)? {
-        return Ok((cfg, SingleFileMigrationSource::BespokeLedger));
-    }
-    Ok((
-        allow_policy_legacy::load_legacy_or_canonical(from)?,
-        SingleFileMigrationSource::LegacyOrCanonical,
-    ))
 }
 
 /// A directory named policy selects its own parent when no explicit

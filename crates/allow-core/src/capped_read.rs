@@ -3,7 +3,7 @@
 //! cargo-allow never executes project code, but it still reads tracked files
 //! whole for syntax and policy inspection. Without a byte ceiling, a multi-GB
 //! tracked file can OOM CI. These helpers fail closed on oversized files before
-//! allocating the full contents.
+//! allocating the full contents. Reject non-regular files before reading.
 
 use std::fs::{self, File};
 use std::io::{Read, Take};
@@ -72,9 +72,8 @@ pub fn read_file_capped(path: &Path) -> Result<Vec<u8>, CappedReadError> {
 
 /// Read a UTF-8 text file only when its size is within `limit` bytes.
 ///
-/// Uses `symlink_metadata` for an early regular-file size check, then opens the
-/// path and reads through a `Take` so symlink targets and TOCTOU races still
-/// cannot allocate unbounded buffers.
+/// Follow links to regular files and enforce the limit on the open file,
+/// including when its contents grow during the read.
 pub fn read_text_file_capped_with_limit(
     path: &Path,
     limit: u64,
@@ -83,21 +82,41 @@ pub fn read_text_file_capped_with_limit(
     String::from_utf8(bytes).map_err(CappedReadError::NotUtf8)
 }
 
-/// Read arbitrary file bytes only when the file stays within `limit`.
-pub fn read_file_capped_with_limit(path: &Path, limit: u64) -> Result<Vec<u8>, CappedReadError> {
-    match fs::symlink_metadata(path) {
-        Ok(meta) => {
-            if meta.file_type().is_file() && meta.len() > limit {
-                return Err(CappedReadError::Oversized {
-                    len: Some(meta.len()),
-                    limit,
-                });
-            }
-        }
-        Err(err) => return Err(CappedReadError::Io(err)),
+fn check_file(meta: fs::Metadata, limit: u64) -> Result<(), CappedReadError> {
+    if !meta.is_file() {
+        return Err(CappedReadError::Io(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "expected a regular file",
+        )));
     }
+    if meta.len() > limit {
+        return Err(CappedReadError::Oversized {
+            len: Some(meta.len()),
+            limit,
+        });
+    }
+    Ok(())
+}
 
-    let file = File::open(path).map_err(CappedReadError::Io)?;
+fn open_regular(path: &Path, limit: u64) -> Result<File, CappedReadError> {
+    let mut options = File::options();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        // A FIFO can replace the checked path before open. NONBLOCK is
+        // ignored by regular files and lets us verify the actual handle.
+        options.custom_flags(rustix::fs::OFlags::NONBLOCK.bits() as i32);
+    }
+    let file = options.open(path).map_err(CappedReadError::Io)?;
+    check_file(file.metadata().map_err(CappedReadError::Io)?, limit)?;
+    Ok(file)
+}
+
+/// Read arbitrary bytes from a regular file only when it stays within `limit`.
+pub fn read_file_capped_with_limit(path: &Path, limit: u64) -> Result<Vec<u8>, CappedReadError> {
+    check_file(fs::metadata(path).map_err(CappedReadError::Io)?, limit)?;
+    let file = open_regular(path, limit)?;
     let mut limited: Take<File> = file.take(limit.saturating_add(1));
     let mut bytes = Vec::new();
     limited
@@ -124,6 +143,54 @@ mod tests {
             "cargo-allow-capped-read-{label}-{}-{stamp}",
             std::process::id()
         ))
+    }
+
+    #[test]
+    fn directories_are_not_bounded_file_inputs() -> Result<(), Box<dyn std::error::Error>> {
+        let path = std::env::temp_dir();
+        for result in [
+            read_file_capped(&path),
+            read_text_file_capped(&path).map(String::into_bytes),
+        ] {
+            if !matches!(result, Err(CappedReadError::Io(e)) if e.kind() == std::io::ErrorKind::InvalidInput)
+            {
+                return Err("expected a regular-file diagnostic before opening a directory".into());
+            }
+        }
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn regular_links_keep_the_byte_cap_and_nonblocking_open()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use rustix::fs::{OFlags, fcntl_getfl};
+        use std::os::unix::fs::symlink;
+        let file = temp_path("target");
+        let link = temp_path("link");
+        fs::write(&file, "test")?;
+        symlink(&file, &link)?;
+        let handle = open_regular(&link, 4)?;
+        let flags = fcntl_getfl(&handle)?;
+        let text = read_text_file_capped_with_limit(&link, 4)?;
+        let smaller = read_file_capped_with_limit(&link, 3);
+        fs::remove_file(&link)?;
+        fs::remove_file(&file)?;
+        if !flags.contains(OFlags::NONBLOCK)
+            || text != "test"
+            || !matches!(
+                smaller,
+                Err(CappedReadError::Oversized {
+                    len: Some(4),
+                    limit: 3
+                })
+            )
+        {
+            return Err(
+                "the opened file must be nonblocking and obey the target size limit".into(),
+            );
+        }
+        Ok(())
     }
 
     #[test]

@@ -99,17 +99,19 @@ pub use legacy_sources::{
     LegacyPolicySource, legacy_compat_kind, legacy_policy_source_for_path,
     list_legacy_policy_sources_in_dir,
 };
+pub use loader_compat::load_compat_read;
 pub use loader_file_compat::{
-    NonRustCompatRead, load_non_rust_compat_read, non_rust_unmapped_fields,
+    CompatRead, NonRustCompatRead, load_non_rust_compat_read, non_rust_unmapped_fields,
 };
 pub use loaders::{
-    load_clippy_exceptions_compat_config, load_dependency_surface_compat_config,
-    load_executable_compat_config, load_generated_compat_config, load_legacy_or_canonical,
-    load_legacy_policy_dir, load_legacy_policy_dir_with_non_rust_findings,
-    load_network_compat_config, load_no_panic_allowlist_compat_config,
-    load_no_panic_baseline_compat_config, load_non_rust_compat_config,
-    load_non_rust_compat_config_relaxed, load_process_compat_config,
-    load_unsafe_allowlist_compat_config, load_workflow_compat_config, migration_notes,
+    SingleFileMigrationSource, load_clippy_exceptions_compat_config,
+    load_dependency_surface_compat_config, load_executable_compat_config,
+    load_generated_compat_config, load_legacy_or_canonical, load_legacy_policy_dir,
+    load_legacy_policy_dir_with_non_rust_findings, load_network_compat_config,
+    load_no_panic_allowlist_compat_config, load_no_panic_baseline_compat_config,
+    load_non_rust_compat_config, load_non_rust_compat_config_relaxed, load_process_compat_config,
+    load_single_file_policy, load_unsafe_allowlist_compat_config, load_workflow_compat_config,
+    migration_notes,
 };
 pub use migration_closeout::{
     BASELINE_DEBT_ITEM_KIND, MISSING_EVIDENCE_ITEM_KIND, MigrationCloseoutBaselineDebt,

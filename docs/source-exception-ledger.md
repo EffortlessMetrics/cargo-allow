@@ -611,6 +611,12 @@ unsafe functions, unsafe impls, unsafe traits, unsafe extern blocks, direct
 also treated as repository text; cargo-allow does not evaluate whether the cfg
 condition is active.
 
+When several entries tie for a finding, `cargo-allow list --status ambiguous`
+shows the tied entries unless a higher-priority status applies (expired,
+review due or new). Use `cargo-allow explain -- <id>` to see the individual
+decisions. The `matches` count includes findings assigned to an entry, even
+when one exceeds its occurrence limit. A tie adds nothing to that count.
+
 `cargo-allow list` defaults to a concise human card for each allow entry with
 bounded ID, status, kind, scope, owner, match/evidence summary, and reason
 lines. Cards avoid an unbounded horizontal TSV row while retaining a

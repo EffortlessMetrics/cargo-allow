@@ -20,6 +20,15 @@
           "note": "implicit retain: exact reference evidence exists in the scanned inputs, so no reviewed row is required"
         },
         {
+          "dependency_name": "rustix",
+          "class": "target_specific",
+          "optional": false,
+          "target": "cfg(unix)",
+          "disposition": "retain_with_evidence",
+          "inventory_verdict": "used",
+          "note": "implicit retain: exact reference evidence exists in the scanned inputs, so no reviewed row is required"
+        },
+        {
           "dependency_name": "sha2",
           "class": "normal",
           "optional": false,
