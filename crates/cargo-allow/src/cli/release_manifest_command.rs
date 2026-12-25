@@ -10,7 +10,11 @@
 //! attestation and release creation on it. Shell orchestration stages files
 //! and invokes this command; it never decides version, equality, or result.
 
-use allow_core::{CargoAllowError, CargoAllowErrorKind, CargoAllowResult, SimpleDate};
+#[path = "release_manifest_selected.rs"]
+mod selected;
+
+use crate::report_outputs::Destination;
+use allow_core::{CargoAllowError, CargoAllowErrorKind, CargoAllowResult};
 use allow_report::{
     ConsumedEvidenceV1, PackageRowClassV1, PublicationStateV1, ReconciledPackagePublicationV1,
     ReleaseManifestAuthenticationV2, ReleaseManifestEnvelopeV2, ReleaseManifestOperationV2,
@@ -19,6 +23,7 @@ use allow_report::{
     validate_release_manifest_v2,
 };
 use clap::Parser;
+use effortless_repo_edit::SingleTargetApplyMode;
 use serde::Serialize;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -40,13 +45,13 @@ const LIMITATIONS: [&str; 2] = [
 #[derive(Debug, Clone, Parser)]
 #[command(disable_version_flag = true)]
 pub(crate) struct ReleaseManifestArgs {
-    /// Canonical release version every manifest row must carry.
+    /// Product version, for example 0.2.0. Shared prerequisites keep their own versions.
     #[arg(long)]
     version: Option<String>,
     /// GitHub repository full name.
     #[arg(long)]
     repository: Option<String>,
-    /// Observed release tag (for example v0.2.0).
+    /// Selected release tag, for example v0.2.0. A snapshot can precede tag creation.
     #[arg(long)]
     tag: Option<String>,
     /// Exact candidate commit identity.
@@ -55,16 +60,26 @@ pub(crate) struct ReleaseManifestArgs {
     /// Exact candidate tree identity.
     #[arg(long)]
     tree: Option<String>,
-    /// Authentication class; only crates_io_api_token is supported.
+    /// Authentication class for generation. Use crates_io_api_token, never a credential.
     #[arg(long)]
     auth_source: Option<String>,
-    /// Compiled one-use authorization digest from the release gate.
+    /// Check a published topology receipt against the compiled authorization digest.
     #[arg(long)]
     authorization_digest: Option<String>,
-    /// GitHub Actions run id recorded on the envelope.
+    /// Run that prepared the manifest. During verification, require this run.
     #[arg(long)]
     workflow_run_id: Option<u64>,
-    /// Space-separated proven platforms.
+    /// Attempt that prepared the snapshot. During verification, require this attempt.
+    #[arg(long)]
+    workflow_attempt: Option<u32>,
+    /// Prepare the snapshot from preflight JSON and its sibling packages/
+    /// beneath the output directory. Keep the five Linux files beside --output.
+    #[arg(long, requires_all = ["workflow_run_id", "workflow_attempt"],
+        conflicts_with_all = ["manifest", "topology_receipt", "binary_package_receipt",
+          "binary_install_receipt", "authorization_digest", "require_published_topology",
+          "expected_topology_receipt_sha256", "platforms", "rust_toolchain", "runner"])]
+    registry_observation: Option<PathBuf>,
+    /// Space-separated platforms for topology generation.
     #[arg(long, default_value = "linux")]
     platforms: String,
     /// Toolchain used for the release binary evidence.
@@ -91,10 +106,13 @@ pub(crate) struct ReleaseManifestArgs {
     /// Expected digest of the downloaded topology receipt bytes.
     #[arg(long)]
     expected_topology_receipt_sha256: Option<String>,
-    /// Validate an existing manifest instead of generating one.
-    #[arg(long)]
+    /// Verify an existing manifest and its original files. Any supplied version,
+    /// repository, tag, commit, tree, run or attempt must match the manifest.
+    #[arg(long, conflicts_with_all = ["output", "topology_receipt", "binary_package_receipt",
+          "binary_install_receipt", "auth_source", "platforms", "rust_toolchain", "runner"])]
     manifest: Option<PathBuf>,
-    /// Output manifest path (generate mode).
+    /// Choose a fresh manifest and .sha256 path. A matching pair is checked
+    /// in place. To verify an existing manifest use --manifest.
     #[arg(long, default_value = "target/cargo-allow/release-manifest-v2.json")]
     output: PathBuf,
     /// Required typed result for progression; a different result fails closed.
@@ -113,10 +131,11 @@ pub(crate) struct ReleaseManifestArgs {
 
 /// The typed progression receipt: schema identity, the exact manifest bytes
 /// it names, the required phase result, and the validator's typed outcome.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-struct ReleaseManifestResultReceiptV1 {
-    schema: &'static str,
-    mode: &'static str,
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ReleaseManifestResultReceiptV1<'a> {
+    schema: &'a str,
+    mode: &'a str,
     manifest_path: String,
     manifest_sha256: Option<String>,
     required_result: Option<String>,
@@ -186,15 +205,11 @@ fn parse_required_result(value: &str) -> CargoAllowResult<ReleaseManifestResultV
     )
 }
 
-fn load_receipt(path: &Path, schema: &str) -> CargoAllowResult<LoadedReceipt> {
-    let bytes = std::fs::read(path).map_err(|error| {
-        refusal(format!(
-            "release-manifest: invalid receipt {}: {error}",
-            path.display()
-        ))
-    })?;
-    let digest = canonical_sha256(&bytes);
-    let document: Value = serde_json::from_slice(&bytes).map_err(|error| {
+fn load_receipt(file: &ReceiptFile, schema: &str) -> CargoAllowResult<LoadedReceipt> {
+    let path = Path::new(&file.reference);
+    let digest = file.digest.clone();
+    let bytes = &file.bytes;
+    let document: Value = allow_report::decode_release_evidence(bytes).map_err(|error| {
         refusal(format!(
             "release-manifest: invalid receipt {}: {error}",
             path.display()
@@ -272,44 +287,140 @@ fn generated_at_utc(now: SystemTime) -> CargoAllowResult<String> {
             "release-manifest: clock precedes the Unix epoch",
         )
     })?;
-    let total_seconds = elapsed.as_secs();
-    let date = SimpleDate::from_days_since_unix_epoch((total_seconds / 86_400) as i64);
-    if !(1970..=9999).contains(&date.year) {
-        return Err(CargoAllowError::with_kind(
-            CargoAllowErrorKind::InstrumentFailure,
-            "release-manifest: UTC timestamp exceeds the supported calendar",
-        ));
-    }
-    let seconds_of_day = total_seconds % 86_400;
-    Ok(format!(
-        "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}Z",
-        date.year,
-        date.month,
-        date.day,
-        seconds_of_day / 3_600,
-        (seconds_of_day % 3_600) / 60,
-        seconds_of_day % 60
-    ))
+    ReleaseManifestEnvelopeV2::timestamp_utc(elapsed.as_secs())
+        .map_err(|error| CargoAllowError::with_kind(CargoAllowErrorKind::InstrumentFailure, error))
 }
 
-fn artifact_reference(path: &Path) -> String {
-    if path.is_absolute() {
-        if let Ok(relative) = path.strip_prefix(std::env::current_dir().unwrap_or_default()) {
-            return relative.to_string_lossy().replace('\\', "/");
-        }
-        let name = path
-            .file_name()
-            .map(|name| name.to_string_lossy().to_string())
-            .unwrap_or_default();
-        return format!("artifact/{name}");
+/// Snapshots travel with the seven assets, including at the default path.
+/// Only historical topology manifests in target/cargo-allow refer to files
+/// relative to the checkout. Never look in a second root on a miss.
+fn evidence_root(manifest: &Path, snapshot: bool) -> CargoAllowResult<PathBuf> {
+    let absolute = std::path::absolute(manifest).map_err(refusal)?;
+    let parent = absolute
+        .parent()
+        .ok_or_else(|| refusal("release-manifest: expected a manifest file"))?;
+    if !snapshot && parent.ends_with("target/cargo-allow") {
+        return parent
+            .ancestors()
+            .nth(2)
+            .map(Path::to_path_buf)
+            .ok_or_else(|| refusal("release-manifest: missing workspace root"));
     }
-    path.to_string_lossy().replace('\\', "/")
+    Ok(parent.to_path_buf())
+}
+
+fn artifact_reference(root: &Path, path: &Path) -> CargoAllowResult<String> {
+    let absolute = std::path::absolute(path).map_err(refusal)?;
+    let relative = absolute.strip_prefix(root).map_err(|_| {
+        refusal(format!(
+            "release-manifest: receipt {} is outside the manifest root {}",
+            path.display(),
+            root.display()
+        ))
+    })?;
+    let name = relative
+        .to_str()
+        .ok_or_else(|| refusal("release-manifest: non-UTF-8 receipt path"))?;
+    Ok(name.replace(std::path::MAIN_SEPARATOR, "/"))
+}
+
+/// Keep the exact bytes and their digest together. The semantic reader must
+/// consume the same snapshot that was checked against the retained digest.
+struct ReceiptFile {
+    reference: String,
+    bytes: Vec<u8>,
+    digest: String,
+}
+
+type EvidenceGap = (ReleaseManifestResultV2, String);
+
+fn portable_reference(reference: &str) -> bool {
+    !reference.contains(['\\', ':'])
+        && !reference.chars().any(char::is_control)
+        && reference
+            .split('/')
+            .all(|part| !matches!(part, "" | "." | ".."))
+}
+
+fn read_receipt(root: &Path, reference: &str) -> Result<ReceiptFile, EvidenceGap> {
+    use ReleaseManifestResultV2::{MalformedArtifact, MissingArtifact};
+    let invalid = || {
+        (
+            MalformedArtifact,
+            format!("invalid receipt path {reference:?}"),
+        )
+    };
+    if !portable_reference(reference) {
+        return Err(invalid());
+    }
+    let unavailable = |error: std::io::Error| {
+        (
+            MissingArtifact,
+            format!("invalid receipt {reference}: {error}"),
+        )
+    };
+    let mut path = root.to_path_buf();
+    let mut parts = reference.split('/').peekable();
+    while let Some(part) = parts.next() {
+        path.push(part);
+        let meta = path.symlink_metadata().map_err(unavailable)?;
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::MetadataExt;
+            if meta.file_attributes() & 0x400 != 0 {
+                return Err(invalid());
+            }
+        }
+        if !(if parts.peek().is_some() {
+            meta.is_dir()
+        } else {
+            meta.is_file()
+        }) {
+            return Err(invalid());
+        }
+    }
+    let bytes = selected::read_input(&path).map_err(|error| match error {
+        allow_core::CappedReadError::Io(source) => unavailable(source),
+        other => (
+            MalformedArtifact,
+            format!("invalid receipt {reference}: {other}"),
+        ),
+    })?;
+    Ok(ReceiptFile {
+        reference: reference.to_owned(),
+        digest: canonical_sha256(&bytes),
+        bytes,
+    })
+}
+
+fn generation_inputs(args: &ReleaseManifestArgs) -> CargoAllowResult<Vec<ReceiptFile>> {
+    let root = evidence_root(&args.output, args.registry_observation.is_some())?;
+    let paths = if let Some(registry) = &args.registry_observation {
+        selected::paths(&args.output, registry)?
+    } else {
+        std::iter::once(&args.topology_receipt)
+            .chain(args.binary_package_receipt.iter())
+            .chain(args.binary_install_receipt.iter())
+            .cloned()
+            .collect()
+    };
+    paths
+        .iter()
+        .map(|path| {
+            let reference = artifact_reference(&root, path)?;
+            read_receipt(&root, &reference)
+                .map_err(|(_, reason)| refusal(format!("release-manifest: {reason}")))
+        })
+        .collect()
 }
 
 /// The full topology receipt law: schema, digest binding, release identity,
 /// publication posture, and the irreversible-row marker contract.
-fn load_topology_evidence(args: &ReleaseManifestArgs) -> CargoAllowResult<LoadedReceipt> {
-    let topology = load_receipt(&args.topology_receipt, TOPOLOGY_RECEIPT_SCHEMA)?;
+fn load_topology_evidence(
+    args: &ReleaseManifestArgs,
+    file: &ReceiptFile,
+) -> CargoAllowResult<LoadedReceipt> {
+    let topology = load_receipt(file, TOPOLOGY_RECEIPT_SCHEMA)?;
     let require_published = args.require_published_topology;
     let expected_digest = args
         .expected_topology_receipt_sha256
@@ -320,7 +431,7 @@ fn load_topology_evidence(args: &ReleaseManifestArgs) -> CargoAllowResult<Loaded
             "release-manifest: public release requires the downloaded topology receipt digest",
         ));
     }
-    if !expected_digest.is_empty() && expected_digest != topology.digest {
+    if args.expected_topology_receipt_sha256.is_some() && expected_digest != topology.digest {
         return Err(refusal(
             "release-manifest: topology receipt digest differs from the downloaded evidence",
         ));
@@ -384,9 +495,10 @@ fn load_topology_evidence(args: &ReleaseManifestArgs) -> CargoAllowResult<Loaded
     if !valid_unprefixed_digest(lock_sha) {
         return Err(refusal("release-manifest: malformed Cargo.lock digest"));
     }
-    if require_published {
+    if require_published || args.authorization_digest.is_some() {
         let authorization = args.authorization_digest.as_deref().unwrap_or_default();
-        if !valid_prefixed_digest(authorization)
+        if !publish
+            || !valid_prefixed_digest(authorization)
             || str_field(&topology.document, "authorization") != Some(authorization)
         {
             return Err(refusal(
@@ -548,7 +660,7 @@ fn manifest_row_from_candidate(
                 "release-manifest: invalid package archive identity",
             ));
         }
-        let crate_bytes = std::fs::read(&crate_file).map_err(|error| {
+        let crate_bytes = allow_core::read_file_capped(&crate_file).map_err(|error| {
             refusal(format!(
                 "release-manifest: package archive unavailable for {}: {error}",
                 row.name
@@ -609,15 +721,18 @@ fn candidate_manifest_row(row: &CandidateRow) -> CargoAllowResult<ReleaseManifes
 
 /// Binary receipt law: both receipts agree with each other and with the
 /// release identity; attestation state drives the envelope diagnostics.
-fn load_binary_evidence(args: &ReleaseManifestArgs) -> CargoAllowResult<Option<BinaryEvidence>> {
-    let (Some(package_path), Some(install_path)) = (
-        args.binary_package_receipt.as_deref(),
-        args.binary_install_receipt.as_deref(),
-    ) else {
-        return Ok(None);
+fn load_binary_evidence(
+    args: &ReleaseManifestArgs,
+    files: &[ReceiptFile],
+) -> CargoAllowResult<Option<BinaryEvidence>> {
+    let [package_file, install_file] = files else {
+        if files.is_empty() {
+            return Ok(None);
+        }
+        return Err(refusal("release-manifest: expected paired binary evidence"));
     };
-    let package = load_receipt(package_path, BINARY_PACKAGE_RECEIPT_SCHEMA)?;
-    let install = load_receipt(install_path, BINARY_INSTALL_RECEIPT_SCHEMA)?;
+    let package = load_receipt(package_file, BINARY_PACKAGE_RECEIPT_SCHEMA)?;
+    let install = load_receipt(install_file, BINARY_INSTALL_RECEIPT_SCHEMA)?;
     let fields = [
         "version",
         "target_triple",
@@ -707,14 +822,14 @@ fn load_binary_evidence(args: &ReleaseManifestArgs) -> CargoAllowResult<Option<B
     Ok(Some(BinaryEvidence {
         package: ConsumedEvidenceV1 {
             schema_id: BINARY_PACKAGE_RECEIPT_SCHEMA.to_string(),
-            path: artifact_reference(package_path),
+            path: package_file.reference.clone(),
             sha256: package.digest,
             producer: "scripts/package-release-binary.sh".to_string(),
             result_class: "verified".to_string(),
         },
         install: ConsumedEvidenceV1 {
             schema_id: BINARY_INSTALL_RECEIPT_SCHEMA.to_string(),
-            path: artifact_reference(install_path),
+            path: install_file.reference.clone(),
             sha256: install.digest,
             producer: "scripts/verify-release-binary.sh".to_string(),
             result_class: if attestation_verified {
@@ -730,9 +845,10 @@ fn load_binary_evidence(args: &ReleaseManifestArgs) -> CargoAllowResult<Option<B
 fn build_envelope(
     args: &ReleaseManifestArgs,
     topology: &LoadedReceipt,
+    topology_reference: &str,
     rows: Vec<ReleaseManifestPackageRowV2>,
     binary: Option<BinaryEvidence>,
-    generated_at: &str,
+    generated_at: String,
 ) -> CargoAllowResult<ReleaseManifestEnvelopeV2> {
     let publish = topology
         .document
@@ -741,7 +857,7 @@ fn build_envelope(
         .unwrap_or(false);
     let mut consumed_evidence = vec![ConsumedEvidenceV1 {
         schema_id: TOPOLOGY_RECEIPT_SCHEMA.to_string(),
-        path: artifact_reference(&args.topology_receipt),
+        path: topology_reference.to_string(),
         sha256: topology.digest.clone(),
         producer: "scripts/release-topology-publisher.py".to_string(),
         result_class: if topology.document.get("complete").and_then(Value::as_bool) == Some(true) {
@@ -751,7 +867,7 @@ fn build_envelope(
         },
     }];
     let mut instrument_diagnostics = Vec::new();
-    let mut artifact_references = vec![artifact_reference(&args.topology_receipt)];
+    let mut artifact_references = vec![topology_reference.to_string()];
     if let Some(binary) = binary {
         artifact_references.push(binary.package.path.clone());
         artifact_references.push(binary.install.path.clone());
@@ -795,14 +911,14 @@ fn build_envelope(
             claim_boundary: CLAIM_BOUNDARY.to_string(),
             consumed_evidence,
         },
-        generated_at: generated_at.to_string(),
+        generated_at,
         workflow_path: MANIFEST_WORKFLOW_PATH.to_string(),
         workflow_run_id: args.workflow_run_id,
         workflow_attempt: None,
         event: Some("release".to_string()),
         github_ref: args.tag.clone(),
         artifact_references,
-        authorization_reference: Some(authorization_reference),
+        authorization_reference: publish.then_some(authorization_reference),
         instrument_diagnostics,
     })
 }
@@ -818,80 +934,356 @@ fn render_envelope_bytes(envelope: &ReleaseManifestEnvelopeV2) -> CargoAllowResu
     Ok(bytes)
 }
 
-fn write_manifest_and_sidecar(output: &Path, bytes: &[u8]) -> CargoAllowResult<String> {
-    if let Some(parent) = output
-        .parent()
-        .filter(|parent| !parent.as_os_str().is_empty())
-    {
-        std::fs::create_dir_all(parent).map_err(|error| {
-            artifact_failure(format!(
-                "release-manifest: cannot create manifest directory {}: {error}",
-                parent.display()
-            ))
-        })?;
+/// Resolve all destinations before the first write. A diagnostic is itself an
+/// output and must not replace the manifest, checksum, or an input receipt.
+struct ResultOutputs {
+    receipt: Destination,
+    workflow: Option<(Destination, String)>,
+}
+
+/// A damaged manifest can omit an input entirely. Its evidence list alone
+/// cannot tell us which existing files are safe to update with diagnostics.
+fn prior_output(output: &Destination) -> CargoAllowResult<Vec<u8>> {
+    let Some(digest) = output.checked_digest()? else {
+        return Ok(Vec::new());
+    };
+    let bytes = allow_core::read_file_capped(output.target().normalized_absolute())
+        .map_err(artifact_failure)?;
+    if allow_core::sha256_v1_bytes(&bytes) != digest {
+        return Err(artifact_failure(
+            "release-manifest: output changed during inspection",
+        ));
     }
-    std::fs::write(output, bytes).map_err(|error| {
+    Ok(bytes)
+}
+
+fn workflow_lines(content: &str) -> bool {
+    content.is_empty()
+        || (content.ends_with('\n')
+            && content.lines().all(|line| {
+                line.is_empty()
+                    || line.split_once('=').is_some_and(|(name, _)| {
+                        !name.is_empty()
+                            && name
+                                .bytes()
+                                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+                    })
+            }))
+}
+
+fn reserve_outputs(
+    args: &ReleaseManifestArgs,
+    path: &Path,
+    envelope: &ReleaseManifestEnvelopeV2,
+) -> CargoAllowResult<ResultOutputs> {
+    let root = evidence_root(path, selected::selected(envelope))?;
+    let cwd = crate::current_dir()?;
+    let mut inputs: Vec<_> = envelope
+        .payload
+        .consumed_evidence
+        .iter()
+        .filter(|entry| portable_reference(&entry.path))
+        .map(|entry| root.join(&entry.path))
+        .collect();
+    inputs.extend([cwd.join(path), cwd.join(path.with_extension("sha256"))]);
+    let receipt = Destination::hold(
+        &cwd,
+        "--result-out",
+        cwd.join(&args.result_out),
+        false,
+        &inputs,
+    )?;
+    let previous = prior_output(&receipt).map_err(|error| {
         artifact_failure(format!(
-            "release-manifest: cannot write manifest {}: {error}",
-            output.display()
+            "release-manifest: cannot create result receipt directory or file: {error}"
         ))
     })?;
+    if !previous.is_empty()
+        && !allow_report::decode_release_evidence::<ReleaseManifestResultReceiptV1<'_>>(&previous)
+            .is_ok_and(|old| {
+                old.schema == RESULT_RECEIPT_SCHEMA
+                    && matches!(old.mode, "generate" | "validate")
+                    && parse_required_result(&old.result).is_ok()
+            })
+    {
+        return Err(refusal(
+            "release-manifest: --result-out would overwrite an unrelated file. Choose a new result path.",
+        ));
+    }
+    inputs.push(cwd.join(&args.result_out));
+    let workflow = args
+        .github_output
+        .as_ref()
+        .map(|file| {
+            let output =
+                Destination::hold(&cwd, "--github-output", cwd.join(file), false, &inputs)?;
+            let previous = prior_output(&output).map_err(|error| {
+                artifact_failure(format!(
+                    "release-manifest: cannot open GitHub output: {error}"
+                ))
+            })?;
+            let lines = String::from_utf8(previous).ok().filter(|text| workflow_lines(text))
+                .ok_or_else(|| refusal(
+                    "release-manifest: --github-output requires a fresh file or complete name=value lines.",
+                ))?;
+            Ok::<_, CargoAllowError>((output, lines))
+        })
+        .transpose()?;
+    Ok(ResultOutputs { receipt, workflow })
+}
+
+fn write_manifest_and_sidecar(
+    args: &ReleaseManifestArgs,
+    bytes: &[u8],
+    files: &[ReceiptFile],
+) -> CargoAllowResult<String> {
+    let cwd = crate::current_dir()?;
+    let output = &args.output;
+    let root = evidence_root(output, args.registry_observation.is_some())?;
+    let mut inputs: Vec<_> = files
+        .iter()
+        .map(|file| root.join(&file.reference))
+        .collect();
+    let manifest = Destination::hold(&cwd, "--output", cwd.join(output), false, &inputs)?;
+    inputs.push(cwd.join(output));
+    let sidecar = Destination::hold(
+        &cwd,
+        "manifest checksum",
+        cwd.join(output.with_extension("sha256")),
+        false,
+        &inputs,
+    )?;
+    let existing_manifest = manifest.checked_digest()?;
+    let existing_sidecar = sidecar.checked_digest()?;
     let digest = canonical_sha256(bytes);
-    let hex = digest
-        .strip_prefix("sha256:")
-        .unwrap_or_default()
-        .to_string();
-    let sidecar = output.with_extension("sha256");
+    let hex = digest.strip_prefix("sha256:").unwrap_or_default();
     let basename = output
         .file_name()
-        .map(|name| name.to_string_lossy().to_string())
-        .unwrap_or_default();
-    std::fs::write(&sidecar, format!("{hex}  {basename}\n")).map_err(|error| {
-        artifact_failure(format!(
-            "release-manifest: cannot write manifest checksum {}: {error}",
-            sidecar.display()
-        ))
-    })?;
+        .and_then(|name| name.to_str())
+        .filter(|name| !name.contains(['\n', '\r', '\\']))
+        .ok_or_else(|| refusal("release-manifest: invalid manifest filename"))?;
+    let checksum = format!("{hex}  {basename}\n");
+    // A retry may verify the exact pair in place. Do not replace either
+    // reviewed file or fill a gap in an interrupted selection.
+    if existing_manifest.is_some() || existing_sidecar.is_some() {
+        if existing_manifest == Some(allow_core::sha256_v1_bytes(bytes))
+            && existing_sidecar == Some(allow_core::sha256_v1_bytes(checksum.as_bytes()))
+        {
+            return Ok(digest);
+        }
+        return Err(refusal(
+            "release-manifest: existing snapshot is incomplete or differs. Keep both files and use --manifest to verify an existing pair, or prepare new outputs in a fresh directory.",
+        ));
+    }
+    // The legacy topology producer can target the same directory as a
+    // reviewed snapshot. Neither producer may replace a file in the pair.
+    let mode = SingleTargetApplyMode::CreateNewOnly;
+    manifest.write(std::str::from_utf8(bytes).map_err(artifact_failure)?, mode)?;
+    sidecar.write(&checksum, mode)?;
     Ok(digest)
 }
 
-/// Validate the exact manifest bytes and build the typed result receipt. A
-/// phase requirement that the typed result does not meet fails closed.
+/// Rebuild the release claims using the same readers as generation. The
+/// raw file check alone would accept a replacement with a new digest.
+type OriginalFiles = std::collections::BTreeMap<String, Vec<u8>>;
+
+fn replay_receipts(
+    args: &ReleaseManifestArgs,
+    manifest_path: &Path,
+    envelope: &ReleaseManifestEnvelopeV2,
+    bytes: &[u8],
+    mut retain: impl FnMut(ReceiptFile),
+) -> CargoAllowResult<Vec<EvidenceGap>> {
+    use ReleaseManifestResultV2::{ChecksumConflict, IdentityConflict, MalformedArtifact};
+    let payload = &envelope.payload;
+    let selected = selected::selected(envelope);
+    let root = evidence_root(manifest_path, selected)?;
+    let mut files = Vec::new();
+    let mut issues = Vec::new();
+    if let Some(flag) = selected::identity_mismatch(args, envelope) {
+        issues.push((
+            IdentityConflict,
+            format!("--{flag} does not match the retained manifest"),
+        ));
+    }
+    let mut checksum = None;
+    let registry_observation = if selected {
+        if render_envelope_bytes(envelope)? != bytes {
+            issues.push((
+                MalformedArtifact,
+                "noncanonical selected manifest bytes".to_owned(),
+            ));
+        }
+        let sidecar = artifact_reference(&root, &manifest_path.with_extension("sha256"))?;
+        let digest = canonical_sha256(bytes);
+        let expected = format!(
+            "{}  release-manifest-v2.json\n",
+            digest.trim_start_matches("sha256:")
+        );
+        match read_receipt(&root, &sidecar) {
+            Err(gap) => issues.push(gap),
+            Ok(file) if file.bytes != expected.as_bytes() => issues.push((
+                ChecksumConflict,
+                "the selected manifest sidecar differs from the original bytes".to_owned(),
+            )),
+            Ok(file) => checksum = Some(file),
+        }
+        let Some(registry) = payload
+            .consumed_evidence
+            .first()
+            .filter(|row| portable_reference(&row.path))
+        else {
+            return Ok(vec![(
+                MalformedArtifact,
+                "invalid preflight path".to_owned(),
+            )]);
+        };
+        let registry_path = root.join(&registry.path);
+        let paths = selected::paths(manifest_path, &registry_path)?;
+        let expected = paths
+            .iter()
+            .map(|path| artifact_reference(&root, path))
+            .collect::<CargoAllowResult<Vec<_>>>()?;
+        if !payload
+            .consumed_evidence
+            .iter()
+            .map(|entry| &entry.path)
+            .eq(&expected)
+        {
+            return Ok(vec![(
+                MalformedArtifact,
+                "missing, reordered or foreign final candidate inputs".to_owned(),
+            )]);
+        }
+        Some(registry_path)
+    } else {
+        None
+    };
+    if !selected && !matches!(payload.consumed_evidence.len(), 1 | 3) {
+        return Ok(vec![(
+            MalformedArtifact,
+            "expected a topology receipt and an optional pair of binary receipts".to_string(),
+        )]);
+    }
+    for entry in &payload.consumed_evidence {
+        match read_receipt(&root, &entry.path) {
+            Err(gap) => issues.push(gap),
+            Ok(file) if file.digest != entry.sha256 => issues.push((
+                ChecksumConflict,
+                format!(
+                    "receipt digest differs from retained evidence for {}",
+                    entry.path
+                ),
+            )),
+            Ok(file) => files.push(file),
+        }
+    }
+    if !issues.is_empty() {
+        return Ok(issues);
+    }
+    let tag = &payload.tag_or_authorization;
+    let replay = ReleaseManifestArgs {
+        version: tag.strip_prefix('v').map(str::to_owned),
+        tag: Some(tag.clone()),
+        repository: Some(payload.repository.clone()),
+        commit: Some(payload.commit.clone()),
+        tree: Some(payload.tree.clone()),
+        workflow_run_id: envelope.workflow_run_id,
+        workflow_attempt: envelope.workflow_attempt,
+        registry_observation,
+        ..args.clone()
+    };
+    match project_manifest(&replay, &files, Some(&envelope.generated_at)) {
+        Ok(derived) if derived == *envelope => {
+            // Retain only the exact reads that reproduced this envelope. No
+            // second pass over a mutable directory can supply these bytes.
+            for file in files.into_iter().chain(checksum) {
+                retain(file);
+            }
+        }
+        Ok(_) => issues.push((
+            IdentityConflict,
+            "manifest claims differ from the retained receipts".to_string(),
+        )),
+        Err(error) => issues.push((IdentityConflict, error.to_string())),
+    }
+    Ok(issues)
+}
+
 fn validate_manifest_bytes(
+    args: &ReleaseManifestArgs,
     bytes: &[u8],
     mode: &'static str,
     manifest_path: &Path,
-    required: Option<&ReleaseManifestResultV2>,
-) -> CargoAllowResult<(ReleaseManifestResultReceiptV1, ReleaseManifestResultV2)> {
-    let envelope: ReleaseManifestEnvelopeV2 = serde_json::from_slice(bytes).map_err(|error| {
-        refusal(format!(
-            "release-manifest: manifest {} does not parse against the typed contract: {error}",
-            manifest_path.display()
-        ))
-    })?;
-    let validation = validate_release_manifest_v2(&envelope);
-    let result = result_name(&validation.result)?;
+    destinations: Option<ResultOutputs>,
+) -> CargoAllowResult<()> {
+    let envelope: ReleaseManifestEnvelopeV2 = allow_report::decode_release_evidence(bytes)
+        .map_err(|error| {
+            refusal(format!(
+                "release-manifest: manifest {} does not parse against the typed contract: {error}",
+                manifest_path.display()
+            ))
+        })?;
+    let destinations = match destinations {
+        Some(held) => held,
+        None => reserve_outputs(args, manifest_path, &envelope)?,
+    };
+    let required = args
+        .require_result
+        .as_deref()
+        .map(parse_required_result)
+        .transpose()?;
+    let mut validation = validate_release_manifest_v2(&envelope);
+    let issues = replay_receipts(args, manifest_path, &envelope, bytes, |_| {})?;
+    let invalid_evidence = !issues.is_empty();
+    if let Some((result, _)) = issues.first()
+        && validation.gaps.is_empty()
+    {
+        validation.result = result.clone();
+    }
+    validation
+        .gaps
+        .extend(issues.into_iter().map(|(_, detail)| detail));
     let receipt = ReleaseManifestResultReceiptV1 {
         schema: RESULT_RECEIPT_SCHEMA,
         mode,
         manifest_path: manifest_path.to_string_lossy().replace('\\', "/"),
         manifest_sha256: Some(canonical_sha256(bytes)),
-        required_result: match required {
-            Some(required) => Some(result_name(required)?),
-            None => None,
-        },
-        result,
-        gaps: validation.gaps.clone(),
+        required_result: required.as_ref().map(result_name).transpose()?,
+        result: result_name(&validation.result)?,
+        gaps: validation.gaps,
     };
-    if let Some(required) = required
-        .cloned()
-        .filter(|required| validation.result != *required)
-    {
-        let required_name = result_name(&required)?;
-        let gaps = if validation.gaps.is_empty() {
+    // Keep one typed verdict for the process exit, retained result and Actions.
+    emit_result_receipt(destinations, &receipt)?;
+    if invalid_evidence || required.is_some_and(|expected| validation.result != expected) {
+        let required_name = receipt
+            .required_result
+            .as_deref()
+            .unwrap_or("valid evidence");
+        let gaps = if receipt.gaps.is_empty() {
             "none".to_string()
         } else {
-            validation.gaps.join("; ")
+            receipt.gaps.join("; ")
+        };
+        let action = match validation.result {
+            ReleaseManifestResultV2::IncompletePrePublication => {
+                "keep the reviewed snapshot unchanged. Verify publication separately from the upload and provider records."
+            }
+            ReleaseManifestResultV2::MissingArtifact => {
+                "recover the original bundle, including the checksum and the referenced evidence, before retrying."
+            }
+            ReleaseManifestResultV2::IdentityConflict
+                if selected::identity_mismatch(args, &envelope).is_some() =>
+            {
+                "check the requested identity against the intended candidate. Use its original bundle and leave the reviewed files unchanged."
+            }
+            ReleaseManifestResultV2::IdentityConflict
+            | ReleaseManifestResultV2::ChecksumConflict => {
+                "compare the original bundle with the selected source and retained receipts. Stop until the conflicting bytes are reconciled."
+            }
+            _ => {
+                "inspect the release manifest result and its gaps. Reconcile the original evidence before continuing."
+            }
         };
         return Err(CargoAllowError::with_kind(
             CargoAllowErrorKind::PolicyViolation,
@@ -899,14 +1291,15 @@ fn validate_manifest_bytes(
                 "release-manifest: typed result is {}; required {required_name}; gaps: {gaps}",
                 receipt.result
             ),
-        ));
+        )
+        .with_next_step(action));
     }
-    Ok((receipt, validation.result))
+    Ok(())
 }
 
 fn emit_result_receipt(
-    args: &ReleaseManifestArgs,
-    receipt: &ReleaseManifestResultReceiptV1,
+    destinations: ResultOutputs,
+    receipt: &ReleaseManifestResultReceiptV1<'_>,
 ) -> CargoAllowResult<()> {
     let rendered = serde_json::to_string_pretty(receipt).map_err(|error| {
         CargoAllowError::with_kind(
@@ -914,47 +1307,27 @@ fn emit_result_receipt(
             format!("release-manifest: cannot render result receipt: {error}"),
         )
     })?;
-    if let Some(parent) = args
-        .result_out
-        .parent()
-        .filter(|parent| !parent.as_os_str().is_empty())
-    {
-        std::fs::create_dir_all(parent).map_err(|error| {
-            artifact_failure(format!(
-                "release-manifest: cannot create result receipt directory {}: {error}",
-                parent.display()
-            ))
-        })?;
-    }
-    std::fs::write(&args.result_out, format!("{rendered}\n")).map_err(|error| {
-        artifact_failure(format!(
-            "release-manifest: cannot write result receipt {}: {error}",
-            args.result_out.display()
-        ))
-    })?;
+    destinations.receipt.write(
+        &format!("{rendered}\n"),
+        SingleTargetApplyMode::AtomicReplace,
+    )?;
     crate::emit_text(None, &rendered)?;
-    if let Some(github_output) = args.github_output.as_deref() {
-        use std::io::Write as _;
-        let mut output = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(github_output)
-            .map_err(|error| {
-                artifact_failure(format!(
-                    "release-manifest: cannot open GitHub output {}: {error}",
-                    github_output.display()
-                ))
-            })?;
-        writeln!(output, "result={}", receipt.result).map_err(|error| {
-            artifact_failure(format!(
-                "release-manifest: cannot write GitHub output: {error}"
-            ))
-        })?;
+    if let Some((held, lines)) = destinations.workflow {
+        held.write(
+            &format!("{lines}result={}\n", receipt.result),
+            SingleTargetApplyMode::AtomicReplace,
+        )?;
     }
     Ok(())
 }
 
 fn require_generate_inputs(args: &ReleaseManifestArgs) -> CargoAllowResult<()> {
+    if args.workflow_attempt.is_some() && args.registry_observation.is_none() {
+        return Err(CargoAllowError::with_kind(
+            CargoAllowErrorKind::Usage,
+            "release-manifest: --workflow-attempt requires --registry-observation or --manifest",
+        ));
+    }
     for (field, value) in [
         ("version", args.version.as_deref()),
         ("repository", args.repository.as_deref()),
@@ -983,9 +1356,18 @@ fn require_generate_inputs(args: &ReleaseManifestArgs) -> CargoAllowResult<()> {
     Ok(())
 }
 
-fn cmd_generate(args: &ReleaseManifestArgs) -> CargoAllowResult<()> {
-    require_generate_inputs(args)?;
-    let topology = load_topology_evidence(args)?;
+fn project_manifest(
+    args: &ReleaseManifestArgs,
+    files: &[ReceiptFile],
+    retained_timestamp: Option<&str>,
+) -> CargoAllowResult<ReleaseManifestEnvelopeV2> {
+    if args.registry_observation.is_some() {
+        return selected::project(args, files);
+    }
+    let (topology_file, binary_files) = files
+        .split_first()
+        .ok_or_else(|| refusal("release-manifest: missing topology receipt"))?;
+    let topology = load_topology_evidence(args, topology_file)?;
     let publish = topology
         .document
         .get("publish")
@@ -999,6 +1381,13 @@ fn cmd_generate(args: &ReleaseManifestArgs) -> CargoAllowResult<()> {
         .into_iter()
         .flatten()
         .collect::<Vec<&Value>>();
+    let parsed = ReleaseVersionV1::parse(version).map_err(refusal)?;
+    let identity = allow_report::ReleaseIdentityV1::parse(
+        version,
+        args.tag.as_deref().unwrap_or_default(),
+        parsed.channel().github_prerelease(),
+    )
+    .map_err(refusal)?;
     let mut seen_names = Vec::new();
     let mut seen_logical_ids = Vec::new();
     let mut seen_orders = Vec::new();
@@ -1006,7 +1395,7 @@ fn cmd_generate(args: &ReleaseManifestArgs) -> CargoAllowResult<()> {
     for raw in &raw_rows {
         let candidate = candidate_row(
             raw,
-            version,
+            identity.version().as_str(),
             &mut seen_names,
             &mut seen_logical_ids,
             &mut seen_orders,
@@ -1018,14 +1407,36 @@ fn cmd_generate(args: &ReleaseManifestArgs) -> CargoAllowResult<()> {
         });
     }
     rows.sort_by_key(|row| row.release_order);
-    let binary = load_binary_evidence(args)?;
-    let generated_at = generated_at_utc(SystemTime::now())?;
-    let envelope = build_envelope(args, &topology, rows, binary, &generated_at)?;
+    let binary = load_binary_evidence(args, binary_files)?;
+    let generated_at = match retained_timestamp {
+        Some(value) => value.to_owned(),
+        None => generated_at_utc(SystemTime::now())?,
+    };
+    build_envelope(
+        args,
+        &topology,
+        &topology_file.reference,
+        rows,
+        binary,
+        generated_at,
+    )
+}
+
+fn cmd_generate(args: &ReleaseManifestArgs) -> CargoAllowResult<()> {
+    require_generate_inputs(args)?;
+    if args.output.parent().is_some_and(Path::is_file) {
+        return Err(artifact_failure(
+            "release-manifest: cannot create manifest directory over a file",
+        ));
+    }
+    let files = generation_inputs(args)?;
+    let envelope = project_manifest(args, &files, None)?;
     let bytes = render_envelope_bytes(&envelope)?;
-    let manifest_digest = write_manifest_and_sidecar(&args.output, &bytes)?;
+    let destinations = reserve_outputs(args, &args.output, &envelope)?;
+    let manifest_digest = write_manifest_and_sidecar(args, &bytes, &files)?;
     // The exact bytes written are the exact bytes validated: re-read and
     // re-validate them so the emitted result names the retained evidence.
-    let written = std::fs::read(&args.output).map_err(|error| {
+    let written = allow_core::read_file_capped(&args.output).map_err(|error| {
         artifact_failure(format!(
             "release-manifest: cannot read back manifest {}: {error}",
             args.output.display()
@@ -1036,71 +1447,51 @@ fn cmd_generate(args: &ReleaseManifestArgs) -> CargoAllowResult<()> {
             "release-manifest: written manifest bytes differ from the rendered envelope",
         ));
     }
-    let required = args
-        .require_result
-        .as_deref()
-        .map(parse_required_result)
-        .transpose()?;
-    let outcome = validate_manifest_bytes(&written, "generate", &args.output, required.as_ref());
-    match outcome {
-        Ok((receipt, _)) => emit_result_receipt(args, &receipt),
-        Err(error) => {
-            // Diagnostics first: the failed reconciliation receipt records the
-            // typed result even when the phase requirement fails the command.
-            let validation = validate_release_manifest_v2(&envelope);
-            let failed = ReleaseManifestResultReceiptV1 {
-                schema: RESULT_RECEIPT_SCHEMA,
-                mode: "generate",
-                manifest_path: args.output.to_string_lossy().replace('\\', "/"),
-                manifest_sha256: Some(manifest_digest),
-                required_result: args.require_result.as_deref().map(str::to_string),
-                result: result_name(&validation.result)?,
-                gaps: validation.gaps.clone(),
-            };
-            emit_result_receipt(args, &failed)?;
-            Err(error)
-        }
+    validate_manifest_bytes(args, &written, "generate", &args.output, Some(destinations))
+}
+
+/// A prepared snapshot has a stricter contract than a diagnostic or historical
+/// manifest. Replay the selected bytes and their references, without writing.
+pub(super) fn replay_selected(
+    path: &Path,
+    bytes: &[u8],
+) -> CargoAllowResult<(ReleaseManifestEnvelopeV2, OriginalFiles)> {
+    let envelope: ReleaseManifestEnvelopeV2 =
+        allow_report::decode_release_evidence(bytes).map_err(refusal)?;
+    if !selected::selected(&envelope)
+        || validate_release_manifest_v2(&envelope).result
+            != ReleaseManifestResultV2::IncompletePrePublication
+    {
+        return Err(refusal(
+            "expected the canonical selected prepublication manifest",
+        ));
     }
+    let args = ReleaseManifestArgs::try_parse_from(["release-manifest"]).map_err(refusal)?;
+    let mut originals = OriginalFiles::new();
+    let issues = replay_receipts(&args, path, &envelope, bytes, |file| {
+        originals.insert(file.reference, file.bytes);
+    })?;
+    if let Some((_, reason)) = issues.first() {
+        return Err(refusal(reason));
+    }
+    Ok((envelope, originals))
 }
 
 fn cmd_validate(args: &ReleaseManifestArgs) -> CargoAllowResult<()> {
     let manifest_path = args.manifest.as_deref().unwrap_or_else(|| Path::new(""));
-    let bytes = std::fs::read(manifest_path).map_err(|error| {
+    let bytes = allow_core::read_file_capped(manifest_path).map_err(|error| {
         refusal(format!(
             "release-manifest: cannot read manifest {}: {error}",
             manifest_path.display()
         ))
     })?;
-    let required = args
-        .require_result
-        .as_deref()
-        .map(parse_required_result)
-        .transpose()?;
-    let outcome = validate_manifest_bytes(&bytes, "validate", manifest_path, required.as_ref());
-    match outcome {
-        Ok((receipt, _)) => emit_result_receipt(args, &receipt),
-        Err(error) => {
-            // Retain the typed diagnostics for the failed validation when the
-            // manifest still parses against the contract.
-            if let Ok(envelope) = serde_json::from_slice::<ReleaseManifestEnvelopeV2>(&bytes) {
-                let validation = validate_release_manifest_v2(&envelope);
-                let failed = ReleaseManifestResultReceiptV1 {
-                    schema: RESULT_RECEIPT_SCHEMA,
-                    mode: "validate",
-                    manifest_path: manifest_path.to_string_lossy().replace('\\', "/"),
-                    manifest_sha256: Some(canonical_sha256(&bytes)),
-                    required_result: args.require_result.as_deref().map(str::to_string),
-                    result: result_name(&validation.result)?,
-                    gaps: validation.gaps.clone(),
-                };
-                emit_result_receipt(args, &failed)?;
-            }
-            Err(error)
-        }
-    }
+    validate_manifest_bytes(args, &bytes, "validate", manifest_path, None)
 }
 
 pub(super) fn cmd_release_manifest(args: &ReleaseManifestArgs) -> CargoAllowResult<()> {
+    if let Some(required) = &args.require_result {
+        parse_required_result(required)?;
+    }
     if args.manifest.is_some() {
         cmd_validate(args)
     } else {

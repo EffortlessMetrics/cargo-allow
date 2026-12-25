@@ -4,6 +4,9 @@
 //! discover workspace packages, read policy authorities, inspect registries, or
 //! authorize publication. Those integrations belong to later release slices.
 
+mod selected;
+pub use selected::project_prepublication_manifest_v2;
+
 use super::release_identity_v1::ReleaseVersionV1;
 use serde::{Deserialize, Serialize};
 
@@ -48,6 +51,7 @@ pub enum ReleaseManifestSupportPostureV2 {
 
 /// One caller-supplied row in the selected candidate.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ReleaseManifestPackageRowV2 {
     pub logical_id: String,
     pub package_name: String,
@@ -61,6 +65,7 @@ pub struct ReleaseManifestPackageRowV2 {
 
 /// Canonical semantic identity. Volatile workflow metadata belongs in the envelope.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ReleaseManifestPayloadV2 {
     pub schema_id: String,
     pub schema_version: u32,
@@ -99,6 +104,7 @@ pub struct ConsumedEvidenceV1 {
 
 /// Non-semantic execution metadata. Changing this must not change payload bytes.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ReleaseManifestEnvelopeV2 {
     pub payload: ReleaseManifestPayloadV2,
     pub generated_at: String,
@@ -119,6 +125,28 @@ pub struct ReleaseManifestEnvelopeV2 {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub authorization_reference: Option<String>,
     pub instrument_diagnostics: Vec<String>,
+}
+
+impl ReleaseManifestEnvelopeV2 {
+    /// Render a UTC snapshot timestamp without depending on the local zone.
+    pub fn timestamp_utc(total_seconds: u64) -> Result<String, &'static str> {
+        // Check before converting the day count into the calendar's year type.
+        if total_seconds > 253_402_300_799 {
+            return Err("release-manifest: UTC timestamp exceeds the supported calendar");
+        }
+        let date =
+            allow_core::SimpleDate::from_days_since_unix_epoch((total_seconds / 86_400) as i64);
+        let seconds_of_day = total_seconds % 86_400;
+        Ok(format!(
+            "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}Z",
+            date.year,
+            date.month,
+            date.day,
+            seconds_of_day / 3_600,
+            (seconds_of_day % 3_600) / 60,
+            seconds_of_day % 60
+        ))
+    }
 }
 
 /// Closed validation vocabulary for current V2 release evidence.
@@ -257,12 +285,14 @@ pub fn validate_release_manifest_v2(
         );
     }
 
+    let unpublished =
+        payload.publication_posture == ReleaseManifestPublicationPostureV2::Unpublished;
     match payload.authentication {
         ReleaseManifestAuthenticationV2::Missing => {
             gaps.push("authentication class is missing".to_string());
         }
         ReleaseManifestAuthenticationV2::CratesIoApiToken => {
-            if envelope.authorization_reference.is_none() {
+            if !unpublished && envelope.authorization_reference.is_none() {
                 gaps.push("token authentication has no authorization reference".to_string());
             }
         }
@@ -289,7 +319,9 @@ pub fn validate_release_manifest_v2(
         gaps.push("instrument diagnostics are present".to_string());
     }
 
-    let result = if gaps.is_empty() {
+    let result = if gaps.is_empty() && unpublished {
+        ReleaseManifestResultV2::IncompletePrePublication
+    } else if gaps.is_empty() {
         ReleaseManifestResultV2::Complete
     } else if payload.publication_posture == ReleaseManifestPublicationPostureV2::Incident {
         ReleaseManifestResultV2::ReleaseIncident
@@ -304,7 +336,8 @@ pub fn validate_release_manifest_v2(
     } else if matches!(
         payload.authentication,
         ReleaseManifestAuthenticationV2::CratesIoApiToken
-    ) && envelope.authorization_reference.is_none()
+    ) && !unpublished
+        && envelope.authorization_reference.is_none()
     {
         ReleaseManifestResultV2::MissingCredential
     } else if !envelope.instrument_diagnostics.is_empty() {
@@ -518,8 +551,10 @@ mod tests {
     #[test]
     fn v2_accepts_mixed_versions_and_token_auth_without_oidc() -> Result<(), String> {
         let validation = validate_release_manifest_v2(&envelope());
-        if validation.result != ReleaseManifestResultV2::Complete {
-            return Err(format!("expected complete V2 payload: {validation:?}"));
+        if validation.result != ReleaseManifestResultV2::IncompletePrePublication {
+            return Err(format!(
+                "expected an unpublished V2 payload: {validation:?}"
+            ));
         }
         Ok(())
     }
@@ -535,7 +570,7 @@ mod tests {
             .ok_or_else(|| "fixture lost its first package row".to_string())?
             .package_version = "0.2.0-rc.1".to_string();
         let validation = validate_release_manifest_v2(&candidate);
-        if validation.result != ReleaseManifestResultV2::Complete {
+        if validation.result != ReleaseManifestResultV2::IncompletePrePublication {
             return Err(format!("numbered RC row was rejected: {validation:?}"));
         }
 
@@ -609,6 +644,13 @@ mod tests {
     fn v2_rejects_credential_material_and_missing_authorization_reference() -> Result<(), String> {
         let mut invalid = envelope();
         invalid.authorization_reference = None;
+        let snapshot = validate_release_manifest_v2(&invalid);
+        if snapshot.result != ReleaseManifestResultV2::IncompletePrePublication
+            || !snapshot.gaps.is_empty()
+        {
+            return Err(format!("unexpected prepublication result: {snapshot:?}"));
+        }
+        invalid.payload.publication_posture = ReleaseManifestPublicationPostureV2::Published;
         let validation = validate_release_manifest_v2(&invalid);
         if validation.result != ReleaseManifestResultV2::MissingCredential {
             return Err(format!(

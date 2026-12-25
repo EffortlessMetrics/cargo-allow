@@ -20,6 +20,8 @@ mod advisory_class;
 mod allow_entry_json;
 #[cfg(test)]
 mod allow_entry_json_tests;
+mod release_evidence_json;
+pub use release_evidence_json::decode_release_evidence;
 mod artifacts;
 pub use artifacts::{
     CADENCE_CLAIM_BOUNDARY, EXPIRING_SOON_DAYS, LifecycleCadenceAsOfSourceV1,
@@ -228,7 +230,7 @@ pub use artifacts::{
     WhyProofPlan, WhyReport, WhyTargetScan, WhyTargetScanReport, WorklistFilters, WorklistItem,
     WorklistPaging, WritePosture, build_github_pr_check_receipt, compile_candidate_operations,
     manifest_rows_from_reconciled, prepare_candidate_plan, project_github_pr_check,
-    receipt_matches_current, recommend_core_adoption_plan,
+    project_prepublication_manifest_v2, receipt_matches_current, recommend_core_adoption_plan,
     render_crates_io_first_publication_bootstrap_receipt_v1,
     render_crates_io_first_publication_bootstrap_receipt_v1_bytes,
     render_crates_io_registry_install_journey_receipt_v1,

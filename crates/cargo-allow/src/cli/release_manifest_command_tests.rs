@@ -171,6 +171,8 @@ fn generate_args(dir: &Path, receipt: &Path) -> ReleaseManifestArgs {
         auth_source: Some("crates_io_api_token".to_string()),
         authorization_digest: None,
         workflow_run_id: Some(4427),
+        registry_observation: None,
+        workflow_attempt: None,
         platforms: "linux".to_string(),
         rust_toolchain: "stable".to_string(),
         runner: "ubuntu-latest".to_string(),
@@ -754,6 +756,43 @@ fn non_cargo_allow_receipt_mode_refuses() -> TestResult {
 }
 
 #[test]
+fn topology_rejects_duplicate_keys_and_empty_digest_expectations() -> TestResult {
+    let dir = fixture_dir("ambiguous-topology");
+    std::fs::create_dir_all(&dir)?;
+    let topology = dir.join("topology.json");
+    let mut args = generate_args(&dir, &topology);
+    let original = serde_json::to_string(&published_receipt_document())?;
+    for earlier in [
+        r#""complete":false"#,
+        r#""publ\u0069sh":false"#,
+        r#""other":[{"x":1,"x":2}]"#,
+    ] {
+        std::fs::write(
+            &topology,
+            original.replacen('{', &format!("{{{earlier},"), 1),
+        )?;
+        let error = expect_refusal(cmd_release_manifest(&args), "duplicate topology field")?;
+        if !error.to_string().contains("duplicate JSON object key") {
+            return Err(format!("unexpected topology refusal: {error}").into());
+        }
+    }
+    std::fs::write(&topology, original)?;
+    args.expected_topology_receipt_sha256 = Some(String::new());
+    let error = expect_refusal(
+        cmd_release_manifest(&args),
+        "empty expected topology digest",
+    )?;
+    if !error.to_string().contains("topology receipt digest")
+        || args.output.exists()
+        || args.output.with_extension("sha256").exists()
+        || args.result_out.exists()
+    {
+        return Err(format!("empty digest did not stop before output: {error}").into());
+    }
+    Ok(())
+}
+
+#[test]
 fn receipt_without_rows_refuses() -> TestResult {
     let error =
         topology_refusal_with("receipt-no-rows", |document| remove_field(document, "rows"))?;
@@ -850,6 +889,38 @@ fn publication_authorization_gate_refuses() -> TestResult {
 
 #[test]
 fn require_published_demands_package_archive_evidence() -> TestResult {
+    // The publisher deliberately reads target/package under its own working
+    // directory. Never depend on (or touch) a developer's packaged crates.
+    const CHILD: &str = "CARGO_ALLOW_TEST_MANIFEST_ARCHIVE";
+    let Some(case) = std::env::var_os(CHILD) else {
+        let work = std::env::temp_dir().join(format!(
+            "cargo-allow-archive-checkout-{}",
+            std::process::id()
+        ));
+        std::fs::create_dir(&work)?;
+        let test = "cli::release_manifest_command::tests::require_published_demands_package_archive_evidence";
+        let package = work.join("target/package");
+        std::fs::create_dir_all(&package)?;
+        for case in ["absent", "different"] {
+            if case == "different" {
+                std::fs::write(package.join("allow-core-0.2.0.crate"), b"other build")?;
+            }
+            let child = std::process::Command::new(std::env::current_exe()?)
+                .args(["--exact", test, "--nocapture", "--color", "never"])
+                .current_dir(&work)
+                .env(CHILD, case)
+                .output()?;
+            let stdout = String::from_utf8_lossy(&child.stdout);
+            if !child.status.success() || !stdout.contains(&format!("test {test} ... ok")) {
+                return Err(format!(
+                    "{case} archive produced {stdout}{}",
+                    String::from_utf8_lossy(&child.stderr)
+                )
+                .into());
+            }
+        }
+        return Ok(std::fs::remove_dir_all(work)?);
+    };
     let dir = fixture_dir("require-published-archive");
     prepare_fixture_dir(&dir)?;
     let receipt = dir.join("topology-publish.receipt.json");
@@ -861,7 +932,12 @@ fn require_published_demands_package_archive_evidence() -> TestResult {
     args.expected_topology_receipt_sha256 = Some(canonical_sha256(&receipt_bytes(&receipt)?));
     args.authorization_digest = Some(digest('f'));
     let error = expect_refusal(cmd_release_manifest(&args), "archive evidence")?;
-    expect_message(&error, "package archive unavailable", "archive evidence")
+    let expected = match case.to_str() {
+        Some("absent") => "package archive unavailable",
+        Some("different") => "package archive differs",
+        _ => return Err("unexpected archive test case".into()),
+    };
+    expect_message(&error, expected, "archive evidence")
 }
 
 // ---------------------------------------------------------------------------
@@ -1027,10 +1103,11 @@ fn binary_receipt_version_disagreement_refuses() -> TestResult {
 fn binary_receipt_identity_disagreement_refuses() -> TestResult {
     let error = binary_case_with(
         "binary-tag-drift",
-        |_, _| Ok(()),
-        |args| {
-            args.tag = Some("v0.1.11".to_string());
+        |package, install| {
+            set_field(package, "tag", json!("v0.1.11"))?;
+            set_field(install, "tag", json!("v0.1.11"))
         },
+        |_| {},
     )?;
     expect_message(
         &error,
@@ -1286,6 +1363,39 @@ fn workflow_run_id_is_optional_in_the_authorization_reference() -> TestResult {
 // ---------------------------------------------------------------------------
 
 #[test]
+fn manifest_reads_are_bounded_and_only_the_selected_gnu_archive_uses_the_larger_limit() -> TestResult
+{
+    let dir = fixture_dir("bounded-inputs");
+    prepare_fixture_dir(&dir)?;
+    let mut args = generate_args(&dir, &dir.join("unused-topology-publish.receipt.json"));
+    let path = dir.join("other.tar.gz");
+    let above_limit = allow_core::SOURCE_FILE_READ_MAX_BYTES + 1;
+    std::fs::File::create(&path)?.set_len(above_limit)?;
+    args.manifest = Some(path.clone());
+    let error = expect_refusal(cmd_release_manifest(&args), "oversized manifest")?;
+    expect_message(&error, "exceeds", "oversized manifest")?;
+    if args.result_out.try_exists()? || read_receipt(&dir, "other.tar.gz").is_ok() {
+        return Err("an oversized ordinary input was accepted".into());
+    }
+    let selected = "cargo-allow-v0.2.0-x86_64-unknown-linux-gnu.tar.gz";
+    let archive = dir.join(selected);
+    std::fs::rename(path, &archive)?;
+    let file = read_receipt(&dir, selected).map_err(|(_, message)| message)?;
+    if file.bytes.len() as u64 != above_limit {
+        return Err("the selected Linux archive was truncated".into());
+    }
+    std::fs::File::create(&archive)?.set_len(12 * 1024 * 1024 + 1)?;
+    if !matches!(
+        read_receipt(&dir, selected),
+        Err((ReleaseManifestResultV2::MalformedArtifact, _))
+    ) {
+        return Err("a Linux archive outside the transfer budget was accepted".into());
+    }
+    std::fs::remove_dir_all(dir)?;
+    Ok(())
+}
+
+#[test]
 fn validate_mode_missing_manifest_refuses() -> TestResult {
     let dir = fixture_dir("validate-missing");
     prepare_fixture_dir(&dir)?;
@@ -1405,38 +1515,21 @@ fn generated_at_utc_rejects_a_clock_beyond_the_calendar() -> TestResult {
 }
 
 #[test]
-fn artifact_reference_forms_the_receipt_paths() -> TestResult {
-    let relative = artifact_reference(Path::new("target/cargo-allow/evidence.json"));
-    if relative != "target/cargo-allow/evidence.json" {
-        return Err(format!("relative evidence must stay relative: {relative}").into());
+fn receipt_locations_follow_the_manifest_even_outside_the_checkout() -> TestResult {
+    let dir = fixture_dir("release-root");
+    let conventional = dir.join("target/cargo-allow");
+    let receipt = conventional.join("receipt.json");
+    let root = evidence_root(&conventional.join("release-manifest-v2.json"), false)?;
+    if root != dir || artifact_reference(&root, &receipt)? != "target/cargo-allow/receipt.json" {
+        return Err("workspace layout changed".into());
     }
-    let cwd = std::env::current_dir().map_err(|error| format!("cwd: {error}"))?;
-    let inside = artifact_reference(&cwd.join("sub").join("evidence.json"));
-    if inside != "sub/evidence.json" {
-        return Err(format!(
-            "absolute evidence under the checkout must project relative: {inside}"
-        )
-        .into());
-    }
-    let outside =
-        artifact_reference(&std::env::temp_dir().join("cargo-allow-artifact-reference.json"));
-    if outside != "artifact/cargo-allow-artifact-reference.json" {
-        return Err(format!(
-            "absolute evidence outside the checkout must use the artifact/ form: {outside}"
-        )
-        .into());
-    }
-    let root = std::env::temp_dir()
-        .ancestors()
-        .last()
-        .ok_or("path ancestors are empty")?
-        .to_path_buf();
-    let rendered = artifact_reference(&root);
-    if rendered != "artifact/" {
-        return Err(format!(
-            "a path without a file name must fall back to the artifact/ form: {rendered}"
-        )
-        .into());
+    let nested = dir.join("bundle");
+    let standalone = evidence_root(&nested.join("release-manifest-v2.json"), false)?;
+    if standalone != nested
+        || artifact_reference(&standalone, &receipt).is_ok()
+        || artifact_reference(&standalone, &nested.join("sub/receipt.json"))? != "sub/receipt.json"
+    {
+        return Err("standalone reference escaped its bundle".into());
     }
     Ok(())
 }
@@ -1470,6 +1563,556 @@ fn null_marker_with_verified_existing_rows_completes() -> TestResult {
             result.get("result")
         )
         .into());
+    }
+    Ok(())
+}
+
+fn retained_manifest(name: &str) -> Result<ReleaseManifestArgs, Box<dyn std::error::Error>> {
+    let dir = fixture_dir(name);
+    let assets = dir.join("release-assets");
+    prepare_fixture_dir(&assets)?;
+    let topology = dir.join("topology.receipt.json");
+    let package = assets.join("package.receipt.json");
+    let install = assets.join("install.receipt.json");
+    write_receipt(&topology, &published_receipt_document())?;
+    write_receipt(
+        &package,
+        &binary_receipt_document(BINARY_PACKAGE_RECEIPT_SCHEMA, true),
+    )?;
+    write_receipt(
+        &install,
+        &binary_receipt_document(BINARY_INSTALL_RECEIPT_SCHEMA, true),
+    )?;
+    let mut args = generate_args(&dir, &topology);
+    args.binary_package_receipt = Some(package);
+    args.binary_install_receipt = Some(install);
+    args.require_result = Some("complete".to_string());
+    cmd_release_manifest(&args)?;
+    args.manifest = Some(args.output.clone());
+    args.result_out = dir.join("replay.json");
+    cmd_release_manifest(&args)?;
+    Ok(args)
+}
+
+fn verify_refused_evidence(args: &ReleaseManifestArgs, result: &str, gaps: usize) -> TestResult {
+    let refusal = expect_refusal(cmd_release_manifest(args), result)?;
+    let action = refusal
+        .next_step()
+        .ok_or("missing evidence recovery action")?;
+    let required = match result {
+        "incomplete_pre_publication" => "keep the reviewed snapshot unchanged",
+        "missing_artifact" => "recover the original bundle",
+        "checksum_conflict" | "identity_conflict" => "conflicting bytes",
+        _ => "evidence",
+    };
+    if !action.contains(required) {
+        return Err(format!("unexpected recovery for {result}: {action}").into());
+    }
+    let recorded: Value = serde_json::from_slice(&receipt_bytes(&args.result_out)?)?;
+    if str_field_of(&recorded, &["result"])? != result
+        || array_len_of(&recorded, &["gaps"])? != gaps
+        || str_field_of(&recorded, &["manifest_sha256"])?
+            != canonical_sha256(&receipt_bytes(&args.output)?)
+    {
+        return Err(format!("invalid {result} receipt: {recorded}").into());
+    }
+    Ok(())
+}
+
+#[test]
+fn validation_checks_each_explicit_identity_before_replaying_the_bundle() -> TestResult {
+    let retained = retained_manifest("explicit-expectations")?;
+    let path = retained.output.to_str().ok_or("non-UTF-8 fixture path")?;
+    let original = receipt_bytes(&retained.output)?;
+    for (flag, wrong, right) in [
+        ("--version", "0.2.1", Some(VERSION)),
+        ("--tag", "v0.2.1", Some("v0.2.0")),
+        (
+            "--repository",
+            "other/repo",
+            Some("EffortlessMetrics/cargo-allow"),
+        ),
+        ("--commit", "other-commit", Some(COMMIT)),
+        ("--tree", "other-tree", Some(TREE)),
+        ("--workflow-run-id", "4428", Some("4427")),
+        ("--workflow-attempt", "2", None),
+    ] {
+        let mut args = ReleaseManifestArgs::try_parse_from([
+            "release-manifest",
+            "--manifest",
+            path,
+            flag,
+            wrong,
+        ])?;
+        args.result_out = retained.result_out.clone();
+        let error = expect_refusal(cmd_release_manifest(&args), flag)?;
+        expect_message(&error, flag, "identify the conflicting expectation")?;
+        if !error
+            .next_step()
+            .is_some_and(|step| step.contains("intended candidate"))
+        {
+            return Err(format!("missing recovery guidance for {flag}").into());
+        }
+        let result: Value = serde_json::from_slice(&receipt_bytes(&args.result_out)?)?;
+        if str_field_of(&result, &["result"])? != "identity_conflict" {
+            return Err(format!("expected identity_conflict for {flag}").into());
+        }
+        if let Some(right) = right {
+            let mut matched = ReleaseManifestArgs::try_parse_from([
+                "release-manifest",
+                "--manifest",
+                path,
+                flag,
+                right,
+            ])?;
+            matched.result_out = retained.result_out.clone();
+            cmd_release_manifest(&matched)?;
+        }
+    }
+    if receipt_bytes(&retained.output)? != original {
+        return Err("checking an expectation changed the manifest".into());
+    }
+    Ok(())
+}
+
+#[test]
+fn cli_refuses_generation_options_that_would_be_ignored() -> TestResult {
+    for flag in [
+        "--output",
+        "--topology-receipt",
+        "--binary-package-receipt",
+        "--binary-install-receipt",
+        "--auth-source",
+        "--platforms",
+        "--runner",
+        "--rust-toolchain",
+    ] {
+        let parsed = ReleaseManifestArgs::try_parse_from([
+            "release-manifest",
+            "--manifest",
+            "file",
+            flag,
+            "other",
+        ]);
+        if !matches!(parsed, Err(error) if error.kind() == clap::error::ErrorKind::ArgumentConflict)
+        {
+            return Err(format!("--manifest did not reject {flag}").into());
+        }
+    }
+    for flag in ["--platforms", "--runner", "--rust-toolchain"] {
+        let parsed = ReleaseManifestArgs::try_parse_from([
+            "release-manifest",
+            "--registry-observation",
+            "file",
+            "--workflow-run-id",
+            "1",
+            "--workflow-attempt",
+            "1",
+            flag,
+            "other",
+        ]);
+        if !matches!(parsed, Err(error) if error.kind() == clap::error::ErrorKind::ArgumentConflict)
+        {
+            return Err(format!("--registry-observation did not reject {flag}").into());
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn supplied_authorization_digest_is_checked_without_a_separate_switch() -> TestResult {
+    let dir = fixture_dir("explicit-gate-digest");
+    prepare_fixture_dir(&dir)?;
+    let path = dir.join("topology-publish.receipt.json");
+    let mut doc = published_receipt_document();
+    set_field(&mut doc, "authorization", json!(digest('b')))?;
+    write_receipt(&path, &doc)?;
+    let mut args = generate_args(&dir, &path);
+    args.authorization_digest = Some(digest('c'));
+    let error = expect_refusal(cmd_release_manifest(&args), "different digest")?;
+    expect_message(&error, "authorization differs", "digest mismatch")?;
+    args.authorization_digest = Some(digest('b'));
+    cmd_release_manifest(&args)?;
+    Ok(())
+}
+
+#[test]
+fn retained_receipts_must_still_exist_and_match_every_byte() -> TestResult {
+    let mut args = retained_manifest("retained-evidence")?;
+    let exact = receipt_bytes(&args.output)?;
+    let envelope: ReleaseManifestEnvelopeV2 = serde_json::from_slice(&exact)?;
+    let dir = args.output.parent().ok_or("no manifest directory")?;
+    let receipts = [
+        &args.topology_receipt,
+        args.binary_package_receipt
+            .as_ref()
+            .ok_or("missing package")?,
+        args.binary_install_receipt
+            .as_ref()
+            .ok_or("missing install")?,
+    ];
+    for (number, file) in receipts.iter().enumerate() {
+        let before = receipt_bytes(file)?;
+        let mut altered = before.clone();
+        altered.push(b'\n');
+        std::fs::write(file, altered)?;
+        verify_refused_evidence(&args, "checksum_conflict", 1)?;
+        std::fs::remove_file(file)?;
+        verify_refused_evidence(&args, "missing_artifact", 1)?;
+        std::fs::write(file, before)?;
+        let retained = envelope
+            .payload
+            .consumed_evidence
+            .get(number)
+            .ok_or("missing reference")?;
+        if &dir.join(&retained.path) != *file {
+            return Err(format!("unresolvable reference {}", retained.path).into());
+        }
+        cmd_release_manifest(&args)?;
+    }
+    for file in receipts {
+        std::fs::remove_file(file)?;
+    }
+    verify_refused_evidence(&args, "missing_artifact", 3)?;
+    args.require_result = None;
+    verify_refused_evidence(&args, "missing_artifact", 3)?;
+    if receipt_bytes(&args.output)? != exact {
+        return Err("validation rewrote the selected bytes".into());
+    }
+    Ok(())
+}
+
+#[test]
+fn retained_receipts_cannot_be_removed_or_relabelled() -> TestResult {
+    let args = retained_manifest("retained-labels")?;
+    let original: ReleaseManifestEnvelopeV2 =
+        serde_json::from_slice(&receipt_bytes(&args.output)?)?;
+    for change in [
+        "missing",
+        "duplicate",
+        "path",
+        "class",
+        "schema",
+        "producer",
+        "posture",
+        "claim",
+        "row",
+    ] {
+        let mut altered = original.clone();
+        let evidence = &mut altered.payload.consumed_evidence;
+        let first = evidence.first_mut().ok_or("no topology")?;
+        match change {
+            "missing" => evidence.clear(),
+            "duplicate" => evidence.extend_from_within(..1),
+            "path" => altered.artifact_references.clear(),
+            "class" => first.result_class = "unverified".to_string(),
+            "schema" => first.schema_id = BINARY_INSTALL_RECEIPT_SCHEMA.to_string(),
+            "producer" => first.producer = "other-producer".to_string(),
+            "posture" => {
+                altered.payload.publication_posture =
+                    ReleaseManifestPublicationPostureV2::Unpublished
+            }
+            "claim" => altered.payload.claim_boundary = "guaranteed support".to_string(),
+            "row" => {
+                altered
+                    .payload
+                    .package_rows
+                    .first_mut()
+                    .ok_or("no row")?
+                    .crate_digest = Some(digest('8'))
+            }
+            _ => return Err("unknown test".into()),
+        }
+        write_receipt(&args.output, &serde_json::to_value(altered)?)?;
+        expect_refusal(cmd_release_manifest(&args), change)?;
+        let result: Value = serde_json::from_slice(&receipt_bytes(&args.result_out)?)?;
+        if str_field_of(&result, &["result"])? == "complete"
+            || array_len_of(&result, &["gaps"])? == 0
+        {
+            return Err(format!("false complete after {change}").into());
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn retained_receipts_are_checked_even_if_a_substitution_is_rehashed() -> TestResult {
+    let args = retained_manifest("retained-rehashed")?;
+    let mut envelope: ReleaseManifestEnvelopeV2 =
+        serde_json::from_slice(&receipt_bytes(&args.output)?)?;
+    let install = args
+        .binary_install_receipt
+        .as_ref()
+        .ok_or("missing install")?;
+    let mut document = binary_receipt_document(BINARY_INSTALL_RECEIPT_SCHEMA, true);
+    set_field(&mut document, "commit", json!("other"))?;
+    write_receipt(install, &document)?;
+    envelope
+        .payload
+        .consumed_evidence
+        .last_mut()
+        .ok_or("no install")?
+        .sha256 = canonical_sha256(&receipt_bytes(install)?);
+    write_receipt(&args.output, &serde_json::to_value(envelope)?)?;
+    verify_refused_evidence(&args, "identity_conflict", 1)
+}
+
+#[test]
+fn retained_receipts_travel_with_the_bundle_and_reject_path_aliases() -> TestResult {
+    let mut args = retained_manifest("retained-relocation")?;
+    let before = args.output.parent().ok_or("missing directory")?;
+    let moved = fixture_dir("retained-moved");
+    std::fs::rename(before, &moved)?;
+    args.output = moved.join("release-manifest-v2.json");
+    args.manifest = Some(args.output.clone());
+    args.result_out = moved.join("result.json");
+    cmd_release_manifest(&args)?;
+    let original: ReleaseManifestEnvelopeV2 =
+        serde_json::from_slice(&receipt_bytes(&args.output)?)?;
+    for name in [
+        "",
+        ".",
+        "../topology.receipt.json",
+        "release-assets/../topology.receipt.json",
+        "release-assets//package.receipt.json",
+        "/topology.receipt.json",
+        "D:/tmp/receipt",
+        r".\topology.receipt.json",
+        "release-assets",
+    ] {
+        let mut altered = original.clone();
+        altered
+            .payload
+            .consumed_evidence
+            .first_mut()
+            .ok_or("missing row")?
+            .path = name.to_string();
+        write_receipt(&args.output, &serde_json::to_value(altered)?)?;
+        verify_refused_evidence(&args, "malformed_artifact", 1)?;
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn retained_receipts_reject_symlinks_even_to_matching_bytes() -> TestResult {
+    let args = retained_manifest("retained-link")?;
+    let dir = args.output.parent().ok_or("missing directory")?;
+    let original = dir.join("renamed");
+    std::fs::rename(&args.topology_receipt, &original)?;
+    std::os::unix::fs::symlink(&original, &args.topology_receipt)?;
+    verify_refused_evidence(&args, "malformed_artifact", 1)?;
+    std::fs::remove_file(&args.topology_receipt)?;
+    std::fs::rename(original, &args.topology_receipt)?;
+    let assets = dir.join("release-assets");
+    let hidden = dir.join("renamed-assets");
+    std::fs::rename(&assets, &hidden)?;
+    std::os::unix::fs::symlink(hidden, assets)?;
+    verify_refused_evidence(&args, "malformed_artifact", 2)
+}
+
+#[test]
+fn result_and_workflow_outputs_cannot_replace_a_selected_artifact() -> TestResult {
+    let original = retained_manifest("retained-outputs")?;
+    for path in [
+        original.output.clone(),
+        original.output.with_extension("sha256"),
+        original.topology_receipt.clone(),
+        original
+            .binary_install_receipt
+            .clone()
+            .ok_or("no install")?,
+    ] {
+        let before = receipt_bytes(&path)?;
+        for generate in [true, false] {
+            for workflow in [true, false] {
+                let mut args = original.clone();
+                if generate {
+                    args.manifest = None;
+                }
+                if workflow {
+                    args.github_output = Some(path.clone());
+                } else {
+                    args.result_out = path.clone();
+                }
+                expect_refusal(cmd_release_manifest(&args), "output alias")?;
+                if receipt_bytes(&path)? != before {
+                    return Err(format!("output changed {}", path.display()).into());
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn damaged_manifest_cannot_turn_an_omitted_input_into_a_report() -> TestResult {
+    let args = retained_manifest("omitted-input")?;
+    let mut envelope: ReleaseManifestEnvelopeV2 =
+        serde_json::from_slice(&receipt_bytes(&args.output)?)?;
+    let omitted = envelope
+        .payload
+        .consumed_evidence
+        .pop()
+        .ok_or("missing row")?;
+    let input = evidence_root(&args.output, false)?.join(omitted.path);
+    let original = receipt_bytes(&input)?;
+    let previous = receipt_bytes(&args.result_out)?;
+    write_receipt(&args.output, &serde_json::to_value(envelope)?)?;
+
+    for workflow in [true, false] {
+        let mut replay = args.clone();
+        if workflow {
+            replay.github_output = Some(input.clone());
+        } else {
+            replay.result_out = input.clone();
+        }
+        expect_refusal(cmd_release_manifest(&replay), "omitted input")?;
+        if receipt_bytes(&input)? != original || receipt_bytes(&args.result_out)? != previous {
+            return Err("a failed output check changed retained evidence".into());
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn replay_updates_its_prior_receipt_and_preserves_other_step_outputs() -> TestResult {
+    let mut args = retained_manifest("prior-outputs")?;
+    let output = args.result_out.with_extension("txt");
+    args.github_output = Some(output.clone());
+    let previous = "previous-value=one=two\r\nkey_2=three\n";
+    std::fs::write(&output, previous)?;
+    cmd_release_manifest(&args)?;
+    if std::fs::read_to_string(&output)? != format!("{previous}result=complete\n") {
+        return Err("an earlier workflow output changed".into());
+    }
+    for text in [
+        "unfinished=value",
+        "not a workflow output\n",
+        "{\"arbitrary\":true}\n",
+    ] {
+        std::fs::write(&output, text)?;
+        expect_refusal(cmd_release_manifest(&args), "unrelated workflow file")?;
+        if receipt_bytes(&output)? != text.as_bytes() {
+            return Err("a refused workflow output changed".into());
+        }
+    }
+    args.github_output = None;
+    let marker = serde_json::to_vec(&serde_json::json!({"schema": RESULT_RECEIPT_SCHEMA}))?;
+    std::fs::write(&args.result_out, &marker)?;
+    expect_refusal(cmd_release_manifest(&args), "unrelated receipt file")?;
+    if receipt_bytes(&args.result_out)? != marker {
+        return Err("a schema string alone allowed an overwrite".into());
+    }
+    Ok(())
+}
+
+#[test]
+fn topology_generation_never_replaces_a_previous_manifest_or_checksum() -> TestResult {
+    let dir = fixture_dir("protected-pair");
+    prepare_fixture_dir(&dir)?;
+    let topology = dir.join("topology.json");
+    let mut document = published_receipt_document();
+    candidate_posture(&mut document)?;
+    write_receipt(&topology, &document)?;
+    let mut args = generate_args(&dir, &topology);
+    cmd_release_manifest(&args)?;
+    let original = receipt_bytes(&args.output)?;
+    let checksum = args.output.with_extension("sha256");
+    let sidecar = receipt_bytes(&checksum)?;
+    let report = receipt_bytes(&args.result_out)?;
+    args.workflow_run_id = Some(4428);
+    for (index, (manifest, digest)) in [
+        (Some(original.as_slice()), Some(sidecar.as_slice())),
+        (None, Some(sidecar.as_slice())),
+        (Some(original.as_slice()), None),
+        (Some(b"other work".as_slice()), None),
+        (None, Some(b"other work".as_slice())),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        args.output = dir.join(format!("position-{index}.json"));
+        let target_checksum = args.output.with_extension("sha256");
+        let pair = [(&args.output, manifest), (&target_checksum, digest)];
+        for (path, bytes) in pair {
+            if let Some(bytes) = bytes {
+                std::fs::write(path, bytes)?;
+            }
+        }
+        let error = expect_refusal(cmd_release_manifest(&args), "occupied topology outputs")?;
+        if !error.to_string().contains("--manifest") || receipt_bytes(&args.result_out)? != report {
+            return Err(format!("expected guidance and an unchanged receipt, got {error}").into());
+        }
+        for (path, bytes) in pair {
+            if path.try_exists()? != bytes.is_some()
+                || (bytes.is_some() && Some(receipt_bytes(path)?.as_slice()) != bytes)
+            {
+                return Err(format!("generation changed {}", path.display()).into());
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn unpublished_candidate_cannot_satisfy_public_completion() -> TestResult {
+    let dir = fixture_dir("unpublished-snapshot");
+    prepare_fixture_dir(&dir)?;
+    let topology = dir.join("topology.json");
+    let mut receipt = published_receipt_document();
+    candidate_posture(&mut receipt)?;
+    write_receipt(&topology, &receipt)?;
+    let mut args = generate_args(&dir, &topology);
+    args.require_result = Some("incomplete_pre_publication".into());
+    cmd_release_manifest(&args)?;
+    let envelope: ReleaseManifestEnvelopeV2 =
+        serde_json::from_slice(&receipt_bytes(&args.output)?)?;
+    if envelope.authorization_reference.is_some() || !envelope.instrument_diagnostics.is_empty() {
+        return Err(
+            "an unpublished snapshot must not fabricate authorization or diagnostics".into(),
+        );
+    }
+    args.manifest = Some(args.output.clone());
+    cmd_release_manifest(&args)?;
+    args.require_result = Some("complete".into());
+    verify_refused_evidence(&args, "incomplete_pre_publication", 0)
+}
+
+#[test]
+fn release_identity_rejects_a_different_tag_even_without_binary_receipts() -> TestResult {
+    let dir = fixture_dir("identity-tag-drift");
+    prepare_fixture_dir(&dir)?;
+    let receipt = dir.join("topology.json");
+    write_receipt(&receipt, &published_receipt_document())?;
+    let mut args = generate_args(&dir, &receipt);
+    args.tag = Some("v0.1.11".to_string());
+    let error = expect_refusal(cmd_release_manifest(&args), "selected tag drift")?;
+    expect_message(&error, "does not match expected tag", "selected tag drift")?;
+    if args.output.exists() {
+        return Err("tag drift produced an envelope".into());
+    }
+    Ok(())
+}
+
+#[test]
+fn retained_envelope_rejects_unknown_claims_at_every_level() -> TestResult {
+    let args = retained_manifest("retained-unknown")?;
+    let original: Value = serde_json::from_slice(&receipt_bytes(&args.output)?)?;
+    for location in [
+        "",
+        "/payload",
+        "/payload/package_rows/0",
+        "/payload/consumed_evidence/0",
+    ] {
+        let mut altered = original.clone();
+        let record = altered
+            .pointer_mut(location)
+            .ok_or("missing fixture field")?;
+        set_field(record, "unchecked_approval", json!(true))?;
+        write_receipt(&args.output, &altered)?;
+        let error = expect_refusal(cmd_release_manifest(&args), "extra claim")?;
+        expect_message(&error, "unknown field", "closed contract")?;
     }
     Ok(())
 }

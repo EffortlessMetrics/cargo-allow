@@ -87,16 +87,27 @@ pathlib.Path(sys.argv[1]).write_text(
 PY
 
 manifest="${work}/release-manifest-v2.json"
+unset MSRV
+export GITHUB_OUTPUT="${work}/actions-output"
+export RESULT_OUT="${work}/manifest-result.json"
+printf 'previous=preserved\n' >"${GITHUB_OUTPUT}"
 VERSION=0.2.0 REPOSITORY=EffortlessMetrics/cargo-allow TAG=v0.2.0 \
   COMMIT=fixture-commit TREE=fixture-tree AUTH_SOURCE=crates_io_api_token \
-  MSRV=1.95 PLATFORMS=linux WORKFLOW_RUN_ID=33000000001 \
+  PLATFORMS=linux WORKFLOW_RUN_ID=33000000001 \
   TOPOLOGY_RECEIPT="${receipt}" OUTPUT="${manifest}" \
   bash scripts/generate-release-manifest.sh >"${work}/generate.log" 2>&1
 
-python3 - "${manifest}" <<'PY'
+python3 - "${manifest}" "${RESULT_OUT}" "${GITHUB_OUTPUT}" <<'PY'
+import hashlib
 import json
+from pathlib import Path
 import sys
 
+manifest_path, result_path, actions_path = map(Path, sys.argv[1:])
+result = json.loads(result_path.read_bytes())
+assert result["manifest_sha256"] == "sha256:" + hashlib.sha256(manifest_path.read_bytes()).hexdigest()
+assert result["result"] == "complete"
+assert actions_path.read_bytes() == b"previous=preserved\nresult=complete\n"
 manifest = json.loads(open(sys.argv[1], encoding="utf-8").read())
 payload = manifest["payload"]
 
@@ -160,5 +171,28 @@ grep -q "not the selected release identity" "${work}/err.log" \
   }
 [[ ! -e "${work}/rejected-manifest.json" ]] \
   || { printf 'a refused run must not write the manifest\n' >&2; exit 1; }
+
+if [[ "$(uname -s)" == Linux ]]; then
+  # Run after the normal Cargo invocation has built this exact binary.
+  # A blocking open on a pipe with no writer must fail this test promptly.
+  python3 - "$work" <<'PY'
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+root = Path(sys.argv[1])
+pipe = root / "manifest.pipe"
+result = root / "blocked.result.json"
+os.mkfifo(pipe)
+run = subprocess.run(
+    ["cargo", "run", "--quiet", "-p", "cargo-allow", "--locked", "--",
+     "release-manifest", "--manifest", str(pipe), "--result-out", str(result)],
+    capture_output=True, timeout=30,
+)
+if run.returncode != 1 or b"expected a regular file" not in run.stderr or result.exists():
+    raise SystemExit("a pipe must be refused before reading or writing any receipt")
+PY
+fi
 
 printf 'ok generate-release-manifest contract: typed envelope embedded, non-selected row version refused\n'

@@ -577,9 +577,9 @@ pub use release_manifest_v2::{
     ReleaseManifestAuthenticationV2, ReleaseManifestEnvelopeV2, ReleaseManifestOperationV2,
     ReleaseManifestPackageRowV2, ReleaseManifestPayloadV2, ReleaseManifestPublicationPostureV2,
     ReleaseManifestResultV2, ReleaseManifestSupportPostureV2, ReleaseManifestV2Validation,
-    render_release_manifest_v2_envelope, render_release_manifest_v2_envelope_bytes,
-    render_release_manifest_v2_payload, render_release_manifest_v2_payload_bytes,
-    validate_release_manifest_v2,
+    project_prepublication_manifest_v2, render_release_manifest_v2_envelope,
+    render_release_manifest_v2_envelope_bytes, render_release_manifest_v2_payload,
+    render_release_manifest_v2_payload_bytes, validate_release_manifest_v2,
 };
 pub use release_operation_authority_v1::{
     CargoAllowReleaseOperationAssetRowV1, CargoAllowReleaseOperationAuthorityKindV1,

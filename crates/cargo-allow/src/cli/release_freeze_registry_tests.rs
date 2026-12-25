@@ -1305,3 +1305,557 @@ pub(super) fn require_noncomplete_composition(
     }
     Ok(())
 }
+
+#[test]
+fn status_only_prepublication_record_cannot_be_an_exact_manifest() -> TestResult {
+    let value = json!({"version":"0.2.0","publication_state":"IncompletePrePublication"});
+    let role = FreezeEvidenceRole::ReleaseManifest;
+    let root = super::compose_fixture_tests::committed_subject_fixture()?;
+    let path = root.join("release-manifest-v2.json");
+    std::fs::write(&path, serde_json::to_vec(&value)?)?;
+    let input = EvidenceInput {
+        role,
+        path,
+        sha256: allow_core::sha256_v1_bytes(&serde_json::to_vec(&value)?),
+        binding_notes: super::bind_evidence(&super::tests::subject(), role, &value),
+        value,
+    };
+    let result = super::manifest_binding(&mut [input], &super::tests::subject(), &[])?
+        .0
+        .result;
+    std::fs::remove_dir_all(&root)?;
+    if result != allow_report::FinalFreezeManifestResultV1::Failed {
+        return Err("status JSON acquired an Exact binding without a V2 envelope".into());
+    }
+    Ok(())
+}
+
+fn verify_local_snapshot(
+    root: &Path,
+    registry_prefix: &str,
+    subject: &SubjectIdentity,
+    packages: &[FinalEvidencePackageSubjectV1],
+    members: Vec<super::DiagnosticMember>,
+) -> TestResult {
+    let mut rows = packages.to_vec();
+    for row in &mut rows {
+        row.expected_digest = super::canonical_digest(&row.expected_digest);
+    }
+    let package_set = EvidenceInput {
+        role: FreezeEvidenceRole::PackageSet,
+        path: root.join(registry_prefix).join("package-set.json"),
+        sha256: allow_core::sha256_v1_bytes(b"{}"),
+        value: json!({}),
+        binding_notes: vec![],
+    };
+    let archives = super::ArchiveSet::collect(&[package_set], &rows)?;
+    let (custody, retained) =
+        super::diagnostic_inventory(subject, &rows, archives, b"freeze receipt", members)?;
+    if retained.len() != 19 || custody.items.len() != retained.len() {
+        return Err(
+            "expected ten archives, one receipt, the registry input and seven assets".into(),
+        );
+    }
+    let registry = format!("{registry_prefix}preflight.json");
+    let mut expected = vec![(
+        "evidence:registry-observation",
+        registry.as_str(),
+        "Evidence:registry-observation",
+    )];
+    expected.extend(
+        allow_report::RELEASE_OPERATION_ASSET_SELECTION
+            .into_iter()
+            .map(|(id, path)| {
+                if id == "release-manifest" {
+                    ("release-manifest-v2", path, "ReleaseManifest")
+                } else {
+                    (id, path, "ReleaseAsset")
+                }
+            }),
+    );
+    let names = rows
+        .iter()
+        .filter(|row| row.role == FinalEvidencePackageRoleV1::UploadCandidate)
+        .map(|row| {
+            (
+                row.package_name.as_str(),
+                format!(
+                    "{registry_prefix}packages/{}-{}.crate",
+                    row.package_name, row.version
+                ),
+            )
+        })
+        .collect::<Vec<_>>();
+    expected.extend(
+        names
+            .iter()
+            .map(|(id, name)| (*id, name.as_str(), "PackageArchive")),
+    );
+    expected.push((
+        "final-freeze-receipt",
+        "final-freeze.receipt.json",
+        "FreezeReceipt",
+    ));
+    for (id, name, role) in expected {
+        let raw = if role == "FreezeReceipt" {
+            b"freeze receipt".to_vec()
+        } else {
+            std::fs::read(root.join(name))?
+        };
+        let digest = allow_core::sha256_v1_bytes(&raw);
+        let item = custody
+            .items
+            .iter()
+            .find(|item| item.artifact_id == id)
+            .ok_or(id)?;
+        let copy = retained
+            .iter()
+            .find(|item| item.artifact_id == id)
+            .ok_or(id)?;
+        if item.role != role
+            || copy.role != role
+            || copy.bytes != allow_report::RetainedArtifactBytesV1::new(raw.clone())
+            || copy.declared_sha256 != digest
+            || item.readback_verified
+            || item.readback_sha256.is_some()
+            || !item.storage_locator.is_empty()
+            || !item.retention_expiry_utc.is_empty()
+            || !matches!(item.files.as_slice(), [one] if one.sha256 == digest
+                    && one.size_bytes == raw.len() as u64 && one.path == name)
+        {
+            return Err(
+                format!("local inventory changed {id} or claimed provider readback").into(),
+            );
+        }
+    }
+    Ok(())
+}
+
+fn prepared_manifest_inputs(
+    root: &Path,
+    registry_dir: &Path,
+    subject: &SubjectIdentity,
+) -> Result<
+    (
+        FinalRegistryPreflightInputV1,
+        Vec<FinalEvidencePackageSubjectV1>,
+    ),
+    Box<dyn Error>,
+> {
+    let (mut input, rows, _) = fixture(subject, None)?;
+    std::fs::create_dir(registry_dir.join("packages"))?;
+    for row in &mut input.candidate.rows {
+        if row.product_family == PackageCandidateFamilyV2::Shared01 {
+            // The VCS rebuild is diagnostic for a shared namespace row.
+            row.crate_digest = Some(digest(b"later rebuild"));
+        } else {
+            let path = registry_dir.join("packages").join(format!(
+                "{}-{}.crate",
+                row.cargo_package_name, row.cargo_package_version
+            ));
+            std::fs::write(path, row.cargo_package_name.as_bytes())?;
+            row.crate_size_bytes = Some(row.cargo_package_name.len() as u64);
+        }
+    }
+    rebind(&mut input)?;
+    let archive = "cargo-allow-v0.2.0-x86_64-unknown-linux-gnu.tar.gz";
+    let archive_digest = digest(b"linux fixture");
+    let executable_digest = digest(b"executable fixture");
+    std::fs::write(root.join(archive), b"linux fixture")?;
+    std::fs::write(
+        root.join(format!("{archive}.sha256")),
+        format!(
+            "{}  {archive}\n",
+            archive_digest.trim_start_matches("sha256:")
+        ),
+    )?;
+    std::fs::write(
+        root.join(format!("{archive}.executable.sha256")),
+        format!(
+            "{}  cargo-allow\n",
+            executable_digest.trim_start_matches("sha256:")
+        ),
+    )?;
+    let mut document = json!({
+        "schema_id": "cargo-allow.release-binary-package.v1", "schema_version": 1,
+        "result": "packaged", "archive_format": "tar.gz",
+        "claim_boundary": "Bytes were built and packaged for one exact Linux target; attestation, clean-install proof, and publication are not claimed.",
+        "version": subject.version, "target_triple": "x86_64-unknown-linux-gnu",
+        "archive_name": archive, "archive_sha256": archive_digest,
+        "executable_name": "cargo-allow", "executable_sha256": executable_digest,
+        "tag": subject.tag, "commit": subject.commit, "tree": subject.tree,
+    });
+    std::fs::write(
+        root.join("release-binary.receipt.json"),
+        serde_json::to_vec(&document)?,
+    )?;
+    let document = document
+        .as_object_mut()
+        .ok_or("package document is not an object")?;
+    document.remove("archive_format");
+    document.insert(
+        "schema_id".to_owned(),
+        json!("cargo-allow.release-binary-install.v1"),
+    );
+    document.insert("result".to_owned(), json!("pass"));
+    document.insert(
+        "clean_install_commands".to_owned(),
+        json!([
+            "cargo-allow --version",
+            "cargo-allow doctor",
+            "cargo-allow audit",
+            "cargo-allow init --root .",
+            "cargo-allow check --mode no-new",
+            "cargo-allow --help"
+        ]),
+    );
+    document.insert("attestation_verified".to_owned(), json!(false));
+    document.insert("claim_boundary".to_owned(), json!(
+        "The archive checksum, envelope, executable version, and clean-repository command surface passed; GitHub attestation and publication are not claimed."
+    ));
+    std::fs::write(
+        root.join("release-binary-install.receipt.json"),
+        serde_json::to_vec(&document)?,
+    )?;
+    Ok((input, rows))
+}
+
+fn rebind(input: &mut FinalRegistryPreflightInputV1) -> TestResult {
+    let (candidate, denominator) =
+        final_registry_bindings_v1(&input.candidate, &input.shared_authorities)?;
+    input.current_context.candidate_digest = candidate;
+    input.current_context.denominator_digest = denominator;
+    input.observed_context = input.current_context.clone();
+    Ok(())
+}
+
+#[test]
+fn prepared_manifest_replays_selected_archives_and_pre_attestation_install() -> TestResult {
+    check_snapshot_layout("", "")
+}
+
+#[test]
+fn prepared_manifest_preserves_nested_registry_and_package_paths() -> TestResult {
+    check_snapshot_layout("snapshot", "observations/")
+}
+
+#[test]
+fn prepared_manifest_preserves_default_output_layout() -> TestResult {
+    check_snapshot_layout("target/cargo-allow", "")?;
+    check_snapshot_layout("target/cargo-allow", "observations/")
+}
+
+fn check_snapshot_layout(directory: &str, registry_prefix: &str) -> TestResult {
+    use super::super::release_manifest_command::{ReleaseManifestArgs, cmd_release_manifest};
+    use allow_report::FinalFreezeManifestResultV1::{Exact, Failed};
+    use clap::Parser;
+    let subject = super::tests::subject();
+    let repo = super::compose_fixture_tests::committed_subject_fixture()?;
+    let root = repo.join(directory);
+    let registry_dir = root.join(registry_prefix);
+    std::fs::create_dir_all(&registry_dir)?;
+    let (input, rows) = prepared_manifest_inputs(&root, &registry_dir, &subject)?;
+    let registry_name = format!("{registry_prefix}preflight.json");
+    let registry = root.join(&registry_name);
+    let path = root.join("release-manifest-v2.json");
+    let result = root.join("result.json");
+    let registry_bytes = serde_json::to_vec(&input)?;
+    std::fs::write(&registry, &registry_bytes)?;
+    let args = ReleaseManifestArgs::try_parse_from([
+        "release-manifest",
+        "--repository",
+        super::REPOSITORY,
+        "--version",
+        &subject.version,
+        "--tag",
+        &subject.tag,
+        "--commit",
+        &subject.commit,
+        "--tree",
+        &subject.tree,
+        "--auth-source",
+        "crates_io_api_token",
+        "--workflow-run-id",
+        "816",
+        "--workflow-attempt",
+        "2",
+        "--registry-observation",
+        registry.to_str().ok_or("registry path")?,
+        "--output",
+        path.to_str().ok_or("manifest path")?,
+        "--result-out",
+        result.to_str().ok_or("receipt path")?,
+        "--require-result",
+        "incomplete_pre_publication",
+    ])?;
+    // An ordinary JSON map keeps the last value and hides the conflicting
+    // first one. Reject the input before reserving any of the seven files.
+    for (file, earlier) in [
+        ("release-binary.receipt.json", r#""commit":"wrong""#),
+        ("release-binary-install.receipt.json", r#""result":"fail""#),
+        (
+            "release-binary-install.receipt.json",
+            r#""attestati\u006fn_verified":true"#,
+        ),
+        (registry_name.as_str(), r#""evaluated_at_unix_seconds":1"#),
+    ] {
+        let target = root.join(file);
+        let original = std::fs::read_to_string(&target)?;
+        let conflicting = original.replacen('{', &format!("{{{earlier},"), 1);
+        std::fs::write(&target, conflicting)?;
+        let outcome = cmd_release_manifest(&args);
+        std::fs::write(&target, original)?;
+        if !outcome.is_err_and(|error| error.to_string().contains("duplicate JSON object key"))
+            || path.exists()
+            || path.with_extension("sha256").exists()
+            || result.exists()
+        {
+            return Err(format!("ambiguous {file} reached snapshot generation").into());
+        }
+    }
+    cmd_release_manifest(&args)?;
+    let bytes = std::fs::read(&path)?;
+    let envelope: allow_report::ReleaseManifestEnvelopeV2 = serde_json::from_slice(&bytes)?;
+    if envelope.payload.package_rows.len() != 13
+        || envelope
+            .payload
+            .package_rows
+            .iter()
+            .filter(|row| row.registry_checksum.is_some())
+            .count()
+            != 3
+        || envelope.payload.consumed_evidence.len() != 16
+        || envelope.authorization_reference.is_some()
+        || envelope.payload.candidate_digest.as_ref()
+            != Some(&input.current_context.candidate_digest)
+    {
+        return Err("selected snapshot did not preserve its prepublication identity".into());
+    }
+    let selected = |subject: &SubjectIdentity,
+                    packages: &[FinalEvidencePackageSubjectV1],
+                    registry: &[u8]|
+     -> Result<_, Box<dyn Error>> {
+        let bytes = std::fs::read(&path)?;
+        let mut inputs = [
+            EvidenceInput {
+                role: FreezeEvidenceRole::RegistryObservation,
+                path: root.join(&registry_name),
+                sha256: allow_core::sha256_v1_bytes(registry),
+                value: serde_json::from_slice(registry)?,
+                binding_notes: vec![],
+            },
+            EvidenceInput {
+                role: FreezeEvidenceRole::ReleaseManifest,
+                path: path.clone(),
+                sha256: allow_core::sha256_v1_bytes(&bytes),
+                value: serde_json::from_slice(&bytes)?,
+                binding_notes: vec![],
+            },
+        ];
+        let (binding, retained) = super::manifest_binding(&mut inputs, subject, packages)?;
+        if !retained
+            .iter()
+            .any(|member| member.id == "release-manifest-v2" && member.bytes == bytes)
+            || binding.payload_sha256 != allow_core::sha256_v1_bytes(&bytes)
+        {
+            return Err("retention or the raw envelope checksum changed".into());
+        }
+        if binding.result == Exact {
+            verify_local_snapshot(&root, registry_prefix, subject, packages, retained)?;
+        } else if retained.len() != 1 {
+            return Err("a rejected snapshot retained unverified companions".into());
+        }
+        Ok(binding.result)
+    };
+    let disposition = || selected(&subject, &rows, &registry_bytes);
+    if disposition()? != Exact {
+        return Err("valid prepublication envelope lost its exact byte binding".into());
+    }
+    if !directory.is_empty() {
+        // Remove the original checkout location before opening the moved
+        // bundle. No input can be recovered from the old directory.
+        let relocated = repo.join("retained bundle");
+        std::fs::rename(&root, &relocated)?;
+        let moved = relocated.join("release-manifest-v2.json");
+        let (replayed, originals) = super::super::release_manifest_command::replay_selected(
+            &moved,
+            &std::fs::read(&moved)?,
+        )?;
+        if replayed != envelope
+            || originals.len() != 17
+            || !originals.contains_key(&registry_name)
+            || !originals.contains_key(&format!("{registry_prefix}packages/allow-core-0.2.0.crate"))
+        {
+            return Err("moved snapshot lost its bundle-relative inputs".into());
+        }
+        std::fs::rename(relocated, &root)?;
+    }
+    // This path is operator-selected and can be outside the bundle. A
+    // missing or stale diagnostic cannot change the derived verdict.
+    let diagnostic = std::fs::read(&result)?;
+    std::fs::rename(&result, root.join("operator-diagnostic.json"))?;
+    if disposition()? != Exact {
+        return Err("snapshot depended on a separate command result".into());
+    }
+    std::fs::write(&result, br#"{"result":"complete"}"#)?;
+    if disposition()? != Exact {
+        return Err("unrelated diagnostic changed the snapshot".into());
+    }
+    std::fs::write(&result, diagnostic)?;
+    let validate = ReleaseManifestArgs::try_parse_from([
+        "release-manifest",
+        "--manifest",
+        path.to_str().ok_or("manifest path")?,
+        "--result-out",
+        result.to_str().ok_or("receipt path")?,
+        "--require-result",
+        "incomplete_pre_publication",
+    ])?;
+    cmd_release_manifest(&validate)?;
+    let sum = path.with_extension("sha256");
+    let original = std::fs::read(&sum)?;
+    let mut forged = envelope.clone();
+    forged.generated_at = "2031-07-15T00:00:00Z".to_owned();
+    let mut dated = serde_json::to_vec_pretty(&forged)?;
+    dated.push(b'\n');
+    for (case, altered) in [
+        ("metadata", dated),
+        ("whitespace", [bytes.as_slice(), b" "].concat()),
+    ] {
+        let hex = digest(&altered);
+        std::fs::write(&path, &altered)?;
+        std::fs::write(
+            &sum,
+            format!(
+                "{}  release-manifest-v2.json\n",
+                hex.trim_start_matches("sha256:")
+            ),
+        )?;
+        if disposition()? != Failed || cmd_release_manifest(&validate).is_ok() {
+            return Err(format!("accepted {case} drift with a recomputed sidecar").into());
+        }
+    }
+    std::fs::write(&path, &bytes)?;
+    std::fs::remove_file(&sum)?;
+    if disposition()? != Failed || cmd_release_manifest(&validate).is_ok() {
+        return Err("selected manifest validated without its sidecar".into());
+    }
+    std::fs::write(&sum, &original)?;
+    cmd_release_manifest(&validate)?;
+    let prior = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000);
+    for target in [&path, &sum] {
+        std::fs::File::options()
+            .write(true)
+            .open(target)?
+            .set_modified(prior)?;
+    }
+    cmd_release_manifest(&args)?;
+    if std::fs::read(&path)? != bytes
+        || std::fs::read(&sum)? != original
+        || std::fs::metadata(&path)?.modified()? != prior
+        || std::fs::metadata(&sum)?.modified()? != prior
+        || envelope.generated_at != "1970-01-01T00:01:50Z"
+    {
+        return Err("an identical retry must verify the original pair in place".into());
+    }
+    let saved_result = std::fs::read(&result)?;
+    for (target, restored) in [(&path, &bytes), (&sum, &original)] {
+        std::fs::write(target, b"previous review")?;
+        if cmd_release_manifest(&args).is_ok() || std::fs::read(target)? != b"previous review" {
+            return Err("existing snapshot member was silently replaced".into());
+        }
+        std::fs::remove_file(target)?;
+        if cmd_release_manifest(&args).is_ok() || target.try_exists()? {
+            return Err("partial snapshot was silently completed".into());
+        }
+        std::fs::write(target, restored)?;
+        if std::fs::read(&path)? != bytes
+            || std::fs::read(&sum)? != original
+            || std::fs::read(&result)? != saved_result
+        {
+            return Err("refusal changed an earlier output".into());
+        }
+    }
+    let mut foreign = super::tests::subject();
+    foreign.tree = "b".repeat(40);
+    let mut wrong = rows.clone();
+    wrong.first_mut().ok_or("upload")?.expected_digest = digest(b"other");
+    if selected(&foreign, &rows, &registry_bytes)? != Failed
+        || selected(&subject, &wrong, &registry_bytes)? != Failed
+        || selected(&subject, &rows, b"{}")? != Failed
+    {
+        return Err("detached source, package or registry evidence was accepted".into());
+    }
+    let archive = format!("{registry_prefix}packages/allow-core-0.2.0.crate");
+    for name in [
+        archive.as_str(),
+        "release-binary.receipt.json",
+        "release-binary-install.receipt.json",
+        "release-manifest-v2.sha256",
+        "release-manifest-v2.json",
+    ] {
+        let file = root.join(name);
+        let saved = std::fs::read(&file)?;
+        std::fs::write(&file, [saved.as_slice(), b" "].concat())?;
+        if disposition()? != Failed {
+            return Err(format!("raw drift in {name} was accepted").into());
+        }
+        std::fs::write(file, saved)?;
+    }
+    let install = root.join("release-binary-install.receipt.json");
+    let saved = std::fs::read(&install)?;
+    let mut rewrite: Json = serde_json::from_slice(&saved)?;
+    *rewrite
+        .get_mut("attestation_verified")
+        .ok_or("missing attestation field")? = json!(true);
+    std::fs::write(&install, serde_json::to_vec(&rewrite)?)?;
+    if disposition()? != Failed || cmd_release_manifest(&args).is_ok() {
+        return Err("post-attestation rewrite passed as an original input".into());
+    }
+    std::fs::write(&install, saved)?;
+    for case in [
+        "size",
+        "wrong shared authority",
+        "foreign commit",
+        "already published",
+    ] {
+        let mut bad = input.clone();
+        match case {
+            "size" => {
+                bad.candidate
+                    .rows
+                    .first_mut()
+                    .ok_or("missing row")?
+                    .crate_size_bytes = Some(99)
+            }
+            "wrong shared authority" => {
+                bad.shared_authorities
+                    .first_mut()
+                    .ok_or("missing shared authority")?
+                    .expected_checksum = digest(b"foreign")
+            }
+            "foreign commit" => bad.candidate.repository_commit = "a".repeat(40),
+            _ => {
+                bad.observations
+                    .first_mut()
+                    .ok_or("missing observation")?
+                    .version = FinalRegistryVersionResponseV1::Found {
+                    checksum: digest(b"allow-core"),
+                    yanked: false,
+                }
+            }
+        }
+        rebind(&mut bad)?;
+        std::fs::write(&registry, serde_json::to_vec(&bad)?)?;
+        if cmd_release_manifest(&args).is_ok() || std::fs::read(&path)? != bytes {
+            return Err(format!("producer did not refuse {case} before writing").into());
+        }
+    }
+    std::fs::write(&registry, &registry_bytes)?;
+    std::fs::remove_file(registry_dir.join("packages/cargo-allow-0.2.0.crate"))?;
+    if disposition()? != Failed || cmd_release_manifest(&args).is_ok() {
+        return Err("missing candidate archive did not block generation and freeze".into());
+    }
+    std::fs::remove_dir_all(repo)?;
+    Ok(())
+}
