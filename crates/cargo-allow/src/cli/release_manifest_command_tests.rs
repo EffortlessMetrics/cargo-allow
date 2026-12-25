@@ -1546,6 +1546,123 @@ fn verify_refused_evidence(args: &ReleaseManifestArgs, result: &str, gaps: usize
 }
 
 #[test]
+fn validation_checks_each_explicit_identity_before_replaying_the_bundle() -> TestResult {
+    let retained = retained_manifest("explicit-expectations")?;
+    let path = retained.output.to_str().ok_or("non-UTF-8 fixture path")?;
+    let original = receipt_bytes(&retained.output)?;
+    for (flag, wrong, right) in [
+        ("--version", "0.2.1", Some(VERSION)),
+        ("--tag", "v0.2.1", Some("v0.2.0")),
+        (
+            "--repository",
+            "other/repo",
+            Some("EffortlessMetrics/cargo-allow"),
+        ),
+        ("--commit", "other-commit", Some(COMMIT)),
+        ("--tree", "other-tree", Some(TREE)),
+        ("--workflow-run-id", "4428", Some("4427")),
+        ("--workflow-attempt", "2", None),
+    ] {
+        let mut args = ReleaseManifestArgs::try_parse_from([
+            "release-manifest",
+            "--manifest",
+            path,
+            flag,
+            wrong,
+        ])?;
+        args.result_out = retained.result_out.clone();
+        let error = expect_refusal(cmd_release_manifest(&args), flag)?;
+        expect_message(&error, flag, "identify the conflicting expectation")?;
+        if !error
+            .next_step()
+            .is_some_and(|step| step.contains("intended candidate"))
+        {
+            return Err(format!("missing recovery guidance for {flag}").into());
+        }
+        let result: Value = serde_json::from_slice(&receipt_bytes(&args.result_out)?)?;
+        if str_field_of(&result, &["result"])? != "identity_conflict" {
+            return Err(format!("expected identity_conflict for {flag}").into());
+        }
+        if let Some(right) = right {
+            let mut matched = ReleaseManifestArgs::try_parse_from([
+                "release-manifest",
+                "--manifest",
+                path,
+                flag,
+                right,
+            ])?;
+            matched.result_out = retained.result_out.clone();
+            cmd_release_manifest(&matched)?;
+        }
+    }
+    if receipt_bytes(&retained.output)? != original {
+        return Err("checking an expectation changed the manifest".into());
+    }
+    Ok(())
+}
+
+#[test]
+fn cli_refuses_generation_options_that_would_be_ignored() -> TestResult {
+    for flag in [
+        "--output",
+        "--topology-receipt",
+        "--binary-package-receipt",
+        "--binary-install-receipt",
+        "--auth-source",
+        "--platforms",
+        "--runner",
+        "--rust-toolchain",
+    ] {
+        let parsed = ReleaseManifestArgs::try_parse_from([
+            "release-manifest",
+            "--manifest",
+            "file",
+            flag,
+            "other",
+        ]);
+        if !matches!(parsed, Err(error) if error.kind() == clap::error::ErrorKind::ArgumentConflict)
+        {
+            return Err(format!("--manifest did not reject {flag}").into());
+        }
+    }
+    for flag in ["--platforms", "--runner", "--rust-toolchain"] {
+        let parsed = ReleaseManifestArgs::try_parse_from([
+            "release-manifest",
+            "--registry-observation",
+            "file",
+            "--workflow-run-id",
+            "1",
+            "--workflow-attempt",
+            "1",
+            flag,
+            "other",
+        ]);
+        if !matches!(parsed, Err(error) if error.kind() == clap::error::ErrorKind::ArgumentConflict)
+        {
+            return Err(format!("--registry-observation did not reject {flag}").into());
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn supplied_authorization_digest_is_checked_without_a_separate_switch() -> TestResult {
+    let dir = fixture_dir("explicit-gate-digest");
+    prepare_fixture_dir(&dir)?;
+    let path = dir.join("topology-publish.receipt.json");
+    let mut doc = published_receipt_document();
+    doc["authorization"] = json!(digest('b'));
+    write_receipt(&path, &doc)?;
+    let mut args = generate_args(&dir, &path);
+    args.authorization_digest = Some(digest('c'));
+    let error = expect_refusal(cmd_release_manifest(&args), "different digest")?;
+    expect_message(&error, "authorization differs", "digest mismatch")?;
+    args.authorization_digest = Some(digest('b'));
+    cmd_release_manifest(&args)?;
+    Ok(())
+}
+
+#[test]
 fn retained_receipts_must_still_exist_and_match_every_byte() -> TestResult {
     let mut args = retained_manifest("retained-evidence")?;
     let exact = receipt_bytes(&args.output)?;

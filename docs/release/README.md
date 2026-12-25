@@ -256,7 +256,12 @@ the files below the directory containing the manifest. For the conventional
 `target/cargo-allow/release-manifest-v2.json` layout, retain paths relative
 to the checkout. Move the entire layout together. Absolute references,
 parent traversals, links and missing or changed receipt files are invalid.
-The validation output needs its own path.
+The validation output needs its own path. To check that the files belong
+to the intended candidate, pass the expected `--version`, `--repository`,
+`--tag`, `--commit`, `--tree`, `--workflow-run-id` or `--workflow-attempt`.
+Each supplied value must match. Without those options validation checks
+internal consistency only. Keep generation options such as `--output`
+and `--topology-receipt` off the verification command.
 
 ```sh
 cargo run --locked -p cargo-allow -- release-manifest \

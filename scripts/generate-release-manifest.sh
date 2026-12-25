@@ -8,15 +8,18 @@
 # Inputs (environment):
 #   VERSION        workspace version (e.g. 0.2.0)            [required]
 #   REPOSITORY     GitHub repository full name                [required]
-#   TAG            git tag ref (e.g. v0.2.0)                  [required]
+#   TAG            selected tag, including before creation (e.g. v0.2.0)
 #   COMMIT         commit SHA                                 [required]
 #   TREE           tree SHA                                   [required]
 #   AUTH_SOURCE    authentication class (crates_io_api_token) [required]
-#   AUTHORIZATION_DIGEST  compiled one-use authorization digest
-#   WORKFLOW_RUN_ID  GitHub Actions run id
-#   WORKFLOW_ATTEMPT  attempt number for selected snapshot preparation
+#   AUTHORIZATION_DIGEST  check against a published topology receipt only
+#   WORKFLOW_RUN_ID  GitHub Actions run id, required for a snapshot
+#   WORKFLOW_ATTEMPT  attempt number, required for a snapshot
 #   REGISTRY_OBSERVATION  final registry preflight input beside packages/
 #                         (snapshot mode, before release authorization)
+# The snapshot reads its five Linux files next to OUTPUT. The platform,
+# toolchain, runner, receipt and publication options below apply only to
+# topology generation.
 #   PLATFORMS      space-separated proven platforms (default: linux)
 #   RUST_TOOLCHAIN  toolchain used for the binary (default: stable)
 #   RUNNER          runner used for the binary (default: ubuntu-latest)

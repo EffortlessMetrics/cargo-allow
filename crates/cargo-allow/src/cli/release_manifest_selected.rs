@@ -21,6 +21,43 @@ pub(super) fn read_input(path: &Path) -> Result<Vec<u8>, allow_core::CappedReadE
     }
 }
 
+/// Replay derives the actual source from the envelope. Compare any
+/// operator-supplied expectations before replacing them with those values.
+pub(super) fn identity_mismatch(
+    args: &ReleaseManifestArgs,
+    envelope: &ReleaseManifestEnvelopeV2,
+) -> Option<&'static str> {
+    let payload = &envelope.payload;
+    let tag = payload.tag_or_authorization.as_str();
+    let checks = [
+        ("version", args.version.as_deref(), tag.strip_prefix('v')),
+        ("tag", args.tag.as_deref(), Some(tag)),
+        (
+            "repository",
+            args.repository.as_deref(),
+            Some(payload.repository.as_str()),
+        ),
+        (
+            "commit",
+            args.commit.as_deref(),
+            Some(payload.commit.as_str()),
+        ),
+        ("tree", args.tree.as_deref(), Some(payload.tree.as_str())),
+    ];
+    for (flag, expected, recorded) in checks {
+        if expected.is_some() && expected != recorded {
+            return Some(flag);
+        }
+    }
+    if args.workflow_run_id.is_some() && args.workflow_run_id != envelope.workflow_run_id {
+        return Some("workflow-run-id");
+    }
+    if args.workflow_attempt.is_some() && args.workflow_attempt != envelope.workflow_attempt {
+        return Some("workflow-attempt");
+    }
+    None
+}
+
 pub(super) fn selected(envelope: &ReleaseManifestEnvelopeV2) -> bool {
     envelope
         .payload

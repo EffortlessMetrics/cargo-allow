@@ -320,6 +320,7 @@ import sys
 path = pathlib.Path(sys.argv[1])
 receipt = json.loads(path.read_text(encoding="utf-8"))
 receipt["publish"] = True
+receipt["authorization"] = "sha256:" + "e" * 64
 receipt["complete"] = True
 receipt["incident_state"] = "none"
 receipt["first_irreversible_row"] = receipt["rows"][0]["release_order"]

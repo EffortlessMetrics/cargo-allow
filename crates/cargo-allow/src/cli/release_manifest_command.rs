@@ -45,13 +45,13 @@ const LIMITATIONS: [&str; 2] = [
 #[derive(Debug, Clone, Parser)]
 #[command(disable_version_flag = true)]
 pub(crate) struct ReleaseManifestArgs {
-    /// Canonical release version every manifest row must carry.
+    /// Product version, for example 0.2.0. Shared prerequisites keep their own versions.
     #[arg(long)]
     version: Option<String>,
     /// GitHub repository full name.
     #[arg(long)]
     repository: Option<String>,
-    /// Observed release tag (for example v0.2.0).
+    /// Selected release tag, for example v0.2.0. A snapshot can precede tag creation.
     #[arg(long)]
     tag: Option<String>,
     /// Exact candidate commit identity.
@@ -60,25 +60,26 @@ pub(crate) struct ReleaseManifestArgs {
     /// Exact candidate tree identity.
     #[arg(long)]
     tree: Option<String>,
-    /// Authentication class; only crates_io_api_token is supported.
+    /// Authentication class for generation. Use crates_io_api_token, never a credential.
     #[arg(long)]
     auth_source: Option<String>,
-    /// Compiled one-use authorization digest from the release gate.
+    /// Check a published topology receipt against the compiled authorization digest.
     #[arg(long)]
     authorization_digest: Option<String>,
-    /// GitHub Actions run id recorded on the envelope.
+    /// Run that prepared the manifest. During verification, require this run.
     #[arg(long)]
     workflow_run_id: Option<u64>,
-    /// Workflow attempt that prepared the frozen assets.
-    #[arg(long, requires = "registry_observation")]
+    /// Attempt that prepared the snapshot. During verification, require this attempt.
+    #[arg(long)]
     workflow_attempt: Option<u32>,
     /// Prepare the final snapshot from preflight JSON, sibling packages/ and
     /// the five Linux assets beside --output, before authorization.
-    #[arg(long, conflicts_with_all = ["manifest", "topology_receipt", "binary_package_receipt",
+    #[arg(long, requires_all = ["workflow_run_id", "workflow_attempt"],
+        conflicts_with_all = ["manifest", "topology_receipt", "binary_package_receipt",
           "binary_install_receipt", "authorization_digest", "require_published_topology",
-          "expected_topology_receipt_sha256"])]
+          "expected_topology_receipt_sha256", "platforms", "rust_toolchain", "runner"])]
     registry_observation: Option<PathBuf>,
-    /// Space-separated proven platforms.
+    /// Space-separated platforms for topology generation.
     #[arg(long, default_value = "linux")]
     platforms: String,
     /// Toolchain used for the release binary evidence.
@@ -105,8 +106,10 @@ pub(crate) struct ReleaseManifestArgs {
     /// Expected digest of the downloaded topology receipt bytes.
     #[arg(long)]
     expected_topology_receipt_sha256: Option<String>,
-    /// Validate an existing manifest instead of generating one.
-    #[arg(long)]
+    /// Verify an existing manifest and its original files. Any supplied version,
+    /// repository, tag, commit, tree, run or attempt must match the manifest.
+    #[arg(long, conflicts_with_all = ["output", "topology_receipt", "binary_package_receipt",
+          "binary_install_receipt", "auth_source", "platforms", "rust_toolchain", "runner"])]
     manifest: Option<PathBuf>,
     /// Output manifest path (generate mode).
     #[arg(long, default_value = "target/cargo-allow/release-manifest-v2.json")]
@@ -491,9 +494,10 @@ fn load_topology_evidence(
     if !valid_unprefixed_digest(lock_sha) {
         return Err(refusal("release-manifest: malformed Cargo.lock digest"));
     }
-    if require_published {
+    if require_published || args.authorization_digest.is_some() {
         let authorization = args.authorization_digest.as_deref().unwrap_or_default();
-        if !valid_prefixed_digest(authorization)
+        if !publish
+            || !valid_prefixed_digest(authorization)
             || str_field(&topology.document, "authorization") != Some(authorization)
         {
             return Err(refusal(
@@ -1097,6 +1101,12 @@ fn replay_receipts(
     let root = evidence_root(manifest_path)?;
     let mut files = Vec::new();
     let mut issues = Vec::new();
+    if let Some(flag) = selected::identity_mismatch(args, envelope) {
+        issues.push((
+            IdentityConflict,
+            format!("--{flag} does not match the retained manifest"),
+        ));
+    }
     let selected = selected::selected(envelope);
     let registry_observation = if selected {
         if render_envelope_bytes(envelope)? != bytes {
@@ -1257,6 +1267,11 @@ fn validate_manifest_bytes(
                 "recover the original bundle, including the checksum and the referenced evidence, before retrying."
             }
             ReleaseManifestResultV2::IdentityConflict
+                if selected::identity_mismatch(args, &envelope).is_some() =>
+            {
+                "check the requested identity against the intended candidate. Use its original bundle and leave the reviewed files unchanged."
+            }
+            ReleaseManifestResultV2::IdentityConflict
             | ReleaseManifestResultV2::ChecksumConflict => {
                 "compare the original bundle with the selected source and retained receipts. Stop until the conflicting bytes are reconciled."
             }
@@ -1301,6 +1316,12 @@ fn emit_result_receipt(
 }
 
 fn require_generate_inputs(args: &ReleaseManifestArgs) -> CargoAllowResult<()> {
+    if args.workflow_attempt.is_some() && args.registry_observation.is_none() {
+        return Err(CargoAllowError::with_kind(
+            CargoAllowErrorKind::Usage,
+            "release-manifest: --workflow-attempt requires --registry-observation or --manifest",
+        ));
+    }
     for (field, value) in [
         ("version", args.version.as_deref()),
         ("repository", args.repository.as_deref()),
