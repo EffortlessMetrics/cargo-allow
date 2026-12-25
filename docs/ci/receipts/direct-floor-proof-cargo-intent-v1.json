@@ -83,9 +83,9 @@
  "execution_provenance": {
   "command": "bash scripts/proof-direct-floors.sh",
   "working_directory": "/home/runner/work/cargo-allow/cargo-allow",
-  "source_commit": "83c0651adc0e427b23d45263d0aa214c89ee5e59",
-  "source_tree": "49e39caed017aaf36b6197f21f1e527ccbb85338",
-  "selected_source_digest": "9e1a2adbbf6c4f609017bdc0db5c466d4325fb2f02f1edcee90ad3f9d0dc8063",
+  "source_commit": "35655e829af936c7bd476895e4b6d62d48d09737",
+  "source_tree": "ec6d8fc25c879773149dd20bbf6c74690f31f0f3",
+  "selected_source_digest": "687df95f9ffdb7b26dbe0747907ef29037aad39004b5c2d6c5c6298cb68415af",
   "selected_source_scope": [
    "crates/**/*.rs: every workspace Rust source, CR-stripped, framed path<NUL>content<NUL> in sorted path order"
   ],
@@ -107,7 +107,7 @@
   "the certified set is the closure's default-feature compile set: optional dependencies enabled by a default feature are certified; optional dependencies no default feature enables stay outside it",
   "observed rustc 1.95.0; cargo 1.95.0; rustdoc 1.95.0; host x86_64-unknown-linux-gnu; every selected class explicitly targets that host using the observed tool paths; collector-owned RUSTC/RUSTDOC override inherited and configured tool selection, and compiler wrappers are disabled",
   "product workspace projection: cargo-allow.direct-floor-product-workspace.v1; manifest sha256:v1:b7aabe985c2a4b0effb48aa0b607595cedec561e8ca3c359aff1ec4b605c2ec5; certified members crates/effortless-repo-protocol, crates/effortless-repo-snapshot, crates/effortless-rust-source-index, crates/intent-model, crates/intent-protocol, crates/intent-engine, crates/cargo-intent; execution members crates/effortless-repo-protocol, crates/effortless-repo-snapshot, crates/effortless-rust-source-index, crates/intent-model, crates/intent-protocol, crates/intent-engine, crates/cargo-intent",
-  "local floor subject: source bbbbae483f1f4f89cf2e277c8b47c21013bac475; executed commit 83c0651adc0e427b23d45263d0aa214c89ee5e59; tree 49e39caed017aaf36b6197f21f1e527ccbb85338; only the deterministic root workspace projection and floor lock differ; this local derived candidate is not an upstream commit"
+  "local floor subject: source bc13dc4f41f75f13869f699e5814cdff2a5415c4; executed commit 35655e829af936c7bd476895e4b6d62d48d09737; tree ec6d8fc25c879773149dd20bbf6c74690f31f0f3; only the deterministic root workspace projection and floor lock differ; this local derived candidate is not an upstream commit"
  ],
  "claim_boundary": "Advisory, report-only proof of the cargo-intent package closure's declared direct dependency floors at the claimed MSRV under the bounded classes: check. Test and package enforcement requires the owning package-family authority; these rows never gate the cargo-allow release set. Transitive minimal combinations are not certified."
 }
