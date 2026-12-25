@@ -543,3 +543,99 @@ fn chronology_markdown_is_generated_from_the_record() {
         "the correction note must stay a titled section of the incident record"
     );
 }
+
+#[test]
+fn later_reproduction_keeps_the_two_original_incident_rows() -> Result<(), String> {
+    let record = load_record();
+    let markdown = load_markdown();
+    let (_, appendix) = markdown
+        .split_once("## 8. Reproducing the two disputed archives")
+        .ok_or("retain a separate reproduction note after the original incident")?;
+    let mut expected = Vec::new();
+    for row in &record.row_reconciliations {
+        if let RowReconciliationV1::PublishedAcrossCandidateHistory {
+            package,
+            version,
+            registry_checksum,
+            retained_candidate_checksums,
+            ..
+        } = row
+        {
+            let run = match package.as_str() {
+                "allow-diff" => PARTIAL_RUN,
+                "cargo-allow" => FIRST_PUBLISH_RUN,
+                other => return Err(format!("unexpected disputed archive {other}")),
+            };
+            let source = record
+                .attempts
+                .iter()
+                .find(|attempt| attempt.run_id == run)
+                .ok_or("missing observed packaging attempt")?;
+            let workspace = retained_candidate_checksums
+                .first()
+                .ok_or("missing first retained checksum")?;
+            expected.push(format!(
+                "| `{package}` | `{version}` | `{}` | `{workspace}` | `{registry_checksum}` |",
+                source.commit
+            ));
+        }
+    }
+    let (appendix, _) = appendix
+        .split_once("## 9. ")
+        .ok_or("missing attestation note")?;
+    let rows: Vec<_> = appendix
+        .lines()
+        .filter(|line| line.starts_with("| `"))
+        .collect();
+    if expected.len() != 2 || rows != expected {
+        return Err(format!(
+            "expected the two original incident rows {expected:?}, found {rows:?}"
+        ));
+    }
+    if !appendix.contains("Both rows remain `PublishedAcrossCandidateHistory`") {
+        return Err("reproduction must preserve the incident classification".to_string());
+    }
+    Ok(())
+}
+
+#[test]
+fn attested_assets_bind_each_run_to_its_own_source() -> Result<(), String> {
+    let record = load_record();
+    let markdown = load_markdown();
+    let (_, observations) = markdown
+        .split_once("## 9. Release and attestation readback")
+        .ok_or("missing provider readback")?;
+    let mut expected = Vec::new();
+    for (run, id) in [
+        (32693345514, 527214046),
+        (32696120014, 527214046),
+        (FINAL_RUN, 527214046),
+        (FINAL_RUN, 527214043),
+    ] {
+        let source = record
+            .attempts
+            .iter()
+            .find(|row| row.run_id == run)
+            .ok_or("attested run absent from the chronology")?;
+        let file = record
+            .github_release
+            .assets
+            .iter()
+            .find(|row| row.asset_id == id)
+            .ok_or("attested asset absent from the incident record")?;
+        expected.push(format!(
+            "| `{run}` | `{}` | `{id}` | `{}` |",
+            source.commit, file.digest
+        ));
+    }
+    let table: Vec<_> = observations
+        .lines()
+        .filter(|line| line.starts_with("| `"))
+        .collect();
+    if table != expected {
+        return Err(format!(
+            "attestation subjects diverge from the record: {table:?}"
+        ));
+    }
+    Ok(())
+}
