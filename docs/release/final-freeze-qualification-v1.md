@@ -257,8 +257,15 @@ The native test sends a 12 MiB fixture through both phases and checks the
 persisted bytes, original envelope and remaining holds. Verify the actual
 bundle sizes and digests for the selected run. If a limit is exceeded,
 stop and retain the originals for #3925. Do not split the archive, omit a
-member or substitute a smaller file. The generic store and final-tag
-transaction retain their separate limits.
+member or substitute a smaller file.
+
+Check the size of `final-freeze.replay-inputs.json` separately. It includes
+the retained bytes as decimal arrays. The
+[final-tag driver](final-tag-transaction-v1.md#validation-and-remaining-prerequisites)
+selects that whole document as `freeze-inputs.json` through the generic
+reader, which still refuses files over 2 MiB. A successful freeze readback
+can therefore leave #3930 blocked. Keep the complete replay input for the
+separate transport review under #3925.
 
 This change preserves the canonical rehearsal's seven real proof holds and
 the required registry node. It does not manufacture independent current
