@@ -2435,6 +2435,64 @@ mod tests {
     }
 
     #[test]
+    fn snapshot_requires_both_original_graph_nodes_and_the_preparation_run() -> Result<(), String> {
+        type Mutation = fn(&mut FinalEvidenceNodeV1);
+        let detached = "node is detached";
+        let producer = "manifest producer does not match";
+        let cases: [(&str, Mutation, &str); 7] = [
+            ("registry-observation", |n| n.required = false, detached),
+            ("asset-result", |n| n.required = false, detached),
+            (
+                "asset-result",
+                |n| n.evidence_id = "other".into(),
+                "missing asset-result",
+            ),
+            (
+                "asset-result",
+                |n| n.class = FinalEvidenceNodeClassV1::ManifestResult,
+                detached,
+            ),
+            (
+                "asset-result",
+                |n| n.producer.workflow_path = Some(".github/workflows/ci.yml".into()),
+                producer,
+            ),
+            (
+                "asset-result",
+                |n| n.producer.workflow_run_id = Some(8),
+                producer,
+            ),
+            (
+                "asset-result",
+                |n| n.producer.workflow_attempt = Some(2),
+                producer,
+            ),
+        ];
+        for (id, change, reason) in cases {
+            let mut graph = evidence_graph();
+            let node = graph
+                .nodes
+                .iter_mut()
+                .find(|row| row.evidence_id == id)
+                .ok_or("snapshot fixture is missing a required node")?;
+            change(node);
+            // Compute every outer digest after the change. A generic stale
+            // graph verdict cannot substitute for the specific manifest check.
+            let result = replay(&fixture_with(graph, |_| {})?);
+            if result.result == FinalFreezeReplayResultV1::CompleteEquivalent
+                || !result.rows.iter().any(|row| {
+                    row.subject.as_deref() == Some(MANIFEST_ARTIFACT_ID)
+                        && row.kind == FinalFreezeReplayRowKindV1::Mismatch
+                        && row.message.contains(reason)
+                })
+            {
+                return Err(format!("expected {reason} for {id}, got {:?}", result.rows));
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
     fn complete_retained_set_replays_complete_equivalent_and_deterministic() -> Result<(), String> {
         let fixture = fixture()?;
         let first = replay(&fixture);

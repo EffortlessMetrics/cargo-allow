@@ -72,8 +72,8 @@ pub(crate) struct ReleaseManifestArgs {
     /// Attempt that prepared the snapshot. During verification, require this attempt.
     #[arg(long)]
     workflow_attempt: Option<u32>,
-    /// Prepare the final snapshot from preflight JSON, sibling packages/ and
-    /// the five Linux assets beside --output, before authorization.
+    /// Prepare the snapshot from preflight JSON and its sibling packages/
+    /// beneath the output directory. Keep the five Linux files beside --output.
     #[arg(long, requires_all = ["workflow_run_id", "workflow_attempt"],
         conflicts_with_all = ["manifest", "topology_receipt", "binary_package_receipt",
           "binary_install_receipt", "authorization_digest", "require_published_topology",
@@ -291,15 +291,15 @@ fn generated_at_utc(now: SystemTime) -> CargoAllowResult<String> {
         .map_err(|error| CargoAllowError::with_kind(CargoAllowErrorKind::InstrumentFailure, error))
 }
 
-/// The conventional manifest lives under target/cargo-allow and uses
-/// checkout-relative names. A standalone bundle uses its containing directory.
-/// Never backfill an absent receipt from the caller's working directory.
-fn evidence_root(manifest: &Path) -> CargoAllowResult<PathBuf> {
+/// Snapshots travel with the seven assets, including at the default path.
+/// Only historical topology manifests in target/cargo-allow refer to files
+/// relative to the checkout. Never look in a second root on a miss.
+fn evidence_root(manifest: &Path, snapshot: bool) -> CargoAllowResult<PathBuf> {
     let absolute = std::path::absolute(manifest).map_err(refusal)?;
     let parent = absolute
         .parent()
         .ok_or_else(|| refusal("release-manifest: expected a manifest file"))?;
-    if parent.ends_with("target/cargo-allow") {
+    if !snapshot && parent.ends_with("target/cargo-allow") {
         return parent
             .ancestors()
             .nth(2)
@@ -394,7 +394,7 @@ fn read_receipt(root: &Path, reference: &str) -> Result<ReceiptFile, EvidenceGap
 }
 
 fn generation_inputs(args: &ReleaseManifestArgs) -> CargoAllowResult<Vec<ReceiptFile>> {
-    let root = evidence_root(&args.output)?;
+    let root = evidence_root(&args.output, args.registry_observation.is_some())?;
     let paths = if let Some(registry) = &args.registry_observation {
         selected::paths(&args.output, registry)?
     } else {
@@ -976,7 +976,7 @@ fn reserve_outputs(
     path: &Path,
     envelope: &ReleaseManifestEnvelopeV2,
 ) -> CargoAllowResult<ResultOutputs> {
-    let root = evidence_root(path)?;
+    let root = evidence_root(path, selected::selected(envelope))?;
     let cwd = crate::current_dir()?;
     let mut inputs: Vec<_> = envelope
         .payload
@@ -1039,7 +1039,7 @@ fn write_manifest_and_sidecar(
 ) -> CargoAllowResult<String> {
     let cwd = crate::current_dir()?;
     let output = &args.output;
-    let root = evidence_root(output)?;
+    let root = evidence_root(output, args.registry_observation.is_some())?;
     let mut inputs: Vec<_> = files
         .iter()
         .map(|file| root.join(&file.reference))
@@ -1096,7 +1096,8 @@ fn replay_receipts(
 ) -> CargoAllowResult<Vec<EvidenceGap>> {
     use ReleaseManifestResultV2::{ChecksumConflict, IdentityConflict, MalformedArtifact};
     let payload = &envelope.payload;
-    let root = evidence_root(manifest_path)?;
+    let selected = selected::selected(envelope);
+    let root = evidence_root(manifest_path, selected)?;
     let mut files = Vec::new();
     let mut issues = Vec::new();
     if let Some(flag) = selected::identity_mismatch(args, envelope) {
@@ -1105,7 +1106,6 @@ fn replay_receipts(
             format!("--{flag} does not match the retained manifest"),
         ));
     }
-    let selected = selected::selected(envelope);
     let mut checksum = None;
     let registry_observation = if selected {
         if render_envelope_bytes(envelope)? != bytes {

@@ -1332,6 +1332,7 @@ fn status_only_prepublication_record_cannot_be_an_exact_manifest() -> TestResult
 
 fn verify_local_snapshot(
     root: &Path,
+    registry_prefix: &str,
     subject: &SubjectIdentity,
     packages: &[FinalEvidencePackageSubjectV1],
     members: Vec<super::DiagnosticMember>,
@@ -1342,7 +1343,7 @@ fn verify_local_snapshot(
     }
     let package_set = EvidenceInput {
         role: FreezeEvidenceRole::PackageSet,
-        path: root.join("package-set.json"),
+        path: root.join(registry_prefix).join("package-set.json"),
         sha256: allow_core::sha256_v1_bytes(b"{}"),
         value: json!({}),
         binding_notes: vec![],
@@ -1355,9 +1356,10 @@ fn verify_local_snapshot(
             "expected ten archives, one receipt, the registry input and seven assets".into(),
         );
     }
+    let registry = format!("{registry_prefix}preflight.json");
     let mut expected = vec![(
         "evidence:registry-observation",
-        "preflight.json",
+        registry.as_str(),
         "Evidence:registry-observation",
     )];
     expected.extend(
@@ -1377,7 +1379,10 @@ fn verify_local_snapshot(
         .map(|row| {
             (
                 row.package_name.as_str(),
-                format!("packages/{}-{}.crate", row.package_name, row.version),
+                format!(
+                    "{registry_prefix}packages/{}-{}.crate",
+                    row.package_name, row.version
+                ),
             )
         })
         .collect::<Vec<_>>();
@@ -1428,6 +1433,7 @@ fn verify_local_snapshot(
 
 fn prepared_manifest_inputs(
     root: &Path,
+    registry_dir: &Path,
     subject: &SubjectIdentity,
 ) -> Result<
     (
@@ -1437,13 +1443,13 @@ fn prepared_manifest_inputs(
     Box<dyn Error>,
 > {
     let (mut input, rows, _) = fixture(subject, None)?;
-    std::fs::create_dir(root.join("packages"))?;
+    std::fs::create_dir(registry_dir.join("packages"))?;
     for row in &mut input.candidate.rows {
         if row.product_family == PackageCandidateFamilyV2::Shared01 {
             // The VCS rebuild is diagnostic for a shared namespace row.
             row.crate_digest = Some(digest(b"later rebuild"));
         } else {
-            let path = root.join("packages").join(format!(
+            let path = registry_dir.join("packages").join(format!(
                 "{}-{}.crate",
                 row.cargo_package_name, row.cargo_package_version
             ));
@@ -1525,13 +1531,32 @@ fn rebind(input: &mut FinalRegistryPreflightInputV1) -> TestResult {
 
 #[test]
 fn prepared_manifest_replays_selected_archives_and_pre_attestation_install() -> TestResult {
+    check_snapshot_layout("", "")
+}
+
+#[test]
+fn prepared_manifest_preserves_nested_registry_and_package_paths() -> TestResult {
+    check_snapshot_layout("snapshot", "observations/")
+}
+
+#[test]
+fn prepared_manifest_preserves_default_output_layout() -> TestResult {
+    check_snapshot_layout("target/cargo-allow", "")?;
+    check_snapshot_layout("target/cargo-allow", "observations/")
+}
+
+fn check_snapshot_layout(directory: &str, registry_prefix: &str) -> TestResult {
     use super::super::release_manifest_command::{ReleaseManifestArgs, cmd_release_manifest};
     use allow_report::FinalFreezeManifestResultV1::{Exact, Failed};
     use clap::Parser;
     let subject = super::tests::subject();
-    let root = super::compose_fixture_tests::committed_subject_fixture()?;
-    let (input, rows) = prepared_manifest_inputs(&root, &subject)?;
-    let registry = root.join("preflight.json");
+    let repo = super::compose_fixture_tests::committed_subject_fixture()?;
+    let root = repo.join(directory);
+    let registry_dir = root.join(registry_prefix);
+    std::fs::create_dir_all(&registry_dir)?;
+    let (input, rows) = prepared_manifest_inputs(&root, &registry_dir, &subject)?;
+    let registry_name = format!("{registry_prefix}preflight.json");
+    let registry = root.join(&registry_name);
     let path = root.join("release-manifest-v2.json");
     let result = root.join("result.json");
     let registry_bytes = serde_json::to_vec(&input)?;
@@ -1572,7 +1597,7 @@ fn prepared_manifest_replays_selected_archives_and_pre_attestation_install() -> 
             "release-binary-install.receipt.json",
             r#""attestati\u006fn_verified":true"#,
         ),
-        ("preflight.json", r#""evaluated_at_unix_seconds":1"#),
+        (registry_name.as_str(), r#""evaluated_at_unix_seconds":1"#),
     ] {
         let target = root.join(file);
         let original = std::fs::read_to_string(&target)?;
@@ -1614,7 +1639,7 @@ fn prepared_manifest_replays_selected_archives_and_pre_attestation_install() -> 
         let mut inputs = [
             EvidenceInput {
                 role: FreezeEvidenceRole::RegistryObservation,
-                path: root.join("preflight.json"),
+                path: root.join(&registry_name),
                 sha256: allow_core::sha256_v1_bytes(registry),
                 value: serde_json::from_slice(registry)?,
                 binding_notes: vec![],
@@ -1636,7 +1661,7 @@ fn prepared_manifest_replays_selected_archives_and_pre_attestation_install() -> 
             return Err("retention or the raw envelope checksum changed".into());
         }
         if binding.result == Exact {
-            verify_local_snapshot(&root, subject, packages, retained)?;
+            verify_local_snapshot(&root, registry_prefix, subject, packages, retained)?;
         } else if retained.len() != 1 {
             return Err("a rejected snapshot retained unverified companions".into());
         }
@@ -1645,6 +1670,25 @@ fn prepared_manifest_replays_selected_archives_and_pre_attestation_install() -> 
     let disposition = || selected(&subject, &rows, &registry_bytes);
     if disposition()? != Exact {
         return Err("valid prepublication envelope lost its exact byte binding".into());
+    }
+    if !directory.is_empty() {
+        // Remove the original checkout location before opening the moved
+        // bundle. No input can be recovered from the old directory.
+        let relocated = repo.join("retained bundle");
+        std::fs::rename(&root, &relocated)?;
+        let moved = relocated.join("release-manifest-v2.json");
+        let (replayed, originals) = super::super::release_manifest_command::replay_selected(
+            &moved,
+            &std::fs::read(&moved)?,
+        )?;
+        if replayed != envelope
+            || originals.len() != 17
+            || !originals.contains_key(&registry_name)
+            || !originals.contains_key(&format!("{registry_prefix}packages/allow-core-0.2.0.crate"))
+        {
+            return Err("moved snapshot lost its bundle-relative inputs".into());
+        }
+        std::fs::rename(relocated, &root)?;
     }
     // This path is operator-selected and can be outside the bundle. A
     // missing or stale diagnostic cannot change the derived verdict.
@@ -1742,8 +1786,9 @@ fn prepared_manifest_replays_selected_archives_and_pre_attestation_install() -> 
     {
         return Err("detached source, package or registry evidence was accepted".into());
     }
+    let archive = format!("{registry_prefix}packages/allow-core-0.2.0.crate");
     for name in [
-        "packages/allow-core-0.2.0.crate",
+        archive.as_str(),
         "release-binary.receipt.json",
         "release-binary-install.receipt.json",
         "release-manifest-v2.sha256",
@@ -1807,10 +1852,10 @@ fn prepared_manifest_replays_selected_archives_and_pre_attestation_install() -> 
         }
     }
     std::fs::write(&registry, &registry_bytes)?;
-    std::fs::remove_file(root.join("packages/cargo-allow-0.2.0.crate"))?;
+    std::fs::remove_file(registry_dir.join("packages/cargo-allow-0.2.0.crate"))?;
     if disposition()? != Failed || cmd_release_manifest(&args).is_ok() {
         return Err("missing candidate archive did not block generation and freeze".into());
     }
-    std::fs::remove_dir_all(root)?;
+    std::fs::remove_dir_all(repo)?;
     Ok(())
 }

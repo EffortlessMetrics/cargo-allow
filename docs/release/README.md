@@ -187,14 +187,18 @@ cargo-allow itself.
 
 ### Prepare the seven files for review
 
-Prepare the snapshot once in a dedicated directory outside
-`target/cargo-allow`. This layout keeps the custody paths relative to the
-bundle root. Keep the following original inputs there.
+Use a dedicated directory for the snapshot. All paths in the selected
+manifest are relative to that directory, including when you use the
+default `target/cargo-allow`. Keep the following original inputs there.
 
 - `preflight.json` is the full `FinalRegistryPreflightInputV1` from the
   registry observer. It binds the selected source, ten absent uploads and
   three verified prerequisites. A status summary cannot replace this file.
 - `packages/` contains the ten original `<name>-0.2.0.crate` archives.
+  Keep that directory beside the preflight. For example, if you use
+  `observations/preflight.json`, keep `observations/packages/` and the
+  package-set receipt in `observations/`. Use that preflight path for both
+  preparation and freeze. Leave the seven assets at the root.
 - The root contains `cargo-allow-v0.2.0-x86_64-unknown-linux-gnu.tar.gz`,
   the adjacent `.sha256` and `.executable.sha256` files, and
   `release-binary.receipt.json` and `release-binary-install.receipt.json`.
@@ -267,10 +271,10 @@ receipts together. Preserve actual upload, registry, attestation and GitHub
 observations separately. Do not regenerate a selected file to reflect a later
 result.
 
-Use the retained inputs for verification. For a standalone bundle, keep
-the files below the directory containing the manifest. For the conventional
-`target/cargo-allow/release-manifest-v2.json` layout, retain paths relative
-to the checkout. Move the entire layout together. Absolute references,
+Use the retained inputs for verification. Move the snapshot directory
+as a unit, keeping the relative paths intact. Older topology manifests
+at `target/cargo-allow/release-manifest-v2.json` use checkout-relative
+paths. Preserve the checkout layout for those manifests. Absolute references,
 parent traversals, links and missing or changed receipt files are invalid.
 The validation output needs its own path. To check that the files belong
 to the intended candidate, pass the expected `--version`, `--repository`,

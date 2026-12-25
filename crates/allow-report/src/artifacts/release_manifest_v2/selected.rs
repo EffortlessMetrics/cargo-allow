@@ -173,7 +173,6 @@ pub fn project_prepublication_manifest_v2(
             .unwrap_or_default()
     };
     let preflight_dir = directory(registry.reference);
-    let asset_dir = directory(assets.first().ok_or("missing assets")?.reference);
     let packages = RELEASE_AUTHORIZATION_SELECTION
         .iter()
         .filter(|(_, _, _, shared)| !shared)
@@ -181,7 +180,7 @@ pub fn project_prepublication_manifest_v2(
     let linux = RELEASE_OPERATION_ASSET_SELECTION
         .iter()
         .filter(|(role, _)| role.starts_with("linux-"))
-        .map(|(_, name)| format!("{asset_dir}{name}"));
+        .map(|(_, name)| (*name).to_owned());
     require(
         rest.iter()
             .map(|file| file.reference)

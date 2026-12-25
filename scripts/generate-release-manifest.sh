@@ -32,10 +32,8 @@
 #                    complete); the command fails closed otherwise
 #   OUTPUT         output path (default: target/cargo-allow/release-manifest-v2.json)
 #   RESULT_OUT     typed result receipt path
-#   GITHUB_OUTPUT  GitHub Actions output file for result and manifest_sha256
-#   MSRV           retained as release evidence for
-#                  scripts/check-msrv-consistency.sh; the typed manifest
-#                  does not consume it
+#   GITHUB_OUTPUT  GitHub Actions output file for result=<name>
+#                  The manifest SHA-256 is in RESULT_OUT and the checksum file.
 #
 # Outputs:
 #   <OUTPUT> — the typed ReleaseManifestV2 envelope
@@ -52,7 +50,6 @@ tag="${TAG:?TAG is required}"
 commit="${COMMIT:?COMMIT is required}"
 tree="${TREE:?TREE is required}"
 auth_source="${AUTH_SOURCE:?AUTH_SOURCE is required}"
-msrv="${MSRV:?MSRV is required}"
 command -v cargo >/dev/null 2>&1 || {
   printf 'release-manifest: error: cargo is required to run the typed authority\n' >&2
   exit 1

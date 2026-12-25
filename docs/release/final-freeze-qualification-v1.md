@@ -130,8 +130,9 @@ original envelope's inventory. A selected subset is insufficient.
 | `final-freeze-evidence-graph` | `EvidenceGraph` |
 
 Use the [prepared bundle layout](README.md#prepare-the-seven-files-for-review).
-Preserve the manifest, checksum and five Linux files beside the preflight
-and `packages/` as one original bundle. The local `release-freeze compose`
+Preserve the manifest, checksum and five Linux files at the bundle root.
+Keep the preflight and its adjacent `packages/` directory at their original
+relative paths, including any subdirectory. The local `release-freeze compose`
 command retains the bytes it validated with empty provider locators and
 unverified readback. Only the authenticated qualifier can establish custody.
 The separate preparation command result is diagnostic and can live outside

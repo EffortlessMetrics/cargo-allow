@@ -889,6 +889,38 @@ fn publication_authorization_gate_refuses() -> TestResult {
 
 #[test]
 fn require_published_demands_package_archive_evidence() -> TestResult {
+    // The publisher deliberately reads target/package under its own working
+    // directory. Never depend on (or touch) a developer's packaged crates.
+    const CHILD: &str = "CARGO_ALLOW_TEST_MANIFEST_ARCHIVE";
+    let Some(case) = std::env::var_os(CHILD) else {
+        let work = std::env::temp_dir().join(format!(
+            "cargo-allow-archive-checkout-{}",
+            std::process::id()
+        ));
+        std::fs::create_dir(&work)?;
+        let test = "cli::release_manifest_command::tests::require_published_demands_package_archive_evidence";
+        let package = work.join("target/package");
+        std::fs::create_dir_all(&package)?;
+        for case in ["absent", "different"] {
+            if case == "different" {
+                std::fs::write(package.join("allow-core-0.2.0.crate"), b"other build")?;
+            }
+            let child = std::process::Command::new(std::env::current_exe()?)
+                .args(["--exact", test, "--nocapture", "--color", "never"])
+                .current_dir(&work)
+                .env(CHILD, case)
+                .output()?;
+            let stdout = String::from_utf8_lossy(&child.stdout);
+            if !child.status.success() || !stdout.contains(&format!("test {test} ... ok")) {
+                return Err(format!(
+                    "{case} archive produced {stdout}{}",
+                    String::from_utf8_lossy(&child.stderr)
+                )
+                .into());
+            }
+        }
+        return Ok(std::fs::remove_dir_all(work)?);
+    };
     let dir = fixture_dir("require-published-archive");
     prepare_fixture_dir(&dir)?;
     let receipt = dir.join("topology-publish.receipt.json");
@@ -900,7 +932,12 @@ fn require_published_demands_package_archive_evidence() -> TestResult {
     args.expected_topology_receipt_sha256 = Some(canonical_sha256(&receipt_bytes(&receipt)?));
     args.authorization_digest = Some(digest('f'));
     let error = expect_refusal(cmd_release_manifest(&args), "archive evidence")?;
-    expect_message(&error, "package archive unavailable", "archive evidence")
+    let expected = match case.to_str() {
+        Some("absent") => "package archive unavailable",
+        Some("different") => "package archive differs",
+        _ => return Err("unexpected archive test case".into()),
+    };
+    expect_message(&error, expected, "archive evidence")
 }
 
 // ---------------------------------------------------------------------------
@@ -1482,12 +1519,12 @@ fn receipt_locations_follow_the_manifest_even_outside_the_checkout() -> TestResu
     let dir = fixture_dir("release-root");
     let conventional = dir.join("target/cargo-allow");
     let receipt = conventional.join("receipt.json");
-    let root = evidence_root(&conventional.join("release-manifest-v2.json"))?;
+    let root = evidence_root(&conventional.join("release-manifest-v2.json"), false)?;
     if root != dir || artifact_reference(&root, &receipt)? != "target/cargo-allow/receipt.json" {
         return Err("workspace layout changed".into());
     }
     let nested = dir.join("bundle");
-    let standalone = evidence_root(&nested.join("release-manifest-v2.json"))?;
+    let standalone = evidence_root(&nested.join("release-manifest-v2.json"), false)?;
     if standalone != nested
         || artifact_reference(&standalone, &receipt).is_ok()
         || artifact_reference(&standalone, &nested.join("sub/receipt.json"))? != "sub/receipt.json"
@@ -1918,7 +1955,7 @@ fn damaged_manifest_cannot_turn_an_omitted_input_into_a_report() -> TestResult {
         .consumed_evidence
         .pop()
         .ok_or("missing row")?;
-    let input = evidence_root(&args.output)?.join(omitted.path);
+    let input = evidence_root(&args.output, false)?.join(omitted.path);
     let original = receipt_bytes(&input)?;
     let previous = receipt_bytes(&args.result_out)?;
     write_receipt(&args.output, &serde_json::to_value(envelope)?)?;

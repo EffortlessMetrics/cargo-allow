@@ -1888,11 +1888,30 @@ fn diagnostic_inventory(
     Vec<RetainedExactArtifactV1>,
 )> {
     let mut members = Vec::new();
+    let snapshot_archives = manifest
+        .iter()
+        .any(|member| member.role == "PackageArchive");
     for row in upload_rows(rows) {
         let bytes = archives
             .archives
             .remove(&row.package_name)
             .ok_or_else(|| instrument(format!("no archive bytes for {}", row.package_name)))?;
+        if snapshot_archives {
+            // The package-set reader and snapshot replay may have different
+            // roots. Keep the verified snapshot's exact reference and bytes.
+            if !manifest.iter().any(|member| {
+                member.role == "PackageArchive"
+                    && member.id == row.package_name
+                    && member.bytes == bytes
+            }) {
+                return Err(instrument(format!(
+                    "snapshot and package-set archives differ for {}",
+                    row.package_name
+                )));
+            }
+            continue;
+        }
+        // Preserve diagnostic package evidence even without a valid manifest.
         members.push(DiagnosticMember {
             role: "PackageArchive",
             id: row.package_name.clone(),
@@ -2038,11 +2057,19 @@ fn manifest_binding(
                     .consumed_evidence
                     .first()
                     .ok_or_else(|| instrument("verified snapshot lacks the registry input"))?;
+                // replay_selected has checked the exact preflight, archive
+                // and asset order. Keep each reference from that projection.
+                let archives = allow_report::RELEASE_AUTHORIZATION_SELECTION
+                    .into_iter()
+                    .filter_map(|(_, name, _, shared)| (!shared).then_some(name))
+                    .zip(payload.consumed_evidence.iter().skip(1))
+                    .map(|(name, entry)| (name, entry.path.as_str(), "PackageArchive"));
                 let selected = std::iter::once((
                     "evidence:registry-observation",
                     registry.path.as_str(),
                     "Evidence:registry-observation",
                 ))
+                .chain(archives)
                 .chain(
                     allow_report::RELEASE_OPERATION_ASSET_SELECTION
                         .into_iter()
@@ -2059,6 +2086,9 @@ fn manifest_binding(
                         path: path.to_string(),
                         bytes,
                     });
+                }
+                if !originals.is_empty() {
+                    return Err(instrument("verified snapshot has unassigned originals"));
                 }
             }
         }
