@@ -209,10 +209,14 @@ mod tests {
             .collect();
         let syntax_run = WorkflowSyntaxToolRunV1 {
             tool: "actionlint".to_string(),
-            version: "1.7.7".to_string(),
-            pin_identity: "sha256:023070a287cd8cccd71515fedc843f1985bf96c436b7effaecce67290e7e0757"
+            version: "1.7.12".to_string(),
+            pin_identity: "sha256:8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8"
                 .to_string(),
-            arguments: vec!["-shellcheck=".to_string()],
+            arguments: vec![
+                "-shellcheck=".to_string(),
+                "-format".to_string(),
+                "{{json .}}".to_string(),
+            ],
             covered: covered_workflows_examples,
             uncovered,
             raw_findings: Vec::new(),
@@ -313,7 +317,11 @@ mod tests {
             tool: "actionlint".to_string(),
             version: selection.version.clone().expect("selected version"),
             pin_identity: selection.pin_identity.clone().expect("selected pin"),
-            arguments: vec!["-shellcheck=".to_string()],
+            arguments: vec![
+                "-shellcheck=".to_string(),
+                "-format".to_string(),
+                "{{json .}}".to_string(),
+            ],
             covered,
             uncovered: Vec::new(),
             raw_findings: Vec::new(),

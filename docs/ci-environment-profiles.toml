@@ -22,9 +22,9 @@ workflow = ".github/workflows/ci.yml"
 job = "test"
 posture = "ExactToolchainQualification"
 runner = "ubuntu-latest"
-toolchain = "1.100.0"
+toolchain = "1.101.0"
 result_posture = "required"
-claim = "Exact lint, tests, docs, and source-tree qualification at Rust 1.100.0 for the release set"
+claim = "Exact lint, tests, docs, and source-tree qualification at Rust 1.101.0 for the release set"
 
 [[profile]]
 id = "ci-core-platforms"
@@ -42,9 +42,9 @@ workflow = ".github/workflows/ci.yml"
 job = "package-smoke"
 posture = "ExactToolchainQualification"
 runner = "ubuntu-22.04"
-toolchain = "1.100.0"
+toolchain = "1.101.0"
 result_posture = "required"
-claim = "Candidate packaging and installed journey on glibc 2.35 with Python 3.12 at Rust 1.100.0; GNU ABI and archive export evidence, not published-channel qualification"
+claim = "Candidate packaging and installed journey on glibc 2.35 with Python 3.12 at Rust 1.101.0; GNU ABI and archive export evidence, not published-channel qualification"
 
 [[profile]]
 id = "ci-shallow-diff-smoke"

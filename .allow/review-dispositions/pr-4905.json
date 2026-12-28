@@ -1,0 +1,34 @@
+{
+  "schema_id": "cargo-allow.review-disposition.v1",
+  "schema_version": 1,
+  "repository": "EffortlessMetrics/cargo-allow",
+  "pr_number": 4905,
+  "base_ref": "main",
+  "base_sha": "4557e5e599f7c72782b80dd881e0b5eb1f3df793",
+  "head_ref": "build/020-toolchain-and-test-updates",
+  "head_sha": "53a6c4dd8613acde85fecf647c41c3991b80c06c",
+  "merge_base": "4557e5e599f7c72782b80dd881e0b5eb1f3df793",
+  "review_protocol": "review-current-head-gen1",
+  "scope_claim_boundary": "pull-request:4905",
+  "reviewed_diff_digest": "sha256:v2:de539b88611688fa6dabc11b575ba5e9eb7aa438eed9c2a06f61b34a766e6335",
+  "actor_class": "same_maintainer",
+  "reviewer_identity": "Codex, same-thread directed author review. I paused editing to inspect the live changes, callers and evidence. No independent review is claimed.",
+  "independent_review": "not_retained",
+  "claimed_verdict": "review_clean",
+  "findings": [],
+  "threads_inspected": [
+    "Checked all 45 paths and blobs at 53a6c4dd against the live PR, merge base 4557e5e5 and preview d809c6e5. The documented pinned script checked 13 workflows and examples on Linux. The report keeps both local actions separate. No label exceptions or ShellCheck coverage claims.",
+    "On the first draft duplicate explanations or blanks gave ten incorrect successes. On this revision workflow-syntax evaluate and workflow-construction aggregate each accepted three valid cases and rejected 20 invalid ones. The second command held the other lane at a clean fixture. The new regression failed before the fix.",
+    "Compared tool pins through CI, inventory, script and both readers. Verified four archive and executable digests. The Rust 1.95 run 51775054645 supplied eight original files on bc13dc4f. All four products are current, 36 direct selections match. The 13-row derivation differs from the example only in commit and tree. The old lock baseline fails.",
+    "The test helpers reserve a new directory, skip occupied names and drop only their own root. At one, eight and sixteen threads, 321 tests retained existing files and left zero entries in temporary paths with spaces. No policy or permission change. The four platform build graphs exclude the two new target-specific lock entries.",
+    "Checked rustix 1.1.7 in both manifests and minimum selection. jsonschema 0.67 is a test dependency. No additional compatible lock updates in the Rust 1.95 dry run. Rust 1.101 formatting and workspace Clippy passed, workspace tests gave 6,310 passing results and seven ignored. The 13 local checks passed with zero new or stale entries.",
+    "Read both comments and checked reviews, inline comments and threads, including outdated ones. No unresolved findings. Gemini 8064116334 skipped for quota. CodeRabbit 8064121841 covered the first draft and raised readiness. Check 160070855721 confirms this repair still needs a disposition. Verify the next projection and require successful CI before admission.",
+    "Same-maintainer review finds no remaining blocker in this change. CI for the repaired source is in progress. Neither the simulated install nor this review proves public repo-edit 0.1.1 or a final freeze."
+  ],
+  "evidence_class": "current_observation",
+  "required_ci": {
+    "owner": "I will verify the record-only delta, four admission checks and native merge group separately, compare the landing to the queue tree and follow main. No release action.",
+    "observation_ref": "https://github.com/EffortlessMetrics/cargo-allow/actions/runs/51777955181"
+  },
+  "reviewed_at_utc": "2026-12-25T11:32:31Z"
+}

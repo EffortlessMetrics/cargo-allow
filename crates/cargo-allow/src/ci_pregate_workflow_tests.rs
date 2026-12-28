@@ -104,11 +104,9 @@ fn ci_pregate_workflow_defines_the_fast_tier_first() {
         workflow.contains("ci-pregate evaluate"),
         "the pre-gate emits and evaluates the typed aggregate"
     );
-    // The pinned linter predates the macos-15-intel label; the ignore
-    // is precise and the scoped gate stays on this workflow's graph.
     assert!(
-        workflow.contains("label \"macos-15-intel\" is unknown"),
-        "the unknown-label ignore is precise"
+        !workflow.contains("-ignore "),
+        "the pregate checks the declared runner labels"
     );
     assert!(
         workflow.contains(".github/workflows/ci.yml"),
