@@ -360,6 +360,7 @@ class Qualifier:
         object_ids: set[int] = set()
         ids: set[str] = set()
         total = 0
+        limits = store.Limits()
         with tempfile.TemporaryDirectory(prefix="cargo-allow-freeze-readback-") as directory:
             staging = Path(directory)
             evidence: list[str] = []
@@ -372,8 +373,10 @@ class Qualifier:
                 for member in readback.members:
                     require(member.logical_id not in ids, "duplicate selected logical identity")
                     ids.add(member.logical_id)
-                    total += len(member.data)
-                    require(total <= store.Limits().total_file_bytes and len(ids) <= store.Limits().files,
+                    identity = (member.logical_id, member.role, member.path)
+                    total += limits.ordinary_bytes(
+                        len(member.data), freeze_archive=identity == store.FREEZE_LINUX_ARCHIVE)
+                    require(total <= limits.total_file_bytes and len(ids) <= limits.files,
                             "selected freeze set exceeds provider resource bounds")
                     path = base / member.path
                     path.parent.mkdir(parents=True, exist_ok=True)

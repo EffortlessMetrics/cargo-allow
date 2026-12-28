@@ -143,6 +143,57 @@ fn actual_typed_qualification_and_singleton_custody_keep_original_envelope() -> 
 }
 
 #[test]
+fn linux_archive_budget_requires_the_selected_identity_and_exact_bytes() -> TestResult {
+    let archive = "cargo-allow-v0.2.0-x86_64-unknown-linux-gnu.tar.gz";
+    let (subject, mut input) = fixture()?;
+    let limit = 12 * 1024 * 1024;
+    let ordinary_over = 2 * 1024 * 1024 + 1;
+    // Refresh the envelope too. Each refusal must concern the budget or
+    // identity under test, not an incidental mismatch with the original.
+    for (id, role, path, len, valid) in [
+        ("linux-archive", "ReleaseAsset", archive, limit, true),
+        ("other", "ReleaseAsset", archive, ordinary_over, false),
+        (
+            "linux-archive",
+            "PackageArchive",
+            archive,
+            ordinary_over,
+            false,
+        ),
+        (
+            "linux-archive",
+            "ReleaseAsset",
+            "other.tar.gz",
+            ordinary_over,
+            false,
+        ),
+        ("linux-archive", "ReleaseAsset", archive, limit + 1, false),
+        ("linux-archive", "ReleaseAsset", archive, 0, false),
+    ] {
+        let artifact = input.artifacts.first_mut().ok_or("no artifact")?;
+        let member = artifact.members.first_mut().ok_or("no member")?;
+        member.logical_id = id.to_owned();
+        member.role = role.to_owned();
+        member.path = path.to_owned();
+        member.bytes.resize(len, 255);
+        let file = artifact
+            .transfer
+            .files
+            .first_mut()
+            .ok_or("no transfer file")?;
+        file.path = path.to_owned();
+        file.size_bytes = len as u64;
+        file.sha256 = sha256_v1_bytes(&member.bytes).replacen("sha256:v1:", "sha256:", 1);
+        if input.validate(&subject).is_ok() != valid {
+            return Err(
+                format!("unexpected qualification for {id}/{role}/{path}, {len} bytes").into(),
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn second_member_and_context_controls_cannot_hide_behind_registry_hold() -> TestResult {
     for change in 0..11 {
         let (subject, mut input) = fixture()?;

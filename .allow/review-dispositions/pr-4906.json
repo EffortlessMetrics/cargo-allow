@@ -1,0 +1,39 @@
+{
+  "schema_id": "cargo-allow.review-disposition.v1",
+  "schema_version": 1,
+  "repository": "EffortlessMetrics/cargo-allow",
+  "pr_number": 4906,
+  "base_ref": "main",
+  "base_sha": "3578536a9015e658844cc9d7f59bb934943dba79",
+  "head_ref": "fix/3925-linux-freeze-readback",
+  "head_sha": "8b989d7cef56d5595f483983a4a2e7ec36a44a92",
+  "merge_base": "3578536a9015e658844cc9d7f59bb934943dba79",
+  "review_protocol": "review-current-head-gen1",
+  "scope_claim_boundary": "pull-request:4906",
+  "reviewed_diff_digest": "sha256:v2:8dc96363b2b21b1d595da2e3d76a66190455a65542daa57831af27969d4d4e8b",
+  "actor_class": "same_maintainer",
+  "reviewer_identity": "Codex, same-maintainer directed review. I integrated main, stopped editing and reviewed the published source. A separate model reviewer did not author or change this branch. Neither review is a GitHub approval.",
+  "independent_review": {
+    "proven": {
+      "reference": "Read-only model review of 8b989d7cef56d5595f483983a4a2e7ec36a44a92 against 3578536a9015e658844cc9d7f59bb934943dba79 at 2026-12-28 21:57:17 UTC. Retained report cargo-allow-4906-8b989d7c-review.txt, SHA-256 73cff159bdd2f5386a6e0cff7f8f42aa4b5f25b29215342cc7ad58169953c61e. The reviewer verified every public blob, the preview tree, 36 floor rows and 13 package identities. Independent controls accepted 64 members at both byte limits. A synthetic 27-member replay preserved all originals. Changing gzip metadata or install receipt spacing still failed after refreshing the transfer against the original prepared pair. No actionable finding. Shared toolchain and model family limit independence."
+    }
+  },
+  "claimed_verdict": "review_clean",
+  "findings": [],
+  "threads_inspected": [
+    "Checked all 21 paths and the two-parent preview 740547cbf1bb0a41edc6361ac0d0d1f93bb2ed78. Its tree dd1d6874eff20aaa666aa18e3a7b708b539713ad matches the reviewed source. This addresses selected Linux archive readback in #3925 and #2501. The old #4906 disposition and historical PR-body checks used the pre-#4905 base.",
+    "The 13 original source, test and documentation paths match e154e5ac. Only the four JSON and selection pairs conflicted. The landed manifests, lock, rustix 1.1.7 and policy remain unchanged. Fresh Rust 1.95.0 collection on source tree f84a909abd5201acbbdd40e0438164279d6d2aa3 proved 16 + 6 + 7 + 7 rows. The published tree grades all four products current.",
+    "Followed the Python selection, ZIP and cross-object limits into the Rust consumer. Only linux-archive with role ReleaseAsset and the exact root path receives 12 MiB. Verified 64 members at 8 MiB ordinary plus 12 MiB selected. Refused an extra byte in each budget, a 65th member, wrong role or ID, a ZIP above 16 MiB and an escaped duplicate key. The CLI rejected 48 MiB plus one without the selected ID, the adjusted limit plus one with it and 96 MiB plus one.",
+    "The author checkout passed all pre-push checks and the pinned workflow syntax check, 81 freeze unit tests, two CLI integrations, 69 Python tests and the native retention controls. Verified 13 staged package rows and 1,242 source files. Enforcing no-new found zero new or stale entries. The new Changie YAML is covered by allow-0312 with advisory review due. Its content describes the exact bounded behavior.",
+    "A local 8,313,579-byte archive and all 18 manifest inputs survived intercepted readback. Repeat generation and replay agreed on incomplete_pre_publication. A wrong identity, changed compressed bytes, a changed receipt and expired metadata all failed closed. The separate fixture replay preserved 25 members with freeze Incomplete. No hosted archive or authenticated custody is claimed.",
+    "Read all four Conversation comments and checked submitted reviews and inline threads including outdated threads. No submitted review or inline finding. Gemini reported quota limits. The previous Codecov report flagged one uncovered line. Exercised the wire limits directly. CodeRabbit was processing the update at inspection. The owner must check for later feedback.",
+    "Check 162065866724 correctly refused this exact source for a missing disposition. The local projector also rejected the old record. Source CI was running at review. Recheck the current PR description, evidence-only successor and live protected checks before queue admission.",
+    "The separate generic reader refused the 41,404,749-byte diagnostic replay under #3930. The local executable requires GLIBC 2.39. The public writer checksum, supported installation, current registry, rehearsal and final authenticated freeze remain separate. No tag, publication or landing authority follows from this review."
+  ],
+  "evidence_class": "current_observation",
+  "required_ci": {
+    "owner": "The #4906 delivery lead must verify the one-record delta, current feedback and all four admission checks on the final head. Queue qualification and any landed main replay require separate evidence.",
+    "observation_ref": "https://github.com/EffortlessMetrics/cargo-allow/actions/runs/52394011570"
+  },
+  "reviewed_at_utc": "2026-12-28T21:59:03Z"
+}

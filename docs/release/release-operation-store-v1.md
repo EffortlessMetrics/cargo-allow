@@ -186,6 +186,13 @@ socket timeouts and elapsed-time checks between bounded stream reads. This is
 not an interruptible whole-call deadline for OS name resolution. Active
 attempts additionally expire before ref mutation or witness delivery.
 
+Only the [freeze member reader](final-freeze-qualification-v1.md#size-limits-for-the-original-files)
+has a separate 12 MiB budget for the selected Linux archive. The logical
+ID, role and root path must agree. The inventory and ZIP entry must match
+in size, and the reader checks the original SHA-256 after decompression.
+The other files still share the 8 MiB budget. The generic `read_artifact()`
+route, control files and append operations keep their original bounds.
+
 The adapter rejects ambiguous/oversized headers, unexpected content encoding,
 truncated or excessive bodies, duplicate JSON keys, non-finite numbers, numeric
 literals longer than 128 characters and invalid Unicode scalars. Provider

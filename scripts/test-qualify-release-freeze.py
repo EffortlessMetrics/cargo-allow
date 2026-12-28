@@ -220,6 +220,20 @@ class ProtocolTests(unittest.TestCase):
         self.assertGreaterEqual(len(main_reads), 4)
         self.assertNotIn(BASE_FIXTURE.FAKE_CREDENTIAL, json.dumps(result))
 
+    def test_non_archive_budget_still_spans_all_original_objects(self):
+        # Both objects fit separately. Including the selected archive must
+        # not add a single byte to the remaining members' aggregate budget.
+        name = "cargo-allow-v0.2.0-x86_64-unknown-linux-gnu.tar.gz"
+        files = {f"part-{i}": b"x" * (2 * 1024 * 1024) for i in range(4)}
+        members = [{"logical_id":p, "role":"PackageArchive", "path":p} for p in files]
+        files[name] = b"archive"
+        members.append({"logical_id":"linux-archive", "role":"ReleaseAsset", "path":name})
+        self.world.selection["artifacts"].append(self.world.add_object(506, files, members))
+        with self.assertRaisesRegex(STORE.StoreError, "selected freeze set exceeds"):
+            self.world.qualifier().run("prepare", self.root / "over", self.bridge_probe)
+        self.assertFalse(self.bridge_calls)
+        self.assertFalse((self.root / "over").exists())
+
     def test_main_review_merge_source_and_date_are_observed_independently(self):
         for defect in ("main", "review_head", "review_actor", "review_body", "parents", "merge_base", "source", "date", "job"):
             with self.subTest(defect=defect):
@@ -1073,6 +1087,37 @@ def experience_native_controls(binary):
                 raise AssertionError("experience fixture used unexpected or mutating provider I/O")
         print(f"native experience: original receipts and references retained; {len(cases)} direct-row/compiled-consumer/replay controls; zero provider mutations")
 
+def large_archive_control(world, directory, bridge):
+    """Exercise both native reads at the manifest limit, including decimal JSON expansion."""
+    name = "cargo-allow-v0.2.0-x86_64-unknown-linux-gnu.tar.gz"
+    data = b"\xff" * (12 * 1024 * 1024)
+    archive = world.add_object(509, {name:data},
+                               [{"logical_id":"linux-archive", "role":"ReleaseAsset", "path":name}],
+                               run=105, job=307)
+    # Keep the original package and docs objects. Prepare again before
+    # selecting the new pair, never borrowing the previous fixture's pair.
+    world.selection["artifacts"] = [item for item in world.selection["artifacts"] if item["artifact_id"] != 507]
+    world.selection["artifacts"].append(archive)
+    prepared = directory / "prepared-large"
+    world.qualifier().run("prepare", prepared, bridge)
+    pair = {"final-freeze.receipt.json":(prepared / "final-freeze.receipt.json").read_bytes(),
+            "final-freeze.evidence-graph.json":(prepared / "final-freeze.evidence-graph.json").read_bytes()}
+    world.selection["artifacts"].append(world.add_object(510, pair,
+        [{"logical_id":"final-freeze-receipt", "role":"FreezeReceipt", "path":"final-freeze.receipt.json"},
+         {"logical_id":"final-freeze-evidence-graph", "role":"EvidenceGraph", "path":"final-freeze.evidence-graph.json"}],
+        run=106, job=308, prepared=True))
+    out = directory / "qualified-large"
+    result = world.qualifier().run("qualify", out, bridge)
+    replay = json.loads((out / "final-freeze.replay-inputs.json").read_bytes())
+    retained = [item for item in replay["retained_artifacts"] if item["artifact_id"] == "linux-archive"]
+    if (result["freeze_state"] != "Incomplete" or result["custody_disposition"] != "Complete"
+            or result.get("persisted_replay_verified") is not True or len(retained) != 1
+            or retained[0]["role"] != "ReleaseAsset" or bytes(retained[0]["bytes"]["bytes"]) != data
+            or world.objects[509]["transfer"] not in replay["retained_transfers"]):
+        raise AssertionError("large archive lost its bytes, envelope, custody or independent freeze holds")
+    print("native qualifier: 12 MiB Linux archive retained byte-for-byte through preparation and replay")
+
+
 def native_controls(binary):
     with tempfile.TemporaryDirectory(prefix="qualifier-native-") as directory:
         directory = Path(directory)
@@ -1162,6 +1207,7 @@ def native_controls(binary):
             world.selection, world.objects, world.record = selection_before, objects_before, record_before
             for number in world.objects: world.refresh_object(number)
             world.sync_source()
+        large_archive_control(world, directory, bridge)
         if world.unexpected or any(call[0] != "GET" for call in world.calls):
             raise AssertionError("native qualifier made an unexpected or mutating provider request")
         print(f"native qualifier: actual prepare/readback/typed-compose/serialized-replay positive; {control_count} discriminating controls; zero provider mutations")

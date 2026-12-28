@@ -66,6 +66,11 @@ fn actual_qualifier_prepares_reads_back_composes_and_replays()
         .into());
     }
     let stdout = String::from_utf8(output.stdout)?;
+    if !stdout
+        .contains("12 MiB Linux archive retained byte-for-byte through preparation and replay")
+    {
+        return Err("native qualifier did not retain the selected Linux archive".into());
+    }
     if !stdout.contains("actual prepare/readback/typed-compose/serialized-replay positive; 8 discriminating controls; zero provider mutations") {
         return Err("native qualifier acceptance did not complete its actual consumer controls".into());
     }
