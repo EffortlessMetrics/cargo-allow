@@ -20,6 +20,28 @@ materializes the current-main go/no-go input for the prospective 0.2.0 final
 release (#2263). It classifies evidence and routes work; it is not release
 authorization.
 
+The [V2 acceptance map](evidence/release-v2-acceptance-map.v1.md) traces the
+26 historical requirements from #2495, #2496, #2497, #2472 and #2499 to
+their current owners (#3735). It separates the selected prepublication
+snapshot from the historical published topology. The map grants no release
+authority.
+
+The [reviewed contract](../../crates/cargo-allow/tests/support/release_v2_acceptance_contract.rs)
+fixes each row’s proof scope, owners, declarations and release claims.
+Only the source locator and historical premise are editorial context.
+When a mapped authority changes, review its producer and reader together.
+Reconcile any changed obligations with the contract and the
+[JSON map](evidence/release-v2-acceptance-map.v1.json). Update the
+LF-normalized file digests and the independent `REVIEWED_CATALOG` digest
+only after reviewing the affected behavior.
+
+Run `cargo test --locked -p cargo-allow --test release_v2_acceptance_map`.
+The test also runs the observer and manifest CLI with intercepted registry
+responses and synthetic candidate files. That local replay cannot prove
+publication authority or actual draft reconciliation. On projection drift,
+inspect the rendered Markdown at the path printed by the test, replace the
+projection and rerun the check.
+
 ## Rehearsal receipt output
 
 `python scripts/release-rehearsal.py --commit HEAD` emits its characterization

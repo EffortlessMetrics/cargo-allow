@@ -4,15 +4,18 @@
 from __future__ import annotations
 
 import ast
+import hashlib
 import importlib.util
 import json
 import socket
+import subprocess
 import sys
 import tempfile
 from contextlib import contextmanager, redirect_stderr
 from io import StringIO
 from pathlib import Path
 from typing import Any, Callable
+from unittest.mock import patch
 from urllib.error import HTTPError, URLError
 
 from release_test_fixtures import write_published_fixture
@@ -89,7 +92,9 @@ def crate_payload(name: str) -> bytes:
     return json.dumps({"crate": {"id": name}}).encode("utf-8")
 
 
-def write_topology(path: Path) -> dict[str, str]:
+def write_topology(
+    path: Path, expected: dict[str, str] | None = None
+) -> dict[str, str]:
     orders = ADAPTER.RELEASE_ORDERS
     shared_checksums: dict[str, str] = {}
     lines = ['topology_id = "CARGO-ALLOW-PKG-TOPOLOGY-V2-0001"', ""]
@@ -108,7 +113,7 @@ def write_topology(path: Path) -> dict[str, str]:
             ]
         )
         if family == "shared":
-            checksum = f"sha256:{index:064x}"
+            checksum = f"sha256:{index:064x}" if expected is None else expected[package]
             shared_checksums[package] = checksum
             lines.append(f'expected_registry_checksum = "{checksum}"')
         lines.append("")
@@ -410,6 +415,41 @@ def test_adapter_process_boundary_is_credential_free() -> None:
         check(names == {"user-agent"}, f"unexpected request headers: {names}")
 
 
+def run_observer(
+    topology: Path, shared_checksums: dict[str, str], candidate: Path, merged_out: Path
+) -> int:
+    observations_out = topology.parent / "observations.json"
+    evidence_out = topology.parent / "evidence.json"
+
+    def handler(request: Any, **_: Any) -> Any:
+        url = request.full_url
+        for _logical, package, version, family in ADAPTER.SELECTION:
+            if url.endswith(f"/{package}/{version}"):
+                if family == "shared":
+                    checksum = shared_checksums[package].removeprefix("sha256:")
+                    return FakeResponse(version_payload(version, checksum=checksum, name=package))
+                raise HTTPError(url, 404, "not found", None, None)
+            if url.endswith(f"/{package}"):
+                return FakeResponse(crate_payload(package))
+        raise AssertionError(f"unexpected URL {url}")
+
+    with stub_transport(handler):
+        return ADAPTER.main(
+            [
+                "--topology",
+                str(topology),
+                "--observations-out",
+                str(observations_out),
+                "--evidence-out",
+                str(evidence_out),
+                "--candidate-input",
+                str(candidate),
+                "--input-out",
+                str(merged_out),
+            ]
+        )
+
+
 def test_main_emits_bound_evidence_and_merged_input() -> None:
     with tempfile.TemporaryDirectory() as raw_tmp:
         tmp = Path(raw_tmp)
@@ -441,33 +481,7 @@ def test_main_emits_bound_evidence_and_merged_input() -> None:
             encoding="utf-8",
         )
 
-        def handler(request: Any, **_: Any) -> Any:
-            url = request.full_url
-            for _logical, package, version, family in ADAPTER.SELECTION:
-                if url.endswith(f"/{package}/{version}"):
-                    if family == "shared":
-                        checksum = shared_checksums[package].removeprefix("sha256:")
-                        return FakeResponse(version_payload(version, checksum=checksum, name=package))
-                    raise HTTPError(url, 404, "not found", None, None)
-                if url.endswith(f"/{package}"):
-                    return FakeResponse(crate_payload(package))
-            raise AssertionError(f"unexpected URL {url}")
-
-        with stub_transport(handler):
-            code = ADAPTER.main(
-                [
-                    "--topology",
-                    str(topology),
-                    "--observations-out",
-                    str(observations_out),
-                    "--evidence-out",
-                    str(evidence_out),
-                    "--candidate-input",
-                    str(candidate),
-                    "--input-out",
-                    str(merged_out),
-                ]
-            )
+        code = run_observer(topology, shared_checksums, candidate, merged_out)
         check(code == 0, "main observer run failed")
         observations = json.loads(observations_out.read_text(encoding="utf-8"))
         evidence = json.loads(evidence_out.read_text(encoding="utf-8"))
@@ -538,6 +552,104 @@ def test_candidate_pairing_and_shape_fail_closed() -> None:
         check(parsed.candidate_input is None and parsed.input_out is None, "unexpected pairing")
 
 
+def test_manifest_bridge(binary: str) -> None:
+    """Only the HTTP responses, clock and candidate bytes are synthetic."""
+    fixture = json.load(sys.stdin)
+    preflight = fixture["input"]
+    shared = {
+        row["package_name"]: row["expected_checksum"]
+        for row in preflight["shared_authorities"]
+    }
+    candidate = preflight["candidate"]
+    command = [
+        binary, "release-manifest",
+        "--version", "0.2.0", "--tag", "v0.2.0",
+        "--repository", "EffortlessMetrics/cargo-allow",
+        "--commit", candidate["repository_commit"], "--tree", candidate["repository_tree"],
+        "--workflow-run-id", "101", "--workflow-attempt", "1",
+        "--require-result", "incomplete_pre_publication",
+    ]
+    merge = ADAPTER.merge_candidate_input
+
+    def next_version(*args: Any) -> dict[str, Any]:
+        data = merge(*args)
+        data["schema_version"] = 2
+        return data
+
+    def omit_row(*args: Any) -> dict[str, Any]:
+        data = merge(*args)
+        data["observations"].pop()
+        return data
+
+    retained: dict[str, bytes] = {}
+    for producer in (merge, next_version, omit_row, merge):
+        clean = producer is merge
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for name, content in fixture["files"].items():
+                path = (root / name).resolve()
+                if not path.is_relative_to(root.resolve()):
+                    raise ValueError("fixture path escapes the temporary directory")
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(bytes(content))
+            topology = root / "topology.toml"
+            write_topology(topology, shared)
+            seed = root / "candidate.json"
+            seed.write_text(json.dumps(preflight), encoding="utf-8")
+            merged = root / "preflight-inputs.json"
+            with (
+                patch.object(ADAPTER, "now_seconds", return_value=preflight["evaluated_at_unix_seconds"]),
+                patch.object(ADAPTER, "merge_candidate_input", producer),
+            ):
+                check(run_observer(topology, shared, seed, merged) == 0, "observer failed")
+            data = json.loads(merged.read_bytes())
+            check(data["schema_id"] == "cargo-allow.final-registry-preflight.v1", "wrong input schema")
+            check(data["schema_version"] == (2 if producer is next_version else 1), "wrong generation")
+            check(len(data["observations"]) == (12 if producer is omit_row else 13), "wrong denominator")
+            check(all(
+                row["owner"] == "permission_not_proven" and row["publish_authority"] == "not_proven"
+                for row in data["observations"]
+            ), "public observation granted permission")
+            manifest = root / "release-manifest-v2.json"
+            generated = subprocess.run(
+                [*command, "--registry-observation", str(merged), "--output", str(manifest),
+                 "--auth-source", "crates_io_api_token", "--result-out", str(root / "result.json")],
+                capture_output=True, text=True, check=False,
+            )
+            if clean:
+                generated.check_returncode()
+                payload = json.loads(manifest.read_bytes())["payload"]
+                check(len(payload["package_rows"]) == 13, "wrong selected package set")
+                check(len(payload["consumed_evidence"]) == 16, "missing retained inputs")
+                check(payload["consumed_evidence"][0] == {
+                    "path": merged.name,
+                    "schema_id": data["schema_id"],
+                    "producer": "scripts/final-registry-observation.py",
+                    "result_class": "residual_authority_risk",
+                    "sha256": "sha256:" + hashlib.sha256(merged.read_bytes()).hexdigest(),
+                }, "wrong preflight credit")
+                files = {p.name: p.read_bytes() for p in (manifest, manifest.with_suffix(".sha256"))}
+                check(not retained or files == retained, "restored producer changed the manifest")
+                retained = files
+            else:
+                check(generated.returncode != 0 and not manifest.exists()
+                      and "expected ten absent versions" in generated.stderr,
+                      "wrong preflight input did not block generation")
+                for name, content in retained.items():
+                    (root / name).write_bytes(content)
+            result = root / "replay.json"
+            replay = subprocess.run(
+                [*command, "--manifest", str(manifest), "--result-out", str(result)],
+                capture_output=True, text=True, check=False,
+            )
+            check((replay.returncode == 0) == clean, f"unexpected replay status: {replay.stderr}")
+            expected = "incomplete_pre_publication" if clean else "checksum_conflict"
+            check(json.loads(result.read_bytes())["result"] == expected, "wrong replay result")
+    if FAILURES:
+        raise SystemExit(1)
+    print("checked observer generation, denominator and retained replay")
+
+
 def main() -> int:
     test_denominator_matches_final_selection()
     test_exact_found_does_not_probe_name()
@@ -559,4 +671,8 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    if len(sys.argv) == 3 and sys.argv[1] == "--manifest-bridge":
+        test_denominator_matches_final_selection()
+        test_manifest_bridge(sys.argv[2])
+    else:
+        raise SystemExit(main())
