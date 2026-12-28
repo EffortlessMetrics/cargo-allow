@@ -29,15 +29,15 @@ pub(super) fn assert_current_baseline_window(lifecycle: &Lifecycle) {
 
 static NEXT_FIXTURE: AtomicUsize = AtomicUsize::new(0);
 
-pub(super) fn policy_fixture_path() -> PathBuf {
-    let path = fixture_dir().join("non-rust-allowlist.toml");
+pub(super) fn policy_fixture_path() -> FixturePath {
+    let path = fixture_dir().file("non-rust-allowlist.toml");
     fs::write(&path, policy_fixture_text())
         .unwrap_or_else(|err| std::panic::panic_any(format!("fixture write: {err}")));
     path
 }
 
-pub(super) fn non_rust_policy_with_entry(entry: &str) -> PathBuf {
-    let path = fixture_dir().join("non-rust-allowlist.toml");
+pub(super) fn non_rust_policy_with_entry(entry: &str) -> FixturePath {
+    let path = fixture_dir().file("non-rust-allowlist.toml");
     let text = format!(
         r#"schema_version = 1
 policy = "non-rust-allowlist"
@@ -53,71 +53,71 @@ status = "advisory"
     path
 }
 
-pub(super) fn generated_policy_fixture_path() -> PathBuf {
-    let path = fixture_dir().join("generated-allowlist.toml");
+pub(super) fn generated_policy_fixture_path() -> FixturePath {
+    let path = fixture_dir().file("generated-allowlist.toml");
     fs::write(&path, generated_policy_fixture_text())
         .unwrap_or_else(|err| std::panic::panic_any(format!("fixture write: {err}")));
     path
 }
 
-pub(super) fn no_panic_baseline_fixture_path() -> PathBuf {
-    let path = fixture_dir().join("no-panic-baseline.toml");
+pub(super) fn no_panic_baseline_fixture_path() -> FixturePath {
+    let path = fixture_dir().file("no-panic-baseline.toml");
     fs::write(&path, no_panic_baseline_fixture_text())
         .unwrap_or_else(|err| std::panic::panic_any(format!("fixture write: {err}")));
     path
 }
 
-pub(super) fn no_panic_allowlist_fixture_path() -> PathBuf {
-    let path = fixture_dir().join("no-panic-allowlist.toml");
+pub(super) fn no_panic_allowlist_fixture_path() -> FixturePath {
+    let path = fixture_dir().file("no-panic-allowlist.toml");
     fs::write(&path, no_panic_allowlist_fixture_text())
         .unwrap_or_else(|err| std::panic::panic_any(format!("fixture write: {err}")));
     path
 }
 
-pub(super) fn clippy_policy_fixture_path() -> PathBuf {
-    let path = fixture_dir().join("clippy-exceptions.toml");
+pub(super) fn clippy_policy_fixture_path() -> FixturePath {
+    let path = fixture_dir().file("clippy-exceptions.toml");
     fs::write(&path, clippy_policy_fixture_text())
         .unwrap_or_else(|err| std::panic::panic_any(format!("fixture write: {err}")));
     path
 }
 
-pub(super) fn unsafe_policy_fixture_path() -> PathBuf {
-    let path = fixture_dir().join("unsafe-allowlist.toml");
+pub(super) fn unsafe_policy_fixture_path() -> FixturePath {
+    let path = fixture_dir().file("unsafe-allowlist.toml");
     fs::write(&path, unsafe_policy_fixture_text())
         .unwrap_or_else(|err| std::panic::panic_any(format!("fixture write: {err}")));
     path
 }
 
-pub(super) fn executable_policy_fixture_path() -> PathBuf {
-    let path = fixture_dir().join("executable-allowlist.toml");
+pub(super) fn executable_policy_fixture_path() -> FixturePath {
+    let path = fixture_dir().file("executable-allowlist.toml");
     fs::write(&path, executable_policy_fixture_text())
         .unwrap_or_else(|err| std::panic::panic_any(format!("fixture write: {err}")));
     path
 }
 
-pub(super) fn workflow_policy_fixture_path() -> PathBuf {
-    let path = fixture_dir().join("workflow-allowlist.toml");
+pub(super) fn workflow_policy_fixture_path() -> FixturePath {
+    let path = fixture_dir().file("workflow-allowlist.toml");
     fs::write(&path, workflow_policy_fixture_text())
         .unwrap_or_else(|err| std::panic::panic_any(format!("fixture write: {err}")));
     path
 }
 
-pub(super) fn dependency_policy_fixture_path() -> PathBuf {
-    let path = fixture_dir().join("dependency-surface-allowlist.toml");
+pub(super) fn dependency_policy_fixture_path() -> FixturePath {
+    let path = fixture_dir().file("dependency-surface-allowlist.toml");
     fs::write(&path, dependency_policy_fixture_text())
         .unwrap_or_else(|err| std::panic::panic_any(format!("fixture write: {err}")));
     path
 }
 
-pub(super) fn process_policy_fixture_path() -> PathBuf {
-    let path = fixture_dir().join("process-allowlist.toml");
+pub(super) fn process_policy_fixture_path() -> FixturePath {
+    let path = fixture_dir().file("process-allowlist.toml");
     fs::write(&path, process_policy_fixture_text())
         .unwrap_or_else(|err| std::panic::panic_any(format!("fixture write: {err}")));
     path
 }
 
-pub(super) fn malformed_process_policy_fixture_path() -> PathBuf {
-    let path = fixture_dir().join("process-allowlist.toml");
+pub(super) fn malformed_process_policy_fixture_path() -> FixturePath {
+    let path = fixture_dir().file("process-allowlist.toml");
     fs::write(
         &path,
         r#"schema_version = 1
@@ -138,15 +138,15 @@ created = "2026-05-09"
     path
 }
 
-pub(super) fn network_policy_fixture_path() -> PathBuf {
-    let path = fixture_dir().join("network-allowlist.toml");
+pub(super) fn network_policy_fixture_path() -> FixturePath {
+    let path = fixture_dir().file("network-allowlist.toml");
     fs::write(&path, network_policy_fixture_text())
         .unwrap_or_else(|err| std::panic::panic_any(format!("fixture write: {err}")));
     path
 }
 
-pub(super) fn malformed_network_policy_fixture_path() -> PathBuf {
-    let path = fixture_dir().join("network-allowlist.toml");
+pub(super) fn malformed_network_policy_fixture_path() -> FixturePath {
+    let path = fixture_dir().file("network-allowlist.toml");
     fs::write(
         &path,
         r#"schema_version = 1
@@ -167,7 +167,7 @@ created = "2026-05-09"
     path
 }
 
-pub(super) fn generated_fixture_root() -> PathBuf {
+pub(super) fn generated_fixture_root() -> FixturePath {
     let dir = fixture_dir();
     fs::write(
             dir.join(".gitattributes"),
@@ -177,7 +177,7 @@ pub(super) fn generated_fixture_root() -> PathBuf {
     dir
 }
 
-pub(super) fn workflow_fixture_root() -> PathBuf {
+pub(super) fn workflow_fixture_root() -> FixturePath {
     let dir = fixture_dir();
     let workflows = dir.join(".github").join("workflows");
     fs::create_dir_all(&workflows)
@@ -190,20 +190,81 @@ pub(super) fn workflow_fixture_root() -> PathBuf {
     dir
 }
 
-pub(super) fn fixture_dir() -> PathBuf {
-    let id = NEXT_FIXTURE.fetch_add(1, Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!(
-        "cargo-allow-policy-legacy-{}-{id}",
-        std::process::id()
-    ));
-    match fs::remove_dir_all(&dir) {
-        Ok(()) => {}
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
-        Err(err) => {
-            std::panic::panic_any(format!("remove stale fixture dir {}: {err}", dir.display()))
+/// A fixture can expose its directory or one file inside it. Keep the
+/// directory alive for as long as the returned path is in use.
+pub(super) struct FixturePath {
+    root: PathBuf,
+    file: Option<PathBuf>,
+}
+
+impl FixturePath {
+    pub(super) fn file(mut self, name: &str) -> Self {
+        self.file = Some(self.root.join(name));
+        self
+    }
+}
+
+impl std::ops::Deref for FixturePath {
+    type Target = std::path::Path;
+
+    fn deref(&self) -> &Self::Target {
+        self.file.as_deref().unwrap_or(&self.root)
+    }
+}
+
+impl AsRef<std::path::Path> for FixturePath {
+    fn as_ref(&self) -> &std::path::Path {
+        self
+    }
+}
+
+impl Drop for FixturePath {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.root);
+    }
+}
+
+fn reserve(parent: &std::path::Path, sequence: &AtomicUsize) -> std::io::Result<FixturePath> {
+    for _ in 0..128 {
+        let id = sequence.fetch_add(1, Ordering::Relaxed);
+        let root = parent.join(format!(
+            "cargo-allow-policy-legacy-{}-{id}",
+            std::process::id()
+        ));
+        match fs::create_dir(&root) {
+            Ok(()) => return Ok(FixturePath { root, file: None }),
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(error),
         }
     }
-    fs::create_dir_all(&dir)
-        .unwrap_or_else(|err| std::panic::panic_any(format!("fixture dir: {err}")));
-    dir
+    Err(std::io::Error::new(
+        std::io::ErrorKind::AlreadyExists,
+        "no free legacy fixture directory",
+    ))
+}
+
+pub(super) fn fixture_dir() -> FixturePath {
+    reserve(&std::env::temp_dir(), &NEXT_FIXTURE)
+        .unwrap_or_else(|err| std::panic::panic_any(format!("fixture dir: {err}")))
+}
+
+#[test]
+fn cleanup_only_removes_the_reserved_legacy_directory() -> std::io::Result<()> {
+    let parent = fixture_dir();
+    let occupied = parent.join(format!(
+        "cargo-allow-policy-legacy-{}-0",
+        std::process::id()
+    ));
+    fs::create_dir(&occupied)?;
+    let sentinel = occupied.join("keep");
+    fs::write(&sentinel, b"existing")?;
+    let owned = {
+        let child = reserve(&parent, &AtomicUsize::new(0))?.file("fixture.toml");
+        fs::write(&child, b"temporary")?;
+        child.root.clone()
+    };
+    if owned.try_exists()? || fs::read(sentinel)? != b"existing" {
+        return Err(std::io::Error::other("legacy fixture ownership mismatch"));
+    }
+    Ok(())
 }

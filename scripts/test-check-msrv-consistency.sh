@@ -78,20 +78,20 @@ msrv="$(awk '
 drift_case "toolchain pin drift" ".github/workflows/ci.yml" \
   "dtolnay/rust-toolchain@${msrv}.0" "dtolnay/rust-toolchain@1.100.0"
 
-drift_case "test lint toolchain value drift" ".github/workflows/ci.yml" \
-  'RUSTUP_TOOLCHAIN: "1.100.0"' 'RUSTUP_TOOLCHAIN: "1.99.0"'
+drift_case "package-smoke lint toolchain value drift" ".github/workflows/ci.yml" \
+  'RUSTUP_TOOLCHAIN: "1.101.0"' 'RUSTUP_TOOLCHAIN: "1.99.0"'
 
 drift_case "unreceipted cache toolchain input" ".github/workflows/ci.yml" \
   "toolchain: ${msrv}.0" "toolchain: 1.96.0"
 
 drift_case "missing LINT_TOOLCHAIN declaration" ".github/workflows/ci.yml" \
-  'LINT_TOOLCHAIN: "1.100.0"' 'LINT_TOOLCHAIN_DISABLED: "1.100.0"'
+  'LINT_TOOLCHAIN: "1.101.0"' 'LINT_TOOLCHAIN_DISABLED: "1.101.0"'
 
 drift_case "test job has fewer than two lint toolchain inputs" ".github/workflows/ci.yml" \
-  'toolchain: ${{ env.LINT_TOOLCHAIN }}' 'toolchain: 1.100.0'
+  'toolchain: ${{ env.LINT_TOOLCHAIN }}' 'toolchain: 1.101.0'
 
 drift_case "unreceipted lint toolchain input" ".github/workflows/ci.yml" \
-  'toolchain: ${{ env.LINT_TOOLCHAIN }}' 'toolchain: 1.101.0'
+  'toolchain: ${{ env.LINT_TOOLCHAIN }}' 'toolchain: 1.99.0'
 
 step_local="${work}/step-local-override"
 mkdir -p "${step_local}/.github/workflows"
@@ -104,7 +104,7 @@ import sys
 path = sys.argv[1]
 with open(path, encoding="utf-8") as handle:
     text = handle.read()
-old = '      RUSTUP_TOOLCHAIN: "1.100.0"\n'
+old = '      RUSTUP_TOOLCHAIN: "1.101.0"\n'
 # Scope the removal to the `test` job: the same pin also appears in
 # package-smoke, and removing that one would leave the test job's job-level
 # pin in place, so the fixture would pass for the wrong reason.
@@ -123,7 +123,7 @@ if anchor not in text:
     sys.exit("fixture setup failed: clippy step missing")
 text = text.replace(
     anchor,
-    anchor + '        env:\n          RUSTUP_TOOLCHAIN: "1.100.0"\n',
+    anchor + '        env:\n          RUSTUP_TOOLCHAIN: "1.101.0"\n',
     1,
 )
 with open(path, "w", encoding="utf-8") as handle:
@@ -151,7 +151,7 @@ first = text.find(needle)
 second = text.find(needle, first + 1)
 if second < 0:
     sys.exit("fixture setup failed: fewer than two lint toolchain inputs")
-text = text[:second] + "toolchain: 1.101.0" + text[second + len(needle):]
+text = text[:second] + "toolchain: 1.99.0" + text[second + len(needle):]
 with open(path, "w", encoding="utf-8") as handle:
     handle.write(text)
 PY

@@ -9,10 +9,8 @@
 # typed lane report.
 #
 # Environment:
-#   ACTIONLINT_BIN  path to an already-fetched actionlint binary whose
-#                   version matches the pin (local parity without
-#                   network); the digest is not re-verified for a
-#                   locally supplied binary.
+#   ACTIONLINT_BIN  path to the official actionlint executable for this
+#                   platform. Its digest must match the pin.
 #   SKIP_EVALUATE   when set, stop after emitting tool-run.json in the
 #                   working directory (for lanes that grade in a
 #                   second step).
@@ -22,40 +20,72 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "${ROOT}"
 
-ACTIONLINT_VERSION="1.7.7"
+# The Linux release archive is the shared selection identity in the inventory.
+# For other hosts, verify the native archive from the same release. Also
+# verify the extracted executable, including an offline ACTIONLINT_BIN.
+ACTIONLINT_VERSION="1.7.12"
+pin="$(grep -oE 'ACTIONLINT_SHA256: "[0-9a-f]{64}"' .github/workflows/ci.yml | grep -oE '[0-9a-f]{64}')"
+[[ "${pin}" =~ ^[0-9a-f]{64}$ ]] || { echo "check-workflow-syntax: invalid ACTIONLINT_SHA256" >&2; exit 1; }
 case "$(uname -s)-$(uname -m)" in
-  Linux-x86_64) ACTIONLINT_ASSET="actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz" ;;
-  Darwin-arm64) ACTIONLINT_ASSET="actionlint_${ACTIONLINT_VERSION}_darwin_arm64.zip" ;;
-  Darwin-x86_64) ACTIONLINT_ASSET="actionlint_${ACTIONLINT_VERSION}_darwin_x86_64.zip" ;;
-  MINGW*|MSYS*|Windows_NT) ACTIONLINT_ASSET="actionlint_${ACTIONLINT_VERSION}_windows_amd64.zip" ;;
+  Linux-x86_64)
+    suffix=linux_amd64.tar.gz
+    archive_sha="${pin}"
+    binary_sha=c872d6db8c6bf83a8eaa704fc93999f027d55dffbc63b8a6abdccb47df5f4cd4
+    ;;
+  Darwin-arm64)
+    suffix=darwin_arm64.tar.gz
+    archive_sha=aba9ced2dee8d27fecca3dc7feb1a7f9a52caefa1eb46f3271ea66b6e0e6953f
+    binary_sha=8db11704dc296f096216db4db65d86cd7f0ebfdf4c38453a1da276b137b88388
+    ;;
+  Darwin-x86_64)
+    suffix=darwin_amd64.tar.gz
+    archive_sha=5b44c3bc2255115c9b69e30efc0fecdf498fdb63c5d58e17084fd5f16324c644
+    binary_sha=d1f7cee75ae2873609bd9567b4600bebc5315a5e733e73202987a44fafdd53b2
+    ;;
+  MINGW*-x86_64|MSYS*-x86_64|Windows_NT-x86_64)
+    suffix=windows_amd64.zip
+    archive_sha=6e7241b51e6817ea6a047693d8e6fed13b31819c9a0dd6c5a726e1592d22f6e9
+    binary_sha=54ca21be3de4c7cfa26914aa8b61bd76bf573ef3caac5f80d110558cdf241718
+    ;;
   *) echo "check-workflow-syntax: unsupported platform" >&2; exit 1 ;;
 esac
 
 work="$(mktemp -d)"
 trap 'rm -rf "${work}"' EXIT
 
+check_digest() {
+  python3 - "$1" "$2" <<'PY'
+import hashlib
+from pathlib import Path
+import sys
+
+path = Path(sys.argv[1])
+if hashlib.sha256(path.read_bytes()).hexdigest() != sys.argv[2]:
+    sys.exit(f"check-workflow-syntax: SHA-256 mismatch for {path.name}. Use the pinned actionlint release.")
+PY
+}
+
+ACTIONLINT="${work}/actionlint"
+if [[ "${suffix}" == *.zip ]]; then ACTIONLINT+=".exe"; fi
 if [[ -n "${ACTIONLINT_BIN:-}" ]]; then
-  ACTIONLINT="${ACTIONLINT_BIN}"
-  "${ACTIONLINT}" --version | head -n1 | grep -q "${ACTIONLINT_VERSION}" ||
-    { echo "check-workflow-syntax: supplied binary is not ${ACTIONLINT_VERSION}" >&2; exit 1; }
+  cp -- "${ACTIONLINT_BIN}" "${ACTIONLINT}"
 else
-  case "${ACTIONLINT_ASSET}" in
-    *.tar.gz)
-      curl --proto '=https' --tlsv1.2 --silent --show-error --fail --location \
-        "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/${ACTIONLINT_ASSET}" \
-        -o "${work}/actionlint.asset"
-      tar -xzf "${work}/actionlint.asset" -C "${work}" actionlint
-      ACTIONLINT="${work}/actionlint"
-      ;;
-    *.zip)
-      curl --proto '=https' --tlsv1.2 --silent --show-error --fail --location \
-        "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/${ACTIONLINT_ASSET}" \
-        -o "${work}/actionlint.zip"
-      unzip -o -q "${work}/actionlint.zip" -d "${work}" actionlint.exe
-      ACTIONLINT="${work}/actionlint.exe"
-      ;;
-  esac
+  asset="actionlint_${ACTIONLINT_VERSION}_${suffix}"
+  curl --proto '=https' --tlsv1.2 --silent --show-error --fail --location \
+    "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/${asset}" \
+    -o "${work}/${asset}"
+  check_digest "${work}/${asset}" "${archive_sha}"
+  if [[ "${suffix}" == *.zip ]]; then
+    unzip -q "${work}/${asset}" -d "${work}" actionlint.exe
+  else
+    tar -xzf "${work}/${asset}" -C "${work}" actionlint
+  fi
 fi
+check_digest "${ACTIONLINT}" "${binary_sha}"
+chmod u+x "${ACTIONLINT}"
+version="$("${ACTIONLINT}" --version)"
+[[ "${version%%$'\n'*}" = "${ACTIONLINT_VERSION}" ]] ||
+  { echo "check-workflow-syntax: expected actionlint ${ACTIONLINT_VERSION}" >&2; exit 1; }
 
 # The covered denominator: current workflows and checked examples.
 # Local composite actions are inventoried but not inspected by this
@@ -71,17 +101,12 @@ find .github/workflows examples/github-actions -type f \( -name '*.yml' -o -name
 ' action.yaml; fi
 } | sort > "${work}/uncovered.txt"
 
-# The digest comes from the pregate's own pin line: one source of
-# truth, so this lane can never drift from the pinned release the
-# pre-gate runs.
-pin="$(grep -oE 'ACTIONLINT_SHA256: "[0-9a-f]{64}"' .github/workflows/ci.yml | grep -oE '[0-9a-f]{64}')"
-[[ -n "${pin}" ]] || { echo "check-workflow-syntax: no ACTIONLINT_SHA256 pin found in ci.yml" >&2; exit 1; }
+covered=()
+while IFS= read -r path; do covered+=("$path"); done < "${work}/covered.txt"
 
-mapfile -t covered < "${work}/covered.txt"
-
+arguments=(-shellcheck= -format '{{json .}}')
 set +e
-"${ACTIONLINT}" -shellcheck= -ignore 'label "macos-15-intel" is unknown' -ignore 'label "macos-26" is unknown' \
-  -format '{{json .}}' "${covered[@]}" > "${work}/findings.json" 2> "${work}/stderr.log"
+"${ACTIONLINT}" "${arguments[@]}" "${covered[@]}" > "${work}/findings.json" 2> "${work}/stderr.log"
 status=$?
 set -e
 case ${status} in
@@ -98,7 +123,7 @@ case ${status} in
 esac
 
 python3 - "${ACTIONLINT_VERSION}" "${pin}" "${work}/covered.txt" "${work}/uncovered.txt" \
-  "${work}/findings.json" > "${work}/tool-run.json" <<'PYEOF'
+  "${work}/findings.json" "${arguments[@]}" > "${work}/tool-run.json" <<'PYEOF'
 import json
 import sys
 
@@ -117,15 +142,7 @@ tool_run = {
     "tool": "actionlint",
     "version": version,
     "pin_identity": "sha256:" + pin,
-    "arguments": [
-        "-shellcheck=",
-        "-ignore",
-        "label \"macos-15-intel\" is unknown",
-        "-ignore",
-        "label \"macos-26\" is unknown",
-        "-format",
-        "{{json .}}",
-    ],
+    "arguments": sys.argv[6:],
     "covered": covered,
     "uncovered": uncovered,
     "raw_findings": raw_findings,

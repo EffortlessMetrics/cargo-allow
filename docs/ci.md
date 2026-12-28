@@ -93,9 +93,22 @@ the derived candidate against the committed baseline before updating it.
 Neither check rewrites evidence.
 
 Workflow syntax normally stays in CI. To include the existing offline
-syntax check, set `ACTIONLINT_BIN` to the absolute path of an already
-verified version of actionlint matching the pin in
-[`check-workflow-syntax.sh`](../scripts/check-workflow-syntax.sh).
+syntax check, set `ACTIONLINT_BIN` to the absolute path of the executable
+from the [official actionlint 1.7.12 release](https://github.com/rhysd/actionlint/releases/tag/v1.7.12).
+Use Linux or Windows x86-64, or macOS on Intel or Apple silicon.
+[`check-workflow-syntax.sh`](../scripts/check-workflow-syntax.sh) verifies the
+downloaded archive before extraction and the executable before running it.
+A local build with the same version can have different bytes. If the digest
+check fails, use the matching official archive. When updating the tool, check
+the archive digests against the release checksums and update the extracted
+executable digests for all four hosts together with the CI and inventory pins.
+
+The syntax report covers workflows and checked examples. It lists each local
+action once with a reason for excluding it. A missing workflow, a repeated
+action or a blank reason makes the run incomplete. If the CLI reports
+`instrument_failure`, rerun the script against the same checkout and check
+the named paths, arguments and tool version before using the report.
+
 Run `python3 scripts/test-pre-push-meta-gate.py` after editing the mirror.
 
 ### Hosted checks

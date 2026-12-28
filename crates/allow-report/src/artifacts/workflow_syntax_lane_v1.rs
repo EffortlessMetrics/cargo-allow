@@ -25,7 +25,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::artifacts::workflow_construction_v1::{
     WorkflowConstructionFamilyV1, WorkflowConstructionInventoryV1,
-    WorkflowConstructionSurfaceKindV1,
+    WorkflowConstructionSurfaceKindV1, WorkflowSecurityToolStatusV1,
 };
 
 pub const WORKFLOW_SYNTAX_LANE_SCHEMA_ID: &str = "cargo-allow.workflow-syntax-lane.v1";
@@ -155,11 +155,18 @@ fn check_denominator_laws(
         .filter(|surface| surface.kind == WorkflowConstructionSurfaceKindV1::LocalAction)
         .map(|surface| surface.path.as_str())
         .collect();
-    let uncovered_paths: std::collections::BTreeSet<&str> = tool_run
-        .uncovered
-        .iter()
-        .map(|surface| surface.path.as_str())
-        .collect();
+    let mut uncovered_paths = std::collections::BTreeSet::new();
+    for surface in &tool_run.uncovered {
+        if !uncovered_paths.insert(surface.path.as_str()) {
+            instrument.push(format!("duplicate uncovered path: {}", surface.path));
+        }
+        if surface.reason.trim().is_empty() {
+            instrument.push(format!(
+                "missing reason for uncovered path: {}",
+                surface.path
+            ));
+        }
+    }
     if uncovered_paths != action_paths {
         instrument.push(format!(
             "uncovered surfaces do not match the inventoried local actions: run {uncovered_paths:?} vs inventory {action_paths:?}"
@@ -218,12 +225,19 @@ pub fn evaluate_workflow_syntax_run(
 ) -> WorkflowSyntaxLaneReportV1 {
     let mut instrument: Vec<String> = Vec::new();
 
-    // The lane's pin must match the inventory's selected syntax
-    // analyzer: version and digest move together.
+    // The inventory also names a separate workflow security tool. A valid
+    // pin for that tool cannot qualify a syntax run. Record exact flags so
+    // label or expression exclusions cannot masquerade as a full check.
+    if tool_run.arguments != ["-shellcheck=", "-format", "{{json .}}"] {
+        instrument.push("actionlint arguments differ from the selected syntax check".to_string());
+    }
     let selection = inventory
         .tool_selections
         .iter()
-        .find(|tool| tool.tool == tool_run.tool);
+        .find(|tool| tool.tool == "actionlint")
+        .filter(|tool| {
+            tool.tool == tool_run.tool && tool.status == WorkflowSecurityToolStatusV1::Selected
+        });
     match selection {
         None => instrument.push(format!(
             "tool {} is not the inventory's selected syntax analyzer",
@@ -266,7 +280,6 @@ pub fn evaluate_workflow_syntax_run(
     let mut limitations = vec![
         "the pinned configuration runs with the shellcheck layer disabled, so run-script construction inside workflows is outside this lane's evidence (shell_or_command_construction stays with the security lane and review)".to_string(),
         "local composite action manifests are inventoried but not inspected by this lane's pinned configuration (nested_local_action_uninspected); their construction evidence arrives with the security lane".to_string(),
-        "the precise runner-label ignores carried by the pregate ('label \"macos-15-intel\" is unknown' and 'label \"macos-26\" is unknown') apply to this lane as well".to_string(),
     ];
     if result == WorkflowSyntaxLaneResultV1::InstrumentFailure {
         limitations.push(format!("instrument failures: {}", instrument.join("; ")));

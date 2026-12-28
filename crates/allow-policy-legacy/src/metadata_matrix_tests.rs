@@ -1,7 +1,6 @@
 use super::*;
 use allow_core::{AllowConfig, AllowEntry};
 use std::fs;
-use std::path::PathBuf;
 
 #[test]
 fn legacy_migration_preserves_metadata_matrix() {
@@ -309,8 +308,8 @@ expires = "2026-06-09"
     ]
 }
 
-fn write_policy(file_name: &str, text: &str) -> PathBuf {
-    let path = test_support::fixture_dir().join(file_name);
+fn write_policy(file_name: &str, text: &str) -> test_support::FixturePath {
+    let path = test_support::fixture_dir().file(file_name);
     fs::write(&path, text)
         .unwrap_or_else(|err| std::panic::panic_any(format!("matrix fixture write: {err}")));
     path

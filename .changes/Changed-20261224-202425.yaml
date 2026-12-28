@@ -1,0 +1,3 @@
+kind: Changed
+body: Refresh locked dependencies and run workflow checks with actionlint 1.7.12 and Rust 1.101. Keep Rust 1.95 as the minimum supported version.
+time: 2026-12-24T20:24:25Z

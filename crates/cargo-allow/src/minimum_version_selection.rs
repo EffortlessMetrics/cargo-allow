@@ -661,7 +661,7 @@ mod tests {
         if !selection
             .floors
             .iter()
-            .any(|row| row.0 == "rustix" && row.2 == "1.1.6")
+            .any(|row| row.0 == "rustix" && row.2 == "1.1.7")
             || selection.floors.iter().any(|row| row.0 == "winapi-util")
         {
             return Err(format!(

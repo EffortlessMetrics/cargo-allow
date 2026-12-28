@@ -46,6 +46,50 @@ fi
 """.replace("@REPOSITORY_ENV@", " ".join(REPOSITORY_ENV))
 
 
+class PinnedActionlint(unittest.TestCase):
+    """Exercise the actual offline and download paths with no network."""
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory(prefix="syntax gate ")
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.marker = self.root / "used-unverified-input"
+        self.env = {
+            **os.environ,
+            "ACTIONLINT_BIN": "",
+            "SKIP_EVALUATE": "1",
+            "PATH": str(self.root) + os.pathsep + os.environ["PATH"],
+            "MARKER": str(self.marker),
+            "TMPDIR": str(self.root),
+        }
+        self.stub("uname", 'case "$1" in -s) echo Linux;; -m) echo x86_64;; *) exit 25;; esac')
+        self.stub("curl", 'exit 24')
+        self.stub("tar", 'touch "$MARKER"')
+
+    def stub(self, name, command):
+        path = self.root / name
+        path.write_text("#!/bin/sh\nset -eu\n" + command + "\n", encoding="utf-8")
+        path.chmod(0o755)
+        return str(path)
+
+    def assert_refused(self, artifact):
+        result = subprocess.run(
+            ["bash", str(ROOT / "scripts/check-workflow-syntax.sh")],
+            cwd=self.root, env=self.env, text=True, capture_output=True, check=False,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("SHA-256 mismatch for " + artifact, result.stderr)
+        self.assertFalse(self.marker.exists(), "no extraction or version probe before verification")
+
+    def test_changed_offline_binary_is_refused_before_execution(self):
+        self.env["ACTIONLINT_BIN"] = self.stub("offline binary", 'touch "$MARKER"')
+        self.assert_refused("actionlint")
+
+    def test_changed_archive_is_refused_before_extraction(self):
+        self.stub("curl", 'while [ "$1" != "-o" ]; do shift; done\nprintf changed > "$2"')
+        self.assert_refused("actionlint_1.7.12_linux_amd64.tar.gz")
+
+
 class LocalGate(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory(prefix="local gate ")
