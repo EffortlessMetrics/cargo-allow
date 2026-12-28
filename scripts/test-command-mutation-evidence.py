@@ -535,7 +535,7 @@ class SymlinkReplayTests(unittest.TestCase):
 
 class CollectionAdmissionTests(unittest.TestCase):
     def setUp(self):
-        self.root = Path(tempfile.mkdtemp(prefix="cme-admission-"))
+        self.root = Path(tempfile.mkdtemp(prefix="cme-admission-")).resolve(strict=True)
 
     def tearDown(self):
         shutil.rmtree(self.root, ignore_errors=True)
