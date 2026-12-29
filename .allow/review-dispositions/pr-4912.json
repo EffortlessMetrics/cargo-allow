@@ -1,0 +1,37 @@
+{
+  "schema_id": "cargo-allow.review-disposition.v1",
+  "schema_version": 1,
+  "repository": "EffortlessMetrics/cargo-allow",
+  "pr_number": 4912,
+  "base_ref": "main",
+  "base_sha": "1804d6c50c6b9b1ac3f986811702520cc58cb193",
+  "head_ref": "cursor/restore-proof-root-operand-8fde",
+  "head_sha": "e888d0eed0831f906b93dd256bb173d840532704",
+  "merge_base": "1804d6c50c6b9b1ac3f986811702520cc58cb193",
+  "reviewed_diff_digest": "sha256:v2:02dea4cc7d595b1b0e199c6eb6ad9d7b426f9eb7f53d0d4de674f9022d43e8eb",
+  "review_protocol": "review-current-head-gen1",
+  "actor_class": "independent_human",
+  "reviewer_identity": "EffortlessSteven submitted GitHub reviews 6552299540 (source 4051fe1372d7c664e6a3e9073b29147a91370e6c) and 6552665319 (head e888d0eed0831f906b93dd256bb173d840532704). The PR author is Cursor Agent. This disposition-only successor rebinds the retained review to the current pair including verbatim floor-receipt refresh.",
+  "independent_review": {
+    "proven": {
+      "reference": "https://github.com/EffortlessMetrics/cargo-allow/pull/4912#pullrequestreview-6552665319 — approve at e888d0eed0831f906b93dd256bb173d840532704: since the prior source review, the only change is floor receipts under docs/ci/receipts/direct-floor-proof-* copied unchanged from regeneration run 52629654932; pregate green; #4207 test change unchanged."
+    }
+  },
+  "claimed_verdict": "review_clean",
+  "findings": [],
+  "threads_inspected": [
+    "https://github.com/EffortlessMetrics/cargo-allow/pull/4912#pullrequestreview-6552665319 — maintainer approve on head e888d0eed0831f906b93dd256bb173d840532704 after receipt-only delta.",
+    "https://github.com/EffortlessMetrics/cargo-allow/pull/4912#pullrequestreview-6552299540 — prior maintainer review on source 4051fe1372d7c664e6a3e9073b29147a91370e6c (one-line --root proof restore in crates/cargo-proof/tests/cargo_subcommand.rs).",
+    "https://github.com/EffortlessMetrics/cargo-allow/issues/4207 — bounded test-only regression; no dispatcher or harness changes.",
+    "Floor receipts: workflow run 52629654932 on 770e41f743d2015524023b9074d43dfa3d09a841; receipts-only commit e888d0eed copied all eight docs/ci/receipts/direct-floor-proof-* files verbatim; JSON SHA-256 matched each selection companion.",
+    "Gemini, CodeRabbit, and bot comments: informational only, not retained review evidence.",
+    "Successor rebind: live pair digest sha256:v2:02dea4cc7d595b1b0e199c6eb6ad9d7b426f9eb7f53d0d4de674f9022d43e8eb recomputed from base/merge-base 1804d6c50c6b9b1ac3f986811702520cc58cb193..e888d0eed0831f906b93dd256bb173d840532704."
+  ],
+  "required_ci": {
+    "owner": "Delivery lead verifies review-readiness on the disposition-bearing head, all required checks, and merge-queue admission separately; this record does not enqueue or merge.",
+    "observation_ref": "https://github.com/EffortlessMetrics/cargo-allow/pull/4912"
+  },
+  "evidence_class": "current_observation",
+  "scope_claim_boundary": "pull-request:4912",
+  "reviewed_at_utc": "2026-12-29T23:05:00Z"
+}
