@@ -9,28 +9,39 @@ used below.
 
 ## Current Valid Claims
 
-For current source-syntax scans, a passing `cargo-allow check --mode no-new`
-may claim:
+A passing `cargo-allow check --mode no-new` means the configured gate
+passed. By default, findings in a blocking lane can fail that check.
+An advisory or shadow lane can report a `new` finding without failing it.
+For example, an unsafe finding in a shadow lane can produce
+`status = "passed"` alongside `summary.new = 1`.
 
-- The scanned source-tree inventory produced findings.
-- Each finding was matched to the current policy ledger, or no failing new
-  finding was found for the selected mode.
-- Required policy fields were present according to the current validator.
-- Reviewed unsafe entries and reviewed high-risk process/network policy
-  exceptions had at least one typed evidence reference recognized by
-  cargo-allow policy parsing.
-- Unsafe findings had a nearby visible `SAFETY:` comment when
-  `requirements.unsafe.safety_comment_required` was enabled.
-- Expired, review-due, stale, ambiguous, invalid, and missing-field statuses were
-  classified by the current matcher.
+Before reporting zero new findings, check the following.
 
-The current report may say:
+1. Verify the checkout, policy, filters and inventory. For a PR, use a
+   clean checkout of the reviewed commit. The default check reads the
+   working tree.
+2. Run `cargo-allow check --mode no-new --format json` with those selections.
+   Require a successful exit and a passing report from that run.
+3. Confirm that the inventory and scanner covered the intended files.
+   On current source builds, inspect `rust_scanner.files_skipped` and
+   `rust_scanner.files_with_parse_errors` for Rust inputs. Investigate
+   skipped files, parse errors and unexpected omissions.
+4. Require `summary.new = 0` in the JSON report. A missing count leaves
+   the claim unverified. For a nonzero count, inspect `outcomes` for
+   status `new` and review the lane configuration.
+
+Review the other outcomes separately. For example, an entry may be
+expired, due for review, stale or missing required fields. A recognized
+evidence reference or a visible `SAFETY:` comment can satisfy a policy
+requirement without establishing that the exception is safe.
+
+With those checks, limit the statement to the scanned inventory.
 
 ```text
 No new unreceipted findings were found in scanned source-tree inventory.
 ```
 
-It must not shorten that to:
+The following stronger claims exceed what the scanner can establish.
 
 ```text
 No unsafe exists.

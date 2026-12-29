@@ -10,6 +10,9 @@ pub(crate) fn evidence_reference_human_status(
     match reference.category {
         "present" => EvidenceReferenceHumanStatus { label: "present" },
         "missing" => EvidenceReferenceHumanStatus { label: "missing" },
+        "outside_inventory" => EvidenceReferenceHumanStatus {
+            label: "outside-inventory",
+        },
         "invalid_local_path" => EvidenceReferenceHumanStatus {
             label: "invalid-local-path",
         },

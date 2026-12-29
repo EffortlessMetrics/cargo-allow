@@ -12,11 +12,13 @@
 //! * `add` under redaction generates a snippet-anchored entry and prints no
 //!   dead-field warning.
 
+#[path = "support/isolated_command.rs"]
+mod isolated_command;
+
 use allow_core::{normalize_snippet, stable_hash_hex};
 use serde_json::Value;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 const RECEIPT_LINE: &str = "    value.unwrap()";
 const STRUCTURAL_ENTRY_SECRET: &str = "container, callee";
@@ -55,7 +57,7 @@ fn make_fixture(label: &str, source: &str) -> Result<(TempGuard, PathBuf), Strin
         vec!["add", "--all"],
         vec!["commit", "-m", "redaction disclosure fixture"],
     ] {
-        let status = Command::new("git")
+        let status = isolated_command::isolated("git")
             .args(&args)
             .current_dir(&root)
             .status()
@@ -71,7 +73,7 @@ fn make_fixture(label: &str, source: &str) -> Result<(TempGuard, PathBuf), Strin
 /// per call (every invocation is a separate process, so there are no env
 /// races).
 fn run_tool(root: &Path, args: &[&str], redacted: bool) -> Result<(i32, String, String), String> {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_cargo-allow"));
+    let mut command = isolated_command::isolated(env!("CARGO_BIN_EXE_cargo-allow"));
     command
         .args(args)
         .current_dir(root)

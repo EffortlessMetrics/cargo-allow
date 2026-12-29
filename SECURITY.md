@@ -1,69 +1,49 @@
-# Security Policy
+# Security policy
 
-## Reporting a Vulnerability
+## Report a vulnerability privately
 
-cargo-allow is a source-tree governance tool published to crates.io across
-ten workspace crates. We take security reports seriously.
+Use either of these routes if a cargo-allow problem could expose data, change
+a file unexpectedly or make an incomplete check look clean.
 
-**Do not open a public GitHub issue for security vulnerabilities.**
+- Email [security@effortlessmetrics.com](mailto:security@effortlessmetrics.com).
+- Use [GitHub private vulnerability reporting](https://github.com/EffortlessMetrics/cargo-allow/security/advisories/new).
 
-To report a vulnerability privately:
+Keep potential vulnerabilities out of public issues. Include the affected
+version, platform, command, expected and actual behavior, and likely impact.
+A small synthetic example or redacted excerpt helps. Leave out credentials,
+private repositories, customer data and full logs.
 
-1. **Email**: Send details to `security@effortlessmetrics.com`
-2. **GitHub Private Vulnerability Reporting**: Use the
-   ["Report a vulnerability"](https://github.com/EffortlessMetrics/cargo-allow/security/advisories/new)
-   button on the Security tab.
+For ordinary false positives and feature requests, use
+[GitHub issues](https://github.com/EffortlessMetrics/cargo-allow/issues).
+If you are unsure whether a finding has security impact, report it privately.
 
-Include:
-- A description of the vulnerability and its impact
-- Steps to reproduce or a proof-of-concept
-- Affected versions (if known)
-- Suggested fix (optional)
+## How we respond
 
-## Response Timeline
+We acknowledge reports, assess impact and work on a fix or mitigation on a
+best-effort basis. We coordinate disclosure privately with the reporter.
+We make no time commitments for response, triage, remediation or disclosure.
 
-| Stage | Target |
-|---|---|
-| Acknowledgment | Within 48 hours |
-| Initial assessment | Within 5 business days |
-| Fix or mitigation | Within 30 days for high-severity; 90 days for low-severity |
-| Public disclosure | After a fix is released, coordinated with the reporter |
-
-## Supported Versions
-
-cargo-allow is pre-1.0 software. Security fixes are applied to the latest
-`main` branch and included in the next patch release.
-
-| Version | Supported |
-|---|---|
-| Latest `main` | ✅ Active development |
-| Latest tagged release | ✅ Security fixes backported if feasible |
-| Older releases | ❌ Upgrade required |
+We maintain the latest patch of the current stable minor. We fix forward
+and consider backporting security fixes and severe regressions to that
+maintained minor when feasible. The [support policy](SUPPORT.md) explains
+the transition from 0.1.11 to 0.2 and the limits of rollback.
 
 ## Scope
 
-**In scope:**
-- Vulnerabilities in cargo-allow's scanning, matching, or policy validation
-  that could cause false-clean receipts (findings silently suppressed)
-- Path traversal or escape-valve bugs in policy/mutation paths
-- Supply-chain integrity issues in the release pipeline (OIDC, attestation)
-- Crashes or panics on untrusted input (policy files, source trees)
+Please report concerns about any of the following.
 
-**Out of scope:**
-- cargo-allow reporting a finding you believe is a false positive — this is
-  a policy question, not a security vulnerability. Use GitHub issues.
-- Vulnerabilities in dependencies — report upstream. We monitor via
-  `cargo-deny` and Dependabot.
+- A scan misses a required input or silently accepts an exception.
+- A receipt, schema or exit status causes a failed check to be trusted.
+- A policy, backup or report write changes the wrong file or loses data.
+- A package, release workflow, credential or attestation may be compromised.
+- Untrusted input causes a crash or an unexpected resource cost.
+- A dependency advisory affects a shipped version or the release process.
+  Report the underlying issue to the dependency maintainer as well.
 
-## Hardening Measures
+## Release safeguards
 
-cargo-allow employs the following supply-chain hardening:
-
-- **cargo-deny** CI job checking advisories, licenses, bans, and sources
-- **Dependabot** for automated dependency updates
-- **SHA-pinned GitHub Actions** in all workflows
-- **OIDC Trusted Publishing** for crates.io (no long-lived tokens)
-- **Keyless build provenance attestation** via GitHub Actions
-- **Windows CI matrix** (`test-windows` + `install-smoke`) for cross-platform
-  correctness
-- **Branch protection** (pending configuration — see #1900)
+CI uses cargo-deny to check dependency advisories. Dependabot proposes updates.
+The [release workflow](.github/workflows/release.yml) uses a crates.io API
+token through `CARGO_REGISTRY_TOKEN` for authorized publication. GitHub
+Actions uses OIDC for provenance attestations. See the
+[release runbook](docs/release/README.md) for the publication checks.

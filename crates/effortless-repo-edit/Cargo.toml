@@ -1,7 +1,7 @@
 [package]
 name = "effortless-repo-edit"
-description = "Repository-safe target identity, containment, and mutation locking for three-product extraction."
-version = "0.1.0"
+description = "Coordinate single-file edits in a repository with target locks, digest checks and backups."
+version = "0.1.1"
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
@@ -14,6 +14,10 @@ publish = true
 
 [dependencies]
 sha2.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+# Read the volume and file index from an open handle on stable Rust.
+winapi-util = "0.1.11"
 
 [lints]
 workspace = true

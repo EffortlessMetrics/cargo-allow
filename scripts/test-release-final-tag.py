@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import argparse
 import copy
-from contextlib import redirect_stdout
+from contextlib import ExitStack, redirect_stdout
 from datetime import datetime, timezone
 from email.utils import formatdate
 import importlib.util
@@ -23,7 +23,6 @@ from pathlib import Path
 import pickle
 import select
 import shutil
-import signal
 import stat
 import subprocess
 import sys
@@ -320,6 +319,19 @@ class CollectionEnvironmentContracts(unittest.TestCase):
                 self.assertEqual(child.call_args.kwargs, {"input_bytes": b"{}", "cwd": HERE.parent,
                     "environment": expected, "output_limit": DRIVER.MAX_BRIDGE})
                 self.assertEqual(production, before)
+
+
+def pipe_echo_child(*, hold_open: bool) -> list[str]:
+    # Flush overflow replies while the writer is still alive. If it exits
+    # during killpg, a cleanup error can mask the verdict under test on macOS.
+    code = ("import sys, time\n"
+            "sys.stdout.buffer.write(sys.stdin.buffer.read())\n"
+            "sys.stdout.buffer.flush()\n")
+    if hold_open:
+        # The driver kills the child on overflow. Bound its lifetime even
+        # if cleanup breaks, beyond the driver's five-second deadline.
+        code += "time.sleep(10)\n"
+    return [sys.executable, "-I", "-S", "-c", code]
 
 
 class IoContracts(unittest.TestCase):
@@ -619,49 +631,113 @@ class IoContracts(unittest.TestCase):
                 input_bytes=b"exact child bytes", cwd=Path(directory), environment=DRIVER._child_environment(), output_limit=1000)
             self.assertEqual(result.stdout, b"exact child bytes")
             self.assertNotIn("private", repr(result))
-            self.expect_error(lambda: DRIVER.bounded_run([sys.executable, "-c", "print('x'*10000)"],
-                cwd=Path(directory), environment=DRIVER._child_environment(), output_limit=100), "instrument_failure")
+            with self.assertRaisesRegex(STORE.StoreError, "instrument_failure: child output exceeded"):
+                DRIVER.bounded_run(pipe_echo_child(hold_open=True), input_bytes=b"x" * 10000,
+                                   cwd=Path(directory),
+                                   environment=DRIVER._child_environment(), output_limit=100, timeout=5)
             self.expect_error(lambda: DRIVER.bounded_run([sys.executable, "-c", "import time;time.sleep(1)"],
                 cwd=Path(directory), environment=DRIVER._child_environment(), timeout=0.05), "uncertain")
+
+    def test_transient_nonblocking_pipe_readiness_keeps_input_and_output_bound(self):
+        # A readiness event does not reserve the pipe. Lose the first read
+        # and write, while leaving the process startup and blocking FDs alone.
+        read, write = os.read, os.write
+        blocked = set()
+
+        def transient(label, actual):
+            def attempt(fd, data):
+                if label in delays and label not in blocked and not os.get_blocking(fd):
+                    blocked.add(label)
+                    raise BlockingIOError()
+                return actual(fd, data)
+            return attempt
+
+        with tempfile.TemporaryDirectory(prefix="final-tag-pipes-") as directory:
+            payload = b"0123456789"
+            for limit, delays in ((9, {"read"}), (10, {"read", "write"})):
+                blocked.clear()
+
+                def exchange():
+                    return DRIVER.bounded_run(
+                        pipe_echo_child(hold_open=limit < len(payload)),
+                        input_bytes=payload, cwd=Path(directory), timeout=5,
+                        environment=DRIVER._child_environment(), output_limit=limit)
+                with mock.patch.object(DRIVER.os, "read", transient("read", read)), \
+                        mock.patch.object(DRIVER.os, "write", transient("write", write)):
+                    if limit == len(payload):
+                        self.assertEqual(exchange().stdout, payload)
+                    else:
+                        with self.assertRaisesRegex(STORE.StoreError, "instrument_failure: child output exceeded"):
+                            exchange()
+                self.assertEqual(blocked, delays)
+
+    def test_group_cleanup_failure_keeps_an_oversized_reply_uncertain(self):
+        wait = subprocess.Popen.wait
+
+        def failed_cleanup(child, timeout=None):
+            # Actually settle the real child before simulating a failed wait.
+            wait(child, timeout=timeout)
+            raise subprocess.TimeoutExpired("fixture", timeout)
+
+        with tempfile.TemporaryDirectory(prefix="final-tag-wait-") as directory, \
+                mock.patch.object(subprocess.Popen, "wait", failed_cleanup), \
+                self.assertRaisesRegex(STORE.StoreError, "uncertain: owned child cleanup did not settle"):
+            DRIVER.bounded_run(pipe_echo_child(hold_open=True), input_bytes=b"ab",
+                               cwd=Path(directory), environment=DRIVER._child_environment(),
+                               timeout=5, output_limit=1)
+
+    def test_group_signal_denial_keeps_an_oversized_reply_uncertain(self):
+        popen = subprocess.Popen
+        denied = PermissionError("fixture")
+        with tempfile.TemporaryDirectory(prefix="final-tag-signal-") as directory, ExitStack() as cleanup:
+            def owned_child(*args, **kwargs):
+                # The refused signal leaves this single writer alive. Kill it
+                # by PID and let Popen's context manager reap it on every exit.
+                child = cleanup.enter_context(popen(*args, **kwargs))
+                cleanup.callback(child.kill)
+                return child
+
+            with mock.patch.object(subprocess, "Popen", owned_child), \
+                    mock.patch.object(os, "killpg", side_effect=denied), \
+                    self.assertRaisesRegex(STORE.StoreError, "uncertain: owned child group cleanup failed"):
+                DRIVER.bounded_run(pipe_echo_child(hold_open=True), input_bytes=b"ab",
+                                   cwd=Path(directory), environment=DRIVER._child_environment(),
+                                   timeout=5, output_limit=1)
+            self.assertIsInstance(denied.__context__, STORE.StoreError)
+            self.assertIn("instrument_failure: child output exceeded", str(denied.__context__))
 
     def test_deadline_kills_pipe_holder_after_its_session_leader_exited(self):
         # The FIFO writer is held only by this owned descendant. EOF proves it
         # exited even on hosts where kill(pid, 0) still sees an orphan zombie.
         with tempfile.TemporaryDirectory(prefix="tag-pipes-") as directory:
             root = Path(directory)
-            child_pid = None
             os.mkfifo(root / "held.pipe", 0o600)
             read_fd = os.open(root / "held.pipe", os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
             with os.fdopen(read_fd, "rb", buffering=0) as reader:
-                code = """import os, pathlib, time
+                # Signal only after the original process really exited. A
+                # PID file can be empty when the deadline interrupts a write,
+                # and its number could be reused before cleanup.
+                code = """import os, time
 write_fd = os.open('held.pipe', os.O_WRONLY)
-child = os.fork()
-if child:
-    pathlib.Path('leader-exited').write_text(str(child))
+leader = os.getpid()
+if os.fork():
     os._exit(0)
-os.write(write_fd, (str(os.getpid()) + '\\n').encode())
-while True:
-    time.sleep(10)
+while os.getppid() == leader:
+    time.sleep(0.001)
+os.write(write_fd, b'R')
+# Bound the fixture's own lifetime even if group cleanup regresses.
+# An uncollected child must never produce the expected immediate EOF.
+time.sleep(10)
+os.write(write_fd, b'!')
 """
-                try:
-                    self.expect_error(lambda: DRIVER.bounded_run([sys.executable, "-c", code],
-                        cwd=root, environment=DRIVER._child_environment(), timeout=0.25,
-                        output_limit=1000), "uncertain")
-                    child_pid = int((root / "leader-exited").read_text())
-                    received = reader.read(128)
-                    self.assertTrue(received, "owned descendant must identify itself before timeout")
-                    self.assertEqual(int(received), child_pid)
-                    self.assertTrue(select.select([read_fd], [], [], 2)[0],
-                        "exited leader must not leave its pipe-holding descendant alive")
-                    self.assertEqual(reader.read(1), b"")
-                finally:
-                    if child_pid is None and (root / "leader-exited").exists():
-                        child_pid = int((root / "leader-exited").read_text())
-                    if child_pid is not None:
-                        try:
-                            os.kill(child_pid, signal.SIGKILL)
-                        except ProcessLookupError:
-                            pass
+                self.expect_error(lambda: DRIVER.bounded_run([sys.executable, "-I", "-S", "-c", code],
+                    cwd=root, environment=DRIVER._child_environment(), timeout=1.5,
+                    output_limit=1000), "uncertain")
+                self.assertEqual(reader.read(1), b"R",
+                    "owned descendant must observe the leader's exit before timeout")
+                self.assertTrue(select.select([read_fd], [], [], 2)[0],
+                    "exited leader must not leave its pipe-holding descendant alive")
+                self.assertEqual(reader.read(1), b"")
 
     def test_no_follow_input_and_exact_file_creation_controls(self):
         with tempfile.TemporaryDirectory(prefix="final-tag-files-") as directory:

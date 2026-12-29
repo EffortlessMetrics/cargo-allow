@@ -12,11 +12,14 @@
 
 set -euo pipefail
 
-work="${TARGET_DIR:-target}/dependency-graph-delta"
-mkdir -p "$work"
-
 BASE="${GITHUB_BASE_SHA:-}"
 if [ -z "$BASE" ]; then
+  case "${GITHUB_EVENT_NAME:-}" in
+    pull_request|merge_group|push)
+      echo "check-dependency-graph-delta: missing GITHUB_BASE_SHA for $GITHUB_EVENT_NAME" >&2
+      exit 1
+      ;;
+  esac
   BASE="$(git merge-base origin/main HEAD 2>/dev/null || git rev-parse origin/main)"
 fi
 
@@ -36,7 +39,10 @@ if git diff --quiet "$BASE_COMMIT" "$HEAD_COMMIT" -- \
   'policy/product-package-topology*.toml' \
   'policy/feature-configuration*.toml' \
   'policy/dependency-*.toml' 2>/dev/null; then
-  echo "check-dependency-graph-delta: no manifest/lock/policy inputs changed vs $BASE; not applicable"
+  echo "check-dependency-graph-delta: no manifest/lock/policy inputs changed vs $BASE_COMMIT; not applicable"
+  if [ -n "${GITHUB_OUTPUT:-}" ]; then
+    echo "applicable=false" >> "$GITHUB_OUTPUT"
+  fi
   exit 0
 else
   diff_status=$?
@@ -47,6 +53,12 @@ else
 fi
 
 echo "check-dependency-graph-delta: compiling delta against base $BASE_COMMIT"
+# A previous run's files cannot stand in for either output of this comparison.
+parent="${TARGET_DIR:-target}/dependency-graph-delta"
+mkdir -p "$parent"
+work="$(mktemp -d "$parent/run.XXXXXXXX")"
+trap 'rm -rf -- "$work"' EXIT
+
 # The declared commit identities govern BOTH sides. Never mix working-tree
 # root/member files, the index, or untracked crates into a committed receipt.
 git show "$BASE_COMMIT:Cargo.toml" > "$work/base-root-Cargo.toml"
@@ -190,8 +202,17 @@ cargo run -q -p cargo-allow -- dependency-graph-evidence evaluate \
   --format human \
   --output "$work/evidence.md"
 
+for file in "$work/delta.json" "$work/evidence.md"; do
+  if [ ! -s "$file" ]; then
+    echo "check-dependency-graph-delta: missing or empty evidence: $file" >&2
+    exit 1
+  fi
+done
 cp "$work/delta.json" dependency-graph-delta.json
 cp "$work/evidence.md" dependency-graph-evidence-summary.md
+if [ -n "${GITHUB_OUTPUT:-}" ]; then
+  echo "applicable=true" >> "$GITHUB_OUTPUT"
+fi
 
 echo "----- compact review surface -----"
 cat dependency-graph-evidence-summary.md

@@ -16,6 +16,10 @@
     "claim_boundary"
   ],
   "properties": {
+    "support_policy_digest": {
+      "type": "string", "pattern": "^sha256:v1:[0-9a-f]{64}$",
+      "description": "Required by the 0.2 freeze. Historical receipts may omit this decision."
+    },
     "schema": { "const": "cargo-allow.final-package-docs.v1" },
     "basis": {
       "type": "object",
@@ -77,9 +81,11 @@
         "required": ["name", "version", "expected_registry_checksum"],
         "properties": {
           "name": { "type": "string" },
-          "version": { "const": "0.1.0" },
+          "version": { "enum": ["0.1.0", "0.1.1"] },
           "expected_registry_checksum": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" }
-        }
+        },
+        "if": { "properties": { "version": { "const": "0.1.1" } } },
+        "then": { "properties": { "name": { "const": "effortless-repo-edit" } } }
       }
     },
     "rc_line_inputs_excluded": { "const": true },

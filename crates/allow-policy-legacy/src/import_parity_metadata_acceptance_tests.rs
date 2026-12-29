@@ -429,7 +429,10 @@ fn migration_fixture_path(fixture_file: &str) -> PathBuf {
     migration_fixture_root().join(fixture_file)
 }
 
-fn stage_metadata_acceptance_fixture(fixture_file: &str, legacy_filename: &str) -> PathBuf {
+fn stage_metadata_acceptance_fixture(
+    fixture_file: &str,
+    legacy_filename: &str,
+) -> crate::test_support::FixturePath {
     let dir = crate::test_support::fixture_dir();
     let source = migration_fixture_path(fixture_file);
     let text = fs::read_to_string(&source).unwrap_or_else(|err| {
@@ -438,7 +441,7 @@ fn stage_metadata_acceptance_fixture(fixture_file: &str, legacy_filename: &str) 
             source.display()
         ))
     });
-    let path = dir.join(legacy_filename);
+    let path = dir.file(legacy_filename);
     fs::write(&path, text).unwrap_or_else(|err| {
         std::panic::panic_any(format!(
             "write metadata acceptance fixture {}: {err}",

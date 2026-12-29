@@ -9,6 +9,10 @@
 //! allow-diff, allow-policy-legacy) are internal implementation crates of
 //! the same product; cargo-intent and cargo-proof are separate optional
 //! sibling products and are not part of this CLI.
+//!
+//! cargo-allow 0.2 requires Rust 1.95. Increasing that minimum requires a
+//! minor release and explicit notice. See the [support policy](https://github.com/EffortlessMetrics/cargo-allow/blob/main/SUPPORT.md)
+//! for maintenance, platform evidence and private security reporting.
 
 use std::process;
 
@@ -45,9 +49,12 @@ mod extraction_repo_edit_runtime_tests;
 mod federation_doctor;
 mod federation_report;
 mod hooks;
+#[cfg(test)]
+mod hooks_tests;
 mod init;
 mod intent_delegate;
 mod intent_provider;
+mod isolated_command;
 mod kind_filter;
 mod list;
 mod migrate;
@@ -63,6 +70,9 @@ mod prune;
 mod redaction_disclosure;
 mod reference;
 mod refresh;
+mod report_outputs;
+#[cfg(test)]
+mod report_outputs_tests;
 mod reporting;
 mod selector;
 mod spec_precommit;
@@ -91,6 +101,8 @@ fn main() {
     }
 }
 
+#[cfg(test)]
+mod adoption_tests;
 #[cfg(test)]
 mod artifact_command_contract_tests;
 #[cfg(test)]
@@ -272,7 +284,12 @@ mod workspace_lint_policy_tests;
 mod workspace_lint_ratchets_tests;
 
 #[cfg(test)]
+#[path = "cli/discovery_tests.rs"]
+mod cli_discovery_tests;
+#[cfg(test)]
 mod config_authority_denominator_tests;
+#[cfg(test)]
+mod fixture_test_support;
 #[cfg(test)]
 #[path = "package_topology_enforcement_tests.rs"]
 mod package_topology_enforcement_tests;

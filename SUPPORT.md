@@ -1,92 +1,77 @@
-# Support
+# cargo-allow support
 
-This page states what the cargo-allow repository currently **proves**, not
-what it aspires to. Every claim below is backed by an executed CI job or a
-file in this repository, and the machine-readable source is
-[`docs/support-matrix.toml`](docs/support-matrix.toml).
+Use the latest patch of the current stable minor. Today that is **0.1.11**.
+Check your binary with `cargo-allow --version`. A checkout that reports
+`0.2.0` is still a candidate.
 
-`crates/cargo-allow/tests/support_matrix.rs` fails closed if any row here
-drifts from the repository it describes.
+## Which version to use
 
-## Versions
+| Version | Role | What to expect |
+| --- | --- | --- |
+| `0.1.11` | Current stable | Keep this pin in shared CI until 0.2 is promoted. After promotion it becomes a rollback reference only. |
+| `0.2.0-rc.1` | Public pilot | Use only for opt-in evaluation. The [incident record](docs/release/incidents/2026-08-24-rc1-tag-movement.md) explains the tag history. The RC has no maintenance line. |
+| `0.2.0` | Unpublished candidate | Evaluate in a disposable checkout. Promotion and platform qualification are still pending under [#2501](https://github.com/EffortlessMetrics/cargo-allow/issues/2501). |
 
-| Channel | Version | Installable | Evidence |
-| --- | --- | --- | --- |
-| Published | `0.1.11` | yes | `cargo install cargo-allow --version 0.1.11 --locked` |
-| Source candidate | `0.2.0` | **no** | workspace version on `main`; deliberately unpublished pending the 0.2.0 blocker set ([#2501](https://github.com/EffortlessMetrics/cargo-allow/issues/2501), [`docs/release/0.2.0.md`](docs/release/0.2.0.md)) |
+## Maintenance and security
 
-Installing from `main` produces `cargo-allow 0.2.0`, which is a pre-release
-candidate. Do not treat it as a published release.
+We maintain the latest patch of the current stable minor until the next
+stable minor is promoted. Earlier patches and older minor lines reach end of
+life. There is no separate security-only line.
 
-## Rust version
+We fix forward. We consider backporting security fixes and severe regressions
+to the maintained minor when feasible. Every release requires fresh
+qualification. Keeping a [rollback path](docs/how-to/upgrade-and-rollback-0.1.11-to-0.2.0.md)
+does not extend maintenance.
 
-**MSRV: 1.95**, declared as `rust-version` under `[workspace.package]`.
+[Report security concerns privately](SECURITY.md). We acknowledge, assess
+and work to resolve reports on a best-effort basis without time commitments.
 
-CI proves it: the `msrv` job pins `dtolnay/rust-toolchain@1.95.0`, sets
-`RUSTUP_TOOLCHAIN=1.95.0` so the repository's `rust-toolchain.toml` cannot
-override that pin, and runs `cargo check --locked --all-targets` over the
-thirteen-package cargo-allow release set, plus
-`cargo test -p cargo-allow --bins --locked`. The full suite additionally runs
-on stable.
+## Rust versions
 
-The MSRV check is scoped to the release set, not the whole workspace (#3358):
-the cargo-intent and cargo-proof packages claim no toolchain yet and are
-proven only on stable. **The MSRV claim therefore covers the cargo-allow
-release set, not every package in the repository.**
+The **0.2 release set requires Rust 1.95**. Raising the minimum requires a
+minor release and explicit notice. Check the release notes before upgrading.
+This policy applies to cargo-allow. The experimental cargo-intent and
+cargo-proof products have separate policies.
 
-Two guards keep that honest, because a pin can be stated correctly and still be
-overridden at run time. `scripts/check-msrv-consistency.sh` proves the MSRV is
-stated identically in the CI pin, the build cache key, the attested release
-manifest, and the job's `RUSTUP_TOOLCHAIN`. `scripts/check-msrv-resolved.sh`
-then asks the resolved compiler what it is and fails the job unless it reports
-the declared MSRV series.
+For a fresh locked build of 0.1.11, use Rust **1.88.0 or newer**. Its
+manifest declares 1.85. The locked version of `allow-policy` uses
+[syntax that requires 1.88](docs/getting-started.md#1-install-prerequisites).
+Keep the verified older binary and a copy of your policy before upgrading.
 
 ## Platforms
 
-`ci_proven` means the workspace test suite executes on that runner on every
-pull request. `ci_proven_bounded` means the release-set suite executes with a
-named fixture exclusion. Both are statements of executed evidence, not support
-promises — see *Not yet decided* below.
+We support x86-64 Linux GNU and Windows MSVC for 0.2 while CI and the exact
+installation checks for that release remain current. If either check is
+missing or stale, treat that platform as unverified for the release.
 
-| Target | Tier | Evidence |
+| Target | Current evidence | 0.2 commitment |
 | --- | --- | --- |
-| `x86_64-unknown-linux-gnu` | ci_proven | `test`, `msrv`, `package-smoke`, `shallow-diff-smoke` jobs on `ubuntu-latest`; release install-smoke on tag push |
-| `x86_64-pc-windows-msvc` | ci_proven | `test-core-platforms` runs the full release set; release install-smoke on tag push |
-| `aarch64-apple-darwin` | ci_proven_bounded | `test-core-platforms` runs the release set and semantic fixture on `macos-26`; persistent scan-cache fixture is excluded |
-| `x86_64-apple-darwin` | ci_proven_bounded | `test-core-platforms` runs the release set and semantic fixture on `macos-15-intel`; persistent scan-cache fixture is excluded |
+| `x86_64-unknown-linux-gnu` | Release-set tests, compiler floor and isolated candidate install | Conditional on verified installation |
+| `x86_64-pc-windows-msvc` | Release-set tests on Windows | Conditional on verified installation |
+| `aarch64-apple-darwin` | Release-set tests on Apple Silicon | CI only |
+| `x86_64-apple-darwin` | Release-set tests on Intel | CI only |
 
-macOS is listed explicitly rather than omitted. cargo-allow may well build
-there; this repository executes nothing that proves it.
+The [CI workflow](.github/workflows/ci.yml) runs `test-core-platforms`,
+including the persistent scan-cache fixture on both macOS runners. The
+`msrv` job checks the resolved compiler and the thirteen packages in the
+cargo-allow release set on Rust 1.95.0. A platform test run alone cannot
+establish that the published crate installs.
 
 ## Installation channels
 
-| Channel | Available | Notes |
-| --- | --- | --- |
-| crates.io | yes | published via Trusted Publishing; install verified by `scripts/release-install-smoke.sh` |
-| Prebuilt binary archives | no | tracked by [#2464](https://github.com/EffortlessMetrics/cargo-allow/issues/2464) / [#2474](https://github.com/EffortlessMetrics/cargo-allow/issues/2474) |
-| `cargo-binstall` | no | tracked by [#2481](https://github.com/EffortlessMetrics/cargo-allow/issues/2481); depends on the archives |
+The supported distribution route is crates.io. The current stable command
+is `cargo install cargo-allow --version 0.1.11 --locked`. Prebuilt archive
+installation and `cargo-binstall` are outside the 0.2 support commitment.
 
-## Artifact schemas
+The [release workflow](.github/workflows/release.yml) uses
+`CARGO_REGISTRY_TOKEN` for authorized crates.io uploads and OIDC for
+provenance attestations. The `install-smoke` job verifies published packages
+on Linux and Windows. See the [release runbook](docs/release/README.md).
 
-All emitted artifacts are at **generation 1** (`*.v1`). The complete list is
-in the machine-readable matrix and is asserted against
-`allow_report::ARTIFACT_CONTRACTS`, so it cannot fall behind the code.
+## Policy and evidence
 
-## Security
-
-Vulnerability reporting is documented in [`SECURITY.md`](SECURITY.md).
-
-## Not yet decided
-
-These are support **policy** questions. They are listed as open rather than
-given plausible defaults, because publishing a commitment the project has not
-agreed to would be worse than publishing none:
-
-- how many published releases receive fixes;
-- acknowledgement and patch timeframes for a reported vulnerability;
-- whether fixes are backported to the previous minor, or fix-forward only;
-- which `ci_proven` platforms are *committed* support versus best-effort;
-- whether raising the MSRV requires a minor bump, and with what notice.
-
-Until these are decided, treat the tables above as a description of executed
-evidence, not as a guarantee.
+The [support matrix](docs/support-matrix.toml) records the
+[maintainer decision](https://github.com/EffortlessMetrics/cargo-allow/issues/3777#issuecomment-8037252531)
+separately from platform evidence, artifact schemas and final release
+selection. Recheck the policy on promotion, changes to security response,
+backports, platform or channel changes, evidence expiry and compiler changes.

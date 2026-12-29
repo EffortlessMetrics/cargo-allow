@@ -12,6 +12,10 @@ use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+
+#[path = "support/fixture_git.rs"]
+mod fixture_git;
+use fixture_git::fixture_git;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use allow_inventory::{
@@ -55,9 +59,7 @@ fn git_available() -> bool {
 }
 
 fn run_git<S: AsRef<OsStr> + std::fmt::Debug>(root: &Path, args: &[S]) {
-    let output = Command::new("git")
-        .arg("-C")
-        .arg(root)
+    let output = fixture_git(root)
         .args(args)
         .output()
         .unwrap_or_else(|err| std::panic::panic_any(format!("invoke git {args:?}: {err}")));
@@ -355,11 +357,9 @@ fn submodule_fixture_reports_partial_completeness_with_disclosure() {
     // Avoid the Windows `\\?\` canonical path prefix: Git treats it as a
     // different URL and reports a misleading repository-not-found error.
     let child_url = child.to_string_lossy().replace('\\', "/");
-    let added = Command::new("git")
+    let added = fixture_git(&parent)
         .arg("-c")
         .arg("protocol.file.allow=always")
-        .arg("-C")
-        .arg(&parent)
         .arg("submodule")
         .arg("add")
         .arg(&child_url)
@@ -567,9 +567,7 @@ fn junction_cycle_is_bounded_and_disclosed() {
         return;
     }
     // Close the cycle: cycle_b's target now contains cycle_a's spelling.
-    let cycle_probe = Command::new("git")
-        .arg("-C")
-        .arg(&fixture.root)
+    let cycle_probe = fixture_git(&fixture.root)
         .args(["ls-files", "--others", "--exclude-standard", "-z"])
         .output()
         .map(|output| {

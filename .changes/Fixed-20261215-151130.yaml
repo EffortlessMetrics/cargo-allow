@@ -1,0 +1,3 @@
+kind: Fixed
+body: Distinguish missing evidence from files outside the tracked inventory in explain and worklist. Both still block check. Strict JSON readers should accept the new local_file_not_inventoried status and outside_inventory category.
+time: 2026-12-15T15:11:30.523968183-05:00

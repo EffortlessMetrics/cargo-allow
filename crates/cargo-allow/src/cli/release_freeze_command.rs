@@ -367,7 +367,7 @@ fn prepare_inputs_with_registry_context(
     }
     let selection = load_selection(root, &subject)?;
     let shared = load_shared_prerequisites(root)?;
-    let evidence = collect_evidence(root, args, &subject)?;
+    let mut evidence = collect_evidence(root, args, &subject)?;
     let incident_digest = load_incident_handoff(root);
 
     // The exact 10+3 package graph must exist before the evidence graph:
@@ -377,6 +377,8 @@ fn prepare_inputs_with_registry_context(
     // evaluation time, and a selected freshness window. Retained input fields
     // cannot fill this authority gap or make the production freeze Current.
     let registry = registry::reconcile(&subject, &package_rows, &evidence, registry_expected);
+    let (prepublication_manifest, manifest_bytes) =
+        manifest_binding(&mut evidence, &subject, &package_rows)?;
     let mut graph = build_evidence_graph(
         &subject,
         &selection,
@@ -391,11 +393,7 @@ fn prepare_inputs_with_registry_context(
     let graph_digest = final_evidence_graph_digest(&graph)
         .map_err(|reason| instrument(format!("evidence graph digest: {reason}")))?;
 
-    let package_rows = subject.package_rows(&shared, &evidence)?;
     let archives = ArchiveSet::collect(&evidence, &package_rows)?;
-    let manifest_bytes = evidence_role(&evidence, FreezeEvidenceRole::ReleaseManifest)
-        .map(|input| read_evidence_bytes(&input.path))
-        .transpose()?;
 
     // The receipt binds the custody id; the custody aggregate then retains
     // the serialized receipt (and the prepublication manifest) beside the
@@ -414,7 +412,7 @@ fn prepare_inputs_with_registry_context(
         expected_upload_rows: EXPECTED_UPLOAD_ROWS,
         expected_shared_rows: EXPECTED_SHARED_ROWS,
         package_rows: package_rows.clone(),
-        prepublication_manifest: manifest_binding(&evidence),
+        prepublication_manifest,
         rc1_excluded: true,
         rc1_version: Some("0.2.0-rc.1".to_string()),
         incident_handoff_id: incident_digest
@@ -450,7 +448,7 @@ struct PreparedInputs {
     graph: FinalEvidenceGraphV1,
     package_rows: Vec<FinalEvidencePackageSubjectV1>,
     archives: ArchiveSet,
-    manifest_bytes: Option<Vec<u8>>,
+    manifest_bytes: Vec<DiagnosticMember>,
     receipt: CargoAllowFinalFreezeReceiptV1,
     receipt_bytes: Vec<u8>,
     registry: (
@@ -461,7 +459,7 @@ struct PreparedInputs {
 }
 
 fn cmd_compose(root: &Path, args: &ReleaseFreezeComposeArgs) -> CargoAllowResult<()> {
-    compose_with_registry_context(root, args, None)
+    compose_with_registry_context(root, args, None, |text| crate::emit_text(None, text))
 }
 
 /// Reuse the composition pipeline with the existing registry authority port.
@@ -471,6 +469,7 @@ fn compose_with_registry_context(
     root: &Path,
     args: &ReleaseFreezeComposeArgs,
     registry_expected: Option<(&allow_report::FinalRegistryContextV1, u64, u64)>,
+    emit_summary: impl FnOnce(&str) -> CargoAllowResult<()>,
 ) -> CargoAllowResult<()> {
     let PreparedInputs {
         subject,
@@ -487,16 +486,14 @@ fn compose_with_registry_context(
     let evaluation = evaluate_final_evidence_graph(&graph);
     let readiness = readiness_decision_inputs_observed(&subject, &selection, &evidence, None, None)
         .map(|inputs| aggregate_final_readiness(&graph, &inputs));
-    let custody = build_custody(
+    let (custody, retained_artifacts) = diagnostic_inventory(
         &subject,
         &package_rows,
-        &archives,
+        archives,
         &receipt_bytes,
-        manifest_bytes.as_deref(),
+        manifest_bytes,
     )?;
     let transfers = Vec::new();
-    let retained_artifacts =
-        build_retained_artifacts(&archives, &receipt_bytes, manifest_bytes.as_deref());
 
     let replay_inputs = CargoAllowFinalFreezeReplayInputsV1 {
         custody,
@@ -585,7 +582,7 @@ fn compose_with_registry_context(
     };
     let rendered = serde_json::to_string_pretty(&summary)
         .map_err(|error| instrument(format!("summary serialization: {error}")))?;
-    crate::emit_text(None, &rendered)?;
+    emit_summary(&rendered)?;
 
     if complete && replayed.retained_bytes_verified {
         Ok(())
@@ -644,8 +641,8 @@ impl SubjectIdentity {
         let dirty = inputs.git(&["status", "--porcelain", "--untracked-files=all"])?;
         if !dirty.trim().is_empty() {
             return Err(instrument(
-                "the worktree is dirty; the freeze binds the committed subject only",
-            ));
+                "the worktree is dirty and the freeze requires the committed subject",
+            ).with_next_step("review `git status --short`. Keep your edits and use a clean checkout of the reviewed commit."));
         }
         // Ordinary status cannot see assume-unchanged or skip-worktree
         // edits: flagged files keep a clean status while their working
@@ -836,6 +833,15 @@ fn load_selection(
     subject: &SubjectIdentity,
 ) -> CargoAllowResult<FinalSupportSelectionV1> {
     let text = read_repo_file(root, SUPPORT_MATRIX_PATH)?;
+    let committed = git(
+        root,
+        &["show", &format!("{}:{SUPPORT_MATRIX_PATH}", subject.commit)],
+    )?;
+    if strip_line_endings(&text) != strip_line_endings(&committed) {
+        return Err(instrument(
+            "support matrix differs from the committed freeze subject",
+        ));
+    }
     let parsed: toml::Value = toml::from_str(&text)
         .map_err(|error| instrument(format!("support matrix is not valid TOML: {error}")))?;
     let section = parsed
@@ -845,9 +851,12 @@ fn load_selection(
         .map_err(|error| instrument(format!("selection serialization: {error}")))?;
     let selection: FinalSupportSelectionV1 = serde_json::from_value(json)
         .map_err(|error| instrument(format!("final selection parse: {error}")))?;
-    selection
-        .verify()
-        .map_err(|error| instrument(format!("final selection verification: {error}")))?;
+    allow_report::CargoAllowSupportPolicyDecisionV1::verify_matrix(&parsed, &selection)
+        .map_err(|error| {
+            instrument(format!("support policy verification: {error}")).with_next_step(
+                "compare docs/support-matrix.toml with the #3777 decision. Use the reviewed policy and selection before collecting fresh evidence.",
+            )
+        })?;
     if !selection.needs_decision_rows().is_empty() {
         return Err(instrument(
             "the final selection carries needs_decision rows; the freeze consumes a non-selection",
@@ -867,8 +876,13 @@ fn load_selection(
 /// Selected shared prerequisites from the topology: family `shared`,
 /// `candidate_inclusion`, with their retained expected registry checksums.
 fn load_shared_prerequisites(root: &Path) -> CargoAllowResult<Vec<(String, String, String)>> {
-    let text = read_repo_file(root, TOPOLOGY_PATH)?;
-    let parsed: toml::Value = toml::from_str(&text)
+    parse_shared_prerequisites(&read_repo_file(root, TOPOLOGY_PATH)?)
+}
+
+pub(crate) fn parse_shared_prerequisites(
+    text: &str,
+) -> CargoAllowResult<Vec<(String, String, String)>> {
+    let parsed: toml::Value = toml::from_str(text)
         .map_err(|error| instrument(format!("topology is not valid TOML: {error}")))?;
     let mut shared = Vec::new();
     let rows = parsed
@@ -902,9 +916,19 @@ fn load_shared_prerequisites(root: &Path) -> CargoAllowResult<Vec<(String, Strin
             .and_then(toml::Value::as_str)
             .unwrap_or_default()
             .to_string();
-        if name.is_empty() || !checksum.starts_with("sha256:") {
+        if name.trim().is_empty() || version.trim().is_empty() {
+            return Err(instrument("shared prerequisite has no package name or version")
+                .with_next_step(format!("check the selected shared packages in {TOPOLOGY_PATH} against the reviewed manifests.")));
+        }
+        if checksum
+            .strip_prefix("sha256:")
+            .and_then(lowercase_hex_digest)
+            .is_none()
+        {
             return Err(instrument(format!(
-                "shared topology row {name:?} lacks a usable registry checksum"
+                "shared prerequisite {name} {version} lacks a usable registry checksum"
+            )).with_next_step(format!(
+                "verify this version on crates.io. If it is unpublished, stop here. Record only the confirmed registry checksum in {TOPOLOGY_PATH}."
             )));
         }
         shared.push((name, version, checksum));
@@ -995,8 +1019,23 @@ fn collect_evidence(
 
 /// Per-role subject-binding probes. Notes beginning `fail:` block a
 /// `Complete` freeze; other notes are recorded observations.
-fn bind_evidence(subject: &SubjectIdentity, role: FreezeEvidenceRole, value: &Json) -> Vec<String> {
+pub(crate) fn bind_evidence(
+    subject: &SubjectIdentity,
+    role: FreezeEvidenceRole,
+    value: &Json,
+) -> Vec<String> {
     let mut notes = Vec::new();
+    if matches!(
+        role,
+        FreezeEvidenceRole::PackageDocs | FreezeEvidenceRole::UpgradeRollback
+    ) && value.get("support_policy_digest").and_then(Json::as_str)
+        != Some(allow_report::SUPPORT_POLICY_DECISION_DIGEST)
+    {
+        notes.push(format!(
+            "fail:{} receipt has a missing or stale support policy digest",
+            role.label()
+        ));
+    }
     match role {
         FreezeEvidenceRole::PackageSet => {
             let result = str_field(value, "result").unwrap_or_default();
@@ -1232,7 +1271,10 @@ fn bind_evidence(subject: &SubjectIdentity, role: FreezeEvidenceRole, value: &Js
                 ));
             }
         }
-        FreezeEvidenceRole::Interop | FreezeEvidenceRole::ReleaseManifest => {
+        // Detailed admission runs once the independent package selection and
+        // registry input are available, before graph construction.
+        FreezeEvidenceRole::ReleaseManifest => {}
+        FreezeEvidenceRole::Interop => {
             if deep_find_version(value).is_none() {
                 notes.push(format!(
                     "note:{} receipt carries no version binding (recorded, not blocking)",
@@ -1305,6 +1347,15 @@ struct ArchiveSet {
     archives: BTreeMap<String, Vec<u8>>,
 }
 
+// The candidate's dependency order can interleave the three registry
+// prerequisites with the ten product crates. Only the latter have archives.
+fn upload_rows(
+    rows: &[FinalEvidencePackageSubjectV1],
+) -> impl Iterator<Item = &FinalEvidencePackageSubjectV1> {
+    rows.iter()
+        .filter(|row| row.role == FinalEvidencePackageRoleV1::UploadCandidate)
+}
+
 impl ArchiveSet {
     /// Read the real packaged archive bytes named by the package-set receipt.
     /// The archives are the custody payload; a missing archive fails the
@@ -1321,7 +1372,7 @@ impl ArchiveSet {
             .map(Path::to_path_buf)
             .unwrap_or_else(|| PathBuf::from("."));
         let mut archives = BTreeMap::new();
-        for row in rows.iter().take(EXPECTED_UPLOAD_ROWS as usize) {
+        for row in upload_rows(rows) {
             let crate_name = format!("{}-{}.crate", row.package_name, row.version);
             let candidates = [
                 parent.join("packages").join(&crate_name),
@@ -1378,18 +1429,28 @@ fn build_evidence_graph(
         } else {
             FinalEvidenceNodeResultV1::Mismatch
         };
-        // The interop platform receipt and the prepublication asset result
-        // support the freeze without being load-bearing rows.
-        let required = !matches!(
-            input.role,
-            FreezeEvidenceRole::Interop | FreezeEvidenceRole::ReleaseManifest
-        );
+        // A prepared envelope is mandatory even though it cannot attest
+        // to future publication. Only interop is supporting evidence.
+        let required = input.role != FreezeEvidenceRole::Interop;
         if required {
             required_ids.push(id.to_string());
         }
         let mut node = node_for(id, class, origin, &input.sha256, result, subject);
         node.required = required;
         nodes.push(node);
+    }
+
+    if evidence_role(evidence, FreezeEvidenceRole::ReleaseManifest).is_none() {
+        let (class, origin, id) = FreezeEvidenceRole::ReleaseManifest.graph_shape();
+        required_ids.push(id.to_string());
+        nodes.push(node_for(
+            id,
+            class,
+            origin,
+            &sha256_v1_bytes(b"release-manifest-not-run"),
+            FinalEvidenceNodeResultV1::NotProven,
+            subject,
+        ));
     }
 
     // Both original experience records are required even when absent. Their
@@ -1477,8 +1538,16 @@ fn build_evidence_graph(
     required_ids.push(registry_node.evidence_id.clone());
     nodes.push(registry_node);
 
-    // The support-selection node binds the committed support source itself.
-    let selection_semantic = sha256_v1_bytes(selection.selection_digest.as_bytes());
+    // A new policy ruling invalidates earlier evidence even if the same
+    // platform rows are selected. load_selection verified both identities.
+    let selection_semantic = sha256_v1_bytes(
+        format!(
+            "{}\n{}",
+            selection.selection_digest,
+            allow_report::SUPPORT_POLICY_DECISION_DIGEST
+        )
+        .as_bytes(),
+    );
     required_ids.push("support-selection".to_string());
     nodes.push(node_for(
         "support-selection",
@@ -1568,9 +1637,14 @@ fn build_evidence_graph(
             FinalEvidenceEdgeKindV1::SupportsOnly,
         ),
         (
+            "registry-observation",
             "asset-result",
-            "manifest-result",
-            FinalEvidenceEdgeKindV1::SupportsOnly,
+            FinalEvidenceEdgeKindV1::ProducedFrom,
+        ),
+        (
+            "package-archive",
+            "asset-result",
+            FinalEvidenceEdgeKindV1::ProducedFrom,
         ),
     ];
     let edges = edges
@@ -1794,27 +1868,75 @@ fn readiness_decision_inputs_known(
     }
 }
 
-fn build_custody(
+/// A locally verified member has bytes and a path, but no provider locator,
+/// retention guarantee or authenticated readback.
+struct DiagnosticMember {
+    role: &'static str,
+    id: String,
+    path: String,
+    bytes: Vec<u8>,
+}
+
+fn diagnostic_inventory(
     subject: &SubjectIdentity,
     rows: &[FinalEvidencePackageSubjectV1],
-    archives: &ArchiveSet,
+    mut archives: ArchiveSet,
     receipt_bytes: &[u8],
-    manifest_bytes: Option<&[u8]>,
-) -> CargoAllowResult<CargoAllowFrozenCandidateCustodyV1> {
-    let mut items = Vec::new();
-    for row in rows.iter().take(EXPECTED_UPLOAD_ROWS as usize) {
+    manifest: Vec<DiagnosticMember>,
+) -> CargoAllowResult<(
+    CargoAllowFrozenCandidateCustodyV1,
+    Vec<RetainedExactArtifactV1>,
+)> {
+    let mut members = Vec::new();
+    let snapshot_archives = manifest
+        .iter()
+        .any(|member| member.role == "PackageArchive");
+    for row in upload_rows(rows) {
         let bytes = archives
             .archives
-            .get(&row.package_name)
+            .remove(&row.package_name)
             .ok_or_else(|| instrument(format!("no archive bytes for {}", row.package_name)))?;
-        let sha256 = sha256_v1_bytes(bytes);
+        if snapshot_archives {
+            // The package-set reader and snapshot replay may have different
+            // roots. Keep the verified snapshot's exact reference and bytes.
+            if !manifest.iter().any(|member| {
+                member.role == "PackageArchive"
+                    && member.id == row.package_name
+                    && member.bytes == bytes
+            }) {
+                return Err(instrument(format!(
+                    "snapshot and package-set archives differ for {}",
+                    row.package_name
+                )));
+            }
+            continue;
+        }
+        // Preserve diagnostic package evidence even without a valid manifest.
+        members.push(DiagnosticMember {
+            role: "PackageArchive",
+            id: row.package_name.clone(),
+            path: format!("packages/{}-{}.crate", row.package_name, row.version),
+            bytes,
+        });
+    }
+    members.push(DiagnosticMember {
+        role: "FreezeReceipt",
+        id: "final-freeze-receipt".to_string(),
+        path: "final-freeze.receipt.json".to_string(),
+        bytes: receipt_bytes.to_vec(),
+    });
+    members.extend(manifest);
+    let mut items = Vec::new();
+    let mut artifacts = Vec::new();
+    for member in members {
+        let digest = sha256_v1_bytes(&member.bytes);
         items.push(RetainedCustodyItemV1 {
-            role: "PackageArchive".to_string(),
-            artifact_id: row.package_name.clone(),
+            role: member.role.to_string(),
+            artifact_id: member.id.clone(),
             files: vec![CustodyFileV1 {
-                path: format!("packages/{}-{}.crate", row.package_name, row.version),
-                size_bytes: bytes.len() as u64,
-                sha256: sha256.clone(),
+                path: member.path,
+                size_bytes: member.bytes.len() as u64,
+                sha256: digest.clone(),
             }],
             storage_locator: String::new(),
             retention_expiry_utc: String::new(),
@@ -1822,37 +1944,11 @@ fn build_custody(
             readback_sha256: None,
             confidentiality_class: ConfidentialityClassV1::Public,
         });
-    }
-    let receipt_sha256 = sha256_v1_bytes(receipt_bytes);
-    items.push(RetainedCustodyItemV1 {
-        role: "FreezeReceipt".to_string(),
-        artifact_id: "final-freeze-receipt".to_string(),
-        files: vec![CustodyFileV1 {
-            path: "final-freeze.receipt.json".to_string(),
-            size_bytes: receipt_bytes.len() as u64,
-            sha256: receipt_sha256.clone(),
-        }],
-        storage_locator: String::new(),
-        retention_expiry_utc: String::new(),
-        readback_verified: false,
-        readback_sha256: None,
-        confidentiality_class: ConfidentialityClassV1::Public,
-    });
-    if let Some(manifest) = manifest_bytes {
-        let manifest_sha256 = sha256_v1_bytes(manifest);
-        items.push(RetainedCustodyItemV1 {
-            role: "ReleaseManifest".to_string(),
-            artifact_id: "release-manifest-v2".to_string(),
-            files: vec![CustodyFileV1 {
-                path: "release-manifest-v2.json".to_string(),
-                size_bytes: manifest.len() as u64,
-                sha256: manifest_sha256.clone(),
-            }],
-            storage_locator: String::new(),
-            retention_expiry_utc: String::new(),
-            readback_verified: false,
-            readback_sha256: None,
-            confidentiality_class: ConfidentialityClassV1::Public,
+        artifacts.push(RetainedExactArtifactV1 {
+            role: member.role.to_string(),
+            artifact_id: member.id,
+            declared_sha256: digest,
+            bytes: RetainedArtifactBytesV1::new(member.bytes),
         });
     }
     let mut custody = CargoAllowFrozenCandidateCustodyV1::new(CandidateCustodyInitV1 {
@@ -1869,54 +1965,148 @@ fn build_custody(
         "independent_readback_not_verified".to_string(),
         "release_authorization_not_granted".to_string(),
     ];
-    Ok(custody)
+    Ok((custody, artifacts))
 }
 
-fn build_retained_artifacts(
-    archives: &ArchiveSet,
-    receipt_bytes: &[u8],
-    manifest_bytes: Option<&[u8]>,
-) -> Vec<RetainedExactArtifactV1> {
-    let mut artifacts = archives
-        .archives
+/// Keep the raw digest, graph and custody bytes on one admitted read. A
+/// diagnostic failure remains visible in every downstream projection.
+fn manifest_binding(
+    evidence: &mut [EvidenceInput],
+    subject: &SubjectIdentity,
+    rows: &[FinalEvidencePackageSubjectV1],
+) -> CargoAllowResult<(FinalFreezeManifestBindingV1, Vec<DiagnosticMember>)> {
+    use FinalFreezeManifestResultV1::{Exact, Failed, NotRun};
+    let artifact_id = "release-manifest-v2".to_string();
+    let mut registry = evidence
         .iter()
-        .map(|(name, bytes)| RetainedExactArtifactV1 {
-            role: "PackageArchive".to_string(),
-            artifact_id: name.clone(),
-            declared_sha256: sha256_v1_bytes(bytes),
-            bytes: RetainedArtifactBytesV1::new(bytes.clone()),
-        })
-        .collect::<Vec<_>>();
-    artifacts.push(RetainedExactArtifactV1 {
-        role: "FreezeReceipt".to_string(),
-        artifact_id: "final-freeze-receipt".to_string(),
-        declared_sha256: sha256_v1_bytes(receipt_bytes),
-        bytes: RetainedArtifactBytesV1::new(receipt_bytes.to_vec()),
+        .filter(|input| input.role == FreezeEvidenceRole::RegistryObservation);
+    let registry_digest = registry
+        .next()
+        .filter(|_| registry.next().is_none())
+        .map(|input| input.sha256.clone());
+    let mut manifests = evidence
+        .iter_mut()
+        .filter(|input| input.role == FreezeEvidenceRole::ReleaseManifest);
+    let Some(manifest) = manifests.next() else {
+        return Ok((
+            FinalFreezeManifestBindingV1 {
+                result: NotRun,
+                artifact_id,
+                payload_sha256: sha256_v1_bytes(b"release-manifest-not-run"),
+            },
+            Vec::new(),
+        ));
+    };
+    if manifests.next().is_some() {
+        return Err(usage("expected exactly one release-manifest input"));
+    }
+    let bytes = read_evidence_bytes(&manifest.path)?;
+    let digest = sha256_v1_bytes(&bytes);
+    if digest != manifest.sha256 {
+        return Err(instrument("release manifest changed during composition"));
+    }
+    let mut members = Vec::new();
+    match super::release_manifest_command::replay_selected(&manifest.path, &bytes) {
+        Err(error) => manifest
+            .binding_notes
+            .push(format!("fail:release-manifest: {error}")),
+        Ok((envelope, mut originals)) => {
+            let payload = &envelope.payload;
+            let matches = payload.repository == REPOSITORY
+                && payload.tag_or_authorization == subject.tag
+                && payload.commit == subject.commit
+                && payload.tree == subject.tree
+                && payload.cargo_lock_digest.as_deref().map(canonical_digest)
+                    == Some(canonical_digest(&subject.cargo_lock_digest))
+                && payload.architecture_digest.as_deref().map(canonical_digest)
+                    == Some(canonical_digest(&subject.topology_digest));
+            if !matches {
+                manifest
+                    .binding_notes
+                    .push("fail:release-manifest binds a different source".to_string());
+            }
+            if !payload
+                .consumed_evidence
+                .first()
+                .is_some_and(|entry| Some(canonical_digest(&entry.sha256)) == registry_digest)
+            {
+                manifest.binding_notes.push(
+                    "fail:release-manifest must use the selected registry observation".to_string(),
+                );
+            }
+            if rows.len() != payload.package_rows.len()
+                || !payload.package_rows.iter().all(|row| {
+                    rows.iter().any(|selected| {
+                        selected.package_name == row.package_name
+                            && selected.version == row.package_version
+                            && (selected.role
+                                == FinalEvidencePackageRoleV1::ExistingSharedPrerequisite)
+                                == row.registry_checksum.is_some()
+                            && row.crate_digest.as_deref().map(canonical_digest)
+                                == Some(canonical_digest(&selected.expected_digest))
+                    })
+                })
+            {
+                manifest.binding_notes.push(
+                    "fail:release-manifest differs from the selected 10+3 package bytes"
+                        .to_string(),
+                );
+            }
+            if manifest.bound_ok() {
+                let registry = payload
+                    .consumed_evidence
+                    .first()
+                    .ok_or_else(|| instrument("verified snapshot lacks the registry input"))?;
+                // replay_selected has checked the exact preflight, archive
+                // and asset order. Keep each reference from that projection.
+                let archives = allow_report::RELEASE_AUTHORIZATION_SELECTION
+                    .into_iter()
+                    .filter_map(|(_, name, _, shared)| (!shared).then_some(name))
+                    .zip(payload.consumed_evidence.iter().skip(1))
+                    .map(|(name, entry)| (name, entry.path.as_str(), "PackageArchive"));
+                let selected = std::iter::once((
+                    "evidence:registry-observation",
+                    registry.path.as_str(),
+                    "Evidence:registry-observation",
+                ))
+                .chain(archives)
+                .chain(
+                    allow_report::RELEASE_OPERATION_ASSET_SELECTION
+                        .into_iter()
+                        .filter(|(id, _)| *id != "release-manifest")
+                        .map(|(id, path)| (id, path, "ReleaseAsset")),
+                );
+                for (id, path, role) in selected {
+                    let bytes = originals
+                        .remove(path)
+                        .ok_or_else(|| instrument(format!("verified snapshot lacks {path}")))?;
+                    members.push(DiagnosticMember {
+                        role,
+                        id: id.to_string(),
+                        path: path.to_string(),
+                        bytes,
+                    });
+                }
+                if !originals.is_empty() {
+                    return Err(instrument("verified snapshot has unassigned originals"));
+                }
+            }
+        }
+    }
+    members.push(DiagnosticMember {
+        role: "ReleaseManifest",
+        id: artifact_id.clone(),
+        path: "release-manifest-v2.json".to_string(),
+        bytes,
     });
-    if let Some(manifest) = manifest_bytes {
-        artifacts.push(RetainedExactArtifactV1 {
-            role: "ReleaseManifest".to_string(),
-            artifact_id: "release-manifest-v2".to_string(),
-            declared_sha256: sha256_v1_bytes(manifest),
-            bytes: RetainedArtifactBytesV1::new(manifest.to_vec()),
-        });
-    }
-    artifacts
-}
-
-fn manifest_binding(evidence: &[EvidenceInput]) -> FinalFreezeManifestBindingV1 {
-    match evidence_role(evidence, FreezeEvidenceRole::ReleaseManifest) {
-        Some(manifest) => FinalFreezeManifestBindingV1 {
-            result: FinalFreezeManifestResultV1::Exact,
-            artifact_id: "release-manifest-v2".to_string(),
-            payload_sha256: manifest.sha256.clone(),
+    Ok((
+        FinalFreezeManifestBindingV1 {
+            result: if manifest.bound_ok() { Exact } else { Failed },
+            artifact_id,
+            payload_sha256: digest,
         },
-        None => FinalFreezeManifestBindingV1 {
-            result: FinalFreezeManifestResultV1::NotRun,
-            artifact_id: "release-manifest-v2".to_string(),
-            payload_sha256: sha256_v1_bytes(b"release-manifest-not-run"),
-        },
-    }
+        members,
+    ))
 }
 
 struct FreezeObservationAdapter {
@@ -2063,6 +2253,10 @@ fn hex_payload(digest: &str) -> Option<&str> {
         .strip_prefix("sha256:v1:")
         .or_else(|| digest.strip_prefix("sha256:"))
         .unwrap_or(digest);
+    lowercase_hex_digest(payload)
+}
+
+fn lowercase_hex_digest(payload: &str) -> Option<&str> {
     (payload.len() == 64
         && payload
             .bytes()
@@ -2158,7 +2352,7 @@ fn instrument(message: impl Into<String>) -> CargoAllowError {
 mod tests {
     use super::{
         FreezeEvidenceRole, REMAINING_IRREVERSIBLE_OPERATIONS, SubjectIdentity, bind_evidence,
-        deep_find_version, is_version_shaped, load_shared_prerequisites, readiness_decision_inputs,
+        deep_find_version, is_version_shaped, readiness_decision_inputs,
     };
     use allow_report::{
         CandidateGraphRowV1, CandidatePreparationReceiptV1, CandidatePreparationStateV1,
@@ -2721,6 +2915,7 @@ mod tests {
     fn package_docs_binding_requires_every_subject_field() {
         let subject = subject();
         let binding = serde_json::json!({
+            "support_policy_digest": allow_report::SUPPORT_POLICY_DECISION_DIGEST,
             "basis": {
                 "commit": subject.commit,
                 "tree": subject.tree,
@@ -2736,6 +2931,7 @@ mod tests {
         );
 
         let stale_commit = serde_json::json!({
+            "support_policy_digest": allow_report::SUPPORT_POLICY_DECISION_DIGEST,
             "basis": {
                 "commit": "9999999999999999999999999999999999999999",
                 "tree": subject.tree,
@@ -2758,51 +2954,6 @@ mod tests {
         assert_eq!(
             deep_find_version(&serde_json::json!({ "a": { "b": "0.1.11" } })),
             Some("0.1.11".to_string())
-        );
-    }
-
-    #[test]
-    fn shared_prerequisites_come_from_the_topology_checksum_authority() {
-        let temp =
-            std::env::temp_dir().join(format!("freeze-topology-test-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&temp);
-        std::fs::create_dir_all(temp.join("policy")).expect("temp dir");
-        std::fs::write(
-            temp.join("policy").join("product-package-topology-v2.toml"),
-            r#"
-[[package]]
-cargo_package_name = "cargo-allow"
-product_family = "cargo-allow"
-candidate_inclusion = true
-package_version = "0.2.0"
-expected_registry_checksum = "sha256:aaaa"
-
-[[package]]
-cargo_package_name = "effortless-repo-edit"
-product_family = "shared"
-candidate_inclusion = true
-package_version = "0.1.0"
-expected_registry_checksum = "sha256:bbbb"
-
-[[package]]
-cargo_package_name = "cargo-intent"
-product_family = "intent"
-candidate_inclusion = true
-package_version = "0.3.0"
-expected_registry_checksum = "sha256:cccc"
-"#,
-        )
-        .expect("topology fixture");
-        let loaded = load_shared_prerequisites(&temp);
-        let _ = std::fs::remove_dir_all(&temp);
-        let loaded = loaded.expect("topology fixture loads");
-        assert_eq!(
-            loaded,
-            vec![(
-                "effortless-repo-edit".to_string(),
-                "0.1.0".to_string(),
-                "sha256:bbbb".to_string()
-            )]
         );
     }
 
@@ -2965,7 +3116,7 @@ expected_registry_checksum = "sha256:cccc"
             (FreezeEvidenceRole::InstallJourney, true),
             (FreezeEvidenceRole::Interop, false),
             (FreezeEvidenceRole::RegistryObservation, true),
-            (FreezeEvidenceRole::ReleaseManifest, false),
+            (FreezeEvidenceRole::ReleaseManifest, true),
             (FreezeEvidenceRole::UpgradeRollback, true),
             (FreezeEvidenceRole::Controls, true),
         ] {
@@ -3034,10 +3185,8 @@ expected_registry_checksum = "sha256:cccc"
 
         let subject = subject();
         let selection = selection();
-        for role in [
-            FreezeEvidenceRole::Interop,
-            FreezeEvidenceRole::ReleaseManifest,
-        ] {
+        {
+            let role = FreezeEvidenceRole::Interop;
             let evidence = [graph_role_input(role)];
             let registry = super::registry::reconcile(&subject, &[], &evidence, None);
             for malformed_schema in [true, false] {
@@ -3155,14 +3304,46 @@ expected_registry_checksum = "sha256:cccc"
 mod compose_fixture_tests {
     use super::ReleaseFreezeComposeArgs;
     use super::cmd_compose;
-    use allow_report::{
-        CandidateReleaseIdentityProjectionV1, FINAL_SELECTION_IDENTITY_ROLE,
-        FINAL_SUPPORT_SELECTION_SCHEMA_ID, FINAL_SUPPORT_SELECTION_SCHEMA_VERSION,
-        FinalSelectionDispositionV1, FinalSelectionRowV1, FinalSupportSelectionV1,
-        ReleaseVersionV1,
-    };
     use std::path::{Path, PathBuf};
     use std::process::Command;
+
+    /// Exercise the serializer and check the denial against the retained receipt.
+    /// Writing directly to stdout would interleave these reports with libtest.
+    pub(super) fn require_incomplete_summary(
+        root: &Path,
+        args: &ReleaseFreezeComposeArgs,
+        subject: &super::SubjectIdentity,
+        authority: Option<(&allow_report::FinalRegistryContextV1, u64, u64)>,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let mut rendered = String::new();
+        let result = super::compose_with_registry_context(root, args, authority, |text| {
+            rendered.push_str(text);
+            Ok(())
+        });
+        let error = result.err().ok_or("denied freeze became Complete")?;
+        if error.kind() != allow_core::CargoAllowErrorKind::InstrumentFailure
+            || !error.to_string().contains("state=Incomplete")
+        {
+            return Err(format!("denial missed the freeze verdict: {error}").into());
+        }
+
+        let summary: serde_json::Value = serde_json::from_str(&rendered)?;
+        let receipt = std::fs::read(args.out_dir.join("final-freeze.receipt.json"))?;
+        let digest = allow_core::sha256_v1_bytes(&receipt);
+        for (key, expected) in [
+            ("schema_id", "cargo-allow.release-freeze-composition.v1"),
+            ("freeze_state", "Incomplete"),
+            ("commit", subject.commit.as_str()),
+            ("tree", subject.tree.as_str()),
+            ("freeze_receipt_sha256", digest.as_str()),
+        ] {
+            let actual = summary.get(key).and_then(serde_json::Value::as_str);
+            if actual != Some(expected) {
+                return Err(format!("summary {key} expected {expected}, got {actual:?}").into());
+            }
+        }
+        Ok(())
+    }
 
     /// Setup and expected identities must not depend on the production Git helper.
     pub(super) fn fixture_git(
@@ -3200,73 +3381,6 @@ mod compose_fixture_tests {
     fn digest_of(path: &Path) -> String {
         let bytes = std::fs::read(path).expect("read");
         format!("sha256:v1:{}", hex(&bytes))
-    }
-
-    fn selection_toml() -> String {
-        let version = ReleaseVersionV1::parse("0.2.0").expect("version parses");
-        let projection = CandidateReleaseIdentityProjectionV1::from_version(&version);
-        let row = |dimension: &str, subject: &str, disposition: &str| {
-            format!(
-                "[[final_selection.rows]]\ndimension = \"{dimension}\"\nsubject = \"{subject}\"\ndisposition = \"{disposition}\"\nproof_owner = \"owner\"\nrequired_evidence = \"evidence\"\nevidence_reference = \"Cargo.toml\"\nclaim_effect = \"narrowed\"\nstaleness_inputs = []\n"
-            )
-        };
-        let mut selection = FinalSupportSelectionV1 {
-            schema_id: FINAL_SUPPORT_SELECTION_SCHEMA_ID.to_string(),
-            schema_version: FINAL_SUPPORT_SELECTION_SCHEMA_VERSION,
-            controlling_issue: 3737,
-            release_version: projection.version.clone(),
-            release_tag: projection.tag.clone(),
-            channel: projection.channel.clone(),
-            github_prerelease: false,
-            identity_digest: projection.canonical_digest(FINAL_SELECTION_IDENTITY_ROLE),
-            selection_digest: String::new(),
-            claim_boundary: FinalSupportSelectionV1 {
-                schema_id: String::new(),
-                schema_version: 0,
-                controlling_issue: 0,
-                release_version: String::new(),
-                release_tag: String::new(),
-                channel: String::new(),
-                github_prerelease: false,
-                identity_digest: String::new(),
-                selection_digest: String::new(),
-                claim_boundary: String::new(),
-                rows: Vec::new(),
-            }
-            .claim_boundary()
-            .to_string(),
-            rows: vec![
-                FinalSelectionRowV1 {
-                    dimension: "platform".to_string(),
-                    subject: "x86_64-unknown-linux-gnu".to_string(),
-                    disposition: FinalSelectionDispositionV1::Selected,
-                    proof_owner: "owner".to_string(),
-                    required_evidence: "evidence".to_string(),
-                    evidence_reference: "Cargo.toml".to_string(),
-                    claim_effect: "narrowed".to_string(),
-                    staleness_inputs: Vec::new(),
-                },
-                FinalSelectionRowV1 {
-                    dimension: "pilot".to_string(),
-                    subject: "clean-repository".to_string(),
-                    disposition: FinalSelectionDispositionV1::NotProven,
-                    proof_owner: "owner".to_string(),
-                    required_evidence: "evidence".to_string(),
-                    evidence_reference: "Cargo.toml".to_string(),
-                    claim_effect: "narrowed".to_string(),
-                    staleness_inputs: Vec::new(),
-                },
-            ],
-        };
-        selection.selection_digest = selection.canonical_selection_digest(&projection);
-        format!(
-            "# fixture support matrix\n\n[final_selection]\nschema_id = \"cargo-allow.final-support-selection.v1\"\nschema_version = 1\ncontrolling_issue = 3737\nrelease_version = \"0.2.0\"\nrelease_tag = \"v0.2.0\"\nchannel = \"stable\"\ngithub_prerelease = false\nidentity_digest = \"{}\"\nselection_digest = \"{}\"\nclaim_boundary = \"{}\"\n\n{}{}",
-            selection.identity_digest,
-            selection.selection_digest,
-            selection.claim_boundary(),
-            row("platform", "x86_64-unknown-linux-gnu", "selected"),
-            row("pilot", "clean-repository", "not_proven"),
-        )
     }
 
     /// Minimal committed subject with explicit checkout framing for its text inputs.
@@ -3473,6 +3587,8 @@ mod compose_fixture_tests {
         if !err.to_string().contains("dirty") {
             return Err(format!("incorrect ordinary-dirty rejection: {err}").into());
         }
+        let next = err.next_step().ok_or("missing worktree guidance")?;
+        assert!(next.contains("git status") && next.contains("clean checkout"));
         std::fs::remove_dir_all(&root)?;
         Ok(())
     }
@@ -3504,21 +3620,24 @@ mod compose_fixture_tests {
         let shared_checksums = [
             (
                 "effortless-repo-edit",
+                "0.1.1",
                 "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
             ),
             (
                 "effortless-repo-protocol",
+                "0.1.0",
                 "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
             ),
             (
                 "effortless-repo-snapshot",
+                "0.1.0",
                 "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
             ),
         ];
         let mut topology = String::new();
-        for (name, checksum) in shared_checksums {
+        for (name, version, checksum) in shared_checksums {
             topology.push_str(&format!(
-                "[[package]]\ncargo_package_name = \"{name}\"\nproduct_family = \"shared\"\ncandidate_inclusion = true\npackage_version = \"0.1.0\"\nexpected_registry_checksum = \"sha256:{checksum}\"\n\n"
+                "[[package]]\ncargo_package_name = \"{name}\"\nproduct_family = \"shared\"\ncandidate_inclusion = true\npackage_version = \"{version}\"\nexpected_registry_checksum = \"sha256:{checksum}\"\n\n"
             ));
         }
         write(
@@ -3526,11 +3645,12 @@ mod compose_fixture_tests {
             "policy/product-package-topology-v2.toml",
             topology.as_bytes(),
         );
-        write(
-            &root,
-            "docs/support-matrix.toml",
-            selection_toml().as_bytes(),
-        );
+        // Exercise the real support decision and the complete final selection.
+        // A miniature selection can miss changes to the required platforms.
+        let matrix = std::fs::read(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/support-matrix.toml"),
+        )?;
+        write(&root, super::SUPPORT_MATRIX_PATH, &matrix);
         write(
             &root,
             "docs/release/evidence/rc1-publication-incident.v1.json",
@@ -3573,9 +3693,9 @@ mod compose_fixture_tests {
                 bytes.len()
             ));
         }
-        for (name, checksum) in shared_checksums {
+        for (name, version, checksum) in shared_checksums {
             crate_rows.push(format!(
-                "{{\"name\": \"{name}\", \"version\": \"0.1.0\", \"crate_file\": \"{name}-0.1.0.crate\", \"sha256\": \"sha256:{checksum}\", \"size_bytes\": 3}}"
+                "{{\"name\": \"{name}\", \"version\": \"{version}\", \"crate_file\": \"{name}-{version}.crate\", \"sha256\": \"sha256:{checksum}\", \"size_bytes\": 3}}"
             ));
         }
         let package_set = format!(
@@ -3595,10 +3715,10 @@ mod compose_fixture_tests {
         let preflight = serde_json::json!(
             shared_checksums
                 .iter()
-                .map(|(name, checksum)| {
+                .map(|(name, version, checksum)| {
                     serde_json::json!({
                         "name": name,
-                        "version": "0.1.0",
+                        "version": version,
                         "state": "already_published_exact",
                         "registry_checksum": format!("sha256:{checksum}")
                     })
@@ -3611,13 +3731,19 @@ mod compose_fixture_tests {
             .ok_or("producer receipt is not an object")?
             .insert("shared_prerequisites".to_string(), preflight);
 
-        let package_docs = format!(
-            "{{\"basis\": {{\"commit\": \"{commit}\", \"tree\": \"{tree}\", \"cargo_lock_sha256\": \"{cargo_lock_sha}\", \"topology_sha256\": \"{topology_sha}\", \"release_identity\": {{\"version\": \"0.2.0\"}}}}, \"rows\": []}}"
-        );
+        let package_docs = serde_json::json!({
+            "support_policy_digest": allow_report::SUPPORT_POLICY_DECISION_DIGEST,
+            "basis": {
+                "commit": commit, "tree": tree,
+                "cargo_lock_sha256": cargo_lock_sha, "topology_sha256": topology_sha,
+                "release_identity": {"version": "0.2.0"}
+            },
+            "rows": []
+        });
         write(
             &evidence_dir,
             "package-docs.receipt.json",
-            package_docs.as_bytes(),
+            &serde_json::to_vec(&package_docs)?,
         );
 
         let candidate_preparation = format!(
@@ -3637,7 +3763,10 @@ mod compose_fixture_tests {
         write(
             &evidence_dir,
             "upgrade-rollback.receipt.json",
-            b"{\"candidate\": {\"version\": \"0.2.0\"}, \"result\": \"Passed\"}",
+            &serde_json::to_vec(&serde_json::json!({
+                "candidate": {"version": "0.2.0"}, "result": "Passed",
+                "support_policy_digest": allow_report::SUPPORT_POLICY_DECISION_DIGEST
+            }))?,
         );
         let controls =
             format!("{{\"state\": \"Feasible\", \"commit\": \"{commit}\", \"tree\": \"{tree}\"}}");
@@ -3786,6 +3915,19 @@ mod compose_fixture_tests {
             &serde_json::to_vec(&rehearsal)?,
         );
         super::registry_tests::require_noncomplete_composition(&root, &args, &subject)?;
+        // Replaying the committed subject must never pick up a replacement
+        // support matrix from the working tree, even with unchanged policy.
+        let changed = [matrix.as_slice(), b"\n# later edit\n"].concat();
+        write(&root, super::SUPPORT_MATRIX_PATH, &changed);
+        let error = super::load_selection(&root, &subject)
+            .err()
+            .ok_or("changed support matrix accepted for committed subject")?;
+        if !error
+            .to_string()
+            .contains("support matrix differs from the committed")
+        {
+            return Err(format!("unexpected support matrix error: {error}").into());
+        }
         std::fs::remove_dir_all(&root)?;
         Ok(())
     }
@@ -3846,7 +3988,8 @@ mod probe_cover_tests2 {
         let bound = bind_evidence(
             &subject,
             FreezeEvidenceRole::UpgradeRollback,
-            &json!({"from": {"version": "cargo-allow 0.1.11"}, "candidate": {"version": "cargo-allow 0.2.0"}, "result": "Passed"}),
+            &json!({"from": {"version": "cargo-allow 0.1.11"}, "candidate": {"version": "cargo-allow 0.2.0"}, "result": "Passed",
+                "support_policy_digest": allow_report::SUPPORT_POLICY_DECISION_DIGEST}),
         );
         assert!(
             !bound.iter().any(|note| note.starts_with("fail:")),
@@ -3856,7 +3999,8 @@ mod probe_cover_tests2 {
         let drifted = bind_evidence(
             &subject,
             FreezeEvidenceRole::UpgradeRollback,
-            &json!({"candidate": {"version": "cargo-allow 0.1.11"}}),
+            &json!({"candidate": {"version": "cargo-allow 0.1.11"},
+                "support_policy_digest": allow_report::SUPPORT_POLICY_DECISION_DIGEST}),
         );
         assert!(drifted.iter().any(|note| note.starts_with("fail:")));
     }

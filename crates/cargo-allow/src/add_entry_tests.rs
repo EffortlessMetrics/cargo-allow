@@ -301,7 +301,8 @@ fn panic_kind_filter() -> Result<crate::KindFilter, Box<dyn std::error::Error>> 
 fn select_add_finding_no_finding_error_carries_a_typed_next_step()
 -> Result<(), Box<dyn std::error::Error>> {
     let kind = panic_kind_filter()?;
-    let error = match select_add_finding(&[], kind, Path::new("src/lib.rs"), 1) {
+    let scope = crate::core_command_summary::CommandScope::for_test(Path::new("."));
+    let error = match select_add_finding(&[], kind, Path::new("src/lib.rs"), 1, scope) {
         Err(error) => error,
         Ok(_) => return Err("an empty finding list must refuse the add".into()),
     };
@@ -326,6 +327,48 @@ fn select_add_finding_no_finding_error_carries_a_typed_next_step()
     Ok(())
 }
 
+#[test]
+fn case_retry_quotes_the_option_and_refuses_control_text() -> Result<(), String> {
+    let retry = super::path_retry("-two words.rs");
+    let option = if cfg!(windows) {
+        r#""--path=-two words.rs""#
+    } else {
+        "'--path=-two words.rs'"
+    };
+    if retry != format!("retry with `{option}`") {
+        return Err(format!(
+            "path option was not quoted as one argument: {retry}"
+        ));
+    }
+    let manual = super::path_retry("src/one\ntwo.rs");
+    if !manual.contains("manually") || manual.contains('\n') {
+        return Err(format!("unsafe path suggestion: {manual:?}"));
+    }
+    Ok(())
+}
+
+#[test]
+fn refused_lookup_omits_ambiguous_command_text() -> Result<(), Box<dyn std::error::Error>> {
+    let kind = panic_kind_filter()?;
+    let scope = crate::core_command_summary::CommandScope {
+        root: Path::new("root\nother"),
+        config: None,
+        include_untracked: true,
+    };
+    let error = select_add_finding(&[], kind, Path::new("src/lib.rs"), 1, scope)
+        .err()
+        .ok_or("empty inventory must refuse")?;
+    let report = crate::error_report::format_cli_error(&error);
+    if !report.contains("manual JSON check")
+        || report.contains("cargo-allow check")
+        || report.contains("root\nother")
+        || report.contains("--include-untracked")
+    {
+        return Err(format!("unsafe or contradictory lookup advice: {report}").into());
+    }
+    Ok(())
+}
+
 /// #4610: the ambiguous-add usage error carries a typed next step pointing at
 /// the read-only way to find the exact line numbers, replacing the generic
 /// syntax line.
@@ -338,7 +381,8 @@ fn select_add_finding_ambiguous_error_carries_a_typed_next_step()
         panic_unwrap_finding("src/foo.rs", 1),
         panic_unwrap_finding("src/foo.rs", 3),
     ];
-    let error = match select_add_finding(&findings, kind, Path::new("src/foo.rs"), 2) {
+    let scope = crate::core_command_summary::CommandScope::for_test(Path::new("."));
+    let error = match select_add_finding(&findings, kind, Path::new("src/foo.rs"), 2, scope) {
         Err(error) => error,
         Ok(_) => return Err("an exact two-finding tie must refuse the add".into()),
     };
@@ -352,7 +396,7 @@ fn select_add_finding_ambiguous_error_carries_a_typed_next_step()
     );
     let report = crate::error_report::format_cli_error(&error);
     assert!(
-        report.contains("Next: run `cargo-allow check --kind panic --format json`"),
+        report.contains("Next: run `cargo-allow check --kind panic --format json --root .`"),
         "the typed next step must render: {report}"
     );
     assert!(
@@ -372,7 +416,8 @@ fn select_add_finding_wrong_case_path_carries_the_case_alias_remediation()
 -> Result<(), Box<dyn std::error::Error>> {
     let kind = panic_kind_filter()?;
     let findings = vec![panic_unwrap_finding("src/lib.rs", 7)];
-    let error = match select_add_finding(&findings, kind, Path::new("SRC/LIB.RS"), 7) {
+    let scope = crate::core_command_summary::CommandScope::for_test(Path::new("."));
+    let error = match select_add_finding(&findings, kind, Path::new("SRC/LIB.RS"), 7, scope) {
         Err(error) => error,
         Ok(_) => return Err("a wrong-case path must refuse the add".into()),
     };
@@ -397,7 +442,8 @@ fn select_add_finding_wrong_case_path_carries_the_case_alias_remediation()
         .next_step()
         .ok_or("the wrong-case refusal must keep the typed next step")?;
     assert!(
-        next_step.contains("retry with `--path src/lib.rs`"),
+        next_step.contains("retry with `--path src/lib.rs`")
+            && next_step.contains("cargo-allow check --kind panic --format json --root ."),
         "the typed next step must name the corrected spelling: {next_step}"
     );
     assert!(
@@ -420,7 +466,8 @@ fn select_add_finding_no_hit_keeps_the_plain_refusal_message()
 -> Result<(), Box<dyn std::error::Error>> {
     let kind = panic_kind_filter()?;
     let findings = vec![panic_unwrap_finding("src/lib.rs", 7)];
-    let error = match select_add_finding(&findings, kind, Path::new("src/other.rs"), 7) {
+    let scope = crate::core_command_summary::CommandScope::for_test(Path::new("."));
+    let error = match select_add_finding(&findings, kind, Path::new("src/other.rs"), 7, scope) {
         Err(error) => error,
         Ok(_) => return Err("an unmatchable path must refuse the add".into()),
     };
@@ -448,7 +495,8 @@ fn select_add_finding_case_alias_is_kind_filtered() -> Result<(), Box<dyn std::e
     unsafe_finding.family = Some("unsafe_fn".to_string());
     let findings = vec![unsafe_finding];
 
-    let error = match select_add_finding(&findings, kind, Path::new("SRC/LIB.RS"), 7) {
+    let scope = crate::core_command_summary::CommandScope::for_test(Path::new("."));
+    let error = match select_add_finding(&findings, kind, Path::new("SRC/LIB.RS"), 7, scope) {
         Err(error) => error,
         Ok(_) => return Err("a cross-kind wrong-case path must refuse the add".into()),
     };

@@ -1,0 +1,33 @@
+{
+  "schema_id": "cargo-allow.review-disposition.v1",
+  "schema_version": 1,
+  "repository": "EffortlessMetrics/cargo-allow",
+  "pr_number": 4872,
+  "base_ref": "main",
+  "base_sha": "690fb1d380984f58d8e6b6dbd1406010cea1d30e",
+  "head_ref": "codex/local-prepush",
+  "head_sha": "3f080c2f3048c61084d2a00ecb99766b8554190a",
+  "merge_base": "b53faedb38682baca213eb8eb1f8e3af62cc1ae1",
+  "reviewed_diff_digest": "sha256:v2:4e6b106373fc8a2e2d619f3b678320b56e394435b9d55327439e6167f4b93638",
+  "review_protocol": "review-current-head-gen1",
+  "actor_class": "same_maintainer",
+  "reviewer_identity": "Codex, directed author review in the same thread. I wrote this change and paused editing to review the live diff, consumers and negative controls. No separate independent review was sought or claimed.",
+  "independent_review": "not_retained",
+  "claimed_verdict": "review_clean",
+  "findings": [],
+  "threads_inspected": [
+    "Intent and counterexamples for #4338. The documented just pre-push ran in 83 seconds with a warm 1.95.0 cache and supplied actionlint. Five offline tests preserved status and reproduction output at all 12 default steps, including refusals for a missing base, missing compiler and empty test selection.",
+    "Consumers. Compared the steps to ci.yml and traced the actual locked CLI, package baseline, proof routing, changelog and note checks. In a disposable checkout, changed lock and manifest bytes and a relabelled floor receipt each stopped at freshness. A wrong package baseline stopped before the Rust suites.",
+    "Risk and scope. Reviewed all 12 files including the two exact ledger paths, addition fingerprints and test-only routing entry. The libtest count triggered the first MSRV failure. One exact non-semantic site and the denominator tests cover the repair. All 1,915 binary tests then passed locally. No automatic hook, workflow permissions, policy wildcard or release operation.",
+    "Base movement. The original synthetic commit 365a936dd24bc9988f0258c535e8a7ad256fe60d used b53faedb. Recomputed the diff and inspected the combined tree a670655cd28e1a5645a15b10912f9447fb43070c with #4871. Both CONTRIBUTING sections survived. The four receipts, no-new guard, required notes and two directed-review tests passed there.",
+    "Feedback. Inspected all conversations including Gemini review 6359653274 and comments 7748908146 and 7749911585. Bot feedback on the previous source cannot qualify this revision. No unresolved review thread or material finding.",
+    "Decision. The source run passed pregate and test. The live frozen-subject-lock passed and check 152894539222 reports the missing disposition. The reviewed change fits the contributor workflow. Verify the evidence-only commit, live base, fresh hosted results and queue group before treating this as integrated."
+  ],
+  "evidence_class": "current_observation",
+  "required_ci": {
+    "owner": "Delivery lead verifies the disposition-only delta and all four required contexts on the final PR head and on the actual native merge group. Source review alone cannot qualify a merge or release.",
+    "observation_ref": "https://github.com/EffortlessMetrics/cargo-allow/actions/runs/49642828820"
+  },
+  "reviewed_at_utc": "2026-12-15T21:18:19Z",
+  "scope_claim_boundary": "pull-request:4872"
+}

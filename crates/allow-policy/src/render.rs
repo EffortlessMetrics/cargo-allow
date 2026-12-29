@@ -86,21 +86,32 @@ pub fn transpose_policy_rendering(rendered: &str, ending: PolicyLineEnding) -> S
 /// Entry paths must be representable as UTF-8 without replacement characters.
 /// The complete result must remain within the normal policy loader's byte limit.
 pub fn append_policy_entry(input: &str, entry: &AllowEntry) -> CargoAllowResult<String> {
+    append_policy_entries(input, std::slice::from_ref(entry))
+}
+
+/// Append a migration batch in one validated transaction. Preserve the old
+/// ledger verbatim and validate the complete result before it can be installed.
+pub fn append_policy_entries(input: &str, entries: &[AllowEntry]) -> CargoAllowResult<String> {
     let mut expected = crate::parse_policy(input)?;
-    if entry
-        .path
-        .as_ref()
-        .is_some_and(|path| path.to_str().is_none())
-    {
-        return Err(CargoAllowError::with_kind(
-            CargoAllowErrorKind::InvalidPolicy,
-            format!(
-                "{} path must be valid UTF-8 to append without loss",
-                entry.id
-            ),
-        ));
+    let Some(first) = entries.first() else {
+        return Ok(input.to_owned());
+    };
+    for entry in entries {
+        if entry
+            .path
+            .as_ref()
+            .is_some_and(|path| path.to_str().is_none())
+        {
+            return Err(CargoAllowError::with_kind(
+                CargoAllowErrorKind::InvalidPolicy,
+                format!(
+                    "{} path must be valid UTF-8 to append without loss",
+                    entry.id
+                ),
+            ));
+        }
     }
-    expected.allow.push(entry.clone());
+    expected.allow.extend_from_slice(entries);
     crate::validate_policy(&expected)?;
 
     // Match the ledger's dominant line ending so a CRLF ledger stays CRLF
@@ -113,7 +124,7 @@ pub fn append_policy_entry(input: &str, entry: &AllowEntry) -> CargoAllowResult<
             format!(
                 "policy line endings are ambiguous (tied CRLF and lone LF counts); \
                  refusing to append {} without a dominant envelope (policy unchanged)",
-                entry.id
+                first.id
             ),
         ));
     }
@@ -123,7 +134,9 @@ pub fn append_policy_entry(input: &str, entry: &AllowEntry) -> CargoAllowResult<
     // remain untouched; only the appended block is transposed to the ledger's
     // dominant ending.
     let mut block = String::new();
-    render_allow_entry(&mut block, entry);
+    for entry in entries {
+        render_allow_entry(&mut block, entry);
+    }
     let mut out = input.to_string();
     out.push_str(&transpose_policy_rendering(&block, ending));
     if out.len() as u64 > SOURCE_FILE_READ_MAX_BYTES {

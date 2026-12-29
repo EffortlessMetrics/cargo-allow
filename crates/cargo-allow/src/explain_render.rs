@@ -3,14 +3,14 @@ use super::{
     explain_steps::{ExplainReferenceAttention, explain_next_steps},
 };
 use crate::evidence_inventory::{
-    DEFAULT_SOURCE_TREE_INVENTORY_EVIDENCE_MESSAGE, evidence_reference_diagnostics_for_source_tree,
-    policy_reference_diagnostics_for_source_tree,
+    evidence_reference_diagnostics_for_source_tree, policy_reference_diagnostics_for_source_tree,
 };
 use crate::evidence_render::evidence_reference_target_text;
 #[cfg(test)]
 use allow_core::SimpleDate;
 use allow_core::{AllowEntry, Finding, MatchOutcome, allow_entry_broad_scope};
 use allow_diff::selector_precision_score;
+use allow_policy::EvidenceReferenceStatus;
 use std::collections::BTreeSet;
 use std::path::Path;
 
@@ -31,6 +31,7 @@ pub(super) fn render_explain_entry_styled(
         outcomes,
         evidence_source_tree_files,
         ExplainContext {
+            proofs: Default::default(),
             inventory: allow_report::InventoryContext::default(),
             as_of,
         },
@@ -88,21 +89,24 @@ pub(super) fn render_explain_report<R>(
         has_weak_evidence: evidence_diagnostics
             .iter()
             .any(|diagnostic| diagnostic.status.is_weak_reference()),
-        has_evidence_outside_default_inventory: evidence_diagnostics
-            .iter()
-            .any(|diagnostic| diagnostic.message == DEFAULT_SOURCE_TREE_INVENTORY_EVIDENCE_MESSAGE),
+        has_evidence_outside_default_inventory: evidence_diagnostics.iter().any(|diagnostic| {
+            diagnostic.status == EvidenceReferenceStatus::LocalFileNotInventoried
+        }),
         has_broken_link: link_diagnostics
             .iter()
             .any(|diagnostic| diagnostic.status.is_broken_local_link()),
         has_weak_link: link_diagnostics
             .iter()
             .any(|diagnostic| diagnostic.status.is_weak_reference()),
-        has_link_outside_default_inventory: link_diagnostics
-            .iter()
-            .any(|diagnostic| diagnostic.message == DEFAULT_SOURCE_TREE_INVENTORY_EVIDENCE_MESSAGE),
+        has_link_outside_default_inventory: link_diagnostics.iter().any(|diagnostic| {
+            diagnostic.status == EvidenceReferenceStatus::LocalFileNotInventoried
+        }),
     };
-    let (suggested_actions, proof_commands) =
-        explain_next_steps(entry, findings, outcomes, references);
+    let (mut suggested_actions, proof_commands) =
+        explain_next_steps(context.proofs, entry, findings, outcomes, references);
+    if !suggested_actions.is_empty() && proof_commands.is_empty() {
+        crate::worklist::note_manual_selection(&mut suggested_actions);
+    }
     let normalized_targets = evidence_diagnostics
         .iter()
         .map(evidence_reference_target_text)
@@ -200,6 +204,7 @@ mod tests {
             &[],
             None,
             ExplainContext {
+                proofs: Default::default(),
                 inventory: allow_report::InventoryContext::source_syntax(
                     "git_tracked",
                     Some("H:/Code/Rust/cargo-allow"),
@@ -237,6 +242,7 @@ mod tests {
             &[],
             Some(&source_tree_files),
             ExplainContext {
+                proofs: Default::default(),
                 inventory: allow_report::InventoryContext::default(),
                 as_of: TEST_AS_OF,
             },
@@ -249,10 +255,10 @@ mod tests {
         let cargo_toml_evidence =
             captured.reference_by_raw(&captured.evidence_references, "doc:Cargo.toml");
         assert_eq!(cargo_toml_evidence.target.as_deref(), Some("Cargo.toml"));
-        assert_eq!(cargo_toml_evidence.status, "local_file_missing");
+        assert_eq!(cargo_toml_evidence.status, "local_file_not_inventoried");
         assert_eq!(
             cargo_toml_evidence.message,
-            DEFAULT_SOURCE_TREE_INVENTORY_EVIDENCE_MESSAGE
+            crate::evidence_inventory::DEFAULT_SOURCE_TREE_INVENTORY_EVIDENCE_MESSAGE
         );
         let missing_evidence = captured.reference_by_raw(
             &captured.evidence_references,
@@ -267,7 +273,7 @@ mod tests {
         let cargo_toml_link =
             captured.reference_by_raw(&captured.link_references, "doc:Cargo.toml");
         assert_eq!(cargo_toml_link.target.as_deref(), Some("Cargo.toml"));
-        assert_eq!(cargo_toml_link.status, "local_file_missing");
+        assert_eq!(cargo_toml_link.status, "local_file_not_inventoried");
         assert_eq!(
             cargo_toml_link.message,
             "local link file exists but is not in the default source-tree inventory"
@@ -316,6 +322,7 @@ mod tests {
             &outcomes,
             None,
             ExplainContext {
+                proofs: Default::default(),
                 inventory: allow_report::InventoryContext::default(),
                 as_of: TEST_AS_OF,
             },

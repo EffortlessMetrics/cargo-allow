@@ -7,7 +7,9 @@ use std::fs;
 use std::path::PathBuf;
 
 use crate::{
-    canonical_companion_findings, compat_test_support::migrate_fixture_dir, extend_unique_findings,
+    canonical_companion_findings,
+    compat_test_support::{MATCH_AS_OF, migrate_fixture_dir},
+    extend_unique_findings,
 };
 
 #[test]
@@ -90,17 +92,7 @@ fn canonical_companion_findings_match_migrated_policy_entries() {
         canonical_companion_findings(&dir, &cfg, &inventory_files).unwrap_or_else(|err| {
             std::panic::panic_any(format!("canonical companion findings: {err}"))
         });
-    let outcomes = evaluate(
-        &cfg,
-        &findings,
-        CheckMode::NoNew,
-        // Structural companion matching is independent of lifecycle cadence.
-        allow_core::SimpleDate {
-            year: 2026,
-            month: 10,
-            day: 1,
-        },
-    );
+    let outcomes = evaluate(&cfg, &findings, CheckMode::NoNew, MATCH_AS_OF);
 
     assert_eq!(findings.len(), 6);
     assert!(

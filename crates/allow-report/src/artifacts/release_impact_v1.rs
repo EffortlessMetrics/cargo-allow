@@ -1115,7 +1115,7 @@ pub fn render_release_rehearsal_observation_human(
     ));
     lines.push(format!(
         "Subject: base {} head {} merge-base {}",
-        observation.head_sha, observation.base_sha, observation.merge_base_sha
+        observation.base_sha, observation.head_sha, observation.merge_base_sha
     ));
     lines.push(format!(
         "Impact receipt digest: {}",

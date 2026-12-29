@@ -5,10 +5,11 @@ pub(crate) fn markdown_inline_code(value: &str) -> String {
 }
 
 pub(crate) fn markdown_cell(value: &str) -> String {
-    value
+    let escaped = value
         .replace('\\', "\\\\")
         .replace('|', "\\|")
-        .replace('`', "\\`")
+        .replace('`', "\\`");
+    crate::sanitize_terminal_text(&escaped)
 }
 
 pub(crate) fn html_escape(value: &str) -> String {

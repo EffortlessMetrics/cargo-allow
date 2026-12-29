@@ -459,7 +459,28 @@ pub struct InventoryContext<'a> {
     pub source_identity: Option<&'a str>,
 }
 
+/// Worklist, prune and proposal commands inspect the working tree. A staged
+/// report can describe its findings but must not direct a repair of that tree.
+pub(crate) const STAGED_REVIEW: &str = "This check reads the Git index. Inspect git diff --cached in the selected repository. Stage any fixes before repeating the check.";
+
+/// Optional presentation facts from the command that evaluated the report.
+/// These only affect operator guidance. Machine artifacts use the original
+/// report context and outcomes.
+#[derive(Clone, Copy, Default)]
+pub struct ReportGuidance<'a> {
+    /// A selected follow-up replaces generic commands. Human output already
+    /// has this action in its summary. Markdown and HTML include it inline.
+    pub next_step: Option<&'a str>,
+    /// Zero-based row index and the effective status that blocked the check.
+    /// Absence preserves standalone rendering without command-layer facts.
+    pub outcome_failures: Option<&'a std::collections::BTreeMap<usize, allow_core::MatchStatus>>,
+}
+
 impl<'a> InventoryContext<'a> {
+    pub(crate) fn is_staged(&self) -> bool {
+        self.source == "git_index_staged_candidate"
+    }
+
     pub const fn new(
         scope: &'a str,
         scanner: &'a str,
@@ -560,8 +581,21 @@ impl<'a> Default for InventoryContext<'a> {
     }
 }
 
+/// Exact policy transition without a matching required revision note.
+/// A missing side of the transition has a null fingerprint in JSON.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct MissingChangeNote {
+    pub allow_id: String,
+    pub change_kind: String,
+    pub severity: String,
+    pub before_fingerprint: Option<String>,
+    pub after_fingerprint: Option<String>,
+}
+
 #[derive(Debug, Clone, Copy, Default)]
 pub struct ReportContext<'a> {
+    /// Source entry and key names omitted by legacy policy mapping.
+    pub legacy_compatibility: Option<&'a crate::LegacyCompatibility>,
     /// Terminal styling for human output. Defaults to
     /// [`Style::PLAIN`](crate::style::Style::PLAIN).
     ///
@@ -664,6 +698,16 @@ impl Default for DiffAnalysisContext<'static> {
 }
 
 impl<'a> ReportContext<'a> {
+    /// Only check and audit can evaluate a legacy policy. A reused
+    /// context must still produce a schema-valid diff report.
+    pub(crate) fn legacy_compatibility_for(
+        &self,
+        command: &str,
+    ) -> Option<&'a crate::LegacyCompatibility> {
+        self.legacy_compatibility
+            .filter(|_| matches!(command, REPORT_COMMAND_AUDIT | REPORT_COMMAND_CHECK))
+    }
+
     pub const fn source_syntax(
         inventory_source: &'a str,
         source_tree_root: Option<&'a str>,
@@ -674,6 +718,7 @@ impl<'a> ReportContext<'a> {
             // Plain by default: a context built here is not yet known to be
             // headed for an interactive terminal.
             style: crate::style::Style::PLAIN,
+            legacy_compatibility: None,
             inventory: InventoryContext::source_syntax(
                 inventory_source,
                 source_tree_root,
@@ -737,6 +782,19 @@ impl<'a> ReportContext<'a> {
     pub fn with_inventory_skipped_paths(mut self, count: usize) -> Self {
         self.inventory = self.inventory.with_inventory_skipped_paths(count);
         self
+    }
+
+    // Audit has its own queues. Staged checks and commit-to-commit diffs
+    // can describe a different tree or policy than the one a repair would read.
+    pub(crate) fn uses_worktree_roadmap(&self, command: &str) -> bool {
+        !self.inventory.is_staged()
+            && match command {
+                REPORT_COMMAND_AUDIT => false,
+                REPORT_COMMAND_DIFF => self
+                    .diff_analysis
+                    .is_none_or(|diff| diff.head_revision.is_none()),
+                _ => true,
+            }
     }
 }
 

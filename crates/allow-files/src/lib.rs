@@ -30,7 +30,9 @@ pub use finding_generated_executable::{
     executable_findings_from_git, executable_findings_from_paths,
     generated_findings_from_gitattributes, generated_findings_from_gitattributes_text,
 };
-pub use finding_workflow::{workflow_findings_from_files, workflow_findings_from_sources};
+pub use finding_workflow::{
+    workflow_findings_from_files, workflow_findings_from_sources, workflow_input_paths,
+};
 
 /// Policy-derived finding families emitted by the companion-finding
 /// generators above. These projections do not execute the referenced

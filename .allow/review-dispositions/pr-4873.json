@@ -1,0 +1,34 @@
+{
+  "schema_id": "cargo-allow.review-disposition.v1",
+  "schema_version": 1,
+  "repository": "EffortlessMetrics/cargo-allow",
+  "pr_number": 4873,
+  "base_ref": "main",
+  "base_sha": "35656b11e68d54ea9fe953a55bd66805504a2f68",
+  "head_ref": "codex/public-command-discovery",
+  "head_sha": "2fd56773f838c5e5654e543510a5ccbabdd0871f",
+  "merge_base": "690fb1d380984f58d8e6b6dbd1406010cea1d30e",
+  "review_protocol": "review-current-head-gen1",
+  "scope_claim_boundary": "pull-request:4873",
+  "reviewed_diff_digest": "sha256:v2:b972520c2926affcab0ab9dfbd8b31961d84cb78fcefe974df4867f8ee179bd8",
+  "actor_class": "same_maintainer",
+  "reviewer_identity": "Codex, directed author review in the same thread. I wrote this change and paused editing to review the live diff, consumers and negative controls. No separate independent review was sought or claimed.",
+  "independent_review": "not_retained",
+  "claimed_verdict": "review_clean",
+  "findings": [],
+  "threads_inspected": [
+    "Intent (#4477, #4393). I traced report enforcement, coverage and failed through the router. The combined checkout printed `Outcome: passed — advisory findings remain` with 1,228 items and a single Result line. The CLI tests distinguish a blocking finding, a clean gate, a limited filesystem inventory and advisory mode.",
+    "Counterexamples. The old working-tree route silently accepted --expect-staged-identity. The red/green staged tests exercise the index with conflicting worktree edits, a rejected incomplete invocation, a stale expectation and the valid pair. I replayed the read-only identity command against a different root containing spaces. Identity-only rejects a constraint and the delegated path checks the provider identity.",
+    "Consumers (#4345). I followed the policy status through validation, explain, worklist, human labels and four schema files. Missing and outside-inventory references remain broken, while tracking or including the file restores the present state. Directory, traversal and symlink controls still reject invalid paths. The schema guide calls out the new values for exhaustive v1 readers.",
+    "Risk. The first-line change only selects human terminal rendering. The decision still comes from the enforcing report. Baseline fixture comparisons preserved JSON, Markdown, HTML, SARIF, saved human output and sidecar bytes. The adoption sentinel did not build the target. No exception, selector or authorization was added.",
+    "Scope. Existing paging and advisory summaries remain authoritative. I left policy selection in generated follow-ups and the stale-plan taxonomy for separate work. Direct-floor run 49659113466 covers all 35 direct rows on Rust 1.95.0. All eight retained files matched the artifact. The source passed 1,916 binary tests plus review routing and tree invariants.",
+    "Integration. Source CI 49662786783 started on 690fb1d3 and is still running at review. I inspected historical provider merge 85c10f9b and compared the effective patch both ways with current main 35656b11. The new combined tree 361bdf7211417095b1d5ac121f52c3a9ec248349 passed no-new, required notes, all four drift checks and the five pre-push tests. Historical checks cannot establish admission.",
+    "Feedback and decision. No review submissions or inline threads. Gemini 7750458563 and CodeRabbit 7750459840 report quota limits. Codecov 7751075498 on the earlier source flagged two branches. The current source adds malformed-input rendering under both gate flags and invalid-path remedies. No remaining source blocker found. The missing disposition is expected. Confirm the record-only delta, live base, latest feedback, hosted head and actual queue proof before claiming integration."
+  ],
+  "evidence_class": "current_observation",
+  "required_ci": {
+    "owner": "Delivery lead verifies the review-only delta and all four required checks on the final PR head and the actual native merge group. Source review alone cannot qualify a merge or release.",
+    "observation_ref": "https://github.com/EffortlessMetrics/cargo-allow/actions/runs/49662786783"
+  },
+  "reviewed_at_utc": "2026-12-15T22:37:20Z"
+}

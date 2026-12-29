@@ -152,23 +152,18 @@ fn scoped_proof_plans(
     policy_path: &str,
     include_untracked: bool,
 ) -> Vec<AddFindingPlanProofPlan> {
+    let scope = crate::core_command_summary::CommandScope {
+        root: Path::new(root),
+        config: Some(Path::new(policy_path)),
+        include_untracked,
+    };
     why_next_steps(finding, outcome, candidates)
+        .with_scope(Some(scope))
         .proof_plans
         .into_iter()
-        .map(|mut proof| {
-            proof.args.extend([
-                "--root".to_string(),
-                root.to_string(),
-                "--config".to_string(),
-                policy_path.to_string(),
-            ]);
-            if include_untracked {
-                proof.args.push("--include-untracked".to_string());
-            }
-            AddFindingPlanProofPlan {
-                program: proof.program,
-                args: proof.args,
-            }
+        .map(|proof| AddFindingPlanProofPlan {
+            program: proof.program,
+            args: proof.args,
         })
         .collect()
 }
@@ -252,7 +247,7 @@ pub(crate) fn sample_add_finding_plan_json_for_contract_test() -> String {
             path: normalize_path(&finding.path),
             line: Some(10),
             column: Some(5),
-            identity: identity_values(&finding),
+            identity: identity_values(&finding.identity),
             digest: digest.to_string(),
             source_file_digest: digest.to_string(),
             selector: selector_values(&selector_from_finding(&finding)),

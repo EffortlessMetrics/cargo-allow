@@ -1,0 +1,3 @@
+kind: Fixed
+body: Use a fresh install directory for every post-publication check and reject fallback executables. Preserve existing release check outputs and verify the isolated binary, package graph and all 15 walkthrough steps before accepting a candidate. Record the exact Git baseline used by the installed diff command.
+time: 2026-12-24T19:09:23Z

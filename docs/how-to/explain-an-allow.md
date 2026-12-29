@@ -8,6 +8,9 @@ exception exists.
 
 ## Human Output
 
+Run `cargo-allow list` to find the entry ID in your own ledger. Replace
+`allow-0042` below with that ID.
+
 ```bash
 cargo-allow explain allow-0042
 ```

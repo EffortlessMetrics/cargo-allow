@@ -163,6 +163,9 @@ fn propose_without_policy_preserves_bootstrap_baseline_path() -> Result<(), Stri
 
 #[test]
 fn propose_surfaces_bare_allow_skip_in_human_and_json_summaries() -> Result<(), String> {
+    if crate::fixture_test_support::reran_isolated() {
+        return Ok(());
+    }
     // #4394 G7: propose must not silently drop bare `#[allow(...)]` findings.
     // `requirements.allow_bare_allow_attributes = false` forbids receipting
     // them, so both summary formats must carry the skipped count and the
@@ -417,6 +420,7 @@ fn propose_summary_reports_generated_baseline_boundary() {
         "2026-08-01",
         Some(Path::new("policy/allow.proposed.toml")),
         ProposeContext {
+            worklists: allow_report::ProposeWorklistCommands::templates(),
             inventory: allow_report::InventoryContext::source_syntax(
                 "git_tracked",
                 Some("H:/Code/Rust/cargo-allow"),

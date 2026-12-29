@@ -121,9 +121,8 @@ pub(crate) fn is_compat_only_kind_filter(parsed: KindFilter) -> bool {
 /// `diff` and `why` have no compat lane at all and always pass `false`.
 ///
 /// Kinds that fail to parse return `Ok` so the caller's own kind parsing
-/// keeps producing the canonical unknown-kind error. The compat lane itself
-/// is untouched: a missing legacy policy still surfaces as the compat
-/// loader's E0009 policy-demand error.
+/// keeps producing the canonical unknown-kind error. In the compat lane
+/// the loader reports an unavailable legacy policy as an invalid policy.
 pub(crate) fn reject_compat_only_kind_filter(
     command: &str,
     compat_available: bool,
@@ -138,9 +137,7 @@ pub(crate) fn reject_compat_only_kind_filter(
     if !is_compat_only_kind_filter(parsed) {
         return Ok(());
     }
-    // The compat lane wires the sensor in, so it keeps its #2433-era
-    // behavior: the missing legacy policy surfaces as the E0009 policy-demand
-    // error from the compat loader.
+    // The compat lane wires the requested sensor in.
     if compat_available {
         return Ok(());
     }

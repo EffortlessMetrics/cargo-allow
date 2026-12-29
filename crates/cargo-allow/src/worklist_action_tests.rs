@@ -11,7 +11,7 @@ fn suggested_actions_cover_known_worklist_kinds_and_default() {
         ),
         (
             "occurrence_limit_exceeded",
-            "reduce the current findings back to the baseline count",
+            "review changes across the selector's scope to restore the baseline count. The reported line can be unchanged",
         ),
         (
             "occurrence_headroom",

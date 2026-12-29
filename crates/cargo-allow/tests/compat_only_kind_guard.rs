@@ -121,24 +121,22 @@ fn other_non_compat_lanes_reject_compat_only_kinds() {
     remove_root(&root);
 }
 
-/// `--compat --kind workflow` is untouched (#4632): the compat lane still
-/// wires the workflow sensor in, and a missing legacy policy surfaces as the
-/// loader's E0009 policy-demand error rather than the new usage guard.
+/// `--compat --kind workflow` still reaches the loader (#4632). A missing
+/// policy must identify the required input. Workflow has no native fallback.
 #[test]
 fn compat_check_kind_workflow_keeps_policy_demand_path() {
     let root = write_guard_fixture("compat-only-guard-compat-path");
 
     let output = cargo_allow_in(&root, &["check", "--compat", "--kind", "workflow"]);
-    assert_ne!(
-        output.status.code(),
-        Some(2),
-        "the compat lane must not hit the usage guard: {}",
-        stderr_of(&output)
-    );
     let stderr = stderr_of(&output);
     assert!(
-        stderr.contains("E0009") && stderr.contains("workflow-allowlist.toml"),
-        "the compat policy-demand path must survive: {stderr}"
+        output.status.code() == Some(1)
+            && stderr.contains("E0003_INVALID_POLICY")
+            && stderr.contains("workflow-allowlist.toml")
+            && stderr.contains("legacy policy file")
+            && !stderr.contains("omit --compat"),
+        "expected a missing legacy policy, got {} with {stderr}",
+        output.status
     );
 
     remove_root(&root);

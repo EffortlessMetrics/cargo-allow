@@ -80,9 +80,11 @@ state.
 
 ## Current-Head Review
 
-PR review is a distinct read-only lifecycle stage, not a final author self-check.
-The canonical repository procedure is
-[`.agents/skills/review-current-head/SKILL.md`](../../.agents/skills/review-current-head/SKILL.md).
+Run [directed review](../../.agents/skills/review-current-head/SKILL.md#directed-review)
+in the same active thread. Pause editing and answer one question at a time
+against fresh evidence. Use the relevant skills as each question requires.
+Record what was verified, what remains uncertain and who authored the change.
+A same-maintainer review cannot establish independent approval.
 
 A reviewer starts from live PR metadata and binds the verdict to the exact
 current head, base SHA/ref, and effective merge base. The reviewer consumes the

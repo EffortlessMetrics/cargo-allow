@@ -107,9 +107,9 @@ pub const CI_CACHE_EXPERIMENT_V1_DEFAULT_ROLLBACK_ROUTE: &str = "on Rejected or 
      the shared rust-cache composite action from those lanes; rollback never mutates live tags, \
      releases, required checks, or secrets";
 
-/// The pinned Swatinem/rust-cache identity the current policy consumes.
-/// Presence of this action in a workflow is configuration, not a cache hit;
-/// posture is caller-observed evidence (negative control 1).
+/// The exact Swatinem/rust-cache action measured in the #3963 experiment.
+/// Its retained observations apply only to this revision. A later workflow
+/// update needs fresh runs before it can claim the same performance.
 pub const PINNED_RUST_CACHE_ACTION_REF: &str =
     "Swatinem/rust-cache@258712b0b7b1ddf8bddc9fc3b0faca682b2736c3";
 

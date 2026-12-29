@@ -1,0 +1,3 @@
+kind: Fixed
+body: The direct dependency drift check now reports missing source evidence as unproven. It distinguishes malformed digests from changes to Rust sources and explains which evidence to refresh.
+time: 2026-12-20T07:14:56Z

@@ -1,0 +1,35 @@
+{
+  "schema_id": "cargo-allow.review-disposition.v1",
+  "schema_version": 1,
+  "repository": "EffortlessMetrics/cargo-allow",
+  "pr_number": 4877,
+  "base_ref": "main",
+  "base_sha": "7945848f8167926076e0292ce57bbecfc96bfe36",
+  "head_ref": "deps/refresh-msrv-lock-and-actions",
+  "head_sha": "4044d65d8e5fbb0419b4ef90de65f171dba32062",
+  "merge_base": "7945848f8167926076e0292ce57bbecfc96bfe36",
+  "reviewed_diff_digest": "sha256:v2:a0fdeb3c9fff609afdbba041ce7d06d7aeea2967ca27909a3a415b4373aef928",
+  "review_protocol": "review-current-head-gen1",
+  "actor_class": "same_maintainer",
+  "reviewer_identity": "Codex, author-side directed review in the same active thread. Paused writing to inspect the current diff, consumers and counterexamples.",
+  "independent_review": "not_retained",
+  "claimed_verdict": "review_clean",
+  "findings": [],
+  "threads_inspected": [
+    "Reviewed all 19 paths at 4044d65d against 7945848f, also the merge base. Both Rust 1.95 and stable report 22 packages with matching local readmes, one 1.95 minimum and exactly 18 packages inherited by other members. The 1.95 update dry run had nothing left to resolve.",
+    "Checked what the earlier attempts missed. Run 49703211428 caught the assumption that every package must be inherited. Run 49704645645 caught the obsolete root readme key. The new test names all four packages without consumers, retains topology and lock checks for every package and verifies the actual project README link.",
+    "Traced the eight patch requests through Cargo.lock. No unchanged registry coordinate changed checksum or source. The old package example failed against the new graph and the refreshed digest matches Cargo.lock. The newer jsonschema is a dev dependency only. Cargo deny passed advisories, bans, licenses and sources.",
+    "Verified the hosted archive for run 49706408124 against sha256:b21e7c83e901b39380b09e7db70af9ffc788790b1e3f028f321cb7b6cc49b29d. Its eight entries match the committed files. Each records bbfecfbb as the starting source and its own executed commit. All 35 rows were proven. Both currentness tests and the main CLI classified the retained inputs as current.",
+    "Inspected the live action revisions and explicit release toolchain inputs. The old cache revision remains on prior measurements under #3963. Workflow syntax, MSRV consistency and intercepted I/O controls passed. The failed empty PID read is replaced with a post-leader-exit byte and EOF proof without reusing process IDs.",
+    "The main CLI passed no-new, diff with a required change note and Changie lint. The extra test-only assertion is covered by existing policy. Diff counts it but points to the earlier identical assert_eq opening in the same function. Confirmed the added test at line 811 against the base. This existing display issue is separate from the dependency proof.",
+    "Kept supplier version changes out. The published 0.1.0 editor cannot build the current CLI. Recompute archive pins from a fresh single-parent supplier commit after integration. No upload, authority, public install or performance claim follows from these checks.",
+    "Reviewed both Conversation posts. There were no submitted reviews or inline threads at this head. A quota notice and an in-progress provider supply no independent verdict. Recheck later feedback and all applicable admission results before enqueue. The initial readiness failure identified the missing disposition for this pair."
+  ],
+  "required_ci": {
+    "owner": "Delivery lead checks required GitHub results on the exact admission head and the native merge group separately.",
+    "observation_ref": ""
+  },
+  "evidence_class": "current_observation",
+  "scope_claim_boundary": "pull-request:4877",
+  "reviewed_at_utc": "2026-12-16T03:19:15Z"
+}

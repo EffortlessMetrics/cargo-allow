@@ -476,6 +476,7 @@
       "enum": [
         "present",
         "missing",
+        "outside_inventory",
         "invalid_local_path",
         "not_local",
         "unknown_prefix",
@@ -488,6 +489,7 @@
       "enum": [
         "local_file_present",
         "local_file_missing",
+        "local_file_not_inventoried",
         "invalid_local_path",
         "traceability_only",
         "unstructured"

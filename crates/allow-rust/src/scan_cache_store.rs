@@ -19,23 +19,21 @@
 //!   replaying relocated findings.
 //! - A generation string binds entries to one scanner build; scanner changes
 //!   invalidate the whole store rather than silently mixing semantics.
-//! - Entries are additionally keyed by the identity-redaction mode
-//!   (`CARGO_ALLOW_REDACT_IDENTITY`, #1920): findings cached under one mode
-//!   are facts about the other mode's output contract, so redacted and
-//!   unredacted scans occupy separate entries instead of replaying each
-//!   other's identity fields.
+//! - Redacted and unredacted findings have separate entries. Changing
+//!   `CARGO_ALLOW_REDACT_IDENTITY` cannot replay the other mode's fields.
 //! - Skipped files (oversized, non-UTF-8, unreadable) are never persisted.
 //!
-//! The store lives under `target/`, which cargo gitignores, so persisted
-//! facts never enter source-tree scans or receipts.
+//! The CLI excludes the store directory from inventory and checks Git
+//! ownership before enabling persistence. Library callers choose their
+//! own store directory and must reserve it for trusted cache data.
 
-use allow_core::{Finding, read_file_capped_with_limit};
+use allow_core::Finding;
 use std::collections::HashMap;
 use std::fs::File;
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 
 /// Store schema identifier; also the on-disk magic header line. v3 keys each
 /// entry by relative path plus identity-redaction mode (#1920); v2 stores
@@ -52,11 +50,59 @@ const LOCK_FILE_NAME: &str = "scan-cache.v2.lock";
 const STALE_ARTIFACT_AGE: Duration = Duration::from_secs(60 * 60);
 static TEMP_NONCE: AtomicU64 = AtomicU64::new(0);
 
+// A path can change between a metadata check and open. Use the target's
+// own flags on every Unix open, including the ones used only for identity.
+// OpenOptions already sets close-on-exec. A regular file ignores NONBLOCK.
+pub(super) fn cache_open_options() -> std::fs::OpenOptions {
+    let mut options = std::fs::OpenOptions::new();
+    #[cfg(unix)]
+    {
+        use rustix::fs::OFlags;
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags((OFlags::NOFOLLOW | OFlags::NONBLOCK).bits() as i32);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+        options.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT);
+    }
+    options
+}
+
+pub(super) fn cache_path_handle(path: &Path) -> std::io::Result<same_file::Handle> {
+    #[cfg(unix)]
+    {
+        // same_file::Handle::from_path uses a blocking read-only open on Unix.
+        let file = cache_open_options().read(true).open(path)?;
+        let metadata = file.metadata()?;
+        if !metadata.is_dir() && !metadata.is_file() {
+            return Err(std::io::Error::other("unexpected cache path type"));
+        }
+        same_file::Handle::from_file(file)
+    }
+    #[cfg(not(unix))]
+    same_file::Handle::from_path(path)
+}
+
+fn read_store_bytes(path: &Path) -> Option<Vec<u8>> {
+    let file = cache_open_options().read(true).open(path).ok()?;
+    let metadata = file.metadata().ok()?;
+    if !metadata.is_file() || metadata.len() > MAX_STORE_BYTES as u64 {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    file.take(MAX_STORE_BYTES as u64 + 1)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    (bytes.len() <= MAX_STORE_BYTES).then_some(bytes)
+}
+
 struct PathIdentity(same_file::Handle);
 
 impl PathIdentity {
     fn from_path(path: &Path) -> Option<Self> {
-        same_file::Handle::from_path(path).ok().map(Self)
+        cache_path_handle(path).ok().map(Self)
     }
 
     fn from_file(file: &File) -> Option<Self> {
@@ -65,7 +111,7 @@ impl PathIdentity {
     }
 
     fn matches_path(&self, path: &Path) -> bool {
-        same_file::Handle::from_path(path).is_ok_and(|current| current == self.0)
+        cache_path_handle(path).is_ok_and(|current| current == self.0)
     }
 }
 
@@ -78,7 +124,7 @@ impl ExistingFileIdentity {
     fn bind(path: &Path) -> Option<Self> {
         match std::fs::symlink_metadata(path) {
             Ok(metadata) if !path_is_unsafe(path) && metadata.is_file() => {
-                PathIdentity::from_path(path).map(Self::Present)
+                bind_store_artifact(path, false).map(Self::Present)
             }
             Ok(_) => None,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Some(Self::Absent),
@@ -98,6 +144,34 @@ impl ExistingFileIdentity {
     const fn was_present(&self) -> bool {
         matches!(self, Self::Present(_))
     }
+}
+
+pub(super) fn has_store_header(path: &Path) -> bool {
+    bind_store_artifact(path, false).is_some()
+}
+
+/// Retain the identity of the file whose header we actually read. The full
+/// decoder still validates the checksum, generation and bounds before reuse.
+/// A writer interrupted after creating its temporary file can leave it empty.
+fn bind_store_artifact(path: &Path, stale_temp: bool) -> Option<PathIdentity> {
+    let mut file = cache_open_options().read(true).open(path).ok()?;
+    // A fresh file can take the name of an old one. Decide cleanup using
+    // the age and contents of the same handle whose identity we retain.
+    let metadata = file.metadata().ok()?;
+    if !metadata.is_file() {
+        return None;
+    }
+    let identity = PathIdentity::from_file(&file)?;
+    if stale_temp && metadata.modified().ok()?.elapsed().ok()? < STALE_ARTIFACT_AGE {
+        return None;
+    }
+    let mut header = [0; STORE_SCHEMA.len() + 1];
+    let recognized = (stale_temp && metadata.len() == 0)
+        || (file.read_exact(&mut header).is_ok()
+            && header.strip_suffix(b"\n").is_some_and(|schema| {
+                schema == STORE_SCHEMA || schema == b"cargo-allow.scan-cache.v2"
+            }));
+    (recognized && regular_file_identity_matches(path, &identity)).then_some(identity)
 }
 
 fn bind_directory_identity(path: &Path) -> Option<PathIdentity> {
@@ -169,7 +243,7 @@ impl ScanCacheStore {
     pub fn open(dir: &Path, generation: impl Into<String>) -> Self {
         let generation = generation.into();
         let writable =
-            !path_has_symlink_component(dir) && !path_is_unsafe(&dir.join("scan-cache.v2.bin"));
+            !path_has_symlink_component(dir) && regular_or_missing(&dir.join("scan-cache.v2.bin"));
         let mut store = Self {
             dir: dir.to_path_buf(),
             generation,
@@ -181,7 +255,7 @@ impl ScanCacheStore {
             return store;
         }
         let path = store.store_path();
-        if let Ok(bytes) = read_file_capped_with_limit(&path, MAX_STORE_BYTES as u64)
+        if let Some(bytes) = read_store_bytes(&path)
             && let Ok(decoded) = decode_store(&bytes, &store.generation)
         {
             store.entries = decoded;
@@ -275,7 +349,7 @@ impl ScanCacheStore {
     ) -> bool {
         if !self.writable
             || path_has_symlink_component(&self.dir)
-            || path_is_unsafe(&self.store_path())
+            || !regular_or_missing(&self.store_path())
         {
             return false;
         }
@@ -285,7 +359,7 @@ impl ScanCacheStore {
         if std::fs::create_dir_all(&self.dir).is_err() {
             return false;
         }
-        if path_has_symlink_component(&self.dir) || path_is_unsafe(&self.store_path()) {
+        if path_has_symlink_component(&self.dir) || !regular_or_missing(&self.store_path()) {
             return false;
         }
         let Some(dir_identity) = bind_directory_identity(&self.dir) else {
@@ -322,14 +396,7 @@ impl ScanCacheStore {
             return false;
         }
 
-        let mut temp_options = std::fs::OpenOptions::new();
-        temp_options.write(true).create_new(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            temp_options.custom_flags(no_follow_flag() | close_on_exec_flag());
-        }
-        let mut temp_file = match temp_options.open(&tmp) {
+        let mut temp_file = match cache_open_options().write(true).create_new(true).open(&tmp) {
             Ok(file) => file,
             Err(_) => return false,
         };
@@ -433,30 +500,6 @@ fn path_is_symlink(path: &Path) -> bool {
         .unwrap_or(false)
 }
 
-#[cfg(unix)]
-const fn no_follow_flag() -> i32 {
-    #[cfg(any(target_os = "linux", target_os = "android"))]
-    {
-        0o400000
-    }
-    #[cfg(any(target_os = "macos", target_os = "ios", target_os = "freebsd"))]
-    {
-        0x100
-    }
-}
-
-#[cfg(unix)]
-const fn close_on_exec_flag() -> i32 {
-    #[cfg(any(target_os = "linux", target_os = "android"))]
-    {
-        0o2000000
-    }
-    #[cfg(any(target_os = "macos", target_os = "ios", target_os = "freebsd"))]
-    {
-        0x1000000
-    }
-}
-
 fn path_is_reparse_point(path: &Path) -> bool {
     #[cfg(windows)]
     {
@@ -477,8 +520,21 @@ fn path_is_unsafe(path: &Path) -> bool {
     path_is_symlink(path) || path_is_reparse_point(path)
 }
 
+// A byte limit cannot bound opening a FIFO. The standalone store also
+// needs this check when used without the CLI's root-bound wrapper.
+fn regular_or_missing(path: &Path) -> bool {
+    match std::fs::symlink_metadata(path) {
+        Ok(metadata) => metadata.is_file() && !path_is_reparse_point(path),
+        Err(error) => error.kind() == std::io::ErrorKind::NotFound,
+    }
+}
+
+fn temp_name(pid: u32, nonce: u64) -> String {
+    format!("{TEMP_FILE_PREFIX}{pid}-{nonce}")
+}
+
 fn temp_path(dir: &Path, nonce: u64) -> PathBuf {
-    dir.join(format!("{TEMP_FILE_PREFIX}{}-{nonce}", std::process::id()))
+    dir.join(temp_name(std::process::id(), nonce))
 }
 
 fn next_temp_path(dir: &Path) -> PathBuf {
@@ -494,17 +550,16 @@ struct WriterLock {
 impl WriterLock {
     fn acquire(dir: &Path, wait_hook: Option<&dyn Fn()>) -> Option<Self> {
         let path = dir.join(LOCK_FILE_NAME);
-        if path_has_symlink_component(dir) || path_is_unsafe(&path) {
+        if path_has_symlink_component(dir) || !regular_or_missing(&path) {
             return None;
         }
-        let mut options = std::fs::OpenOptions::new();
-        options.read(true).write(true).create(true).truncate(false);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.custom_flags(no_follow_flag() | close_on_exec_flag());
-        }
-        let file = options.open(&path).ok()?;
+        let file = cache_open_options()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(&path)
+            .ok()?;
         let identity = bind_open_regular_file(&file)?;
         if !regular_file_identity_matches(&path, &identity) {
             return None;
@@ -630,12 +685,25 @@ fn remove_if_stale(path: &Path) -> bool {
     if metadata.file_type().is_symlink() || path_is_reparse_point(path) {
         return false;
     }
-    let stale = metadata
-        .modified()
-        .ok()
-        .and_then(|modified| SystemTime::now().duration_since(modified).ok())
-        .is_some_and(|age| age >= STALE_ARTIFACT_AGE);
-    stale && std::fs::remove_file(path).is_ok()
+    metadata.is_file()
+        && bind_store_artifact(path, true).is_some_and(|identity| {
+            regular_file_identity_matches(path, &identity) && std::fs::remove_file(path).is_ok()
+        })
+}
+
+// Mirror temp_path exactly. A marker or saved copy can have the same
+// prefix, age and header as a real abandoned write.
+fn is_writer_temp(name: &str) -> bool {
+    let Some((pid, nonce)) = name
+        .strip_prefix(TEMP_FILE_PREFIX)
+        .and_then(|s| s.split_once('-'))
+    else {
+        return false;
+    };
+    let (Ok(pid), Ok(nonce)) = (pid.parse::<u32>(), nonce.parse::<u64>()) else {
+        return false;
+    };
+    name == temp_name(pid, nonce)
 }
 
 fn remove_stale_artifacts(dir: &Path) {
@@ -644,10 +712,7 @@ fn remove_stale_artifacts(dir: &Path) {
     };
     for entry in entries.flatten() {
         let path = entry.path();
-        let is_temp = entry
-            .file_name()
-            .to_str()
-            .is_some_and(|name| name.starts_with(TEMP_FILE_PREFIX));
+        let is_temp = entry.file_name().to_str().is_some_and(is_writer_temp);
         if is_temp {
             let _ = remove_if_stale(&path);
         }
@@ -1263,7 +1328,7 @@ mod tests {
             std::process::id(),
             TEMP_NONCE.fetch_add(1, Ordering::Relaxed)
         ));
-        std::fs::create_dir_all(&root)
+        std::fs::create_dir(&root)
             .unwrap_or_else(|err| std::panic::panic_any(format!("create fixture: {err}")));
         let mut store = ScanCacheStore::open(&root, "generation");
         store.put(
@@ -1376,7 +1441,7 @@ mod tests {
             "allow-rust-cache-oversized-{}-{nonce}",
             std::process::id()
         ));
-        std::fs::create_dir_all(&root).map_err(|error| error.to_string())?;
+        std::fs::create_dir(&root).map_err(|error| error.to_string())?;
         let path = root.join("scan-cache.v2.bin");
         let file = std::fs::File::create(&path).map_err(|error| error.to_string())?;
         file.set_len((MAX_STORE_BYTES as u64) + 1)
@@ -1389,21 +1454,47 @@ mod tests {
     }
 
     #[test]
+    fn a_directory_at_the_store_path_disables_persistence_before_open() -> Result<(), String> {
+        let root = canonical_temp_dir().join(format!(
+            "allow-rust-cache-directory-{}-{}",
+            std::process::id(),
+            TEMP_NONCE.fetch_add(1, Ordering::Relaxed)
+        ));
+        std::fs::create_dir(&root).map_err(|e| e.to_string())?;
+        std::fs::create_dir(root.join("scan-cache.v2.bin")).map_err(|e| e.to_string())?;
+        let mut store = ScanCacheStore::open(&root, "generation");
+        let persisted = store.flush();
+        std::fs::remove_dir_all(&root).map_err(|e| e.to_string())?;
+        if persisted {
+            return Err("the store accepted a directory as a cache file".to_string());
+        }
+        Ok(())
+    }
+
+    #[test]
     fn stale_temp_is_removed_before_atomic_flush() -> Result<(), String> {
         let root = canonical_temp_dir().join(format!(
             "allow-rust-cache-stale-temp-{}-{}",
             std::process::id(),
             TEMP_NONCE.fetch_add(1, Ordering::Relaxed)
         ));
-        std::fs::create_dir_all(&root).map_err(|error| error.to_string())?;
-        let stale = root.join(format!("{TEMP_FILE_PREFIX}stale"));
-        let file = std::fs::File::create(&stale).map_err(|error| error.to_string())?;
+        std::fs::create_dir(&root).map_err(|error| error.to_string())?;
+        let stale = temp_path(&root, 0);
+        let fresh = temp_path(&root, u64::MAX);
+        std::fs::write(&fresh, []).map_err(|error| error.to_string())?;
+        let marker = root.join(format!("{TEMP_FILE_PREFIX}keep"));
+        let saved = root.join(format!("{TEMP_FILE_PREFIX}123-456.saved"));
+        let header = b"cargo-allow.scan-cache.v3\nmanual snapshot";
         let old = SystemTime::now()
             .checked_sub(STALE_ARTIFACT_AGE + Duration::from_secs(1))
             .ok_or_else(|| "stale timestamp underflow".to_string())?;
-        file.set_times(std::fs::FileTimes::new().set_modified(old))
-            .map_err(|error| error.to_string())?;
-        drop(file);
+        for path in [&stale, &marker, &saved] {
+            let mut file = std::fs::File::create(path).map_err(|error| error.to_string())?;
+            if path == &saved {
+                file.write_all(header).map_err(|error| error.to_string())?;
+            }
+            file.set_modified(old).map_err(|error| error.to_string())?;
+        }
 
         let mut store = ScanCacheStore::open(&root, "generation");
         store.put(
@@ -1415,6 +1506,17 @@ mod tests {
         );
         assert!(store.flush());
         assert!(!stale.exists());
+        if !fresh.is_file() {
+            return Err("cleanup removed a fresh temporary file".into());
+        }
+        if !marker.is_file() {
+            return Err("stale-file cleanup removed an unrelated marker".to_string());
+        }
+        let retained = std::fs::read(&saved)
+            .map_err(|error| format!("read the saved snapshot after cleanup: {error}"))?;
+        if retained != header {
+            return Err("stale-file cleanup changed the saved snapshot".to_string());
+        }
         assert!(root.join("scan-cache.v2.bin").exists());
         std::fs::remove_dir_all(&root).map_err(|error| error.to_string())?;
         Ok(())
@@ -1427,7 +1529,7 @@ mod tests {
             std::process::id(),
             TEMP_NONCE.fetch_add(1, Ordering::Relaxed)
         ));
-        std::fs::create_dir_all(&root).map_err(|error| error.to_string())?;
+        std::fs::create_dir(&root).map_err(|error| error.to_string())?;
         let lock = root.join(LOCK_FILE_NAME);
         let held = std::fs::OpenOptions::new()
             .read(true)
@@ -1475,7 +1577,7 @@ mod tests {
             std::process::id(),
             TEMP_NONCE.fetch_add(1, Ordering::Relaxed)
         ));
-        std::fs::create_dir_all(&root).map_err(|error| error.to_string())?;
+        std::fs::create_dir(&root).map_err(|error| error.to_string())?;
         let ready = std::sync::Arc::new(std::sync::Barrier::new(3));
         let mut workers = Vec::new();
         for index in 0..2_u8 {
@@ -1523,9 +1625,9 @@ mod tests {
         ));
         let cache_dir = root.join("cache");
         let outside = root.join("outside");
-        let _ = std::fs::remove_dir_all(&root);
-        std::fs::create_dir_all(&cache_dir).map_err(|error| error.to_string())?;
-        std::fs::create_dir_all(&outside).map_err(|error| error.to_string())?;
+        std::fs::create_dir(&root).map_err(|error| error.to_string())?;
+        std::fs::create_dir(&cache_dir).map_err(|error| error.to_string())?;
+        std::fs::create_dir(&outside).map_err(|error| error.to_string())?;
         let mut store = ScanCacheStore::open(&cache_dir, "generation");
         store.put(
             Path::new("src/lib.rs"),
@@ -1556,7 +1658,7 @@ mod tests {
             std::process::id()
         ));
         let outside = root.join("outside.bin");
-        std::fs::create_dir_all(&root).map_err(|error| error.to_string())?;
+        std::fs::create_dir(&root).map_err(|error| error.to_string())?;
         std::fs::write(&outside, b"sentinel").map_err(|error| error.to_string())?;
         let nonce = TEMP_NONCE.fetch_add(1, Ordering::Relaxed);
         let temp = temp_path(&root, nonce);
@@ -1590,7 +1692,7 @@ mod tests {
         ));
         let outside = root.join("outside.lock");
         let lock = root.join(LOCK_FILE_NAME);
-        std::fs::create_dir_all(&root).map_err(|error| error.to_string())?;
+        std::fs::create_dir(&root).map_err(|error| error.to_string())?;
         symlink(&outside, &lock).map_err(|error| error.to_string())?;
         let mut store = ScanCacheStore::open(&root, "generation");
         store.put(
@@ -1613,7 +1715,7 @@ mod tests {
             std::process::id(),
             TEMP_NONCE.fetch_add(1, Ordering::Relaxed)
         ));
-        std::fs::create_dir_all(&root).map_err(|error| error.to_string())?;
+        std::fs::create_dir(&root).map_err(|error| error.to_string())?;
         let mut initial = ScanCacheStore::open(&root, "generation");
         initial.put(
             Path::new("src/original.rs"),
@@ -1659,7 +1761,7 @@ mod tests {
             std::process::id(),
             TEMP_NONCE.fetch_add(1, Ordering::Relaxed)
         ));
-        std::fs::create_dir_all(&root).map_err(|error| error.to_string())?;
+        std::fs::create_dir(&root).map_err(|error| error.to_string())?;
         let mut initial = ScanCacheStore::open(&root, "generation");
         initial.put(
             Path::new("src/original.rs"),
@@ -1702,7 +1804,7 @@ mod tests {
             std::process::id(),
             TEMP_NONCE.fetch_add(1, Ordering::Relaxed)
         ));
-        std::fs::create_dir_all(&root).map_err(|error| error.to_string())?;
+        std::fs::create_dir(&root).map_err(|error| error.to_string())?;
         let lock_path = root.join(LOCK_FILE_NAME);
         let held = std::fs::OpenOptions::new()
             .read(true)
@@ -1761,8 +1863,9 @@ mod tests {
                 let _ = std::fs::remove_dir_all(&self.0);
             }
         }
+        std::fs::create_dir(&root).map_err(|error| error.to_string())?;
         let _cleanup = Cleanup(root.clone());
-        std::fs::create_dir_all(&outside).map_err(|error| error.to_string())?;
+        std::fs::create_dir(&outside).map_err(|error| error.to_string())?;
         let status = std::process::Command::new("cmd")
             .args([
                 "/C",

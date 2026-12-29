@@ -79,8 +79,8 @@ pub use lifecycle::BASELINE_DEBT_MAX_DAYS;
 pub use prune_text::prune_policy_entries;
 pub use refresh_text::refresh_policy_entry;
 pub use render::{
-    PolicyLineEnding, append_policy_entry, detect_dominant_line_ending, render_policy,
-    transpose_policy_rendering,
+    PolicyLineEnding, append_policy_entries, append_policy_entry, detect_dominant_line_ending,
+    render_policy, transpose_policy_rendering,
 };
 pub use resolved_config::{
     ConfigCandidateDispositionV1, ConfigCandidateObservationV1, ConfigCandidateSourceV1,
@@ -119,6 +119,7 @@ pub use import_roots::{
 pub use discovery::{
     DISCOVERY_REL_PATHS, NATIVE_LEDGER_REL_PATH, SOURCE_CARGO_METADATA, SOURCE_CONVENTIONAL_PATH,
     SOURCE_PACKAGE_METADATA, SOURCE_WORKSPACE_METADATA, SkippedPolicyCandidate, discover_config,
+    missing_policy_config_error, replacement_policy_digest, skipped_policy_summary,
 };
 
 pub fn find_config(start: impl AsRef<Path>) -> Option<PathBuf> {
@@ -127,14 +128,15 @@ pub fn find_config(start: impl AsRef<Path>) -> Option<PathBuf> {
 
 fn read_policy_text(path: &Path) -> CargoAllowResult<String> {
     read_text_file_capped(path).map_err(|error| match error {
-        CappedReadError::Io(source) => CargoAllowError::from(source)
-            .with_message_prefix(format!("failed to read {}: ", path.display())),
-        CappedReadError::Oversized { .. } | CappedReadError::NotUtf8(_) => {
-            CargoAllowError::with_kind(
-                CargoAllowErrorKind::InvalidPolicy,
-                format!("failed to read {}: {error}", path.display()),
-            )
+        CappedReadError::Io(source) if source.kind() != std::io::ErrorKind::InvalidInput => {
+            CargoAllowError::from(source)
+                .with_message_prefix(format!("failed to read {}: ", path.display()))
         }
+        error => CargoAllowError::with_kind(
+            CargoAllowErrorKind::InvalidPolicy,
+            format!("failed to read {}: {error}", path.display()),
+        )
+        .with_next_step("select a regular UTF-8 TOML policy file within the source-read limit."),
     })
 }
 
@@ -161,24 +163,9 @@ pub fn load_policy_with_reportable_evidence_and_digest(
     path: impl AsRef<Path>,
 ) -> CargoAllowResult<(AllowConfig, String)> {
     let path = path.as_ref();
-    let bytes = allow_core::read_file_capped(path).map_err(|error| match error {
-        CappedReadError::Io(source) => CargoAllowError::from(source)
-            .with_message_prefix(format!("failed to read {}: ", path.display())),
-        CappedReadError::Oversized { .. } | CappedReadError::NotUtf8(_) => {
-            CargoAllowError::with_kind(
-                CargoAllowErrorKind::InvalidPolicy,
-                format!("failed to read {}: {error}", path.display()),
-            )
-        }
-    })?;
-    let text = std::str::from_utf8(&bytes).map_err(|error| {
-        CargoAllowError::with_kind(
-            CargoAllowErrorKind::InvalidPolicy,
-            format!("failed to read {}: {error}", path.display()),
-        )
-    })?;
-    let config = parse_policy_with_reportable_evidence_at(path, text)?;
-    Ok((config, allow_core::sha256_v1_bytes(&bytes)))
+    let text = read_policy_text(path)?;
+    let config = parse_policy_with_reportable_evidence_at(path, &text)?;
+    Ok((config, allow_core::sha256_v1_bytes(text.as_bytes())))
 }
 
 pub fn parse_policy(input: &str) -> CargoAllowResult<AllowConfig> {

@@ -205,6 +205,7 @@ fn worklist_items_report_local_evidence_outside_source_tree_inventory() {
     let source_tree_files = BTreeSet::new();
 
     let items = work_items_from_evidence_diagnostics_with_source_tree_files(
+        Default::default(),
         &root,
         &cfg,
         1,
@@ -221,8 +222,8 @@ fn worklist_items_report_local_evidence_outside_source_tree_inventory() {
         .evidence_reference
         .as_ref()
         .unwrap_or_else(|| std::panic::panic_any("broken evidence item should carry reference"));
-    assert_eq!(reference.status, "local_file_missing");
-    assert_eq!(reference.category, "missing");
+    assert_eq!(reference.status, "local_file_not_inventoried");
+    assert_eq!(reference.category, "outside_inventory");
     assert!(reference.message.contains("default source-tree inventory"));
     assert!(
         item.suggested_actions

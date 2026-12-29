@@ -59,7 +59,11 @@ fn matching_tool_run(
         tool: "actionlint".to_string(),
         version: selection.version.clone().expect("selected version"),
         pin_identity: selection.pin_identity.clone().expect("selected pin"),
-        arguments: vec!["-shellcheck=".to_string()],
+        arguments: vec![
+            "-shellcheck=".to_string(),
+            "-format".to_string(),
+            "{{json .}}".to_string(),
+        ],
         covered,
         uncovered,
         raw_findings: Vec::new(),
@@ -68,6 +72,9 @@ fn matching_tool_run(
 
 #[test]
 fn workflow_syntax_lane_wrong_tool_is_an_instrument_failure() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     // A run produced by a tool the inventory did not select proves
     // nothing: the identity mismatch is an instrument failure.
     let inventory = live_inventory();
@@ -87,6 +94,9 @@ fn workflow_syntax_lane_wrong_tool_is_an_instrument_failure() {
 
 #[test]
 fn workflow_syntax_lane_views_render_and_round_trip() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     let inventory = live_inventory();
     let mut tool_run = matching_tool_run(&inventory);
     tool_run.raw_findings = vec![WorkflowSyntaxRawFindingV1 {
@@ -116,6 +126,9 @@ fn workflow_syntax_lane_views_render_and_round_trip() {
 
 #[test]
 fn workflow_syntax_lane_clean_pinned_run_is_current() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     let inventory = live_inventory();
     let report = evaluate_workflow_syntax_run(&matching_tool_run(&inventory), &inventory);
     assert_eq!(report.result, WorkflowSyntaxLaneResultV1::Clean);
@@ -139,7 +152,72 @@ fn workflow_syntax_lane_clean_pinned_run_is_current() {
 }
 
 #[test]
+fn workflow_syntax_lane_rejects_the_other_selected_tool() -> Result<(), String> {
+    if crate::fixture_test_support::reran_isolated() {
+        return Ok(());
+    }
+    let inventory = live_inventory();
+    let mut run = matching_tool_run(&inventory);
+    let other = inventory
+        .tool_selections
+        .iter()
+        .find(|tool| tool.tool == "zizmor")
+        .ok_or("missing security tool selection")?;
+    run.tool = other.tool.clone();
+    run.version = other
+        .version
+        .clone()
+        .ok_or("missing security tool version")?;
+    run.pin_identity = other
+        .pin_identity
+        .clone()
+        .ok_or("missing security tool pin")?;
+    let report = evaluate_workflow_syntax_run(&run, &inventory);
+    if report.result != WorkflowSyntaxLaneResultV1::InstrumentFailure
+        || !report
+            .limitations
+            .iter()
+            .any(|row| row.contains("not the inventory's selected syntax analyzer"))
+    {
+        return Err(format!(
+            "accepted a security run as syntax evidence: {report:?}"
+        ));
+    }
+    Ok(())
+}
+
+#[test]
+fn workflow_syntax_lane_rejects_unapproved_ignores_and_missing_flags() -> Result<(), String> {
+    if crate::fixture_test_support::reran_isolated() {
+        return Ok(());
+    }
+    let inventory = live_inventory();
+    let mut run = matching_tool_run(&inventory);
+    let mut ignored = run.arguments.clone();
+    ignored.extend(["-ignore".to_string(), "runner-label".to_string()]);
+    for arguments in [ignored, Vec::new()] {
+        run.arguments = arguments;
+        let report = evaluate_workflow_syntax_run(&run, &inventory);
+        if report.result != WorkflowSyntaxLaneResultV1::InstrumentFailure
+            || !report
+                .limitations
+                .iter()
+                .any(|row| row.contains("arguments"))
+        {
+            return Err(format!(
+                "failed to reject arguments {:?}: {report:?}",
+                run.arguments
+            ));
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn workflow_syntax_lane_tool_pin_drift_is_an_instrument_failure() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     // A run whose pin drifted (version or digest) is an instrument
     // failure: the wrong tool's clean verdict proves nothing.
     let inventory = live_inventory();
@@ -152,7 +230,7 @@ fn workflow_syntax_lane_tool_pin_drift_is_an_instrument_failure() {
             .limitations
             .iter()
             .any(|limitation| limitation
-                .contains("tool version drifted: run 1.7.6 vs selected 1.7.7")),
+                .contains("tool version drifted: run 1.7.6 vs selected 1.7.12")),
         "the version drift is named: {:?}",
         report.limitations
     );
@@ -172,7 +250,59 @@ fn workflow_syntax_lane_tool_pin_drift_is_an_instrument_failure() {
 }
 
 #[test]
+fn workflow_syntax_lane_requires_one_explanation_per_local_action() -> Result<(), String> {
+    if crate::fixture_test_support::reran_isolated() {
+        return Ok(());
+    }
+    let inventory = live_inventory();
+    let mut run = matching_tool_run(&inventory);
+    run.uncovered.reverse();
+    let first = run
+        .uncovered
+        .first_mut()
+        .ok_or("expected an inventoried local action")?;
+    first.reason = "The syntax tool only checks workflows".to_string();
+    let action = first.clone();
+    let report = evaluate_workflow_syntax_run(&run, &inventory);
+    if report.result != WorkflowSyntaxLaneResultV1::Clean {
+        return Err(format!(
+            "valid local action explanations refused: {report:?}"
+        ));
+    }
+
+    let check_failure = |input: &WorkflowSyntaxToolRunV1, problem: &str| {
+        let report = evaluate_workflow_syntax_run(input, &inventory);
+        if report.result != WorkflowSyntaxLaneResultV1::InstrumentFailure
+            || !report
+                .limitations
+                .iter()
+                .any(|line| line.contains(problem) && line.contains(&action.path))
+        {
+            return Err(format!(
+                "expected {problem} for {}: {report:?}",
+                action.path
+            ));
+        }
+        Ok(())
+    };
+    let mut duplicate = run.clone();
+    duplicate.uncovered.push(action.clone());
+    check_failure(&duplicate, "duplicate uncovered path")?;
+    for reason in ["", " \t\n"] {
+        run.uncovered
+            .first_mut()
+            .ok_or("expected the original action")?
+            .reason = reason.to_string();
+        check_failure(&run, "missing reason")?;
+    }
+    Ok(())
+}
+
+#[test]
 fn workflow_syntax_lane_denominator_mismatch_is_an_instrument_failure() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     // A run that skips part of the covered set, or accounts for the
     // wrong uncovered set, cannot be clean.
     let inventory = live_inventory();
@@ -210,6 +340,9 @@ fn workflow_syntax_lane_denominator_mismatch_is_an_instrument_failure() {
 
 #[test]
 fn workflow_syntax_lane_findings_are_family_mapped_and_sourced() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     // Findings keep their native kind and source location; expression
     // and syntax-check kinds map to the syntax family.
     let inventory = live_inventory();
@@ -249,6 +382,9 @@ fn workflow_syntax_lane_findings_are_family_mapped_and_sourced() {
 
 #[test]
 fn workflow_syntax_lane_unknown_kind_and_out_of_scope_fail_closed() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     // Negative control 9 and the completeness law: an unknown raw kind
     // lands in the unsupported family with a named reason, and a
     // finding outside the covered set is an instrument failure —
@@ -305,6 +441,9 @@ fn workflow_syntax_lane_unknown_kind_and_out_of_scope_fail_closed() {
 
 #[test]
 fn workflow_syntax_lane_inventory_classifies_actions_as_local() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     // The denominator law the lane relies on: local actions are
     // inventoried as LocalAction/Current surfaces, distinct from
     // workflows and examples, so the uncovered accounting has an

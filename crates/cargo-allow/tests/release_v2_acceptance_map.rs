@@ -10,10 +10,10 @@
 //! never authorizes publication, mutates a registry, creates a tag, or
 //! changes GitHub Release state.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
 use std::fs;
-use std::io;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use serde_json::Value;
@@ -34,6 +34,22 @@ const IMMUTABLE_DISPOSITIONS: [&str; 10] = [
     "NotSelectedForRC",
     "BlockedByUpstreamEvidence",
 ];
+
+const SOURCE_ISSUES: [u64; 5] = [2495, 2496, 2497, 2472, 2499];
+const BLOCKER_CLASSES: [&str; 5] = [
+    "BlockerBeforeCandidate",
+    "BlockerBeforeTag",
+    "RequiresAuthorizedIntegrationProof",
+    "PostPublicationObservation",
+    "NotABlocker",
+];
+
+#[path = "support/release_v2_acceptance_contract.rs"]
+mod contract;
+use contract::{
+    EXPERIENCE_SCHEMA, MANIFEST_SCHEMA, OBSERVER, PREFLIGHT_RECEIPT_SCHEMA, REQUIRED, RETIREMENT,
+    REVIEWED_CATALOG, Scope,
+};
 
 #[derive(Debug)]
 struct AcceptanceMap {
@@ -66,9 +82,10 @@ impl AcceptanceMap {
             root,
             "docs/release/evidence/release-v2-acceptance-map.v1.json",
         )?;
-        let doc: Value = serde_json::from_str(&json_text).map_err(|error| {
-            io::Error::other(format!("acceptance map JSON is not valid: {error}"))
-        })?;
+        let doc: Value =
+            allow_report::decode_release_evidence(json_text.as_bytes()).map_err(|error| {
+                io::Error::other(format!("acceptance map JSON is not valid: {error}"))
+            })?;
         Ok(Self {
             root: root.to_path_buf(),
             doc,
@@ -100,13 +117,70 @@ impl AcceptanceMap {
             str_field(binding, "ledger_row")? == LEDGER_ROW,
             "binding.ledger_row must be R22",
         )?;
-        for key in ["basis_commit", "basis_tree"] {
-            let value = str_field(binding, key)?;
-            require(
-                value.len() == 40 && value.chars().all(|c| c.is_ascii_hexdigit()),
-                &format!("binding.{key} must be a full 40-hex git object id, got {value}"),
-            )?;
-        }
+        // Pin the reviewed pair even in shallow CI checkouts. Live file
+        // fingerprints below check applicability independently of Git history.
+        require(
+            str_field(binding, "basis_commit")? == "ede5aa41d6fadebe66f521a0567fce8e72bdbef5"
+                && str_field(binding, "basis_tree")? == "456af4a560350aefae1d99f1c7d0b2e01fdd6f45",
+            "binding must identify the landed #4906 commit and tree",
+        )?;
+        let selection = allow_report::RELEASE_AUTHORIZATION_SELECTION;
+        let shared: BTreeMap<_, _> = selection
+            .iter()
+            .filter(|entry| entry.3)
+            .map(|entry| (entry.1, entry.2))
+            .collect();
+        let mut uploads = selection.iter().filter(|entry| !entry.3);
+        let upload_count = uploads.clone().count();
+        let assets = allow_report::RELEASE_OPERATION_ASSET_SELECTION;
+        let linux = assets
+            .iter()
+            .filter(|entry| entry.0.starts_with("linux-"))
+            .count();
+        require(
+            upload_count == 10
+                && uploads.all(|entry| entry.2 == "0.2.0")
+                && shared
+                    == BTreeMap::from([
+                        ("effortless-repo-protocol", "0.1.0"),
+                        ("effortless-repo-snapshot", "0.1.0"),
+                        ("effortless-repo-edit", "0.1.1"),
+                    ])
+                && allow_report::RELEASE_AUTHORIZATION_AUTH_CLASS == "crates_io_api_token"
+                && linux == 5
+                && assets.len() == 7,
+            "reassess R22-02 and R22-07 for the changed release selection",
+        )?;
+        require(
+            obj(binding, "selected_manifest")?
+                == &serde_json::json!({
+                    "schema_id": allow_report::RELEASE_MANIFEST_V2_SCHEMA_ID,
+                    "schema_version": allow_report::RELEASE_MANIFEST_V2_SCHEMA_VERSION,
+                    "publication_posture": allow_report::ReleaseManifestPublicationPostureV2::Unpublished,
+                    "required_result": allow_report::ReleaseManifestResultV2::IncompletePrePublication,
+                    "upload_rows": upload_count,
+                    "shared_prerequisites": shared.len(),
+                    "auth_class": allow_report::RELEASE_AUTHORIZATION_AUTH_CLASS,
+                    "upload_version": allow_report::RELEASE_AUTHORIZATION_FINAL_VERSION,
+                    "shared_versions": shared,
+                    "preflight_inputs": 1,
+                    "package_archives": upload_count,
+                    "registry_input": {
+                        "producer": OBSERVER,
+                        "input_type": "FinalRegistryPreflightInputV1",
+                        "schema_id": allow_report::FINAL_REGISTRY_PREFLIGHT_SCHEMA_ID,
+                        "schema_version": allow_report::FINAL_REGISTRY_PREFLIGHT_SCHEMA_VERSION,
+                        "observations": selection.len(),
+                        "missing_uploads": upload_count,
+                        "exact_shared": shared.len(),
+                        "public_owner": "permission_not_proven",
+                        "public_authority": "not_proven"
+                    },
+                    "linux_inputs": linux,
+                    "reviewed_assets": allow_report::RELEASE_OPERATION_ASSET_SELECTION.len()
+                }),
+            "selected manifest must bind the V2 prepublication subject",
+        )?;
         let issue = binding
             .get("issue")
             .and_then(Value::as_u64)
@@ -131,241 +205,219 @@ impl AcceptanceMap {
                 "binding.issue_snapshot_utc must be canonical UTC (YYYY-MM-DDTHH:MM:SSZ), got {snapshot}"
             ),
         )?;
-        let source_issues = self.source_issues()?;
         require(
-            !source_issues.is_empty(),
-            "binding.source_issues must not be empty",
+            binding.get("source_issues") == Some(&serde_json::json!(SOURCE_ISSUES)),
+            "binding.source_issues must retain all five historical issues in order",
         )?;
         Ok(())
     }
 
-    fn source_issues(&self) -> Result<Vec<u64>, Box<dyn Error>> {
-        let binding = obj(&self.doc, "binding")?;
-        let issues = binding
-            .get("source_issues")
-            .and_then(Value::as_array)
-            .ok_or_else(|| io::Error::other("binding.source_issues must be a list"))?;
-        let mut values = Vec::new();
-        for issue in issues {
-            let number = issue.as_u64().ok_or_else(|| {
-                io::Error::other("binding.source_issues entries must be issue numbers")
-            })?;
-            require(number > 0, "binding.source_issues entries must be positive")?;
-            require(
-                !values.contains(&number),
-                "binding.source_issues must not contain duplicates",
-            )?;
-            values.push(number);
-        }
-        Ok(values)
-    }
-
     fn check_vocabularies(&self) -> Result<(), Box<dyn Error>> {
         let vocab = obj(&self.doc, "vocabularies")?;
-        for key in ["disposition", "rc_blocker_class"] {
+        let scopes: Vec<_> = REQUIRED
+            .iter()
+            .map(|rule| rule.scope.label())
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect();
+        for (key, expected) in [
+            ("proof_scope", scopes.as_slice()),
+            ("disposition", IMMUTABLE_DISPOSITIONS.as_slice()),
+            ("rc_blocker_class", BLOCKER_CLASSES.as_slice()),
+        ] {
             let values = vocab
                 .get(key)
                 .and_then(Value::as_array)
                 .ok_or_else(|| io::Error::other(format!("vocabularies.{key} must be a list")))?;
             require(
-                !values.is_empty(),
-                &format!("vocabularies.{key} must not be empty"),
-            )?;
-            let mut seen = BTreeSet::new();
-            for value in values {
-                let text = value.as_str().ok_or_else(|| {
-                    io::Error::other(format!("vocabularies.{key} entries must be strings"))
-                })?;
-                require(
-                    !text.trim().is_empty(),
-                    &format!("vocabularies.{key} entries must be non-empty"),
-                )?;
-                require(
-                    seen.insert(text.to_string()),
-                    &format!("vocabularies.{key} contains duplicate value {text}"),
-                )?;
-            }
-        }
-        let dispositions = vocab
-            .get("disposition")
-            .and_then(Value::as_array)
-            .ok_or_else(|| io::Error::other("vocabularies.disposition missing"))?;
-        for expected in IMMUTABLE_DISPOSITIONS {
-            require(
-                dispositions
-                    .iter()
-                    .any(|value| value.as_str() == Some(expected)),
-                &format!("vocabularies.disposition is missing {expected}"),
+                values.len() == expected.len()
+                    && expected.iter().all(|name| values.iter().any(|v| v == name)),
+                &format!("vocabularies.{key} must contain exactly the closed set"),
             )?;
         }
         let claim = str_field(&self.doc, "claim_boundary")?;
         require(
-            claim.contains("does not authorize")
-                && claim.contains(
-                    "no publication, registry mutation, tag creation, or GitHub Release mutation",
-                )
-                && claim.contains("#3726"),
+            claim
+                == "A checked translation from historical V1-era release evidence and provenance requirements (#2495/#2496/#2497/#2472/#2499) onto the current ReleaseManifestV2 architecture and bounded implementation owners. It is audit and spec reconciliation only: it performs no publication, registry mutation, tag creation, or GitHub Release mutation and does not authorize any release operation. It does not itself satisfy the mapped release gates, prove integration-only evidence, or certify any real release subject. #3726 is the sole final actual-draft and ReleaseCloseoutReceiptV1 implementation owner. The selected 0.2.0 snapshot remains Unpublished and IncompletePrePublication. Only the separate historical topology path expects a Complete published manifest. Replay the unchanged seven files with the original preflight and ten package archives. Record later observations separately.",
             "claim_boundary must state the non-authorization boundary and #3726 ownership",
         )?;
         let staleness = str_field(&self.doc, "staleness_law")?;
         require(
-            staleness.contains("stale") && staleness.contains("basis_commit"),
+            staleness
+                == "A changed role, declaration, producer, schema or consumer makes the reviewed mapping stale. Reassess the affected obligations and the LF-normalized authority digests against binding.basis_commit and binding.basis_tree. The source locator and historical premise are context only. They cannot change a requirement, grant credit or identify an owner.",
             "staleness_law must bind staleness to basis_commit",
         )?;
         Ok(())
     }
 
-    fn rows(&self) -> Result<Vec<Value>, Box<dyn Error>> {
+    fn check_rows(&self) -> Result<(), Box<dyn Error>> {
         let rows = self
             .doc
             .get("rows")
             .and_then(Value::as_array)
-            .ok_or_else(|| io::Error::other("rows must be a list"))?;
-        require(!rows.is_empty(), "rows must not be empty")?;
-        Ok(rows.clone())
-    }
-
-    fn check_rows(&self) -> Result<(), Box<dyn Error>> {
-        let rows = self.rows()?;
-        let source_issues = self.source_issues()?;
-        let mut seen_ids = BTreeSet::new();
-        let mut covered_issues = BTreeSet::new();
-        for row in rows.iter() {
-            let id = str_field(row, "id")?;
-            let owner = format!("row {id}");
+            .ok_or("rows must be a list")?;
+        require(
+            rows.len() == REQUIRED.len(),
+            "expected all 26 R22 requirements",
+        )?;
+        let hashes = self
+            .doc
+            .pointer("/binding/authority_sha256")
+            .and_then(Value::as_object)
+            .ok_or("missing authority digests")?;
+        let mut authorities = BTreeMap::<&str, BTreeSet<&str>>::new();
+        for (index, (row, rule)) in rows.iter().zip(&REQUIRED).enumerate() {
+            let id = format!("R22-{:02}", index + 1);
             require(
-                !id.trim().is_empty(),
-                &format!("{owner}: id must be non-empty"),
+                str_field(row, "id")? == id
+                    && row.get("source_issue").and_then(Value::as_u64) == Some(rule.issue),
+                &format!("{id}: required issue or ordinal changed"),
             )?;
             require(
-                seen_ids.insert(id.clone()),
-                &format!("duplicate row id {id}"),
-            )?;
-            let issue = row
-                .get("source_issue")
-                .and_then(Value::as_u64)
-                .ok_or_else(|| {
-                    io::Error::other(format!("{owner}: source_issue must be an issue number"))
-                })?;
-            require(
-                issue > 0,
-                &format!("{owner}: source_issue must be positive"),
+                str_field(row, "subject")? == rule.subject
+                    && str_field(row, "disposition")? == rule.disposition,
+                &format!("{id}: wrong subject or disposition"),
             )?;
             require(
-                source_issues.contains(&issue),
-                &format!("{owner}: source_issue #{issue} is outside binding.source_issues"),
+                row.get("missing_implementation_owner")
+                    == Some(&serde_json::json!(rule.implementation)),
+                &format!("{id}: wrong or duplicate implementation owner"),
             )?;
-            covered_issues.insert(issue);
-            for key in [
-                "source_locator",
-                "requirement_summary",
-                "historical_premise",
-                "current_requirement",
-                "current_authority",
-                "current_workflow_consumer",
-                "claim_boundary",
-            ] {
-                let value = str_field(row, key)?;
+            require(
+                str_field(row, "rc_blocker_class")? == rule.blocker,
+                &format!("{id}: wrong blocker milestone"),
+            )?;
+            require(
+                row.get("integration_proof_owner") == Some(&serde_json::json!(rule.integration)),
+                &format!("{id}: wrong integration proof owner"),
+            )?;
+            require(
+                str_field(row, "current_workflow_consumer")? == rule.consumer,
+                &format!("{id}: wrong workflow consumer"),
+            )?;
+            for key in ["source_locator", "historical_premise"] {
+                let text = str_field(row, key)?;
                 require(
-                    !value.trim().is_empty(),
-                    &format!("{owner}: {key} required"),
+                    !text.trim().is_empty() && !text.chars().any(char::is_control),
+                    &format!("{id}: {key} must be a single line of context"),
                 )?;
             }
-            let authority = str_field(row, "current_authority")?;
+            for (key, value) in [
+                ("proof_scope", rule.scope.label()),
+                ("requirement_summary", rule.summary),
+                ("current_requirement", rule.requirement),
+                ("claim_boundary", rule.boundary),
+            ] {
+                require(
+                    str_field(row, key)? == value,
+                    &format!("{id}: unreviewed {key}"),
+                )?;
+            }
+            let reason = (rule.scope == Scope::Replacement).then_some(RETIREMENT);
             require(
-                [".rs", ".py", ".sh", ".yml", ".toml", ".md", ".json"]
-                    .iter()
-                    .any(|extension| authority.contains(extension)),
-                &format!("{owner}: current_authority must name a repository path or symbol"),
+                row.get("supersession_reason") == Some(&serde_json::json!(reason)),
+                &format!("{id}: supersession must preserve the trust requirements"),
             )?;
-            let disposition = str_field(row, "disposition")?;
-            self.require_vocab("disposition", &disposition)?;
-            let rc_class = str_field(row, "rc_blocker_class")?;
-            self.require_vocab("rc_blocker_class", &rc_class)?;
+            // The required declarations come from the reviewed row. A path
+            // in another row or a sibling declaration cannot substitute.
+            require(
+                str_field(row, "current_authority")?
+                    .split("; ")
+                    .eq(rule.authorities.iter().copied()),
+                &format!("{id}: missing or unreviewed authority or declaration"),
+            )?;
+            let mut expected: BTreeSet<_> = rule.context.iter().copied().collect();
+            for &reference in rule.authorities {
+                let (path, symbols) = reference.split_once("::").unwrap_or((reference, ""));
+                expected.insert(path);
+                let declarations = authorities.entry(path).or_default();
+                if !symbols.is_empty() {
+                    declarations.extend(symbols.split(", "));
+                }
+            }
             let evidence = row
                 .get("evidence_paths")
                 .and_then(Value::as_array)
-                .ok_or_else(|| {
-                    io::Error::other(format!("{owner}: evidence_paths must be a list"))
-                })?;
+                .ok_or("evidence_paths must be a list")?;
             require(
-                !evidence.is_empty(),
-                &format!("{owner}: evidence_paths must not be empty"),
-            )?;
-            for entry in evidence {
-                let entry = entry.as_str().ok_or_else(|| {
-                    io::Error::other(format!("{owner}: evidence entries must be paths"))
-                })?;
-                require(
-                    !entry.is_empty() && !entry.starts_with('/') && !entry.contains(".."),
-                    &format!("{owner}: evidence path {entry} must be repository-relative"),
-                )?;
-                require(
-                    self.root.join(entry).is_file(),
-                    &format!("{owner}: evidence path {entry} does not exist on this tree"),
-                )?;
-            }
-            let missing_owner = optional_str_field(row, "missing_implementation_owner")?;
-            let integration_owner = optional_str_field(row, "integration_proof_owner")?;
-            let supersession = optional_str_field(row, "supersession_reason")?;
-            if let Some(text) = missing_owner.as_deref() {
-                require(
-                    !text.trim().is_empty(),
-                    &format!("{owner}: missing_implementation_owner must be null or non-empty"),
-                )?;
-            }
-            if let Some(text) = integration_owner.as_deref() {
-                require(
-                    !text.trim().is_empty(),
-                    &format!("{owner}: integration_proof_owner must be null or non-empty"),
-                )?;
-            }
-            if let Some(text) = supersession.as_deref() {
-                require(
-                    !text.trim().is_empty(),
-                    &format!("{owner}: supersession_reason must be null or non-empty"),
-                )?;
-            }
-            if disposition.starts_with("Missing") || disposition == "BlockedByUpstreamEvidence" {
-                require(
-                    missing_owner.is_some(),
-                    &format!("{owner}: {disposition} requires missing_implementation_owner"),
-                )?;
-            }
-            if disposition == "NeedsAuthorizedIntegrationProof"
-                || rc_class == "RequiresAuthorizedIntegrationProof"
-            {
-                require(
-                    integration_owner.is_some(),
-                    &format!(
-                        "{owner}: authorized integration proof requires integration_proof_owner"
-                    ),
-                )?;
-            }
-            if disposition == "SupersededV1Premise" {
-                require(
-                    supersession.is_some(),
-                    &format!("{owner}: SupersededV1Premise requires supersession_reason"),
-                )?;
-            }
-            if disposition == "SatisfiedByV2CurrentMain"
-                || disposition == "SatisfiedByCurrentOwner"
-                || disposition == "NotSelectedForRC"
-            {
-                require(
-                    missing_owner.is_none(),
-                    &format!(
-                        "{owner}: {disposition} must not claim a missing implementation owner"
-                    ),
-                )?;
-            }
-        }
-        for issue in source_issues {
-            require(
-                covered_issues.contains(&issue),
-                &format!("source issue #{issue} has no mapped row"),
+                evidence.len() == expected.len()
+                    && expected.iter().all(|path| {
+                        evidence.iter().any(|entry| entry == path) && self.root.join(path).is_file()
+                    }),
+                &format!("{id}: missing, duplicate or unexpected evidence paths"),
             )?;
         }
+        let mut catalog = String::new();
+        require(
+            hashes.len() == authorities.len(),
+            "missing or unused authority digest",
+        )?;
+        for (path, symbols) in authorities {
+            let source = read(&self.root, path)?;
+            let actual = allow_core::sha256_v1_bytes(source.as_bytes());
+            let hex = actual.trim_start_matches("sha256:v1:");
+            require(
+                hashes.get(path).and_then(Value::as_str) == Some(hex),
+                &format!("stale authority {path}: reassess its rows before binding {actual}"),
+            )?;
+            for symbol in symbols {
+                require(
+                    declares(&source, symbol),
+                    &format!("missing declaration {path}::{symbol}"),
+                )?;
+            }
+            catalog.push_str(&format!("{path}\0{hex}\n"));
+        }
+        let digest = allow_core::sha256_v1_bytes(catalog.as_bytes());
+        require(
+            digest == REVIEWED_CATALOG,
+            &format!("missing or unreviewed authority change, reassess the catalog {digest}"),
+        )?;
+        for (path, pointer, id, version) in [
+            (
+                MANIFEST_SCHEMA,
+                "/$defs/payload/properties",
+                allow_report::RELEASE_MANIFEST_V2_SCHEMA_ID,
+                allow_report::RELEASE_MANIFEST_V2_SCHEMA_VERSION,
+            ),
+            (
+                EXPERIENCE_SCHEMA,
+                "/properties",
+                allow_report::RELEASE_EXPERIENCE_SCHEMA_ID,
+                allow_report::RELEASE_EXPERIENCE_SCHEMA_VERSION,
+            ),
+            // This schema describes the evaluation receipt. The selected
+            // manifest consumes the observer's merged input, tested below.
+            (
+                PREFLIGHT_RECEIPT_SCHEMA,
+                "/properties",
+                allow_report::FINAL_REGISTRY_PREFLIGHT_SCHEMA_ID,
+                allow_report::FINAL_REGISTRY_PREFLIGHT_SCHEMA_VERSION,
+            ),
+        ] {
+            let schema: Value = serde_json::from_str(&read(&self.root, path)?)?;
+            require(
+                schema
+                    .pointer(&format!("{pointer}/schema_id/const"))
+                    .and_then(Value::as_str)
+                    == Some(id)
+                    && schema.pointer(&format!("{pointer}/schema_version/const"))
+                        == Some(&serde_json::json!(version)),
+                &format!("{path} disagrees with the typed contract"),
+            )?;
+        }
+        let workflow = read(&self.root, ".github/workflows/release.yml")?;
+        require(
+            workflow
+                .split_once("\n  github-release:\n")
+                .and_then(|(_, job)| job.split_once("\n      - name: Generate release manifest\n"))
+                .and_then(|(_, body)| body.split_once("\n      - name: "))
+                .is_some_and(|(step, _)| {
+                    step.contains("cargo run -p cargo-allow --locked --quiet -- release-manifest")
+                        && step.contains("--require-result complete")
+                }),
+            "R22-15: missing typed manifest consumer",
+        )?;
         Ok(())
     }
 
@@ -385,13 +437,19 @@ impl AcceptanceMap {
         };
         let rendered = self.render_markdown();
         if committed.as_deref() != Some(rendered.as_str()) {
-            let fallback = std::env::temp_dir().join("release-v2-acceptance-map.v1.rendered.md");
-            fs::write(&fallback, rendered.as_bytes()).map_err(|error| {
-                io::Error::other(format!(
-                    "failed to write the rendered projection to {}: {error}",
-                    fallback.display()
-                ))
-            })?;
+            let fallback = self.root.join("target").join(format!(
+                "release-v2-acceptance-map.{}.rendered.md",
+                std::process::id()
+            ));
+            fs::create_dir_all(self.root.join("target"))?;
+            fs::File::create_new(&fallback)?
+                .write_all(rendered.as_bytes())
+                .map_err(|error| {
+                    io::Error::other(format!(
+                        "failed to write the rendered projection to {}: {error}",
+                        fallback.display()
+                    ))
+                })?;
             return Err(io::Error::other(format!(
                 "committed markdown {} match the JSON projection; rendered bytes written to {} for reconciliation",
                 if committed.is_some() {
@@ -463,9 +521,41 @@ impl AcceptanceMap {
                 .and_then(Value::as_u64)
                 .unwrap_or_default()
         ));
+        let selected = |key: &str| {
+            binding
+                .get("selected_manifest")
+                .and_then(|v| v.get(key))
+                .unwrap_or(&Value::Null)
+        };
+        out.push_str(&format!("Selected `{}` (generation {}) requires `{}` and `{}` for {} upload rows, {} shared prerequisites and {} reviewed assets.\n\n",
+            selected("schema_id").as_str().unwrap_or_default(), selected("schema_version"),
+            selected("publication_posture").as_str().unwrap_or_default(), selected("required_result").as_str().unwrap_or_default(),
+            selected("upload_rows"), selected("shared_prerequisites"), selected("reviewed_assets")));
+        out.push_str(&format!(
+            "The clean final operation uses `{}` for {} uploads at `{}`. Existing shared versions are `{}`. Replay requires {} preflight input, {} package archives and {} Linux files.\n\n",
+            selected("auth_class").as_str().unwrap_or_default(),
+            selected("upload_rows"), selected("upload_version").as_str().unwrap_or_default(),
+            selected("shared_versions"), selected("preflight_inputs"), selected("package_archives"), selected("linux_inputs")
+        ));
+        let registry = selected("registry_input");
+        let input = |field: &str| {
+            registry
+                .get(field)
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+        };
+        out.push_str(&format!(
+            "`{}` must produce a merged `{}` for `{}` generation {}. Its {} observations must show {} missing upload versions and {} exact shared matches. Public reads leave owner permission `{}` and publication authority `{}`. The evaluation receipt cannot replace this input.\n\n",
+            input("producer"), input("input_type"), input("schema_id"),
+            registry.get("schema_version").unwrap_or(&Value::Null),
+            registry.get("observations").unwrap_or(&Value::Null),
+            registry.get("missing_uploads").unwrap_or(&Value::Null),
+            registry.get("exact_shared").unwrap_or(&Value::Null),
+            input("public_owner"), input("public_authority")
+        ));
         out.push_str("## Closed vocabularies\n\n");
         if let Some(vocab) = self.doc.get("vocabularies") {
-            for key in ["disposition", "rc_blocker_class"] {
+            for key in ["disposition", "rc_blocker_class", "proof_scope"] {
                 let values = vocab
                     .get(key)
                     .and_then(Value::as_array)
@@ -539,7 +629,7 @@ impl AcceptanceMap {
             }
         }
         out.push_str(&format!("\n## Rows ({})\n\n", all_rows.len()));
-        for (index, row) in all_rows.iter().enumerate() {
+        for (index, (row, rule)) in all_rows.iter().zip(&REQUIRED).enumerate() {
             if index > 0 {
                 out.push('\n');
             }
@@ -552,20 +642,18 @@ impl AcceptanceMap {
                 str_field(row, "disposition").unwrap_or_default()
             ));
             out.push_str(&format!(
-                "- source locator: {}\n",
-                str_field(row, "source_locator").unwrap_or_default()
+                "- evidence subject: `{}`\n- proof scope: `{}`\n",
+                rule.subject,
+                rule.scope.label()
             ));
             out.push_str(&format!(
-                "- requirement summary: {}\n",
-                str_field(row, "requirement_summary").unwrap_or_default()
+                "- source locator (context only): {}\n- historical premise (context only): {}\n",
+                context(row, "source_locator"),
+                context(row, "historical_premise")
             ));
             out.push_str(&format!(
-                "- historical premise: {}\n",
-                str_field(row, "historical_premise").unwrap_or_default()
-            ));
-            out.push_str(&format!(
-                "- current requirement: {}\n",
-                str_field(row, "current_requirement").unwrap_or_default()
+                "- requirement summary: {}\n- current requirement: {}\n",
+                rule.summary, rule.requirement
             ));
             out.push_str(&format!(
                 "- current authority/producer: {}\n",
@@ -600,30 +688,59 @@ impl AcceptanceMap {
             ));
             out.push_str(&format!(
                 "- supersession reason: {}\n",
-                optional_str_field(row, "supersession_reason")
-                    .ok()
-                    .flatten()
-                    .unwrap_or_else(|| "-".to_string())
+                if rule.scope == Scope::Replacement {
+                    RETIREMENT
+                } else {
+                    "-"
+                }
             ));
-            out.push_str(&format!(
-                "- claim boundary: {}\n",
-                str_field(row, "claim_boundary").unwrap_or_default()
-            ));
+            out.push_str(&format!("- claim boundary: {}\n", rule.boundary));
         }
         out
     }
+}
 
-    fn require_vocab(&self, vocabulary: &str, value: &str) -> Result<(), Box<dyn Error>> {
-        let vocab = obj(&self.doc, "vocabularies")?;
-        let allowed = vocab
-            .get(vocabulary)
-            .and_then(Value::as_array)
-            .ok_or_else(|| io::Error::other(format!("vocabularies.{vocabulary} missing")))?;
-        require(
-            allowed.iter().any(|v| v.as_str() == Some(value)),
-            &format!("{vocabulary} value {value} is outside the closed vocabulary"),
-        )
+// Escape the two historical annotations as plain text. They carry no
+// authority and cannot add rendered headings, links or list entries.
+fn context(row: &Value, key: &str) -> String {
+    let mut escaped = String::new();
+    for ch in row
+        .get(key)
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .chars()
+    {
+        if matches!(ch, '\\' | '`' | '*' | '_' | '<' | '>' | '[' | ']' | '|') {
+            escaped.push('\\');
+        }
+        escaped.push(ch);
     }
+    escaped
+}
+
+// References use declaration names, not arbitrary occurrences in comments
+// or call sites. File digests bind the full implementation independently.
+fn declares(source: &str, symbol: &str) -> bool {
+    source.lines().any(|line| {
+        let declaration = line.trim_start();
+        let declaration = declaration
+            .strip_prefix("pub ")
+            .or_else(|| declaration.strip_prefix("pub(super) "))
+            .or_else(|| declaration.strip_prefix("pub(crate) "))
+            .unwrap_or(declaration);
+        if declaration.strip_suffix("() {") == Some(symbol) {
+            return true;
+        }
+        ["fn ", "struct ", "enum ", "const ", "def "]
+            .iter()
+            .any(|kind| {
+                declaration.strip_prefix(kind).is_some_and(|rest| {
+                    rest.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+                        .next()
+                        == Some(symbol)
+                })
+            })
+    })
 }
 
 fn render_issue_list(value: Option<&Value>) -> String {
@@ -724,4 +841,337 @@ fn optional_str_field(value: &Value, key: &str) -> Result<Option<String>, Box<dy
         Some(Value::String(text)) => Ok(Some(text.clone())),
         Some(_) => Err(io::Error::other(format!("field {key} must be null or a string")).into()),
     }
+}
+
+#[test]
+fn release_v2_acceptance_map_rejects_drift_before_projection() -> Result<(), Box<dyn Error>> {
+    let root = repository_root()?;
+    if !root.join(".git").exists() {
+        return Ok(());
+    }
+    let map = AcceptanceMap::load(&root)?;
+    map.check_binding()?;
+    map.check_vocabularies()?;
+    map.check_rows()?;
+    let mut changed = AcceptanceMap::load(&root)?;
+    *changed
+        .doc
+        .pointer_mut("/rows/24/historical_premise")
+        .ok_or("premise")? = "Earlier sources described a workflow run.".into();
+    changed.check_rows()?;
+    require(
+        changed.render_markdown().contains(
+            "historical premise (context only): Earlier sources described a workflow run.",
+        ),
+        "editorial context should remain visible without changing the proof scope",
+    )?;
+    changed.doc = map.doc.clone();
+    *changed
+        .doc
+        .pointer_mut("/binding/source_issues")
+        .ok_or("source issues")? = serde_json::json!([2495, 2496, 2497, 2472]);
+    require(
+        changed.check_binding().is_err(),
+        "accepted a reduced issue set",
+    )?;
+    for (field, value) in [
+        ("registry_input/producer", serde_json::json!("fictional.py")),
+        (
+            "registry_input/input_type",
+            serde_json::json!("CargoAllowFinalRegistryPreflightV1"),
+        ),
+        ("registry_input/schema_version", serde_json::json!(2)),
+        ("registry_input/observations", serde_json::json!(12)),
+        (
+            "registry_input/public_authority",
+            serde_json::json!("proven"),
+        ),
+        ("schema_version", serde_json::json!(1)),
+        ("required_result", serde_json::json!("complete")),
+        ("shared_prerequisites", serde_json::json!(0)),
+        ("reviewed_assets", serde_json::json!(6)),
+        ("auth_class", serde_json::json!("oidc")),
+        ("package_archives", serde_json::json!(0)),
+        ("preflight_inputs", serde_json::json!(0)),
+        (
+            "shared_versions",
+            serde_json::json!({"effortless-repo-edit":"0.2.0"}),
+        ),
+    ] {
+        changed.doc = map.doc.clone();
+        *changed
+            .doc
+            .pointer_mut(&format!("/binding/selected_manifest/{field}"))
+            .ok_or("selected field")? = value;
+        require(
+            changed.check_binding().is_err(),
+            &format!("accepted wrong selected {field}"),
+        )?;
+    }
+    for key in ["disposition", "rc_blocker_class", "proof_scope"] {
+        changed.doc = map.doc.clone();
+        changed
+            .doc
+            .pointer_mut(&format!("/vocabularies/{key}"))
+            .and_then(Value::as_array_mut)
+            .ok_or("missing vocabulary")?
+            .push("Unchecked".into());
+        require(
+            changed.check_vocabularies().is_err(),
+            "accepted an extra vocabulary value",
+        )?;
+    }
+    changed.doc = map.doc.clone();
+    changed
+        .doc
+        .get_mut("rows")
+        .and_then(Value::as_array_mut)
+        .ok_or("missing rows")?
+        .remove(3);
+    require(
+        changed.check_rows().is_err(),
+        "accepted a missing prepublication law",
+    )?;
+    for (ordinal, field, replacement) in [
+        (
+            2,
+            "current_requirement",
+            "Use V1 OIDC and one version for all packages.",
+        ),
+        (
+            4,
+            "claim_boundary",
+            "The validator has no path to IncompletePrePublication.",
+        ),
+        (
+            7,
+            "claim_boundary",
+            "Retained-manifest validation only checks digest shape.",
+        ),
+        (
+            5,
+            "supersession_reason",
+            "Retirement discards the V1 trust requirements.",
+        ),
+        (
+            5,
+            "claim_boundary",
+            "Drop all identity and evidence checks.",
+        ),
+        (
+            10,
+            "claim_boundary",
+            "Public registry reads prove authorization.",
+        ),
+        (22, "claim_boundary", "Checksums establish full provenance."),
+        (25, "proof_scope", "Structural validation"),
+        (
+            25,
+            "claim_boundary",
+            "Local fixtures prove live integration.",
+        ),
+        (8, "integration_proof_owner", ""),
+        (14, "integration_proof_owner", "#2502"),
+        (
+            15,
+            "current_workflow_consumer",
+            "fictional-release / Imaginary consumer",
+        ),
+        (19, "integration_proof_owner", "unknown"),
+        (21, "integration_proof_owner", "#9999"),
+        (
+            23,
+            "current_requirement",
+            "Failed reconciliation emits Complete.",
+        ),
+        (23, "rc_blocker_class", "NotABlocker"),
+        (25, "integration_proof_owner", "unassigned"),
+        (4, "subject", "topology"),
+        (
+            4,
+            "current_authority",
+            "docs/schemas/release-manifest-v1.schema.json",
+        ),
+        (
+            7,
+            "current_authority",
+            "crates/cargo-allow/src/cli/release_manifest_command.rs::replay_receipts, validate_manifest_bytes; crates/cargo-allow/src/cli/release_manifest_selected.rs::RemovedType",
+        ),
+        (8, "disposition", "SupersededV1Premise"),
+        (
+            19,
+            "current_authority",
+            "crates/cargo-allow/tests/release_manifest_golden.rs",
+        ),
+        (23, "missing_implementation_owner", "#3726 / #2499"),
+        (24, "disposition", "SatisfiedByV2CurrentMain"),
+        (25, "disposition", "SatisfiedByCurrentOwner"),
+    ] {
+        changed.doc = map.doc.clone();
+        *changed
+            .doc
+            .pointer_mut(&format!("/rows/{}/{field}", ordinal - 1))
+            .ok_or("row field")? = replacement.into();
+        require(
+            changed.check_rows().is_err(),
+            &format!("accepted drift in R22-{ordinal:02} {field}"),
+        )?;
+    }
+    changed.doc = map.doc.clone();
+    *changed
+        .doc
+        .pointer_mut("/binding/authority_sha256")
+        .and_then(|v| v.get_mut(".github/workflows/release.yml"))
+        .ok_or("workflow digest")? = "0".repeat(64).into();
+    require(
+        changed.check_rows().is_err(),
+        "accepted changed workflow bytes at a stable path",
+    )?;
+    Ok(())
+}
+
+#[test]
+fn release_v2_acceptance_map_cannot_retire_secondary_contracts() -> Result<(), Box<dyn Error>> {
+    let root = repository_root()?;
+    if !root.join(".git").exists() {
+        return Ok(());
+    }
+    let map = AcceptanceMap::load(&root)?;
+    map.check_rows()?;
+    let paths: BTreeSet<_> = REQUIRED
+        .iter()
+        .flat_map(|rule| rule.authorities)
+        .filter_map(|reference| reference.split("::").next())
+        .collect();
+    for path in paths {
+        let mut changed = AcceptanceMap::load(&root)?;
+        for row in changed
+            .doc
+            .get_mut("rows")
+            .and_then(Value::as_array_mut)
+            .ok_or("rows")?
+        {
+            let remaining = str_field(row, "current_authority")?
+                .split("; ")
+                .filter(|reference| reference.split("::").next() != Some(path))
+                .collect::<Vec<_>>()
+                .join("; ");
+            *row.get_mut("current_authority").ok_or("authority")? = remaining.into();
+            row.get_mut("evidence_paths")
+                .and_then(Value::as_array_mut)
+                .ok_or("evidence paths")?
+                .retain(|value| value != path);
+        }
+        changed
+            .doc
+            .pointer_mut("/binding/authority_sha256")
+            .and_then(Value::as_object_mut)
+            .ok_or("digests")?
+            .remove(path)
+            .ok_or("expected a reviewed digest")?;
+        require(
+            changed.check_rows().is_err(),
+            &format!("retired required contract {path}"),
+        )?;
+    }
+    Ok(())
+}
+
+#[test]
+fn release_v2_acceptance_map_rejects_sibling_declarations() -> Result<(), Box<dyn Error>> {
+    let root = repository_root()?;
+    if !root.join(".git").exists() {
+        return Ok(());
+    }
+    for (ordinal, required, sibling) in [
+        (7, "identity_mismatch", "selected"),
+        (18, "identity_mismatch", "paths"),
+        (19, "identity_mismatch", "project"),
+        (10, "merge_candidate_input", "summarize"),
+        (
+            17,
+            "validate_typed_release_identity",
+            "read_workspace_version",
+        ),
+        (20, "require_uses_digest_pin", "uses_lines"),
+        (22, "checksum, validate_paths", "digest, unpack"),
+        (23, "ReleaseCloseoutReceiptV1", "CloseoutResult"),
+        (24, "reconcile", "CloseoutResult"),
+    ] {
+        let mut changed = AcceptanceMap::load(&root)?;
+        let reference = changed
+            .doc
+            .pointer_mut(&format!("/rows/{}/current_authority", ordinal - 1))
+            .ok_or("missing authority")?;
+        let original = reference.as_str().ok_or("missing reference")?;
+        require(original.contains(required), &format!("missing {required}"))?;
+        *reference = original.replace(required, sibling).into();
+        require(
+            changed.check_rows().is_err(),
+            &format!("accepted {sibling} in R22-{ordinal:02}"),
+        )?;
+    }
+    Ok(())
+}
+
+#[path = "support/frozen_candidate.rs"]
+mod frozen_candidate;
+
+// Reuse the synthetic freeze inputs without passing a pre-built manifest.
+// The observer must produce the bytes consumed by the actual selected CLI.
+#[test]
+fn release_v2_acceptance_map_replays_observer_input() -> Result<(), Box<dyn Error>> {
+    use std::process::{Command, Stdio};
+    let root = repository_root()?;
+    if !root.join(".git").exists() {
+        return Ok(());
+    }
+    let input = frozen_candidate::preflight_fixture()?;
+    let mut files = BTreeMap::new();
+    frozen_candidate::build_snapshot(&input, &frozen_candidate::digest(30), &mut files, |_| {})?;
+    files.retain(|path, _| {
+        allow_report::RELEASE_OPERATION_ASSET_SELECTION
+            .iter()
+            .any(|(role, name)| role.starts_with("linux-") && path == name)
+    });
+    for (_, name, version, shared) in allow_report::RELEASE_AUTHORIZATION_SELECTION {
+        if !shared {
+            files.insert(
+                format!("packages/{name}-{version}.crate"),
+                frozen_candidate::archive_bytes(name),
+            );
+        }
+    }
+    require(
+        files.len() == 15,
+        "expected ten archives and five Linux files",
+    )?;
+    let mut observer = Command::new("python3")
+        .args([
+            "-B",
+            "scripts/test-final-registry-observation.py",
+            "--manifest-bridge",
+            env!("CARGO_BIN_EXE_cargo-allow"),
+        ])
+        .current_dir(root)
+        .env_remove("CARGO_ALLOW_ROOT")
+        .env_remove("CARGO_ALLOW_CONFIG")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    serde_json::to_writer(
+        observer.stdin.take().ok_or("observer fixture pipe")?,
+        &serde_json::json!({"input": input, "files": files}),
+    )?;
+    let output = observer.wait_with_output()?;
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    require(
+        output.status.success()
+            && stdout.contains("checked observer generation, denominator and retained replay"),
+        &format!(
+            "observer to manifest check failed:\n{stdout}\n{}",
+            String::from_utf8_lossy(&output.stderr)
+        ),
+    )
 }

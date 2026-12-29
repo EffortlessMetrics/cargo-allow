@@ -5,12 +5,15 @@
 //!
 //! Focused test: self-contained subprocess helpers (no shared `tests/support`).
 
+#[path = "support/isolated_command.rs"]
+mod isolated_command;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 fn cargo_allow() -> Command {
-    Command::new(env!("CARGO_BIN_EXE_cargo-allow"))
+    isolated_command::isolated(env!("CARGO_BIN_EXE_cargo-allow"))
 }
 
 fn temp_root(label: &str) -> PathBuf {
@@ -327,7 +330,7 @@ fn exit_matrix_diff_without_base_names_the_base_fix() {
     // auto-detection has nothing to find, so the missing-base error must
     // fire deterministically (an unresolved HEAD would be ambiguous).
     let git = |args: &[&str]| {
-        let out = std::process::Command::new("git")
+        let out = isolated_command::isolated("git")
             .arg("-c")
             .arg("user.email=exit-matrix@example.invalid")
             .arg("-c")

@@ -1,0 +1,36 @@
+{
+  "schema_id": "cargo-allow.review-disposition.v1",
+  "schema_version": 1,
+  "repository": "EffortlessMetrics/cargo-allow",
+  "pr_number": 4893,
+  "base_ref": "main",
+  "base_sha": "05df00122c312c88b47bc3368d65a7bddd10c32e",
+  "head_ref": "fix/3692-remove-receipts",
+  "head_sha": "e1981cc581f976ee06321d727b960bc263dd8bae",
+  "merge_base": "05df00122c312c88b47bc3368d65a7bddd10c32e",
+  "reviewed_diff_digest": "sha256:v2:134bad732f2ed3ed1dae786eed3510a3140feb9dc79454832d6476fa577da9cd",
+  "review_protocol": "review-current-head-gen1",
+  "actor_class": "same_maintainer",
+  "reviewer_identity": "Codex, author-side directed review in this thread. Source edits paused during review.",
+  "independent_review": "not_retained",
+  "claimed_verdict": "review_clean",
+  "findings": [],
+  "threads_inspected": [
+    "I traced hooks remove from a validated apply receipt through the hook edit, the held output destination, the JSON write and the stdout write. The missing hook, standalone file and both composed outcomes now finish the receipt first. A whole managed file is removed. Removing one recognized block preserves the surrounding bytes. Existing conflict refusals remain separate.",
+    "The earlier command could announce success for either composed outcome when saving failed. I saw no such announcement in 16 read-only directory trials or 16 trials at the filename length limit. Only a real edit adds the warning to keep the apply receipt. A test creates a competing file after validation and checks that the other writer’s bytes survive. The edit and receipt write remain separate operations.",
+    "The Linux regression makes stdout fail with /dev/full, compares the identity to a real apply receipt and inspects the surviving bytes or deletion. Running from src with the same filename for the default and an explicit relative path exposed the ambiguous earlier hint. Six nested directory trials in ordinary and linked worktrees distinguished the two origins. Another 28 native filename trials kept control bytes escaped.",
+    "Across 56 Linux removals I checked both stages, whole hooks, composed content and no-ops. All 20 closed pipes kept their successful status. All 20 full output devices returned 1 with a saved receipt. I also compared 32 successful removals to the earlier implementation using identical filesystem paths. Output, receipt bytes, status JSON and the index matched.",
+    "The held destination still protects supplied inputs before mutation. All 64 refusal trials left hooks and inputs intact. The new unit test reads the complete JSON at the start of the reporting callback, then forces an output error for a removal and a no-op. Keeping this order in one helper covers all four successful exits without changing conflict handling, the receipt format or the shared output writer.",
+    "The recovery command in the earlier guide inspected pre-commit when pre-push had changed. With both installed, it led to the wrong hook or a mismatched plan in all four pre-push cases. Using the receipt stage and passing the original plan for verified hooks worked in all eight cases across the two stages and layouts. I ran 11 other guide trials, including plan collisions. All 18 hook tests and 21 support matrix tests passed.",
+    "I compared all 12 GitHub file IDs to the source. The Rust and manifest inputs match proof run 50992610676. All eight retained files match artifact 17520770600 across 35 dependency rows. On Rust 1.95 all 1,956 local CLI tests passed and all four drift checks were current. No policy entries changed. The enforcing scan reported no new or expired violations. Only the changelog fragment was added to the inventory.",
+    "I checked the jobs and logs for run 50996973903, attempt 1. All 32 applicable jobs passed. The receipt race ran on Linux, Windows and both macOS architectures. The full-device test runs on Linux. Codecov reported 88.46% patch coverage with three lines missed, above its 86.79% target. The release rehearsal still reports a mismatch in shared prerequisites and incomplete authorization.",
+    "I checked the conversation, submitted reviews and inline thread. CodeRabbit confirmed the stage correction, closed its thread and reported no further finding on e1981cc581. Gemini was quota limited. In this author review I found no blocking defect. Check the review record, final checks and actual queue composition before relying on this result. Reassess if the source, base or material feedback changes."
+  ],
+  "required_ci": {
+    "owner": "The delivery lead checks the admission head and the native queue candidate separately.",
+    "observation_ref": "https://github.com/EffortlessMetrics/cargo-allow/actions/runs/50996973903"
+  },
+  "evidence_class": "current_observation",
+  "scope_claim_boundary": "pull-request:4893",
+  "reviewed_at_utc": "2026-12-22T07:45:45Z"
+}

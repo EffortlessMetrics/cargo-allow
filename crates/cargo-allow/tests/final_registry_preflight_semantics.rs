@@ -66,7 +66,15 @@ fn final_registry_preflight_current_topology_uses_production_evaluator_and_schem
             "expected_dependency_rows": [], "required_assets": [], "crate_digest": digest, "crate_size_bytes": 100,
         }));
         let version_response = if shared {
-            let expected_checksum = field("expected_registry_checksum")?.to_string();
+            // Simulate a later verified publication for the positive fixture.
+            // The checked-in topology must never attest to this test digest.
+            let expected_checksum = if (package, version, field("publication_state")?)
+                == ("effortless-repo-edit", "0.1.1", "UnpublishedInternal")
+            {
+                format!("sha256:{:064x}", 2)
+            } else {
+                field("expected_registry_checksum")?.to_string()
+            };
             shared_authorities.push(FinalRegistrySharedAuthorityV1 {
                 package_name: package.to_string(),
                 package_version: version.to_string(),
@@ -127,6 +135,15 @@ fn final_registry_preflight_current_topology_uses_production_evaluator_and_schem
     )?)?;
     let validator = jsonschema::validator_for(&schema)?;
     let original_observations = input.observations.clone();
+    let mut missing_pin = input.clone();
+    missing_pin
+        .shared_authorities
+        .retain(|row| row.package_name != "effortless-repo-edit");
+    if evaluate_final_registry_preflight_v1(&missing_pin).result
+        != FinalRegistryPreflightResultV1::Malformed
+    {
+        return Err(io::Error::other("preflight accepted a missing writer authority").into());
+    }
     for (case, expected) in [
         FinalRegistryPreflightResultV1::CompleteWithResidualAuthorityRisk,
         FinalRegistryPreflightResultV1::Malformed,

@@ -4,7 +4,7 @@ kind: support_tier
 status: active
 owner: repo-infra
 created: 2026-06-12
-updated: 2026-08-12
+updated: 2026-12-15
 linked_proposal: CARGO-ALLOW-PROP-0010
 linked_spec: CARGO-ALLOW-SPEC-0011
 ---
@@ -37,6 +37,16 @@ rows must name the exact current boundary and cannot imply publication or
 stability. Compatibility rows must name a canonical owner and explicit failure
 or retirement direction.
 
+## Release maintenance and security
+
+The [support policy](../../SUPPORT.md) covers the latest patch of the
+current stable minor. For 0.2, Linux GNU and Windows MSVC on x86-64 require
+current CI and installation evidence. macOS is CI only. The Rust 1.95
+minimum can rise only with a minor release and explicit notice.
+The [support matrix](../support-matrix.toml) keeps these commitments
+separate from the evidence tiers below. Security response is best-effort
+without time commitments. [Report privately](../../SECURITY.md).
+
 ## Current product claims
 
 | Surface | Tier | Claim | Proof command | Limitations |
@@ -51,7 +61,7 @@ or retirement direction.
 | Historical spec-system artifacts | Compatibility | Cargo-intent owns current intent authority; exact retained historical readers may read original generations for migration and provenance. | compatibility fixtures and move/parity receipts | An unavailable reader or unsupported historical generation fails explicitly as historical input unavailable/unsupported; no current evaluator fallback is permitted, and readers retire when their migration evidence window closes. |
 | cargo-intent | Experimental | A landed read-only shell provides product identity and staged-precommit change-status behavior. | `cargo run -p cargo-intent -- identity` and `cargo run -p cargo-intent -- --format json change status --staged --phase precommit` | Canonical graph cutover, broader queries, independent candidate/support, and publication are incomplete. |
 | cargo-proof | Experimental | Landed protocol, planning, dry-run, provider-contract, and captured-receipt scaffolding can be exercised in the workspace. | `cargo run -p cargo-proof -- identity`, selected planner commands, and package tests | Real selected provider composition, semantic-owner convergence, and the independent #2968 candidate are incomplete. |
-| shared repository substrate | Experimental | Four `effortless-*` crates exist with independent `0.1.0` versions for neutral transport, source views, safe edits, and Rust structural indexing. | package tests plus V2 identity/closure gates | Dependency neutrality remains incomplete; direct-library support is not promised. |
+| shared repository substrate | Experimental | Protocol, snapshot and Rust source index are at `0.1.0`. The [repo-edit patch](../release/repo-edit-0.1.1.md) is at `0.1.1` in this workspace. | package tests plus V2 identity/closure gates | Dependency neutrality remains incomplete. Direct-library support is not promised. |
 | current 22-package workspace topology | Advisory | Current source and the retained topology both contain exactly 10 cargo-allow, 4 shared, 5 cargo-intent, and 3 cargo-proof packages. | `Cargo.toml`, `policy/product-crates-v2.toml`, and `policy/product-package-topology-v2.toml` | Package-count convergence does not establish semantic ownership, dependency neutrality, publication, or support. |
 | historical 27-package extraction scaffold | Compatibility | The former 27-package maximum scaffold remains migration provenance for the five proof-package absorptions. | CARGO-ALLOW-PROP-0010, CARGO-ALLOW-SPEC-0011, #2937, and #2938 | This is historical evidence, not a description of current source or a supported package set. |
 | integrated three-product dogfood | Advisory | The monorepo exercises a bounded cross-product journey to detect wiring regressions. | `scripts/three-product-dogfood-smoke.sh` | Workspace proximity and fake/stub stages prevent a product-support or extraction claim. |
@@ -63,6 +73,11 @@ User-facing command guides use this table as their maturity source. `Published
 0.1.11` is the frozen command channel described by
 [`published-command-registry.toml`](../dogfood/fixtures/getting-started/published-command-registry.toml).
 `Current main` describes the source candidate and is not a publication claim.
+The candidate's `cargo-allow --help` groups public commands by task.
+`cargo-allow reference --format json` exposes the same groups in
+`command_groups`. The development-only `extraction-parity` command retains
+an explicit invocation for maintainers. It stays out of root help, the public
+reference and shell suggestions.
 
 | Command | Published 0.1.11 | Current main | Primary guide |
 | --- | --- | --- | --- |

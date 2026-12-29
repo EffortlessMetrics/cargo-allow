@@ -134,6 +134,9 @@ mod tests {
 
     #[test]
     fn evaluate_exits_zero_only_for_a_clean_pinned_run() {
+        if crate::fixture_test_support::reran_isolated() {
+            return;
+        }
         // A clean run over the live denominator: the tool identity
         // matches the inventory's selection and no findings exist.
         let root = workspace_root();
@@ -171,7 +174,11 @@ mod tests {
             tool: "actionlint".to_string(),
             version: selection.version.clone().expect("selected version"),
             pin_identity: selection.pin_identity.clone().expect("selected pin"),
-            arguments: vec!["-shellcheck=".to_string()],
+            arguments: vec![
+                "-shellcheck=".to_string(),
+                "-format".to_string(),
+                "{{json .}}".to_string(),
+            ],
             covered,
             uncovered,
             raw_findings: Vec::new(),

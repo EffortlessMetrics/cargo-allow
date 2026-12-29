@@ -1,6 +1,6 @@
 ---
 name: review-current-head
-description: Review or re-review an open pull request's exact current base/head pair, disposition existing feedback, and verify merge readiness without mutating the branch. Use when asked to review a PR, re-review after repairs, validate review threads, synthesize a repair packet, or decide whether a PR is merge-ready. Do not use as the primary implementation or repair skill.
+description: Review or re-review an open pull request's exact current base/head pair, disposition existing feedback, and verify merge readiness without mutating the branch. Use for directed review in the same thread or when asked to review a PR, re-review after repairs, validate review threads, synthesize a repair packet, or decide whether a PR is merge-ready. Do not use as the primary implementation or repair skill.
 ---
 
 # Review Current Head
@@ -101,6 +101,47 @@ context or downstream consumers.
 
 Use only passes that can change the verdict. Record why a pass is not
 applicable rather than manufacturing ceremony.
+
+## Directed review
+
+Keep the same active thread and pause writing. Ask one question at a time,
+then check the answer against the live diff, an actual consumer or a test.
+Let each answer guide the next question. Consult relevant skills in this
+thread as needed. Changing skills does not change the reviewer or the
+reviewed source. No new agent, user response or separate conversation is
+needed to run the sequence.
+
+Start with the questions that could change the decision. Follow an unexpected
+answer to its cause before continuing.
+
+1. **Intent.** What should the user be able to do? Which command, input and
+   observable result demonstrate it? Compare the documented example with
+   the behavior a first-time user sees.
+2. **Counterexample.** What could return success while breaking that promise?
+   Try a missing, malformed, stale or conflicting input. Which test fails on
+   the old behavior? Which valid case must still work?
+3. **Consumers.** Who else reads this result or writes this path? Trace the
+   producer through the CLI, policy, report, receipt and affected consumers.
+   Check the actual command, exit code and bytes where applicable.
+4. **Risk.** Can a failure change user files, broaden an exception, hide debt,
+   or overstate release evidence? What would recovery preserve? Check the
+   trust boundary and platform assumptions relevant to this change.
+5. **Scope.** Which existing owner could solve this more simply? What can be
+   removed without losing the demonstrated behavior?
+6. **Decision.** What evidence would reverse the verdict? Has the source,
+   integration context, feedback or proof changed? What still blocks this
+   head, and what remains for queue qualification or release authority?
+
+For example, when a command suggests a follow-up, run it on a disposable
+repository with a nondefault policy. Check which ledger it reads. If the
+command loses that selection, inspect every renderer and test both explicit
+and default policy paths. A passing string snapshot alone misses the error.
+
+Record concise conclusions with the decisive observations, any gaps and
+the resulting disposition. Use one review packet. On a defect, finish the
+read-only pass, return to one writer, then repeat affected questions on
+the repaired pair. Separate independent review, when required, retains
+its own source and evidence.
 
 ## Review Passes
 
@@ -222,6 +263,24 @@ A clean review should state the reviewed base/head pair, review dimensions
 exercised, check/evidence posture, and absence of actionable findings. Do not
 use `LGTM` as an evidence substitute.
 
+## Retain the review
+
+For this repository's delivery flow, follow the existing
+[`ReviewDispositionV1`](../../../crates/allow-report/src/artifacts/review_disposition_v1.rs)
+contract. Record the actual reviewer and scope. A directed author review
+uses `same_maintainer`. Use `not_retained` when separate review was never
+sought, `not_proven` with the reason when sought but unavailable, and
+`proven` only with a verifiable independent reference. Preserve any
+unresolved findings. Never turn an unavailable review into a clean claim.
+
+The writer retains the reviewed source identity, base, merge base and
+pinned v2 diff digest in `.allow/review-dispositions/pr-<number>.json`.
+Use the recipe in [the readiness adapter](../../../scripts/project-review-readiness.sh).
+Inspect the record and its delta against the final PR head. Only the
+adapter's verified disposition-only exception can carry a review across
+that commit. A product change needs fresh review. Recheck the published
+result on the actual subject.
+
 ## Re-review After Repairs
 
 Any repair that changes the head invalidates the affected review evidence. A
@@ -263,15 +322,15 @@ A blocking review retains real control authority through draft state even when A
 
 ## Merge Readiness
 
-For the queue-only lifecycle, the H review establishes whether the selected
+For the native merge queue, the H review establishes whether the selected
 source may receive conditional landing authority. Before enqueue, verify:
 
 - exact current H, base/ref and effective merge base, with every affected
   review dimension refreshed and unaffected evidence retaining its identity;
 - non-draft source, current product/scope fit and disposition of substantive
   inline/outdated threads and Conversation findings;
-- applicable in-session proof and a supported, observed protected admission
-  operation for the exact H; no fake check or future G result is needed;
+- applicable in-session proof, current required PR checks, and the actual
+  protected enqueue operation for H with an expected head SHA;
 - explicit conditional authority for native landing if the actual G qualifies.
 
 G is created after enqueue from the queue's actual base and predecessors. Its
@@ -308,6 +367,7 @@ Return a compact review packet:
 ```text
 repository / PR / reviewed base SHA / merge base / reviewed head SHA
 verdict
+directed questions answered, decisive evidence, gaps and reviewer relationship
 review dimensions exercised or skipped with reason
 actionable findings and dispositions
 exact-pair check and receipt posture
@@ -323,6 +383,7 @@ copying them into every review summary.
 
 This skill standardizes read-only, exact-base/head pull-request review,
 feedback disposition, re-review after repair or base movement, and
-merge-readiness verification. It does not execute tests, certify semantic
-correctness, replace deterministic CI or branch protection, authorize
-publication, or make model output repository authority.
+merge-readiness verification. Use disposable fixtures for local checks and
+keep the reviewed branch unchanged. Record tests only when actually run.
+The review cannot replace deterministic CI, branch protection or separate
+publication authority.

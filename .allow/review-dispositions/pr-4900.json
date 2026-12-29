@@ -1,0 +1,35 @@
+{
+  "schema_id": "cargo-allow.review-disposition.v1",
+  "schema_version": 1,
+  "repository": "EffortlessMetrics/cargo-allow",
+  "pr_number": 4900,
+  "base_ref": "main",
+  "base_sha": "2e86974f3fb7f1d4a612f6792277d8e752b3cefe",
+  "head_ref": "codex/prepare-repo-edit-011",
+  "head_sha": "65f83c161a945d5b609b4ddc5bdb936a7b27b620",
+  "merge_base": "2e86974f3fb7f1d4a612f6792277d8e752b3cefe",
+  "review_protocol": "review-current-head-gen1",
+  "scope_claim_boundary": "pull-request:4900",
+  "reviewed_diff_digest": "sha256:v2:06a4b77469db041143cf324c1ed975cd7595ae302709306c6a2242d0245004ec",
+  "actor_class": "same_maintainer",
+  "reviewer_identity": "Codex, same-thread directed author review. I stopped editing to inspect the live source, callers, test results and limits. No independent review is claimed.",
+  "independent_review": "not_retained",
+  "claimed_verdict": "review_clean",
+  "findings": [],
+  "threads_inspected": [
+    "Intent. Cargo users of 0.2 need the digest check and both backup-preserving APIs at ten call sites. Published repo-edit 0.1.0 cannot compile them. Checked all 62 paths for the mixed selection and its readers, including Cargo.lock. A separate consumer of the 1.95.0 writer archive from this source verified stale refusal, successful replacement, receipt bytes, fresh backup creation and preservation of an existing backup.",
+    "Counterexamples. Version alone cannot establish archive identity. Traced missing, yanked, unpinned and altered checksums, wrong registry, duplicate or absent lock entries and a coherent pre-patch candidate through the publisher and typed preflight. Replayed the real read-only rehearsal. Protocol and snapshot were exact, edit 0.1.1 was missing. Seven phases completed, shared prerequisites mismatched and authorization stayed incomplete. No product upload.",
+    "Consumers. The workspace, topology, four-crate package mode, ten-product order, local staging, candidate, registry adapter, authorization and docs checks agree. The earlier 13-archive installation on 132c8625 matched 1,260 Git entries and 30 internal lock references. Independently checked the 369cd9a6 Linux installation, 15 steps, rollback and 64 command exits and write sets. The only later changes are the test interpreter and verified floor records. Historical 0.1.0 receipts remain readable.",
+    "Risk. Rechecked 18 Git sources, 21 archive members, 63 unit tests, one doctest and 503 unchanged Rustdoc declarations and methods across 33 pages plus exactly three new functions. Tested 20 malformed schema examples. Two file-specific ledger rules cover only the operator guide and synthetic fixture. Both comparisons pass with review notes. No scanner exemption growth beyond these paths, deadline extension, debt approval or release authorization.",
+    "Scope. The writer owns recovery. Product scripts reuse its crate and the existing topology reader. Synthetic publication is limited to test callers. The four moved test modules retain their 17 tests and unblock Rust 1.101 Clippy without suppressing a lint. The patch still awaits separate publication. Worker qualification under #3792 and final freeze remain open. The independently observed count mismatch for capped checks predates this patch and needs a separate report fix.",
+    "Feedback. Inspected both submissions, the conversation and the one outdated inline thread. Reproduced 5047812211 on a Python 3 only Unix PATH. 9d12769b selects python3 on Unix and preserves python on Windows. All three metadata tests and an exact source rerun of the schema test passed on the restricted PATH. Verified reply 5048006041 and resolution. CodeRabbit reviewed only a path-filtered prior diff and hit a rate limit on this source. No review credit for that skip or claim of independence.",
+    "Proof. Verified all eight files in 17782305492 from run 51616481440 against 9d12769b and compared them byte for byte with this proof-only commit. All 36 direct floors passed. Four target substitutions and four dependency changes were rejected. Both stale-evidence tests failed before import and passed after it. Full Rust 1.101 workspace passed 6,255 tests with seven ignored. The local pre-push gate passed and no-new recorded zero new across 2,748 files.",
+    "Decision. No outstanding finding on the repaired pair in this directed author review. The preview e910318b has the source tree. Frozen-subject-lock and Clippy passed. Review readiness correctly reports the missing record on this source. CI is in progress. Verify the single review-file delta, full feedback, all mandatory checks on the resulting head and native queue candidate. Reopen for any material change or contrary evidence. No authority to release."
+  ],
+  "evidence_class": "current_observation",
+  "required_ci": {
+    "owner": "The delivery lead verifies the subsequent review-only delta, all four admission checks and the native merge group separately, then compares the landed tree and follows its main replay. No release action.",
+    "observation_ref": "https://github.com/EffortlessMetrics/cargo-allow/actions/runs/51619788179"
+  },
+  "reviewed_at_utc": "2026-12-24T16:00:58Z"
+}

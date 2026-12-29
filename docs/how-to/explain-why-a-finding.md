@@ -22,6 +22,18 @@ kinds appear near the same line. The human view shows:
 - nearby same-kind allow entries with per-gate selector mismatch reasons
 - suggested actions, proof commands, and claim boundary
 
+### When a new finding already has an ID
+
+On the source candidate, a `new` finding can match a selector and still
+lack coverage. If `why` shows an allow ID, use `cargo-allow explain <id>`
+to inspect the entry. An occurrence limit can be full, or a broad entry
+can have expired. [Trace the change in the PR](review-pr-posture.md#trace-a-new-finding-to-its-cause)
+before deciding whether to change the policy.
+
+The finding stays visible on a `shadow` or `advisory` lane. Its summary
+can be advisory even when the same finding would block a different
+repository. Run the check with the original flags to confirm the result.
+
 ## JSON Output
 
 ```bash

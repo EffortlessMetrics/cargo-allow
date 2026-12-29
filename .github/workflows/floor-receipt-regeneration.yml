@@ -1,20 +1,14 @@
 # Floor-receipt regeneration on a CI runner (#4493).
 #
-# The retained direct-floor receipts (docs/ci/receipts/) must be bound to
-# the live tree: their lock and manifest digests go stale whenever a branch
-# moves Cargo.lock or a manifest, and the drift meta-tests then fail. The
-# proof script's own test class includes fixture suites that cannot run in
-# a local Windows Git Bash environment (#4493), so regeneration needs a
-# runner. This dispatchable workflow runs scripts/proof-direct-floors.sh
-# for the selected products on the selected ref and uploads the regenerated
-# receipts and selection companions as artifacts for retention.
-#
-# Read-only over the repository: the proof pins dependency floors inside a
-# temporary worktree and writes only to docs/ci/receipts/ and target/.
-# Nothing is committed or published; the caller retains the artifacts and
-# commits them through the normal review flow.
+# Rust sources, manifests and the lockfile affect the retained evidence.
+# Run on the selected source with Linux tools for the proof fixtures.
+# The producer commits its derived inputs only in a temporary worktree.
+# Nothing is pushed or published. Only files from this run are uploaded.
+# Failed attempts can supply diagnostics for triage. Retain successful
+# outputs through the normal review flow.
 
 name: floor-receipt-regeneration
+run-name: Floor proofs for ${{ inputs.ref }}
 
 on:
   workflow_dispatch:
@@ -38,55 +32,95 @@ jobs:
     timeout-minutes: 150
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: source
         with:
           ref: ${{ inputs.ref }}
           fetch-depth: 0
-      - uses: dtolnay/rust-toolchain@1.95.0
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@79536f047a033aa558f358128a1e991ee36b3583 # 1.95.0
       - name: Regenerate direct-floor receipts per product
+        id: regenerate
         env:
           CI_PROOF_MSRV: '1.95'
           PRODUCTS: ${{ inputs.products }}
+          SOURCE_REF: ${{ inputs.ref }}
+          CHECKED_REF: ${{ steps.source.outputs.ref }}
+          SOURCE_COMMIT: ${{ steps.source.outputs.commit }}
         run: |
           set -euo pipefail
-          # cargo-allow's retained receipt proves check/test/package; the
-          # advisory products are check-only, matching
-          # scripts/proof-advisory-products.sh.
-          classes_for() {
-            case "$1" in
-              cargo-allow) printf '%s' 'check,test,package' ;;
-              *) printf '%s' 'check' ;;
-            esac
-          }
+          # Checkout trims refs and can fall back to the workflow branch.
+          # A full SHA is reported as a commit with an empty ref.
+          if [[ ! "$SOURCE_COMMIT" =~ ^[0-9a-f]{40}$ ]]; then
+            echo 'Checkout did not report a commit SHA.' >&2
+            exit 2
+          fi
+          if [[ -z "$SOURCE_REF" || ( "$SOURCE_REF" != "$CHECKED_REF" && "${SOURCE_REF,,}" != "$SOURCE_COMMIT" ) ]]; then
+            echo 'Checkout did not match the requested ref. Use a full commit SHA without whitespace.' >&2
+            exit 2
+          fi
+
+          # Check the entire request before starting an expensive proof.
           products="${PRODUCTS:-cargo-allow,shared,cargo-intent,cargo-proof}"
-          mkdir -p docs/ci/receipts target/cargo-allow
-          status=0
-          IFS=',' read -ra product_list <<< "$products"
-          for product in "${product_list[@]}"; do
-            echo "=== direct-floor proof: $product (classes: $(classes_for "$product")) ==="
-            CI_PROOF_PRODUCT="$product" \
-              CI_PROOF_MSRV="1.95" \
-              CI_PROOF_CLASSES="$(classes_for "$product")" \
-              CI_PROOF_OUT="docs/ci/receipts/direct-floor-proof-$product-v1.json" \
-              bash scripts/proof-direct-floors.sh || status=1
+          if [[ "$products" == *, || "$products" == *$'\n'* || "$products" == *$'\r'* ]]; then
+            echo 'Expected one comma-separated list of products, without a trailing comma.' >&2
+            exit 2
+          fi
+          IFS=',' read -ra requested <<< "$products"
+          selected=()
+          for item in "${requested[@]}"; do
+            if [[ "$item" =~ ^[[:blank:]]*(cargo-allow|shared|cargo-intent|cargo-proof)[[:blank:]]*$ ]]; then
+              product="${BASH_REMATCH[1]}"
+            else
+              echo 'Choose products from cargo-allow, shared, cargo-intent and cargo-proof.' >&2
+              exit 2
+            fi
+            if [[ " ${selected[*]} " == *" $product "* ]]; then
+              echo "Duplicate product: $product" >&2
+              exit 2
+            fi
+            selected+=("$product")
           done
-          echo "proof status: $status (0 = every class proved; nonzero = a class failed and its receipt was not retained)"
+
+          # The checkout already contains earlier receipts for all four products.
+          out="$(mktemp -d "$RUNNER_TEMP/floor-proof.XXXXXXXX")"
+          status=0
+          files=()
+          for product in "${selected[@]}"; do
+            classes=check
+            if [[ "$product" == cargo-allow ]]; then classes=check,test,package; fi
+            echo "=== direct-floor proof: $product (classes: $classes) ==="
+            receipt="$out/direct-floor-proof-$product-v1.json"
+            selection="${receipt%.json}.selection.md"
+            CI_PROOF_PRODUCT="$product" CI_PROOF_CLASSES="$classes" CI_PROOF_OUT="$receipt" \
+              bash scripts/proof-direct-floors.sh || {
+                echo "$product proof failed (exit $?)" >&2
+                status=1
+              }
+            for file in "$receipt" "$selection"; do
+              if [[ -f "$file" && ! -L "$file" && -s "$file" ]]; then
+                files+=("$file")
+              else
+                echo "$product produced no current ${file##*/}" >&2
+                status=1
+              fi
+            done
+          done
+          echo "proof status: $status (0 = every selected product passed and wrote both files)"
+          if (( ${#files[@]} )); then
+            prefix=regenerated-floor-receipts
+            if (( status )); then prefix=floor-receipt-diagnostics; fi
+            {
+              echo "name=$prefix-$SOURCE_COMMIT"
+              echo 'files<<END_OF_FILES'
+              printf '%s\n' "${files[@]}"
+              echo 'END_OF_FILES'
+            } >> "$GITHUB_OUTPUT"
+          fi
           exit "$status"
-      - name: Compute the artifact name
-        if: always()
-        id: artifact-name
-        run: |
-          # Artifact names reject '/' and other characters; branch refs
-          # contain them, so flatten the ref to a safe slug.
-          slug="${ref//\//\-}"
-          echo "name=regenerated-floor-receipts-$slug" >> "$GITHUB_OUTPUT"
-        env:
-          ref: ${{ inputs.ref }}
-      - name: Upload regenerated receipts
-        if: always()
+      - name: Upload fresh receipts or failure diagnostics
+        if: ${{ !cancelled() && steps.regenerate.outputs.files != '' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ${{ steps.artifact-name.outputs.name }}
-          path: |
-            docs/ci/receipts/direct-floor-proof-*.json
-            docs/ci/receipts/direct-floor-proof-*.selection.md
-          if-no-files-found: warn
+          name: ${{ steps.regenerate.outputs.name }}
+          path: ${{ steps.regenerate.outputs.files }}
+          if-no-files-found: error

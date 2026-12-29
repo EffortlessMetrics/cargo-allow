@@ -283,7 +283,7 @@ fn committed_workflow_examples_parse_and_meet_semantic_contract() {
 fn ci_cache_contract_is_platform_scoped_and_pr_save_closed() {
     for required in [
         "using: composite",
-        "Swatinem/rust-cache@258712b0b7b1ddf8bddc9fc3b0faca682b2736c3",
+        "Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0",
         "prefix-key: cargo-allow-cache-v1-${{ runner.os }}-${{ runner.arch }}-${{ inputs.toolchain }}-${{ hashFiles('Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml') }}",
         "shared-key: ${{ inputs.lane }}",
         "save-if: ${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}",

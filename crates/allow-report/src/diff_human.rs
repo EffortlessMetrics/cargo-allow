@@ -1,4 +1,7 @@
-use crate::diff_finding_detail::structural_identity_summary;
+use crate::diff_finding_detail::{
+    DiffInspectionScope, EVIDENCE_QUEUE_SCOPE, append_finding_inspection,
+    structural_identity_summary,
+};
 use crate::diff_movement::{append_movement_summary_human, append_movement_summary_human_styled};
 use crate::diff_policy_detail::policy_change_detail;
 use crate::diff_posture::{
@@ -333,7 +336,9 @@ fn render_diff_posture_summary_human_with_evidence_health_counts_inner(
         0,
     );
     if !evidence_repair_queues.is_empty() {
-        out.push_str("  evidence_repair_queues:\n");
+        out.push_str(&format!(
+            "  evidence_repair_queues:\n    {EVIDENCE_QUEUE_SCOPE}\n"
+        ));
         for queue in evidence_repair_queues {
             out.push_str(&format!("    {}\n", queue.command));
         }
@@ -366,6 +371,15 @@ pub fn render_diff_finding_changes_human_styled(
     changes: &[DiffFindingChange<'_>],
     style: Style,
 ) -> String {
+    render_diff_finding_changes_human_scoped(changes, style, DiffInspectionScope::Unspecified)
+}
+
+/// Render finding movement and read-only inspection commands for the selected scope.
+pub fn render_diff_finding_changes_human_scoped(
+    changes: &[DiffFindingChange<'_>],
+    style: Style,
+    scope: DiffInspectionScope<'_>,
+) -> String {
     let mut out = String::new();
     out.push_str("\nFinding posture changes:\n");
     if changes.is_empty() {
@@ -379,7 +393,7 @@ pub fn render_diff_finding_changes_human_styled(
         PresenceMovement::Introduced.finding_change_label(),
         style,
     );
-    append_finding_receipt_commands_human(&mut out, changes);
+    append_finding_inspection(&mut out, changes, scope, DIFF_HUMAN_CHANGE_LIMIT, false);
     append_finding_changes_human_section(
         &mut out,
         "Finding improvements",
@@ -443,32 +457,6 @@ fn append_finding_changes_human_section(
     }
 }
 
-/// Suggests `cargo-allow why` / `cargo-allow add --update` commands for each
-/// introduced (unreceipted) finding so the reviewer can investigate and
-/// receipt it without looking up the command syntax.
-fn append_finding_receipt_commands_human(out: &mut String, changes: &[DiffFindingChange<'_>]) {
-    let introduced: Vec<_> = changes
-        .iter()
-        .filter(|change| change.change == PresenceMovement::Introduced.finding_change_label())
-        .take(DIFF_HUMAN_CHANGE_LIMIT)
-        .collect();
-    if introduced.is_empty() {
-        return;
-    }
-    out.push_str("  Receipt commands:\n");
-    for change in introduced {
-        let line = change.line.unwrap_or(1);
-        out.push_str(&format!(
-            "    cargo-allow why --kind {} --path {} --line {line}\n",
-            change.kind, change.path,
-        ));
-        out.push_str(&format!(
-            "    cargo-allow add --kind {} --path {} --line {line} --owner <owner> --reason ... --evidence <ref> --update\n",
-            change.kind, change.path,
-        ));
-    }
-}
-
 fn append_finding_change_human_row(out: &mut String, change: &DiffFindingChange<'_>, style: Style) {
     let source_package = change
         .source_package
@@ -490,14 +478,14 @@ fn append_finding_change_human_row(out: &mut String, change: &DiffFindingChange<
         style_diff_status(style, change.posture_delta),
         style_diff_status(style, coverage_movement),
         change.changed_in_diff,
-        change.kind,
+        crate::sanitize_terminal_text(change.kind),
         change
             .family
-            .map(|family| format!(".{family}"))
+            .map(|family| format!(".{}", crate::sanitize_terminal_text(family)))
             .unwrap_or_default(),
-        finding_location(change),
-        source_package,
-        identity
+        crate::sanitize_terminal_text(&finding_location(change)),
+        crate::sanitize_terminal_text(&source_package),
+        crate::sanitize_terminal_text(&identity)
     ));
 }
 

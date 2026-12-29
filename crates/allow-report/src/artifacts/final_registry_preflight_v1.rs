@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 
 mod evaluate;
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;
 pub use evaluate::{evaluate_final_registry_preflight_v1, final_registry_bindings_v1};
 
 /// Retained registry namespace authority, independent of locally packaged bytes.

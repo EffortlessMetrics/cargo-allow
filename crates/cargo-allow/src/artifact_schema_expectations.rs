@@ -386,6 +386,7 @@ pub(crate) fn expected_top_level_schema_properties() -> [(&'static str, &'static
                 "failed",
                 "findings",
                 "inventory",
+                "legacy_compatibility",
                 "outcomes",
                 "rust_scanner",
                 "scanner_limitations",

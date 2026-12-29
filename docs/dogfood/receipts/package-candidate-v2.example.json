@@ -2,10 +2,10 @@
   "schema_id": "cargo-allow.package-candidate.v2",
   "schema_version": 2,
   "topology_id": "CARGO-ALLOW-PKG-TOPOLOGY-V2-0001",
-  "topology_digest": "sha256:c5859256f685515668d56b39a9baa01be507bb7eed3f3b98e6b0b3edf8945035",
-  "repository_commit": "83968c68c3c21fc48c09210e6478db6424dfc4cf",
-  "repository_tree": "7fd96bd91cbbf1c92b74b99e77d1a4559f393d06",
-  "cargo_lock_digest": "sha256:dc3ac229ab8277b7328ed82d72a67cebb926e3f07781cab1e799b11e15b3896a",
+  "topology_digest": "sha256:eeb4e23ef14fd0dc45634aba90997b04f7bc4e930cf36f226834fbffc131bc06",
+  "repository_commit": "4c63d35cfeed8e1096fb78ca3208992f3be6c861",
+  "repository_tree": "cdd4c6c323c26f5eda7fb125f0e095afc3b4980d",
+  "cargo_lock_digest": "sha256:b60056398ae0106ab2dbf2794cda297349d2abf3740dfbbe27629ff4402652ef",
   "candidate_product_id": "cargo-allow-0.2",
   "root_logical_id": "cargo-allow",
   "root_package_name": "cargo-allow",
@@ -371,16 +371,16 @@
     {
       "logical_id": "repo-edit",
       "cargo_package_name": "effortless-repo-edit",
-      "cargo_package_version": "0.1.0",
+      "cargo_package_version": "0.1.1",
       "rust_library_name": "effortless_repo_edit",
       "workspace_source_path": "crates/effortless-repo-edit",
       "product_family": "shared-0.1",
-      "publication_state": "Published",
+      "publication_state": "UnpublishedInternal",
       "publish": true,
       "support_tier": "internal-stabilizing",
       "release_order": 90,
       "selected_features": [],
-      "expected_manifest_identity": "effortless-repo-edit:0.1.0",
+      "expected_manifest_identity": "effortless-repo-edit:0.1.1",
       "expected_dependency_rows": [
         {
           "package_name": "sha2",
@@ -518,7 +518,7 @@
         },
         {
           "package_name": "effortless-repo-edit",
-          "package_version": "0.1.0",
+          "package_version": "0.1.1",
           "dependency_kind": "internal"
         },
         {

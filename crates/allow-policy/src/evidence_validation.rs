@@ -40,7 +40,8 @@ fn reference_validation_error(
                 target.display()
             )))
         }
-        EvidenceReferenceStatus::InvalidLocalPath => Some(CargoAllowError::new(format!(
+        EvidenceReferenceStatus::InvalidLocalPath
+        | EvidenceReferenceStatus::LocalFileNotInventoried => Some(CargoAllowError::new(format!(
             "{} {label} `{}` {}",
             entry.id,
             diagnostic.raw,

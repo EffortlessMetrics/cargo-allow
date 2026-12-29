@@ -1,0 +1,3 @@
+kind: Fixed
+body: Keep policies readable during forced replacement, preserve private Unix permissions and prevent concurrent candidates from claiming the same backup. Recheck the original bytes and keep waiters on the same lock.
+time: 2026-12-12T22:20:05-05:00

@@ -5,10 +5,12 @@
 //! replay findings produced under the other mode. Every invocation is a
 //! separate process, so the env var is passed per command without races.
 
+#[path = "support/isolated_command.rs"]
+mod isolated_command;
+
 use serde_json::Value;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 /// The source-derived token that must never reach a redacted artifact.
 const SECRET_CONTAINER: &str = "secret_mod::secret_unsafe_fn";
@@ -47,7 +49,7 @@ fn make_fixture(label: &str) -> Result<(TempGuard, PathBuf), String> {
         vec!["add", "--all"],
         vec!["commit", "-m", "redaction cache fixture"],
     ] {
-        let status = Command::new("git")
+        let status = isolated_command::isolated("git")
             .args(&args)
             .current_dir(&root)
             .status()
@@ -66,7 +68,7 @@ fn run_check(
     format: &str,
     persistent_cache: &str,
 ) -> Result<(String, Value), String> {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_cargo-allow"));
+    let mut command = isolated_command::isolated(env!("CARGO_BIN_EXE_cargo-allow"));
     command
         .args([
             "check",
@@ -101,7 +103,7 @@ fn run_check(
 /// One `why` invocation; `why` re-derives findings instead of serving the
 /// scan cache, so it must honor the redaction mode against any warm cache.
 fn run_why(root: &Path, redacted: bool) -> Result<Value, String> {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_cargo-allow"));
+    let mut command = isolated_command::isolated(env!("CARGO_BIN_EXE_cargo-allow"));
     command.args([
         "why",
         "--root",

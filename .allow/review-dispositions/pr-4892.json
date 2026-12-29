@@ -1,0 +1,35 @@
+{
+  "schema_id": "cargo-allow.review-disposition.v1",
+  "schema_version": 1,
+  "repository": "EffortlessMetrics/cargo-allow",
+  "pr_number": 4892,
+  "base_ref": "main",
+  "base_sha": "465caac24df6e8067b1ad99f30de84a1813148ec",
+  "head_ref": "fix/4602-ci-event-plans",
+  "head_sha": "14393aa097eb284fc7a0454da4ae25529ca4a3c5",
+  "merge_base": "41ea7a54ec96527eb6a301a52951a6c30d810767",
+  "reviewed_diff_digest": "sha256:v2:d21073b1a8e36396b4196ca3e71e396b851a8a4fc1423cf5ec158d4ed1149298",
+  "review_protocol": "review-current-head-gen1",
+  "actor_class": "same_maintainer",
+  "reviewer_identity": "Codex, author-side directed review in this thread. Source edits paused during review.",
+  "independent_review": "not_retained",
+  "claimed_verdict": "review_clean",
+  "findings": [],
+  "threads_inspected": [
+    "I reviewed 14393aa097 against 465caac24d with merge base 41ea7a54ec. The original PR preview 250d9e606c ran against that earlier base. I inspected the four changed paths, router and workflow consumers, their tests and the CI guide. The intervening dependency work edits separate files. Both merge orders agree. Removing this patch from integration tree c2de38ed4b restores the live base.",
+    "The old plan marked the queue-only job for execution on pull requests. That prevented a complete wide PR from proving a later review-only update. The event table now matches CI, lock and review triggers. The publisher still refreshes open PRs on main. Only the merge group runs queue-qualification. No workflow permissions, required contexts or queue settings changed.",
+    "Before the repairs I could count a neutral review, an unrelated publisher and rows with mismatched identities as proof. I checked how a missing platform, mix of rerun attempts, duplicate review checks, wrong publisher, mismatched plan digest and failed checks now keep full CI. A complete earlier wide plan must match its own run and archive. A narrow link must name the same base and source paths. The final Git comparison must still show only review records after the proven ancestor.",
+    "I replayed four sets of archived Actions records. The original plans were ineligible. With the plans recomputed offline, 50944985194 and 50921663984 qualified. Another 205 adverse cases for each retained the full checks. Two examples with multiple publishers remained ambiguous. I also ran 161 adverse cases against each of two other PR samples with external gates modeled. These experiments do not change or qualify hosted runs.",
+    "On the live integration tree I checked the routing controls, 25 merge-group tests, five pre-push tests, 23 dependency-input tests and nine documentation checks covering 211 pages, 728 links and 84 fragments. The enforcing check found zero new or expired violations in 17,748 findings. I found no policy failures, missing notes, missing evidence, weak references or broken references. A reviewed revert can restore the previous behavior.",
+    "I verified the guide commands on 54 saved pairs. Each passed its routing check and still reported a shared prerequisite mismatch. I also compared 15 readiness examples. Suite IDs help diagnose repeated publishers. They cannot establish admission. The shared mismatch remains a release blocker.",
+    "Source run 50968265010 passed 32 applicable CI jobs. I matched all 33 rows, including the queue-only skip, to the hosted plan and verified the lock and review events separately. The four platform jobs had zero failures. The draft check reported no retained disposition for this pair. Five local successor trials using that run's actual archive, jobs and review checks all stayed wide, including a record-only edit and a merge group.",
+    "I read all conversation, review and inline surfaces. CodeRabbit reported no actionable findings for 14393aa097. Gemini reported a quota limit. There were no unresolved threads. This is an author review. I found no material defect in this comparison. Recheck the record-only delta, live checks and actual queue subject. Reassess if the source, integration context or material feedback changes."
+  ],
+  "required_ci": {
+    "owner": "The delivery lead checks the admission head and the native queue candidate separately.",
+    "observation_ref": "https://github.com/EffortlessMetrics/cargo-allow/actions/runs/50968265010"
+  },
+  "evidence_class": "current_observation",
+  "scope_claim_boundary": "pull-request:4892",
+  "reviewed_at_utc": "2026-12-22T04:34:10Z"
+}

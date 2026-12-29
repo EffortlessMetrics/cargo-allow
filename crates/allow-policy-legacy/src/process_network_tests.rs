@@ -129,7 +129,7 @@ fn process_policy_requires_legacy_xtask_fields() {
 
 #[test]
 fn process_migration_preserves_legacy_evidence_when_present() {
-    let path = fixture_dir().join("process-allowlist.toml");
+    let path = fixture_dir().file("process-allowlist.toml");
     std::fs::write(
         &path,
         r#"schema_version = 1
@@ -233,7 +233,7 @@ fn migrates_network_allowlist_to_policy_exception_entries() {
 
 #[test]
 fn network_migration_accepts_covered_by_as_legacy_evidence() {
-    let path = fixture_dir().join("network-allowlist.toml");
+    let path = fixture_dir().file("network-allowlist.toml");
     std::fs::write(
         &path,
         r#"schema_version = 1

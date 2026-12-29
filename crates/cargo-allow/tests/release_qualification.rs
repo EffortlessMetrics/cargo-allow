@@ -10,11 +10,13 @@
 //! derives go/no-go inputs and never grants, creates, or validates release
 //! authorization (#3760).
 
+#[path = "support/isolated_command.rs"]
+mod isolated_command;
+
 use std::error::Error;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use serde_json::Value;
 
@@ -805,7 +807,7 @@ fn final_selection_section(matrix: &str) -> Result<String, Box<dyn Error>> {
 }
 
 fn current_head() -> Option<String> {
-    let output = Command::new("git")
+    let output = isolated_command::isolated("git")
         .args(["rev-parse", "HEAD"])
         .output()
         .ok()?;

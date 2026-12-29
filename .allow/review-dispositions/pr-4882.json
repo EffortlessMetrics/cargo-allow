@@ -1,0 +1,35 @@
+{
+  "schema_id": "cargo-allow.review-disposition.v1",
+  "schema_version": 1,
+  "repository": "EffortlessMetrics/cargo-allow",
+  "pr_number": 4882,
+  "base_ref": "main",
+  "base_sha": "89f8d6b4c0498cb85ead4d8eb709c54c0d28ef18",
+  "head_ref": "fix/4493-fresh-floor-artifacts",
+  "head_sha": "d9cb5cb030f32880cf3260a738eb25f2466529c3",
+  "merge_base": "8163070e2c8aaff9fc3a65e2dcbf989a0763db62",
+  "reviewed_diff_digest": "sha256:v2:eada29072180d884685511a59a8d87926445da73488d4ca8a297d1bf50fc977e",
+  "review_protocol": "review-current-head-gen1",
+  "actor_class": "same_maintainer",
+  "reviewer_identity": "Codex, author-side directed review in this thread. Source edits paused during review.",
+  "independent_review": "not_retained",
+  "claimed_verdict": "review_clean",
+  "findings": [],
+  "threads_inspected": [
+    "A maintainer can request one product or all four from an explicit source. The run title preserves the input and the archive name records the checkout SHA. The guide tells the operator to match the starting commit, product and companion hash before retaining any bytes. I traced the changed workflow, collector, two test scripts, guide and prior review record.",
+    "Job 152881049792 requested one product, failed and still uploaded eight files from a checkout containing old proofs. I ran the current Bash step offline in 1,069 cases. All 64 ordered nonempty selections, the default and an uppercase SHA succeeded. Each of five faults at each product position forced failure and excluded stale or invalid files. All 23 invalid requests stopped before the stub was called.",
+    "The prior collector exported the parent before deriving the floor commit. The original-workspace tests still receive the starting SHA. For the floor classes I traced the derived commit and tree from source-identity.json through CARGO_ALLOW_BUILD_COMMIT and the before/after checks, including nonzero Cargo exits. The local producer protocol controls passed all 15 tests. A Windows junction case in the related rehearsal suite was skipped on Linux.",
+    "The workflow remains manual with read-only permissions. Checkout does not persist credentials. The collector checks the committed identity at command boundaries. Those checks cannot rule out transient mutations or make an unreviewed script trustworthy. I did not authorize a release.",
+    "I checked two successful manual dispatches of d9cb5cb0. Run 50742565265 selected bd3e38d1 by full SHA and returned eight files for all four products, with 35 proven rows. Run 50747182151 selected proof/3692-hook-receipts when it resolved to ba66c9bb and returned just the shared pair with six proven rows. I checked both archive digests, paths, companion hashes and commit identities. Those sources are historical examples. Neither replaces qualification on this PR.",
+    "I checked Devin’s submitted review, no inline threads and all three Conversation posts. CodeRabbit’s earlier assessment requested a real dispatch before relying on the files. I verified both a full run and a subset. I used neither its later rate limit nor Gemini’s quota skip as evidence. The previous disposition names an earlier base.",
+    "I repeated the offline workflow cases and ran scripts/test-proof-direct-floors.sh on the integrated tree cf88197f24210ee9fbd2a44ee0a637c9a18047be. All 34 shell checks and 122 of 123 Python cases passed with the Windows-only skip above. The enforcing check scanned 17,736 findings with zero new or expired violations. The change-note comparison found only the review record as new inventory and no policy failure or missing note. The unchanged prose count in the protocol section predates the current test list. I used the actual suite and checked its commands for the guide update under #4214.",
+    "Same-maintainer review of d9cb5cb030f32880cf3260a738eb25f2466529c3 against 89f8d6b4c0498cb85ead4d8eb709c54c0d28ef18 with merge base 8163070e2c8aaff9fc3a65e2dcbf989a0763db62 found no blocking issue. I compared all six paths with the live merge result. The updated dependency-delta checks and Git test fixtures in main do not change these workflow inputs. The final head and queue tree still require their own checks."
+  ],
+  "required_ci": {
+    "owner": "The delivery lead checks the admission head and the native queue candidate separately.",
+    "observation_ref": "https://github.com/EffortlessMetrics/cargo-allow/actions/runs/50600089627"
+  },
+  "evidence_class": "current_observation",
+  "scope_claim_boundary": "pull-request:4882",
+  "reviewed_at_utc": "2026-12-21T08:55:34Z"
+}

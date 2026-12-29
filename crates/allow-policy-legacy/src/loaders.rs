@@ -17,20 +17,48 @@ pub use crate::loader_policy_dir::{
 use crate::source_context::at_legacy_source;
 
 pub fn load_legacy_or_canonical(path: impl AsRef<Path>) -> CargoAllowResult<AllowConfig> {
-    let path = path.as_ref();
+    read_single_file(path.as_ref(), false).map(|(config, _)| config)
+}
+
+/// The importer used for a single migration input.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SingleFileMigrationSource {
+    BespokeLedger,
+    LegacyOrCanonical,
+}
+
+/// Detect and convert the same bytes, with bespoke ledgers taking precedence
+/// only for an explicit single-file migration.
+pub fn load_single_file_policy(
+    path: &Path,
+) -> CargoAllowResult<(AllowConfig, SingleFileMigrationSource)> {
+    read_single_file(path, true)
+}
+
+fn read_single_file(
+    path: &Path,
+    accept_bespoke: bool,
+) -> CargoAllowResult<(AllowConfig, SingleFileMigrationSource)> {
     let path_label = path
         .file_name()
         .and_then(|n| n.to_str())
         .unwrap_or("legacy-policy");
-    let result = (|| -> CargoAllowResult<AllowConfig> {
+    let result = (|| -> CargoAllowResult<_> {
         let text = read_policy(path)?;
-        if let Some(table) = legacy_table_at(Some(path), &text)?
-            && let Some(config) = config_from_legacy_table(&table)
+        if let Some(table) = legacy_table_at(Some(path), &text)? {
+            if accept_bespoke && allow_policy::is_bespoke_ledger_dialect(&table) {
+                let config = allow_policy::import_bespoke_ledger_table(&table)
+                    .map_err(|err| at_legacy_source(err, path, &text))?;
+                return Ok((config, SingleFileMigrationSource::BespokeLedger));
+            }
+            if let Some(config) = config_from_legacy_table(&table)
                 .map_err(|err| at_legacy_source(err, path, &text))?
-        {
-            return Ok(config);
+            {
+                return Ok((config, SingleFileMigrationSource::LegacyOrCanonical));
+            }
         }
         parse_policy_at(path, &text)
+            .map(|config| (config, SingleFileMigrationSource::LegacyOrCanonical))
     })();
 
     // #1868: attach filename context without discarding the structured error

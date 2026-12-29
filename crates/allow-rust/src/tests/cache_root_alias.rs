@@ -22,7 +22,7 @@ impl TempRoot {
             "allow-rust-cache-root-alias-{label}-{}-{stamp}-{id}",
             std::process::id()
         ));
-        fs::create_dir_all(&root).map_err(|error| error.to_string())?;
+        fs::create_dir(&root).map_err(|error| error.to_string())?;
         Ok(Self(root))
     }
 }
@@ -512,6 +512,27 @@ fn macos_temp_root_accepts_hosted_alias_when_present() -> Result<(), String> {
             .join("scan-cache.v2.bin")
             .exists()
     );
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn unix_creation_starts_from_the_bound_directory() -> Result<(), Box<dyn std::error::Error>> {
+    let fixture = TempRoot::new("bound-parent")?;
+    let root = fixture.0.join("repo");
+    let original = fixture.0.join("original");
+    fs::create_dir(&root)?;
+    let handle = same_file::Handle::from_path(&root)?;
+    let target = ScanCacheStore::default_dir(&root);
+    fs::rename(&root, &original)?;
+    fs::create_dir(&root)?;
+    // Model a replacement between the root check and the first openat.
+    // The full flush also rechecks the selected spelling after this walk.
+    root_bound_scan_cache::ensure_owned_descendant(&handle, &root, &target)
+        .map_err(|d| d.as_str())?;
+    if !ScanCacheStore::default_dir(&original).is_dir() || root.join("target").exists() {
+        return Err("the directory walk reopened the replacement root".into());
+    }
     Ok(())
 }
 

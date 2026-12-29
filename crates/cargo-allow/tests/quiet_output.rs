@@ -1,3 +1,6 @@
+#[path = "support/repository_environment.rs"]
+mod repository_environment;
+
 // Each test binary compiles `support` separately, so the helpers this one
 // does not call would otherwise warn as dead code under `-D warnings`.
 #[expect(
@@ -8,9 +11,15 @@ mod support;
 
 use std::fs;
 use std::path::Path;
-use std::process::Command;
 
-use support::{assert_status, cargo_allow_command, remove_temp_root, temp_root};
+use support::{assert_status, cargo_allow_command, isolated_command, remove_temp_root, temp_root};
+
+#[test]
+fn quiet_output_uses_the_fixture_settings() -> Result<(), String> {
+    repository_environment::require_isolated_fixture_test(
+        "quiet_drops_matched_inventory_listing_and_claim_boundary",
+    )
+}
 
 /// `--quiet` promises to suppress the claim boundary, matched inventory, and
 /// non-matched advisory outcomes, showing only result and counts.
@@ -334,7 +343,7 @@ fn receipt_glob(root: &Path, glob: &str) {
 }
 
 fn git(root: &Path, args: &[&str]) {
-    let output = Command::new("git")
+    let output = support::isolated("git")
         .current_dir(root)
         .args(args)
         .output()

@@ -5,6 +5,9 @@
 //! Windows-only; the tests degrade to a reported skip when `mklink /J` is
 //! unavailable.
 
+#[path = "support/isolated_command.rs"]
+mod isolated_command;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -26,7 +29,7 @@ fn write_file(path: &Path, contents: &str) {
 }
 
 fn git(root: &Path, args: &[&str]) {
-    let output = Command::new("git")
+    let output = isolated_command::isolated("git")
         .args(args)
         .current_dir(root)
         .output()
@@ -114,7 +117,7 @@ struct CheckRun {
 }
 
 fn run_check(root: &Path, mode: &str, kind: Option<&str>) -> CheckRun {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_cargo-allow"));
+    let mut command = isolated_command::isolated(env!("CARGO_BIN_EXE_cargo-allow"));
     command.arg("check").arg("--mode").arg(mode);
     command.arg("--include-untracked");
     command.arg("--root").arg(root);

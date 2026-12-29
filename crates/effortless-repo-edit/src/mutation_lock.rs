@@ -16,7 +16,36 @@ const LOCK_POLL_INTERVAL: Duration = Duration::from_millis(100);
 #[derive(Debug)]
 pub struct MutationLock {
     file: Option<File>,
-    lock_path: Option<PathBuf>,
+    lock_path: PathBuf,
+}
+
+fn try_lock_file(path: &Path) -> Result<File, TryLockError> {
+    let file = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(path)
+        .map_err(TryLockError::Error)?;
+    file.try_lock()?;
+    Ok(file)
+}
+
+// One permanent file per lock directory serializes only open/try-lock and
+// close/unlink. Without it, a waiter can hold an unlinked file while a new
+// writer locks a different file at the same name. Never hold this guard
+// while waiting for a target, or during the mutation itself.
+fn lifecycle_guard(path: &Path, timeout: Duration) -> Result<File, TryLockError> {
+    let guard = path.with_file_name("lifecycle.lock");
+    let start = Instant::now();
+    loop {
+        match try_lock_file(&guard) {
+            Err(TryLockError::WouldBlock) if start.elapsed() < timeout => {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            result => return result,
+        }
+    }
 }
 
 impl MutationLock {
@@ -33,7 +62,7 @@ impl MutationLock {
     ) -> RepoEditResult<Self> {
         let target = target.as_ref();
         let path = lock_path(target);
-        Self::acquire_at_path(path, timeout)
+        Self::acquire_at_path(path, timeout, std::thread::sleep)
     }
 
     /// Acquire the lock for a resolved MutationTarget, using its canonical
@@ -43,10 +72,14 @@ impl MutationLock {
         target: &crate::mutation_target::MutationTarget,
     ) -> RepoEditResult<Self> {
         let path = crate::mutation_target::lock_path_for_target(target);
-        Self::acquire_at_path(path, DEFAULT_LOCK_TIMEOUT)
+        Self::acquire_at_path(path, DEFAULT_LOCK_TIMEOUT, std::thread::sleep)
     }
 
-    fn acquire_at_path(path: PathBuf, timeout: Duration) -> RepoEditResult<Self> {
+    pub(super) fn acquire_at_path(
+        path: PathBuf,
+        timeout: Duration,
+        mut wait: impl FnMut(Duration),
+    ) -> RepoEditResult<Self> {
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent).map_err(|error| {
                 RepoEditError::new(format!(
@@ -55,25 +88,15 @@ impl MutationLock {
                 ))
             })?;
         }
-        let file = OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .open(&path)
-            .map_err(|error| {
-                RepoEditError::new(format!(
-                    "failed to open mutation lock {}: {error}",
-                    path.display()
-                ))
-            })?;
         let start = Instant::now();
         loop {
-            match file.try_lock() {
-                Ok(()) => {
+            let attempt = lifecycle_guard(&path, timeout.saturating_sub(start.elapsed()))
+                .and_then(|_guard| try_lock_file(&path));
+            match attempt {
+                Ok(file) => {
                     return Ok(Self {
                         file: Some(file),
-                        lock_path: Some(path),
+                        lock_path: path,
                     });
                 }
                 Err(TryLockError::WouldBlock) => {
@@ -86,7 +109,7 @@ impl MutationLock {
                             path.display()
                         )));
                     }
-                    std::thread::sleep(LOCK_POLL_INTERVAL);
+                    wait(LOCK_POLL_INTERVAL.min(timeout.saturating_sub(start.elapsed())));
                 }
                 Err(TryLockError::Error(error)) => {
                     return Err(RepoEditError::new(format!(
@@ -104,12 +127,11 @@ impl Drop for MutationLock {
     /// Release the OS advisory lock (via File drop) and clean up the lock file
     /// from temp to prevent unbounded accumulation (#2781).
     fn drop(&mut self) {
-        // Drop the file handle first to release the OS advisory lock.
-        // On Windows, the lock must be released before the file can be deleted.
-        self.file.take();
-        // Best-effort cleanup: remove the lock file from temp.
-        if let Some(path) = self.lock_path.take() {
-            let _ = fs::remove_file(&path);
+        // Close first for Windows. If cleanup cannot be serialized, leave a
+        // reusable file and let the OS release our target lock on drop.
+        if let Ok(_guard) = lifecycle_guard(&self.lock_path, LOCK_POLL_INTERVAL) {
+            self.file.take();
+            let _ = fs::remove_file(&self.lock_path);
         }
     }
 }

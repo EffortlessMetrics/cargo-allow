@@ -1,0 +1,3 @@
+kind: Changed
+body: Make check --help show the four modes separately, explain how --deny works with audit, and describe which details --quiet hides.
+time: 2026-12-15T15:19:03.097486385-05:00

@@ -1,0 +1,17 @@
+[[records]]
+allow_ids = ["allow-3151-walkthrough-guide"]
+change_kinds = ["added_allow"]
+after_fingerprint = "sha256:v1:553be9bc76dacc3802e824101f4089d52398f8237448f0e357572ac22f5e39e7"
+reason = "The 0.2 walkthrough explains the expected failure, the source repair and both limits on the installed claim."
+
+[[records]]
+allow_ids = ["allow-3151-walkthrough-oracle"]
+change_kinds = ["added_allow"]
+after_fingerprint = "sha256:v1:b99251428417d9a52c2feeb211ad3675f207e16d7a51108b6904e2f9418acaf0"
+reason = "The producer and reader compare the observed command output with the reviewed reference for this one scenario."
+
+[[records]]
+allow_ids = ["allow-3151-walkthrough-runner"]
+change_kinds = ["added_allow"]
+after_fingerprint = "sha256:v1:8b15acf4abcf135b11da2fc43382e542e04910023039635a80160afc3ca21843"
+reason = "The producer uses the isolated installation to run the guide and records both expected nonzero exits."

@@ -21,13 +21,15 @@ through the observation process.
 The observer loads `policy/product-package-topology-v2.toml` and fail-closed
 validates the exact thirteen-row final selection:
 
-- ten `cargo-allow` `0.2.0` upload candidates;
-- three `shared` `0.1.0` prerequisites;
+- ten `cargo-allow` `0.2.0` upload candidates
+- three `shared` prerequisites, protocol and snapshot at `0.1.0` and
+  [repo-edit at `0.1.1`](repo-edit-0.1.1.md)
 - exact logical IDs, package names, versions, product families, and release
-  orders;
+  orders
 - retained canonical registry checksums for all shared prerequisites.
 
-Any denominator movement stops the observer before network access.
+Any change to this selection or a missing registry pin stops the observer
+before network access. This includes the pending repo-edit patch.
 
 ## Public observation
 

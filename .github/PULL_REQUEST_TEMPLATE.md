@@ -67,6 +67,8 @@ Final reviewed base and merge-base:
 
 Final reviewed head:
 
+Directed review questions, decisive observations and remaining gaps:
+
 Final review source and independence posture:
 
 Required-check and unresolved-thread disposition:

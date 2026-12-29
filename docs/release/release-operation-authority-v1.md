@@ -38,7 +38,8 @@ attempt, and commit must remain unchanged after selection. Jobs may differ
 within that one run because child authorities execute in separate jobs.
 
 The selected package order is the existing final-release authorization
-selection with the three shared 0.1.0 prerequisites excluded. The selected
+selection with the three shared prerequisites excluded. The writer is at
+0.1.1 and the protocol and snapshot crates are at 0.1.0. The selected
 GitHub Release attachment identities are exactly:
 
     release-manifest-v2.json

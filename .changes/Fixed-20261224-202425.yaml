@@ -1,0 +1,3 @@
+kind: Fixed
+body: Rebuild the reviewed 0.2 release manifest from the exact package and binary evidence. Preserve all seven files and verify publication separately.
+time: 2026-12-24T20:24:25Z

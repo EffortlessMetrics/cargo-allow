@@ -774,7 +774,10 @@ fn published_release_versions_match_workspace() {
     let exact_workspace_dependency_names = parse_package_postures_v1(&topology_source)
         .unwrap_or_else(|err| std::panic::panic_any(format!("parse {PACKAGE_TOPOLOGY}: {err}")))
         .into_iter()
-        .filter(|row| row.product_family == "cargo-allow")
+        .filter(|row| {
+            row.product_family == "cargo-allow"
+                || (row.product_family == "shared" && row.membership.candidate_inclusion)
+        })
         .map(|row| row.cargo_package_name)
         .collect::<BTreeSet<_>>();
     let package_names = package_manifests.keys().cloned().collect::<BTreeSet<_>>();
@@ -798,15 +801,28 @@ fn published_release_versions_match_workspace() {
 
     let workspace_dependency_versions =
         workspace_internal_dependency_versions(&workspace_manifest, &package_names);
-    let mut expected_workspace_dependency_names = package_names.clone();
-    expected_workspace_dependency_names.remove("cargo-allow");
+    // Every package is versioned above and in the lockfile below. Only
+    // packages inherited by a consumer belong in [workspace.dependencies].
+    let expected_workspace_dependency_names = package_manifests
+        .values()
+        .flat_map(|manifest| internal_workspace_dependencies(manifest, &package_names))
+        .collect::<BTreeSet<_>>();
+    let unconsumed = package_names
+        .difference(&expected_workspace_dependency_names)
+        .map(String::as_str)
+        .collect::<Vec<_>>();
+    assert_eq!(
+        unconsumed,
+        ["cargo-allow", "cargo-intent", "cargo-proof", "intent-edit"],
+        "review the workspace dependency graph when a package gains or loses its last consumer"
+    );
     assert_eq!(
         workspace_dependency_versions
             .keys()
             .cloned()
             .collect::<BTreeSet<_>>(),
         expected_workspace_dependency_names,
-        "workspace dependencies should version every internal library crate"
+        "workspace dependencies should version every inherited internal package exactly once"
     );
     for (dependency, requirement) in workspace_dependency_versions {
         let package_version = expected_package_version(&topology_versions, &dependency);
@@ -924,9 +940,9 @@ fn release_packages_use_crate_local_readmes() {
         workspace_manifest_contains(
             &workspace_manifest,
             "[workspace.package]",
-            r#"readme = "README.md""#
-        ),
-        "workspace package metadata should keep the root product README"
+            r#"homepage = "https://github.com/EffortlessMetrics/cargo-allow#readme""#
+        ) && !read_workspace_file(&root, "README.md").trim().is_empty(),
+        "the shared homepage should lead to the root product README"
     );
     for (package, (manifest_path, manifest)) in package_manifests {
         let readme_relative = package_table_value(&manifest, "readme").unwrap_or_else(|| {

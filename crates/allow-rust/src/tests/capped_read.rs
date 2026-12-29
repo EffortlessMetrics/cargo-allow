@@ -14,7 +14,7 @@ fn temp_root(label: &str) -> PathBuf {
         "cargo-allow-rust-capped-{label}-{}-{stamp}",
         std::process::id()
     ));
-    fs::create_dir_all(&root)
+    fs::create_dir(&root)
         .unwrap_or_else(|err| std::panic::panic_any(format!("create temp root: {err}")));
     root
 }
@@ -77,14 +77,42 @@ fn cached_scan_exposes_typed_status_for_each_rust_file() -> Result<(), String> {
     fs::write(&oversized_path, vec![b'a'; oversized_len])
         .map_err(|err| format!("write huge.rs: {err}"))?;
 
+    fs::write(src.join("invalid.rs"), [0xff]).map_err(|e| e.to_string())?;
+    fs::write(src.join("syntax.rs"), "fn incomplete(").map_err(|e| e.to_string())?;
+    let files = [
+        "src/ok.rs",
+        "src/huge.rs",
+        "src/invalid.rs",
+        "src/syntax.rs",
+        "src/missing.rs",
+        "README.md",
+    ]
+    .map(PathBuf::from);
+    let expected = scan_rust_files(&root, &files).map_err(|e| e.to_string())?;
     let mut cache = ScanCache::new();
-    let result = scan_rust_files_cached(
-        &root,
-        &[PathBuf::from("src/ok.rs"), PathBuf::from("src/huge.rs")],
-        &mut cache,
-    )
-    .map_err(|err| format!("cached scan: {err}"))?;
-
+    let result = scan_rust_files_cached(&root, &files, &mut cache)
+        .map_err(|err| format!("cached scan: {err}"))?;
+    let mut store = crate::ScanCacheStore::open(
+        &crate::ScanCacheStore::default_dir(&root),
+        crate::scan_cache_generation(),
+    );
+    let persistent =
+        crate::scan_rust_files_cached_with_store(&root, &files, &mut cache, &mut store)
+            .map_err(|err| format!("persistent scan: {err}"))?;
+    for scan in [&result, &persistent] {
+        if scan.file_statuses != expected.file_statuses
+            || scan.findings != expected.findings
+            || (
+                scan.files_considered,
+                scan.files_skipped,
+                scan.files_with_parse_errors,
+            ) != (5, 3, 1)
+        {
+            return Err(format!(
+                "cached scan changed a finding or diagnostic: {scan:?}"
+            ));
+        }
+    }
     if result.status_for(std::path::Path::new("src/ok.rs")) != Some(&RustFileScanOutcome::Scanned)
         || !matches!(
             result.status_for(std::path::Path::new("src/huge.rs")),

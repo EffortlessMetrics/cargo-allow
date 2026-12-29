@@ -1,0 +1,3 @@
+kind: Fixed
+body: Cargo packages now require the repo-edit patch that checks reviewed file contents and preserves existing backups. Package tests use the published protocol and snapshot archives so their checksums match the installed dependency locks.
+time: 2026-12-24T13:33:15Z

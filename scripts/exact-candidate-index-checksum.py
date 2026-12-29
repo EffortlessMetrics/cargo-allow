@@ -95,10 +95,13 @@ def checksum_refused(exit_code: int, stderr: str, selected: dict) -> bool:
 def metadata_command(manifest: Path, registry: Path) -> list[str]:
     # CI forces parent color. The recorded child command must explicitly keep
     # machine-parsed diagnostics plain without relaxing package identity.
+    # Cargo parses the override as TOML. Use forward slashes for Windows
+    # and keep non-BMP characters intact instead of JSON surrogate pairs.
+    literal = json.dumps(registry.as_posix(), ensure_ascii=False).replace("\x7f", "\\u007f")
     return ["cargo", "--color", "never", "metadata", "--format-version", "1", "--offline", "--locked",
             "--manifest-path", str(manifest),
             "--config", 'source.crates-io.replace-with="candidate-local-registry"',
-            "--config", "source.candidate-local-registry.local-registry=" + json.dumps(str(registry))]
+            "--config", "source.candidate-local-registry.local-registry=" + literal]
 
 
 def registry_inputs(root: Path) -> dict[str, str]:

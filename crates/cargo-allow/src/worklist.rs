@@ -32,8 +32,8 @@ mod worklist_scoring;
 #[path = "worklist_types.rs"]
 mod worklist_types;
 pub(crate) use worklist_actions::{
-    proof_commands, suggested_actions, suggested_actions_for_context,
-    suggested_link_actions_for_context,
+    ProofCommands, add_preview_args, suggested_actions, suggested_actions_for_context,
+    suggested_actions_for_outcome, suggested_link_actions_for_context,
 };
 use worklist_advisories::work_items_from_policy_advisories;
 pub(crate) use worklist_args::WorklistArgs;
@@ -64,7 +64,6 @@ use worklist_types::WorkItemLedger;
 pub(super) use worklist_types::{WorkItem, WorkItemEvidenceReference};
 use worklist_types::{WorklistContext, WorklistFilters, WorklistPaging};
 
-use allow_core::normalize_path;
 #[cfg(test)]
 use allow_core::{AllowConfig, FindingKind, MatchOutcome, MatchStatus};
 
@@ -99,20 +98,29 @@ pub(crate) fn cmd_worklist(args: &WorklistArgs) -> CargoAllowResult<()> {
     let filters = worklist_filters(args);
     let evidence_source_tree_files =
         current_evidence_source_tree_files(&root, args.include_untracked);
-    let mut items = work_items_from_outcomes_at(&report_cfg, &findings, &outcomes, today);
+    let scope = crate::core_command_summary::CommandScope {
+        root: &root,
+        config: args.config.as_deref(),
+        include_untracked: args.include_untracked,
+    };
+    let proofs = ProofCommands(Some(scope));
+    let mut items = work_items_from_outcomes_at(proofs, &report_cfg, &findings, &outcomes, today);
     items.extend(work_items_from_policy_advisories(
+        proofs,
         &report_cfg,
         &findings,
         &outcomes,
         items.len() + 1,
     ));
     items.extend(work_items_from_evidence_diagnostics_with_source_tree_files(
+        proofs,
         &root,
         &report_cfg,
         items.len() + 1,
         evidence_source_tree_files.as_ref(),
     ));
     items.extend(work_items_from_federation_divergences(
+        scope,
         &federation.divergences,
         items.len() + 1,
     ));
@@ -131,7 +139,12 @@ pub(crate) fn cmd_worklist(args: &WorklistArgs) -> CargoAllowResult<()> {
         total: items.len(),
         unfiltered_total,
     };
-    let items = page_work_items(items, paging);
+    let mut items = page_work_items(items, paging);
+    for item in &mut items {
+        if item.proof_commands.is_empty() {
+            note_manual_selection(&mut item.suggested_actions);
+        }
+    }
     let source_context = SourceTreeReportContext::new(&root, inventory_facts);
     let context = WorklistContext {
         inventory: source_context.inventory(),
@@ -152,14 +165,13 @@ pub(crate) fn cmd_worklist(args: &WorklistArgs) -> CargoAllowResult<()> {
     // in-memory queue without rescanning source or re-evaluating matching.
     let summary = worklist_summary(
         &detail_json,
-        &root,
+        scope,
         &source_context,
         &items,
         // A paged queue, like a filtered queue, only ever describes the slice
         // it listed: an empty page must not read as a clean repository.
         filters.any_active() || paging.is_applied(),
         inventory_facts,
-        report_cfg.requirements.calendar_expiry_blocks_no_new,
     )?;
     crate::core_command_router::write_summary_artifact(&root, &summary)?;
 
@@ -212,6 +224,14 @@ pub(crate) fn cmd_worklist(args: &WorklistArgs) -> CargoAllowResult<()> {
 /// flags (#4477 slice 2; mirrors the `list` bound).
 const DEFAULT_HUMAN_WORKLIST_PAGE: usize = 20;
 
+const MANUAL_SELECTION: &str =
+    "Select the same repository and policy manually. The path cannot be pasted safely.";
+
+pub(crate) fn note_manual_selection(actions: &mut Vec<String>) {
+    // Both human renderers show two actions. Keep the ranked step first.
+    actions.insert(actions.len().min(1), MANUAL_SELECTION.to_string());
+}
+
 /// Build the common operator summary from the queue worklist already ranked.
 ///
 /// The relocation-stable semantic identity comes from worklist's own JSON
@@ -219,15 +239,14 @@ const DEFAULT_HUMAN_WORKLIST_PAGE: usize = 20;
 /// summary never rescans source or re-evaluates matching to describe itself.
 fn worklist_summary(
     detail_json: &str,
-    root: &std::path::Path,
+    scope: crate::core_command_summary::CommandScope<'_>,
     source_context: &SourceTreeReportContext,
     items: &[WorkItem],
     filtered: bool,
     inventory_facts: crate::InventoryFacts,
-    calendar_expiry_blocks_no_new: bool,
 ) -> CargoAllowResult<crate::core_command_summary::CoreCommandSummaryV1> {
     let semantic_identity =
-        crate::core_command_router::canonical_semantic_identity(detail_json, Some(root))?;
+        crate::core_command_router::canonical_semantic_identity(detail_json, Some(scope.root))?;
     let completeness = crate::core_command_router::summary_completeness(&inventory_facts);
     let coverage_limitation = (completeness != effortless_repo_protocol::CompletenessV1::Complete)
         .then(|| crate::core_command_router::partial_coverage_reason(&inventory_facts));
@@ -237,6 +256,9 @@ fn worklist_summary(
         format!("local-repository:{semantic_identity}"),
         format!("worktree:{inventory_source}:current-unpinned"),
     );
+    if items.iter().any(|item| item.proof_commands.is_empty()) {
+        subject.limitations.push(MANUAL_SELECTION.to_string());
+    }
     subject.limitations.push(
         "the current worktree result is not bound to a commit, tree, or Git-index identity"
             .to_string(),
@@ -246,12 +268,11 @@ fn worklist_summary(
         crate::core_command_summary::WorklistSummaryFactsV1 {
             tool_version: env!("CARGO_PKG_VERSION").to_string(),
             subject,
-            root_path: normalize_path(root),
+            scope,
             completeness,
             coverage_limitation,
             items: items.iter().map(summary_item).collect(),
             filtered,
-            calendar_expiry_blocks_no_new,
             claim_boundary: effortless_repo_protocol::ClaimBoundaryV1::new(
                 "cargo-allow queued source-exception maintenance work from current source-tree syntax and ledger posture only",
             )
@@ -276,7 +297,7 @@ fn worklist_summary(
 fn summary_item(item: &WorkItem) -> crate::core_command_summary::WorklistSummaryItemV1 {
     crate::core_command_summary::WorklistSummaryItemV1 {
         kind: item.kind.clone(),
-        status: item.status,
+        blocks_no_new: item.blocks_no_new,
         allow_id: item.allow_id.clone(),
         path: item.path.clone(),
         suggested_actions: item.suggested_actions.clone(),
@@ -369,6 +390,7 @@ pub(crate) fn sample_worklist_json_for_contract_test() -> String {
         risk: worklist_priority::RISK_MEDIUM,
         difficulty: worklist_priority::DIFFICULTY_MEDIUM,
         status: allow_core::MatchStatus::BaselineDebt,
+        blocks_no_new: false,
         allow_id: Some("allow-baseline".to_string()),
         candidate_ids: Vec::new(),
         finding_index: Some(0),

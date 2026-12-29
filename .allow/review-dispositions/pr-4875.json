@@ -1,0 +1,36 @@
+{
+  "schema_id": "cargo-allow.review-disposition.v1",
+  "schema_version": 1,
+  "repository": "EffortlessMetrics/cargo-allow",
+  "pr_number": 4875,
+  "base_ref": "main",
+  "base_sha": "b23d91c64356a5b5427347421ea055ff3ab686d7",
+  "head_ref": "feat/3882-cli-onboarding",
+  "head_sha": "28b33bba7fdbd47eab8183f1e3fd978cd3c457c9",
+  "merge_base": "b23d91c64356a5b5427347421ea055ff3ab686d7",
+  "reviewed_diff_digest": "sha256:v2:c54f4936fcc4b92e8356fc1ae707717f11a7ff5903b42495869f9d20e93dd3bc",
+  "review_protocol": "review-current-head-gen1",
+  "actor_class": "same_maintainer",
+  "reviewer_identity": "Codex, author-side directed review in this thread. Source edits paused during review.",
+  "independent_review": "not_retained",
+  "claimed_verdict": "review_clean",
+  "findings": [],
+  "threads_inspected": [
+    "An operator should be able to start outside the checkout, choose the right policy and tell a preview from a write. I reviewed all 153 paths against b23d91c643, including the earlier review record. I traced CLI argument parsing through the shared command scope and the human, JSON and completion renderers. The candidate offers adopt. Published 0.1.11 retains its own doctor and audit steps.",
+    "I compared 28b33bba7f with 88ce13a15c and checked the full disposition against the earlier review. Only .allow/review-dispositions/pr-4875.json was added. Its base, selected source and diff digest identify the tested pair. The Rust sources, manifests, policy, scripts, guides and all eight floor files are unchanged. I rechecked the 35 rows from 50849897317, artifact 17459239219, and ran all four drift checks again.",
+    "I checked how both why and check handle malformed, deleted, linked and genuinely missing policies. In 40 explicit selections across two entry points, 12 printed previews retained the right root, including spaces, an apostrophe and Unicode. The other 28 withheld init. Strict mode, proposal limits and stale-plan refusals protect the selected target and keep an earlier retry file intact.",
+    "I verified the worklist fix for #3887 with competing reasons for the same ID in the caller and target policies. In the 64-command replay, all eight explain results used the selected reason, the enforcing checks found the four unreceipted files, and the eight unsafe paths required manual selection. Neither index nor any policy changed. I checked the 81 help paths, 82 links, 414 option and alias forms across five shells, and the closed-pipe cases against the same Rust sources.",
+    "I traced the 50844771324 platform failures to argument normalization on Windows and an invalid filename in the APFS fixture. The corrected root argument and both add tests passed on Windows. Both Mac hosts and Linux exercised the native-byte policy case. I verified 47 applicable focused results on 50863136623. Across 206 suites on each host I counted 5,693 passes on Linux, 5,690 on each Mac and 5,610 on Windows, with seven ignored per host and no failures.",
+    "On this head I reran the enforcing check and comparison with the Rust 1.95 binary. The scan found 17,738 findings with zero new or expired violations. The inventory added 38 and removed 43, including the new review file. The policy adds a single exact schema entry and removes five obsolete test entries. I checked one policy review, five improvements, no failures, no missing notes and no missing, broken or weak evidence. No setting or cap increased.",
+    "I inspected all 12 submitted reviews, 22 inline comments including outdated ones in 11 resolved threads and three Conversation entries. I checked the scope, error handling, test registration, bootstrap, shell and terminal fixes again. CodeRabbit skipped its incremental review and Gemini hit its quota. Neither supplies an independent approval. I traced previously uncovered output and failure paths directly.",
+    "Run 50863136623 passed all 32 applicable jobs and GitHub listed four successful required checks. At 18:31 UTC the native queue still reported review-readiness expected for 28b33bba7f. I confirmed the queue was empty. Check 156992105322 completed after the Ready event, so the timing reported in #4815 cannot by itself explain this result. No rule, check, publisher or product change is part of this refresh.",
+    "I found no remaining source blocker on 28b33bba7f against b23d91c643. Fresh publication and protected admission still have to succeed. Recheck changed feedback, the record-only delta, the actual queue composition and the landed commit. The release rehearsal still reports mismatched shared prerequisites and incomplete authorization."
+  ],
+  "required_ci": {
+    "owner": "The delivery lead checks the admission head and the native queue candidate separately.",
+    "observation_ref": "https://github.com/EffortlessMetrics/cargo-allow/actions/runs/50863136623"
+  },
+  "evidence_class": "current_observation",
+  "scope_claim_boundary": "pull-request:4875",
+  "reviewed_at_utc": "2026-12-21T18:34:41Z"
+}

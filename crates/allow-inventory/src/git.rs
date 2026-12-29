@@ -18,11 +18,254 @@ pub fn git_worktree_metadata_present(root: impl AsRef<Path>) -> bool {
 }
 
 pub fn git_ls_files(root: impl AsRef<Path>) -> CargoAllowResult<Vec<PathBuf>> {
+    tracked_paths(root.as_ref())
+}
+
+const REPOSITORY_OVERRIDES: &[&str] = &[
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_COMMON_DIR",
+    "GIT_INDEX_FILE",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+];
+
+/// A scanner can select a temporary index. An export into another
+/// checkout must consult only that checkout's own Git configuration.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum GitOutputScope {
+    Selected { include_untracked: bool },
+    Destination,
+}
+
+pub(super) fn checkout_git() -> Command {
+    let mut git = Command::new("git");
+    for key in REPOSITORY_OVERRIDES {
+        git.env_remove(key);
+    }
+    git
+}
+
+fn has_overrides() -> bool {
+    REPOSITORY_OVERRIDES
+        .iter()
+        .any(|key| std::env::var_os(key).is_some())
+}
+
+fn explicit_worktree() -> bool {
+    ["GIT_DIR", "GIT_WORK_TREE"]
+        .iter()
+        .any(|key| std::env::var_os(key).is_some_and(|value| !value.is_empty()))
+}
+
+/// Check both the index selected by the caller and each physical checkout's
+/// own index. Absolute paths keep a separate worktree anchored at its true
+/// root. `destinations` are the normalized absolute paths the caller will
+/// check against every enclosing checkout. None means no Git inventory.
+pub fn git_paths_for_output_guard(
+    root: &Path,
+    scope: GitOutputScope,
+    destinations: &[&Path],
+) -> CargoAllowResult<Option<Vec<PathBuf>>> {
+    let physical = git_worktree_metadata_present(root);
+    let mut files = Vec::new();
+    if let GitOutputScope::Selected { include_untracked } = scope
+        && (physical || explicit_worktree())
+    {
+        let explicit = explicit_worktree();
+        let base = if explicit {
+            metadata_path(root, Command::new("git"), &["--show-toplevel"])?.canonicalize()?
+        } else {
+            root.canonicalize()?
+        };
+        append_index_paths(
+            root,
+            &base,
+            false,
+            explicit,
+            false,
+            destinations,
+            &mut files,
+        )?;
+        if include_untracked {
+            append_index_paths(root, &base, false, explicit, true, destinations, &mut files)?;
+        }
+        if !physical || !has_overrides() {
+            return Ok(Some(files));
+        }
+    }
+    if !physical {
+        return Ok(None);
+    }
+    append_index_paths(
+        root,
+        &root.canonicalize()?,
+        true,
+        false,
+        false,
+        destinations,
+        &mut files,
+    )?;
+    Ok(Some(files))
+}
+
+fn append_index_paths(
+    root: &Path,
+    base: &Path,
+    physical: bool,
+    full_tree: bool,
+    untracked: bool,
+    destinations: &[&Path],
+    files: &mut Vec<PathBuf>,
+) -> CargoAllowResult<()> {
+    let mut git = if physical {
+        checkout_git()
+    } else {
+        Command::new("git")
+    };
+    git.arg("-C").arg(root).args(["ls-files", "-z"]);
+    if untracked {
+        git.args(["--others", "--exclude-standard"]);
+    } else {
+        git.arg("--stage");
+    }
+    if full_tree {
+        git.args(["--full-name", "--", ":/"]);
+    }
+    let output = git.output().map_err(|error| {
+        CargoAllowError::new(format!(
+            "failed to invoke git ls-files for output guard: {error}"
+        ))
+    })?;
+    if !output.status.success() {
+        return Err(CargoAllowError::new(format!(
+            "git ls-files failed for output guard: {}",
+            String::from_utf8_lossy(&output.stderr)
+        )));
+    }
+    for entry in output.stdout.split(|&c| c == 0).filter(|v| !v.is_empty()) {
+        let (name, gitlink) = if untracked {
+            (entry, false)
+        } else {
+            let name = entry
+                .splitn(2, |&c| c == b'\t')
+                .nth(1)
+                .ok_or_else(|| CargoAllowError::new("git ls-files omitted the stage separator"))?;
+            (name, entry.starts_with(b"160000 "))
+        };
+        let path = base.join(bytes_to_path(name));
+        // An uninitialized submodule may be an empty directory. Writing a
+        // report below it obstructs the first checkout. Only defer to an
+        // independent worktree that the caller will check separately.
+        if !gitlink || !checked_out_gitlink(&path, destinations) {
+            files.push(path);
+        }
+    }
+    Ok(())
+}
+
+fn checked_out_gitlink(path: &Path, destinations: &[&Path]) -> bool {
+    let marker = path.join(".git");
+    if !(marker.is_dir() || marker.is_file()) {
+        return false;
+    }
+    let Ok(root) = path.canonicalize() else {
+        return false;
+    };
+    // Avoid running Git in unrelated submodules. A marker alone is not
+    // enough: Git can discover the superproject past an empty .git directory.
+    destinations
+        .iter()
+        .any(|dest| dest.starts_with(&root) && *dest != root)
+        && metadata_path(&root, checkout_git(), &["--show-toplevel"])
+            .ok()
+            .and_then(|top| top.canonicalize().ok())
+            .is_some_and(|top| top == root)
+}
+
+// One path per query: valid worktree and index names can contain newlines.
+// rev-parse can return a path relative to the directory selected by -C.
+fn metadata_path(root: &Path, mut git: Command, args: &[&str]) -> CargoAllowResult<PathBuf> {
+    let output = git
+        .arg("-C")
+        .arg(root)
+        .arg("rev-parse")
+        .args(args)
+        .output()
+        .map_err(|error| CargoAllowError::new(format!("git rev-parse: {error}")))?;
+    let bytes = output.stdout.strip_suffix(b"\n").unwrap_or(&output.stdout);
+    if !output.status.success() || bytes.is_empty() {
+        return Err(CargoAllowError::new(format!(
+            "cannot resolve Git metadata under {}",
+            root.display()
+        )));
+    }
+    #[cfg(unix)]
+    let path = bytes_to_path(bytes);
+    #[cfg(not(unix))]
+    let path = PathBuf::from(
+        std::str::from_utf8(bytes.strip_suffix(b"\r").unwrap_or(bytes))
+            .map_err(|_| CargoAllowError::new("Git returned a non-UTF-8 metadata path"))?,
+    );
+    Ok(root.join(path))
+}
+
+/// Reserve administrative paths outside literal .git components, including
+/// the lock next to an alternate index. Ordinary checkouts do not need any
+/// extra metadata queries unless Git redirects the common directory.
+pub fn git_metadata_for_output_guard(
+    root: &Path,
+    scope: GitOutputScope,
+) -> CargoAllowResult<Vec<PathBuf>> {
+    let mut protected = Vec::new();
+    let marker = root
+        .ancestors()
+        .map(|p| p.join(".git"))
+        .find(|p| p.is_dir() || p.is_file());
+    let selected = matches!(scope, GitOutputScope::Selected { .. });
+    if selected {
+        // Reserve an explicit index even outside a worktree or before it
+        // exists. A relative override belongs to the Git invocation's -C.
+        if let Some(path) = std::env::var_os("GIT_INDEX_FILE").filter(|s| !s.is_empty()) {
+            let index = if marker.is_some() {
+                metadata_path(root, Command::new("git"), &["--git-path", "index"])?
+            } else {
+                root.join(path)
+            };
+            let mut lock = index.as_os_str().to_os_string();
+            lock.push(".lock");
+            protected.extend([index, PathBuf::from(lock)]);
+        }
+        for key in ["GIT_DIR", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY"] {
+            if let Some(path) = std::env::var_os(key).filter(|s| !s.is_empty()) {
+                protected.push(root.join(path));
+            }
+        }
+        if explicit_worktree() {
+            protected.push(metadata_path(root, Command::new("git"), &["--git-dir"])?);
+            protected.push(metadata_path(
+                root,
+                Command::new("git"),
+                &["--git-common-dir"],
+            )?);
+        }
+    }
+    // An ordinary .git directory may send shared metadata elsewhere
+    // through commondir, just as a gitfile can redirect the whole gitdir.
+    if let Some(marker) = marker
+        && (marker.is_file() || marker.is_symlink() || marker.join("commondir").try_exists()?)
+    {
+        protected.push(metadata_path(root, checkout_git(), &["--git-dir"])?);
+        protected.push(metadata_path(root, checkout_git(), &["--git-common-dir"])?);
+    }
+    Ok(protected)
+}
+
+fn tracked_paths(root: &Path) -> CargoAllowResult<Vec<PathBuf>> {
     let output = Command::new("git")
         .arg("-C")
-        .arg(root.as_ref())
-        .arg("ls-files")
-        .arg("-z")
+        .arg(root)
+        .args(["ls-files", "-z"])
         .output()
         .map_err(|e| CargoAllowError::new(format!("failed to invoke git ls-files: {e}")))?;
     if !output.status.success() {

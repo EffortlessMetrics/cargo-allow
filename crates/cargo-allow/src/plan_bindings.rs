@@ -95,7 +95,7 @@ pub(crate) fn compute_plan_finding_bindings_with_policy(
         finding_path: normalize_path(&finding.path),
         finding_line: finding.span.as_ref().map(|span| span.line as usize),
         finding_column: finding.span.as_ref().map(|span| span.column as usize),
-        finding_identity: identity_values(finding),
+        finding_identity: identity_values(&finding.identity),
         finding_digest: sha256_v1_bytes(finding_key.as_bytes()),
         source_file_digest: sha256_v1_bytes(&source_bytes),
         selector: selector_values(&selector),
@@ -192,8 +192,9 @@ fn push_bound_value(output: &mut Vec<u8>, value: &str) {
     output.extend_from_slice(value.as_bytes());
 }
 
-pub(crate) fn identity_values(finding: &Finding) -> BTreeMap<String, Value> {
-    let identity = &finding.identity;
+pub(crate) fn identity_values(
+    identity: &allow_core::StructuralIdentity,
+) -> BTreeMap<String, Value> {
     BTreeMap::from([
         ("language".to_string(), json!(identity.language)),
         ("crate_name".to_string(), json!(identity.crate_name)),

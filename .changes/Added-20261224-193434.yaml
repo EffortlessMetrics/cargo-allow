@@ -1,0 +1,3 @@
+kind: Added
+body: Follow an installed 0.2 candidate from a failing check to a source fix. CI checks all 15 example commands against their expected output, exit status and file changes.
+time: 2026-12-24T19:34:34Z

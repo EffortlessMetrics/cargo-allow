@@ -20,6 +20,10 @@ fn evidence_reference_status_vocabularies_match_policy() {
         "worklist",
         include_str!("../../../docs/schemas/worklist.schema.json"),
     );
+    let artifact_set = parse_schema(
+        "evaluation-artifact-set",
+        include_str!("../../../docs/schemas/evaluation-artifact-set.schema.json"),
+    );
     let evidence_reference_statuses = allow_policy::EvidenceReferenceStatus::ALL
         .iter()
         .map(|status| status.as_str())
@@ -33,6 +37,7 @@ fn evidence_reference_status_vocabularies_match_policy() {
         ("common", &common),
         ("explain", &explain),
         ("worklist", &worklist),
+        ("evaluation-artifact-set", &artifact_set),
     ] {
         assert_schema_enum_or_ref_equals(
             schema_name,

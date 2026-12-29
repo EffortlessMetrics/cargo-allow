@@ -1,5 +1,5 @@
 use super::WorkItem;
-use super::worklist_actions::{proof_commands, suggested_actions, suggested_actions_for_context};
+use super::worklist_actions::{suggested_actions, suggested_actions_for_context};
 use super::worklist_item_kind::{
     BASELINE_DEBT, BROAD_SCOPE, MISSING_EVIDENCE, OCCURRENCE_HEADROOM, UNSAFE_MISSING_EVIDENCE,
 };
@@ -14,6 +14,7 @@ use allow_diff::selector_precision_score;
 use allow_report::{matched_occurrence_counts, occurrence_headroom_for_entry};
 
 pub(super) fn work_items_from_policy_advisories(
+    proofs: super::ProofCommands<'_>,
     cfg: &AllowConfig,
     findings: &[Finding],
     outcomes: &[MatchOutcome],
@@ -31,7 +32,7 @@ pub(super) fn work_items_from_policy_advisories(
             // `worklist --item-kind baseline_debt` queue must list it.
             if entry.classification == "baseline_debt" {
                 let item_index = start_index + items.len();
-                items.push(baseline_debt_item(entry, None, None, item_index));
+                items.push(baseline_debt_item(proofs, entry, None, None, item_index));
             }
             continue;
         };
@@ -57,6 +58,7 @@ pub(super) fn work_items_from_policy_advisories(
                 risk: work_item_risk(&kind, MatchStatus::Matched, finding, Some(entry)),
                 difficulty: work_item_difficulty(&kind, finding, Some(entry)),
                 status: MatchStatus::Matched,
+                blocks_no_new: false,
                 allow_id: Some(entry.id.clone()),
                 candidate_ids: Vec::new(),
                 finding_index: outcome.finding_index,
@@ -72,13 +74,14 @@ pub(super) fn work_items_from_policy_advisories(
                     entry.id,
                 ),
                 suggested_actions: suggested_actions_for_context(&kind, finding, Some(entry)),
-                proof_commands: proof_commands(&kind, finding, Some(entry)),
+                proof_commands: proofs.for_item(&kind, finding, Some(entry)),
                 ledger: WorkItemLedger::from_finding(finding),
             });
         }
         if entry.classification == "baseline_debt" {
             let item_index = start_index + items.len();
             items.push(baseline_debt_item(
+                proofs,
                 entry,
                 finding,
                 outcome.finding_index,
@@ -104,6 +107,7 @@ pub(super) fn work_items_from_policy_advisories(
                 risk: work_item_risk(&kind, MatchStatus::EvidenceMissing, finding, Some(entry)),
                 difficulty: work_item_difficulty(&kind, finding, Some(entry)),
                 status: MatchStatus::EvidenceMissing,
+                blocks_no_new: false,
                 allow_id: Some(entry.id.clone()),
                 candidate_ids: Vec::new(),
                 finding_index: outcome.finding_index,
@@ -116,7 +120,7 @@ pub(super) fn work_items_from_policy_advisories(
                 source_package: source_package_name(finding),
                 message: format!("{} has no evidence references", entry.id),
                 suggested_actions: suggested_actions_for_context(&kind, finding, Some(entry)),
-                proof_commands: proof_commands(&kind, finding, Some(entry)),
+                proof_commands: proofs.for_item(&kind, finding, Some(entry)),
                 ledger: WorkItemLedger::from_finding(finding),
                 kind,
             });
@@ -140,6 +144,7 @@ pub(super) fn work_items_from_policy_advisories(
                 risk: work_item_risk(&kind, MatchStatus::Matched, finding, Some(entry)),
                 difficulty: DIFFICULTY_SMALL,
                 status: MatchStatus::Matched,
+                blocks_no_new: false,
                 allow_id: Some(entry.id.clone()),
                 candidate_ids: Vec::new(),
                 finding_index: outcome.finding_index,
@@ -159,7 +164,7 @@ pub(super) fn work_items_from_policy_advisories(
                     format!("{} uses a broad source-tree scope `{}`", entry.id, scope)
                 },
                 suggested_actions: suggested_actions(BROAD_SCOPE),
-                proof_commands: proof_commands(BROAD_SCOPE, finding, Some(entry)),
+                proof_commands: proofs.for_item(BROAD_SCOPE, finding, Some(entry)),
                 ledger: WorkItemLedger::from_finding(finding),
             });
         }
@@ -168,6 +173,7 @@ pub(super) fn work_items_from_policy_advisories(
 }
 
 fn baseline_debt_item(
+    proofs: super::ProofCommands<'_>,
     entry: &AllowEntry,
     finding: Option<&Finding>,
     finding_index: Option<usize>,
@@ -189,6 +195,7 @@ fn baseline_debt_item(
         risk: work_item_risk(&kind, MatchStatus::BaselineDebt, finding, Some(entry)),
         difficulty: work_item_difficulty(&kind, finding, Some(entry)),
         status: MatchStatus::BaselineDebt,
+        blocks_no_new: false,
         allow_id: Some(entry.id.clone()),
         candidate_ids: Vec::new(),
         finding_index,
@@ -204,7 +211,7 @@ fn baseline_debt_item(
             entry.id
         ),
         suggested_actions: suggested_actions_for_context(&kind, finding, Some(entry)),
-        proof_commands: proof_commands(&kind, finding, Some(entry)),
+        proof_commands: proofs.for_item(&kind, finding, Some(entry)),
         ledger: WorkItemLedger::from_finding(finding),
         kind,
     }

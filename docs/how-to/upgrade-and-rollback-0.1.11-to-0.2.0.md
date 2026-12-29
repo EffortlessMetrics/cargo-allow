@@ -16,9 +16,14 @@ the published final release. The [final release record](../release/0.2.0.md)
 and [RC.1 incident record](../release/incidents/2026-08-24-rc1-tag-movement.md)
 explain why those identities are separate.
 
-Building or installing from source uses Rust 1.85 or later for published
-`0.1.11` and Rust 1.95 or later for `0.2.0`. See [Support](../../SUPPORT.md)
-for exact platform evidence and installation routes.
+Keep a verified rollback binary. The published `0.1.11` manifest declares
+Rust 1.85, but a fresh locked build requires Rust 1.88.0 or newer. The 0.2
+release set requires Rust 1.95. Raising the minimum requires a minor release
+and explicit notice.
+
+After 0.2 is promoted, `0.1.11` is a rollback reference only. A successful
+restore does not extend its maintenance window. See [Support](../../SUPPORT.md)
+for platform evidence, backports and private security reporting.
 
 This is an operator guide, not a compatibility guarantee. The exact
 upgrade-and-rollback qualification is tracked in [#2485]. A successful policy

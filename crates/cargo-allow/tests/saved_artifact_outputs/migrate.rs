@@ -2,6 +2,29 @@ use std::{fs, path::Path};
 
 use super::*;
 
+fn expected_migrate_queue(summary: &serde_json::Value, command: &str) -> String {
+    let selection = |pointer| {
+        let value = summary
+            .pointer(pointer)
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or_default();
+        assert!(
+            Path::new(value).is_absolute(),
+            "missing absolute {pointer}: {value}"
+        );
+        value.to_string()
+    };
+    let args = [
+        selection("/output/path"),
+        "--root".to_owned(),
+        selection("/inventory/root"),
+    ];
+    format!(
+        "{command} {}",
+        allow_report::render_argv_for_display("--config", &args)
+    )
+}
+
 #[test]
 fn saved_migrate_output_covers_policy_migration_summary_contract() {
     let fixture = SourceTreeFixture::new("saved-migrate-summary");
@@ -19,7 +42,7 @@ fn saved_migrate_output_covers_policy_migration_summary_contract() {
     )
     .unwrap_or_else(|err| std::panic::panic_any(format!("write unsafe policy fixture: {err}")));
 
-    let artifact_dir = fixture.root.join("target/cargo-allow");
+    let artifact_dir = fixture.root.join("target/cargo-allow/reviewer's & draft");
     let migrated_policy = artifact_dir.join("allow.migrated.toml");
     let migrate_summary = artifact_dir.join("migrate-summary.json");
 
@@ -94,7 +117,10 @@ fn saved_migrate_output_covers_policy_migration_summary_contract() {
         receipt
             .pointer("/next_commands/1")
             .and_then(serde_json::Value::as_str)
-            .is_some_and(|command| command == "cargo-allow check --mode no-new"),
+            .is_some_and(|command| command
+                .starts_with("cargo-allow check --mode no-new --config ")
+                && command.contains("allow.migrated.toml")
+                && command.contains(" --root ")),
         "migrate receipt should route post-migration validation"
     );
     assert_eq!(
@@ -163,14 +189,26 @@ fn saved_migrate_output_covers_policy_migration_summary_contract() {
     );
     assert_eq!(
         broken.get("command").and_then(serde_json::Value::as_str),
-        Some("cargo-allow worklist --item-kind broken_evidence_link --format json"),
+        Some(
+            expected_migrate_queue(
+                &value,
+                "cargo-allow worklist --item-kind broken_evidence_link --format json"
+            )
+            .as_str()
+        ),
         "migrate broken evidence queue command"
     );
     assert_eq!(
         broken
             .get("unsafe_command")
             .and_then(serde_json::Value::as_str),
-        Some("cargo-allow worklist --item-kind broken_evidence_link --kind unsafe --format json"),
+        Some(
+            expected_migrate_queue(
+                &value,
+                "cargo-allow worklist --item-kind broken_evidence_link --kind unsafe --format json"
+            )
+            .as_str()
+        ),
         "migrate broken evidence unsafe queue command"
     );
 
@@ -197,16 +235,47 @@ fn saved_migrate_output_covers_policy_migration_summary_contract() {
     );
     assert_eq!(
         weak.get("command").and_then(serde_json::Value::as_str),
-        Some("cargo-allow worklist --item-kind weak_evidence_reference --format json"),
+        Some(
+            expected_migrate_queue(
+                &value,
+                "cargo-allow worklist --item-kind weak_evidence_reference --format json"
+            )
+            .as_str()
+        ),
         "migrate weak evidence queue command"
     );
     assert_eq!(
         weak.get("unsafe_command")
             .and_then(serde_json::Value::as_str),
-        Some(
-            "cargo-allow worklist --item-kind weak_evidence_reference --kind unsafe --format json"
-        ),
+        Some(expected_migrate_queue(&value, "cargo-allow worklist --item-kind weak_evidence_reference --kind unsafe --format json").as_str()),
         "migrate weak evidence unsafe queue command"
+    );
+    let closeout = value
+        .pointer("/closeout/next_queues")
+        .and_then(serde_json::Value::as_array)
+        .unwrap_or_else(|| std::panic::panic_any("missing migration closeout queues"));
+    for (kind, repair) in [
+        ("broken_evidence_link", broken),
+        ("weak_evidence_reference", weak),
+    ] {
+        let next = migrate_queue(closeout, kind);
+        for field in ["command", "unsafe_command"] {
+            assert_eq!(
+                next.get(field),
+                repair.get(field),
+                "closeout {kind} {field}"
+            );
+        }
+    }
+    assert_eq!(
+        migrate_queue(closeout, "no_new")
+            .get("command")
+            .and_then(serde_json::Value::as_str),
+        Some(
+            expected_migrate_queue(&value, "cargo-allow check --mode no-new --format markdown")
+                .as_str()
+        ),
+        "the closeout check must use the migrated policy without replacing reports"
     );
     let actual_policy_output = value
         .pointer("/output/path")
@@ -1150,7 +1219,13 @@ fn saved_migrate_output_preserves_policy_exception_evidence_matrix() {
     );
     assert_eq!(
         weak.get("command").and_then(serde_json::Value::as_str),
-        Some("cargo-allow worklist --item-kind weak_evidence_reference --format json"),
+        Some(
+            expected_migrate_queue(
+                &value,
+                "cargo-allow worklist --item-kind weak_evidence_reference --format json"
+            )
+            .as_str()
+        ),
         "migrate policy-exception evidence matrix weak queue command"
     );
 
@@ -1595,7 +1670,13 @@ fn saved_migrate_output_routes_unsafe_baseline_debt_closeout() {
         baseline_debt
             .get("command")
             .and_then(serde_json::Value::as_str),
-        Some("cargo-allow worklist --item-kind baseline_debt --format json"),
+        Some(
+            expected_migrate_queue(
+                &value,
+                "cargo-allow worklist --item-kind baseline_debt --format json"
+            )
+            .as_str()
+        ),
         "migrate unsafe baseline-debt queue command"
     );
 
@@ -1617,7 +1698,13 @@ fn saved_migrate_output_routes_unsafe_baseline_debt_closeout() {
         broken
             .get("unsafe_command")
             .and_then(serde_json::Value::as_str),
-        Some("cargo-allow worklist --item-kind broken_evidence_link --kind unsafe --format json"),
+        Some(
+            expected_migrate_queue(
+                &value,
+                "cargo-allow worklist --item-kind broken_evidence_link --kind unsafe --format json"
+            )
+            .as_str()
+        ),
         "migrate unsafe baseline-debt broken queue unsafe command"
     );
     let weak = migrate_queue(queues, "weak_evidence_reference");
@@ -1629,9 +1716,7 @@ fn saved_migrate_output_routes_unsafe_baseline_debt_closeout() {
     assert_eq!(
         weak.get("unsafe_command")
             .and_then(serde_json::Value::as_str),
-        Some(
-            "cargo-allow worklist --item-kind weak_evidence_reference --kind unsafe --format json"
-        ),
+        Some(expected_migrate_queue(&value, "cargo-allow worklist --item-kind weak_evidence_reference --kind unsafe --format json").as_str()),
         "migrate unsafe baseline-debt weak queue unsafe command"
     );
 
@@ -1809,7 +1894,13 @@ fn saved_migrate_output_routes_baseline_debt_follow_up() {
         baseline_debt
             .get("command")
             .and_then(serde_json::Value::as_str),
-        Some("cargo-allow worklist --item-kind baseline_debt --format json"),
+        Some(
+            expected_migrate_queue(
+                &value,
+                "cargo-allow worklist --item-kind baseline_debt --format json"
+            )
+            .as_str()
+        ),
         "migrate baseline-debt queue command"
     );
 
