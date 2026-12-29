@@ -4,33 +4,35 @@
   "repository": "EffortlessMetrics/cargo-allow",
   "pr_number": 4907,
   "base_ref": "main",
-  "base_sha": "4557e5e599f7c72782b80dd881e0b5eb1f3df793",
+  "base_sha": "ede5aa41d6fadebe66f521a0567fce8e72bdbef5",
   "head_ref": "fix/4705-installed-mutation-dates",
-  "head_sha": "48917e230bf58685b67b1d4d2c0bd66b28e68221",
+  "head_sha": "737bd952dc34ebeb4cd2616a4e8fa7ed0b37c109",
   "merge_base": "4557e5e599f7c72782b80dd881e0b5eb1f3df793",
   "review_protocol": "review-current-head-gen1",
   "scope_claim_boundary": "pull-request:4907",
-  "reviewed_diff_digest": "sha256:v2:7ca9c6864862deae904d057cab7e4b29bc32aa8a7672d969b563162101696ac4",
+  "reviewed_diff_digest": "sha256:v2:808e95f09d54054c69dca20cf15e10bfc08a640c74803fed13126d0449c7f302",
   "actor_class": "same_maintainer",
-  "reviewer_identity": "Codex, same-thread directed author review. I stopped editing to check the live source, callers, counterexamples and feedback. No independent reviewer is claimed.",
-  "independent_review": "not_retained",
+  "reviewer_identity": "Codex, directed same-maintainer review by the writer. A separate model reviewed the source after #4906. Neither review constitutes human or GitHub approval.",
+  "independent_review": {
+    "proven": {
+      "reference": "Independent Codex model report. The text after the blank line is 1,581 ASCII bytes including the final LF, SHA-256 ca3bb557601073850a8ee4b67b1ac8f59f81506d714578f13f3c111b2adc201b.\n\nEffortlessMetrics/cargo-allow #4907 | 2026-12-28 23:53:56 UTC | review-current-head-gen1\nIndependent read-only Codex model review. I did not author or change the branch. Shared model family and prior fixtures limit independence.\nHead 737bd952dc34ebeb4cd2616a4e8fa7ed0b37c109\nMain ede5aa41d6fadebe66f521a0567fce8e72bdbef5\nMerge base 4557e5e599f7c72782b80dd881e0b5eb1f3df793\nDiff sha256:v2:808e95f09d54054c69dca20cf15e10bfc08a640c74803fed13126d0449c7f302\nComposed tree a3dab971254e5cd1cbd8bd3b0dd9958a4122287a\nApprove source for a single review-record successor. No actionable source defect. All five paths are disjoint from the 22 in #4906. Both effective diffs match. All 2784 composed files match. Four retained floor projections grade current.\nLinux ordinary and linked temporary paths each passed 40 Python tests and the Rust transport test compiled directly with cached libraries. Locked Cargo was unavailable offline. Fresh collection using the earlier Linux install from 9295207e produced 29 cases and 92 steps. All 18 direct add calls used UTC plus 30 and 60 days. Actual symlink refusal exited 1 with E0007_ARTIFACT and no writes. 28 cases were valid. Missing rollback stayed incomplete and replay was valid. Replaying prior cleanup failure with successful restore also stayed incomplete. Promotion was rejected.\nHosted run 52383888734 passed transport on all four platforms only on old preview 14e5127d. The stale record and thread 5078290157 still need correction and readback. Update the stale PR description. No new-composition hosted proof, merge or release approval.\n"
+    }
+  },
   "claimed_verdict": "review_clean",
   "findings": [],
   "threads_inspected": [
-    "Inspected all three changed paths at 48917e230bf5 against 4557e5e599f7. GitHub preview df515f81dd35 has the same tree f455ff4a0c72. The #4705 collector and tests change only fresh observations. Reviewed the callers, verifier, ledger writer, lifecycle policy and historical replay boundary.",
-    "All five C.add fixtures had failed on the installed 4557e5e5 CLI because December 15 preceded the actual creation date. A single UTC day per collection now supplies explicit review and expiry at 30 and 60 days. Checked all 92 step definitions across four dates, including the year boundary, and tested the leap-day calculations. The 120-day policy and actual CLI creation date remain authoritative.",
-    "Verified the Linux writer refusal E0007_ARTIFACT at a symlink and preservation of both paths. The link probe requires a nonzero result and no changes. An unavailable alias is unstarted and unproven. A renamed ordinary file still requires a real write. An exit changed to zero or a changed fixture snapshot failed the independent verifier.",
-    "Ran the updated collector against both 4557e5e5 and the patched installed executable. Checked 20 mutation cases, eight observed controls and the unstarted missing-rollback-state control. The recorded 29-case manifest replay passed while collection stayed incomplete. No claim about a Windows alias, every command group, #2466 or exhaustive installed documentation.",
-    "The private combined #4906 and #4907 checkout passed the same 92 steps. Checked both installed forms, direct and cargo allow, with the isolated executable on a fresh 0.1.11 rollback fixture. The ledger and migration matched the separate package-set journey. Both old-version readbacks reproduced all ten JSON observations after restoring the policy and removing only newly generated scan caches.",
-    "Ran all 34 collector tests and the native mutation replay and transport test. Verified unchanged #4725 historical manifest cfa63044496f17c121c911b234a9e7bec15b55345afa32eda750e6336d433b44, local pre-push checks and all four current dependency projections. The #4905 overlay kept those projections current when tested with this script change alone.",
-    "Review and Conversation inspection found no submitted reviews or inline threads. Gemini and CodeRabbit reported service limits. Neither supplied independent approval. Codecov reported no missing coverage on coverable changes. Preserve the existing installed-core scope and all release holds.",
-    "Run 51802656730 attempt 1 passed all 32 applicable jobs. Only queue-qualification was skipped. Verified the replay and transport test in all four platform logs. Job 160150327597 checked 13 staged rows, isolated installation, qualification and rollback. Observed metadata for installed-core-experience 17856367162. Hosted ZIP contents remain unverified here.",
-    "Check 160149615957 and its publisher correctly failed on the missing review for this pair. Verified the no-record projection locally. The subsequent disposition and required checks need their own readback before any conditional landing decision."
+    "The writer checked all five paths. After #4906 the local composition tree is a3dab971254e5cd1cbd8bd3b0dd9958a4122287a. Its diff from main matches the full pinned source diff from the merge base. The writer installed the changed CLI from that tree with Rust 1.95.0 on Linux. The earlier preview and run 52383888734 used a different base.",
+    "scripts/command-mutation-evidence.py samples one UTC day. Both December 28 collections supplied January 27 and February 26 across all 18 explicit add steps. The five add cases passed. Calendar tests cover leap day and rollover. The lifecycle policy and writer guard are unchanged.",
+    "scripts/verify-command-mutation-evidence.py checks setup effects, continuity and update refusal. On the same installation the symlink returned exit 1 and the full E0007_ARTIFACT atomic-replacement refusal at the expected policy path, leaving link and ledger unchanged with no backup. The renamed policy returned 0 and changed only policy/allow-moved.toml.",
+    "scripts/test-command-mutation-evidence.py exercises unstarted unavailable aliases with null exit and no writes. It rejects changed snapshots, wrong paths, partial diagnostics, malformed-policy E0003 and signals. Canonicalizing only the disposable root preserves the negative symlink tests. All 40 Python tests and the Rust transport test passed with a symlinked temporary parent.",
+    "The healthy run and a backup cleanup PermissionError with successful restoration each recorded 29 cases and 92 steps. Collection and emission kept 28 admitted and control.missing-rollback-state incomplete. Both manifests replayed successfully. Both false promotions failed. The #4725 historical manifest remains cfa63044496f17c121c911b234a9e7bec15b55345afa32eda750e6336d433b44.",
+    "Reviewed the PR conversation, submitted reviews and inline feedback. CodeRabbit r5078290157 correctly identified the stale three-path disposition for 48917e23. This review covers the verifier, tests, collector, change note and existing disposition. Check 162033015829 failed because that record names an earlier base, head and digest. Verify the new check before resolving the thread.",
+    "This is bounded C-family evidence under #4705. Native Windows installed behavior, exhaustive command coverage, rollback qualification and release authority remain separate."
   ],
   "evidence_class": "current_observation",
   "required_ci": {
-    "owner": "The delivery lead checks the subsequent disposition-only delta, the current base, all four admission checks and conditional landing authority separately. Any actual merge group and main replay need their own results. No release action.",
-    "observation_ref": "https://github.com/EffortlessMetrics/cargo-allow/actions/runs/51802656730"
+    "owner": "The #4907 delivery owner verifies the one-file successor, feedback, live base, preview and all four protected checks on the actual new head. The linked failure records the stale input. Any queue group and main replay need fresh evidence.",
+    "observation_ref": "https://github.com/EffortlessMetrics/cargo-allow/runs/162033015829"
   },
-  "reviewed_at_utc": "2026-12-25T15:27:49Z"
+  "reviewed_at_utc": "2026-12-29T00:05:23Z"
 }
