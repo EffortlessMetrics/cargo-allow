@@ -255,7 +255,7 @@ fn cargo_dispatch_preserves_identity_help_version_and_argument_boundaries() -> T
         &["--version"],
         &["--help"],
         &["--format", "json", "identity"],
-        &["--root", "intent", "--format", "json", "identity"],
+        &["--root", "proof", "--format", "json", "identity"],
     ];
     for args in cases {
         let direct = successful(
