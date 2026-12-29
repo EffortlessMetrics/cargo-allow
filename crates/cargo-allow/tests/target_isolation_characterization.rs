@@ -15,6 +15,7 @@ use allow_core::sha256_v1_bytes;
 use isolated_command::isolated;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
+use std::ffi::OsString;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -513,7 +514,8 @@ fn platform_label() -> &'static str {
 }
 
 fn toolchain_label() -> String {
-    Command::new("rustc")
+    let rustc = std::env::var_os("RUSTC").unwrap_or_else(|| OsString::from("rustc"));
+    Command::new(rustc)
         .arg("-Vv")
         .output()
         .ok()
