@@ -2064,14 +2064,25 @@ def exercise_publication_handoff() -> None:
         scenarios += 1
 
         # The convenience wrapper must forward the gate's authorization
-        # digest to the same typed public-entry command.
+        # digest to the same typed public-entry command. This separate generation
+        # can have a different generated_at, so give it its own pair and result.
+        wrapper = {
+            "VERSION": "0.2.0", "TREE": tree,
+            "OUTPUT": "target/cargo-allow/wrapper-manifest.json",
+            "RESULT_OUT": "target/cargo-allow/wrapper-manifest.result.json",
+        }
         shutil.copy2(ROOT / "scripts/generate-release-manifest.sh", directory / "scripts")
         generate = scripts[names[2]]
         scripts[names[2]] = "bash scripts/generate-release-manifest.sh\n"
         try:
-            result = invoke(directory, context, names[2], VERSION="0.2.0", TREE=tree)
+            result = invoke(directory, context, names[2], **wrapper)
             assert result.returncode == 0, result.stdout + result.stderr
-            result = invoke(directory, context, names[2], VERSION="0.2.0", TREE=tree,
+            wrapper_bytes = (directory / wrapper["OUTPUT"]).read_bytes()
+            wrapper_result = json.loads((directory / wrapper["RESULT_OUT"]).read_bytes())
+            assert json.loads(wrapper_bytes)["payload"] == manifest["payload"]
+            assert wrapper_result["result"] == "complete"
+            assert wrapper_result["manifest_sha256"] == digest(wrapper_bytes)
+            result = invoke(directory, context, names[2], **wrapper,
                             AUTHORIZATION_DIGEST="sha256:" + "0" * 64)
             assert result.returncode != 0 and "authorization differs" in result.stderr
         finally:
