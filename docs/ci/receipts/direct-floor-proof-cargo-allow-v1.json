@@ -165,10 +165,10 @@
  "floor_lock_digest": "sha256:v1:066500ff6800688cf705c22e1d550a2dbb2f74231897c25e3c971381d20f7ad6",
  "execution_provenance": {
   "command": "bash scripts/proof-direct-floors.sh",
-  "working_directory": "/var/tmp/cargo-allow-r22-ede5aa41.Iy7yIqny/checkout",
-  "source_commit": "2d148681bbe90e9806ccd5a0331d844823bdb5e7",
-  "source_tree": "b5ed85d4f5270502013727a702550c8f1546376c",
-  "selected_source_digest": "42d36e1a0d28cf875afd3ab7caa7665758267ecf46b185367121d0a1d53c3311",
+  "working_directory": "/tmp/r22-snapshot.B8uZE344/checkout",
+  "source_commit": "0768059cc4014159430b86941cf213f236be8495",
+  "source_tree": "ee3abfb1e56dc2eb4b9c330303708d0e50a648e9",
+  "selected_source_digest": "8f353798d045e2b209055dc4b532fda09ebc738acabc8a986740914bd44635fb",
   "selected_source_scope": [
    "crates/**/*.rs: every workspace Rust source, CR-stripped, framed path<NUL>content<NUL> in sorted path order"
   ],
@@ -193,8 +193,8 @@
   "observed rustc 1.95.0; cargo 1.95.0; rustdoc 1.95.0; host x86_64-unknown-linux-gnu; every selected class explicitly targets that host using the observed tool paths; collector-owned RUSTC/RUSTDOC override inherited and configured tool selection, and compiler wrappers are disabled",
   "package is a single-package --no-verify archive sample; see its exact command",
   "product workspace projection: cargo-allow.direct-floor-product-workspace.v1; manifest sha256:v1:0569deea30c4f2e31e89bee5024f12d5f753527cb39c2689435837c308e716ee; certified members crates/cargo-allow, crates/allow-core, crates/allow-policy, crates/allow-inventory, crates/allow-files, crates/allow-rust, crates/allow-match, crates/allow-report, crates/allow-diff, crates/allow-policy-legacy, crates/effortless-repo-protocol, crates/effortless-repo-snapshot, crates/effortless-repo-edit; execution members crates/cargo-allow, crates/allow-core, crates/allow-policy, crates/allow-inventory, crates/allow-files, crates/allow-rust, crates/allow-match, crates/allow-report, crates/allow-diff, crates/allow-policy-legacy, crates/effortless-repo-protocol, crates/effortless-repo-snapshot, crates/effortless-repo-edit, crates/effortless-rust-source-index, crates/intent-model, crates/intent-protocol, crates/intent-engine",
-  "local floor subject: source 68e372864b51bc11a2d22ca6544aa9c513fca6f2; executed commit 2d148681bbe90e9806ccd5a0331d844823bdb5e7; tree b5ed85d4f5270502013727a702550c8f1546376c; only the deterministic root workspace projection and floor lock differ; this local derived candidate is not an upstream commit",
-  "original-workspace topology preflight: source 68e372864b51bc11a2d22ca6544aa9c513fca6f2; tree a9a2c6f2a59c7c3ea744f29c6577dc10abe4739b; 5 passed; stdout sha256:v1:04b1190cf2c20cd1e57da8b23eb08b94a5709ceb7f22c1e0933f42ac07033b65; stderr sha256:v1:a9735b03d4f869d739d92f383aa482ecdb4d214fd329f487dd95bb0e48098234; the selection companion records its command and tests; current-lock repository contracts are not direct-floor compatibility evidence"
+  "local floor subject: source 9a531aae0bcb5907ac8a98d441a508ce195d4687; executed commit 0768059cc4014159430b86941cf213f236be8495; tree ee3abfb1e56dc2eb4b9c330303708d0e50a648e9; only the deterministic root workspace projection and floor lock differ; this local derived candidate is not an upstream commit",
+  "original-workspace topology preflight: source 9a531aae0bcb5907ac8a98d441a508ce195d4687; tree 6fda6301680ad757528e2d6f90181265d88d194f; 5 passed; stdout sha256:v1:c040ee55446ee53ac011f00aac4fd431355645fd1577477331442a465f1a5c18; stderr sha256:v1:9d1733966ee83586043b9c77192e4fe0fff8aff0af3975fb2464585cda4ee9c0; the selection companion records its command and tests; current-lock repository contracts are not direct-floor compatibility evidence"
  ],
  "claim_boundary": "Exact selected proof of the cargo-allow release set's declared direct dependency floors at the claimed MSRV, over the release set's package closure under the bounded classes: check, test, package (package is a single-package archive sample, not closure packaging). Transitive minimal combinations are not certified."
 }
