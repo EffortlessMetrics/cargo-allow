@@ -73,13 +73,13 @@
   "cargo update -p <dep>@<locked-version> --precise <floor> (bare name only while bootstrapping an absent lock row)",
   "cargo check --locked --target x86_64-unknown-linux-gnu -p effortless-repo-edit -p effortless-repo-protocol -p effortless-repo-snapshot -p effortless-rust-source-index"
  ],
- "floor_lock_digest": "sha256:v1:4329aab09f196bad802bc20256e026396512530063391a07d8a24625e93025c9",
+ "floor_lock_digest": "sha256:v1:ffff159f73c44f06dc847ebd8ec760c6ab8f52fae4b04c41de7ed9b91dbae0f6",
  "execution_provenance": {
   "command": "bash scripts/proof-direct-floors.sh",
-  "working_directory": "/workspace/landed4906",
-  "source_commit": "79c54a8849ee3a2dedfb1d6dde3a4a367fa650b4",
-  "source_tree": "32d52cfa5bee9fa3237b4be54ebf863f70021a28",
-  "selected_source_digest": "8f75a2b59a9d6c94d6ac7d4fd9de5605b70aec4b692e6efd520fd5dc9d4717f6",
+  "working_directory": "/workspace/git-fixture-followup/tree",
+  "source_commit": "c11409033c723eb22ea8656f0c922aee7038d90a",
+  "source_tree": "786e9e03d87f2f4c88326d71397b0388c31a5734",
+  "selected_source_digest": "560bf44912348186913110fa17d731df9f679459fbcb0b0905b8755b47350483",
   "selected_source_scope": [
    "crates/**/*.rs: every workspace Rust source, CR-stripped, framed path<NUL>content<NUL> in sorted path order"
   ],
@@ -102,7 +102,7 @@
   "target-specific declarations outside x86_64-unknown-linux-gnu: effortless-repo-edit target.cfg(windows).dependencies.winapi-util",
   "observed rustc 1.95.0; cargo 1.95.0; rustdoc 1.95.0; host x86_64-unknown-linux-gnu; every selected class explicitly targets that host using the observed tool paths; collector-owned RUSTC/RUSTDOC override inherited and configured tool selection, and compiler wrappers are disabled",
   "product workspace projection: cargo-allow.direct-floor-product-workspace.v1; manifest sha256:v1:3f2daa183be9012e5afc290467e7796bdda2d612307e7537b1e6b4ba2dbe0c11; certified members crates/effortless-repo-protocol, crates/effortless-repo-snapshot, crates/effortless-repo-edit, crates/effortless-rust-source-index; execution members crates/effortless-repo-protocol, crates/effortless-repo-snapshot, crates/effortless-repo-edit, crates/effortless-rust-source-index",
-  "local floor subject: source 71baf00f1775ec5dabe899b92689a32b731339c1; executed commit 79c54a8849ee3a2dedfb1d6dde3a4a367fa650b4; tree 32d52cfa5bee9fa3237b4be54ebf863f70021a28; only the deterministic root workspace projection and floor lock differ; this local derived candidate is not an upstream commit"
+  "local floor subject: source d09d774671e7ffc71a0f0a3bc89572d3b7c0a065; executed commit c11409033c723eb22ea8656f0c922aee7038d90a; tree 786e9e03d87f2f4c88326d71397b0388c31a5734; only the deterministic root workspace projection and floor lock differ; this local derived candidate is not an upstream commit"
  ],
  "claim_boundary": "Advisory, report-only proof of the shared package closure's declared direct dependency floors at the claimed MSRV under the bounded classes: check. Test and package enforcement requires the owning package-family authority; these rows never gate the cargo-allow release set. Transitive minimal combinations are not certified."
 }
