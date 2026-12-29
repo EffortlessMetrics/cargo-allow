@@ -1,0 +1,37 @@
+{
+  "schema_id": "cargo-allow.review-disposition.v1",
+  "schema_version": 1,
+  "repository": "EffortlessMetrics/cargo-allow",
+  "pr_number": 4910,
+  "base_ref": "main",
+  "base_sha": "3a157415becb15ed5ec6dc0f2ab6a182bb52c643",
+  "head_ref": "test/2030-package-docs-preservation",
+  "head_sha": "32881fad709f3def9c6a6eb1ca14dddb734a316d",
+  "merge_base": "3a157415becb15ed5ec6dc0f2ab6a182bb52c643",
+  "review_protocol": "review-current-head-gen1",
+  "scope_claim_boundary": "pull-request:4910",
+  "reviewed_diff_digest": "sha256:v2:c375845c056937e34e470f539db9b71b5229316146f21c77aae6a4b34d76a168",
+  "actor_class": "independent_model",
+  "reviewer_identity": "Codex, separate non-author model reviewing the exact detached source. The author transcribed the decision. Shared model family, tools and author-supplied evidence limit independence. No human or hosted approval is claimed.",
+  "independent_review": {
+    "proven": {
+      "reference": "Independent review retained in cargo-allow-2030-32881fad-independent-review.txt (31,742 bytes, SHA-256 f5a3a213af9394c05404aff4145e1c062a23a0a5beb9d1f3adc2bcce0f2bdbb6). The reviewer reconstructed the exact source tree 56f3c3a9837d0067246e4523ddb32cdd5b268b5b, accepted the two test files with no material finding and supplied five independent experiments. The review of the previous fixture is superseded."
+    }
+  },
+  "claimed_verdict": "review_clean",
+  "findings": [],
+  "threads_inspected": [
+    "Scope. The 9,035-byte patch adds 126 lines to scripts/test-final-package-docs.py and eight to scripts/test-exact-candidate-staged-packaging.py. The production readers, #3752 guard and inventory, package manifests, policy and workflows are unchanged.",
+    "Ownership. The old synthetic workspace triggered two valid guard failures. The standalone test now takes its version directly from FINAL_IDENTITY. The reviewer traced both variants at two versions. Neither reads a checkout manifest or lockfile. The #2886 workspace fixture already owns inheritance. Its top member opts in and its sibling does not. Reversing the selection moved inheritance to the leaf alone.",
+    "Contract. The real v1 asset audit and URL parser run on packaged bytes. The nested docs.rs settings come from tomllib on the same bytes. The explicit sensor variant and the absent pair both yield Complete asset receipts. Neither the receipt nor an equal URL supplies public documentation approval.",
+    "Counterexamples. Ten independently packaged cases produced 30 expected comparisons. Six edits between metadata collection and packaging were detected. Wrong workspace and sibling selection, missing inheritance inputs and omission after resolution were rejected. The supplied probes also caught 11 documentation and three staging faults.",
+    "Qualification. The reviewer passed all seven guard tests, ten staged tests, 13 documentation checks and 12 local pre-push checks after filling a private dependency cache. The local plan selects 29 applicable PR obligations. The package-smoke job reaches both suites. Hosted results, feature-complete rustdoc and publication are outside this source review. Keep #2030 open.",
+    "Pre-opening source review only. No PR conversations existed at review time. Verify the assigned PR number and branch, live base and merge base, canonical record path and sole record-only successor before relying on this disposition. Reassess a changed pair or new finding."
+  ],
+  "evidence_class": "current_observation",
+  "required_ci": {
+    "owner": "The delivery lead verifies the submitted revision, synthetic merge tree, conversations, pregate, test, review-readiness, frozen-subject-lock and all applicable source-bearing CI results. Queue and main qualification remain separate.",
+    "observation_ref": "Pre-opening source review. Hosted qualification pending."
+  },
+  "reviewed_at_utc": "2026-12-29T18:42:05Z"
+}
