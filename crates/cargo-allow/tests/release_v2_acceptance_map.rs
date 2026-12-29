@@ -188,16 +188,12 @@ impl AcceptanceMap {
         require(issue == SOURCE_ISSUE, "binding.issue must be 3735")?;
         let snapshot = str_field(binding, "issue_snapshot_utc")?;
         let canonical = snapshot.len() == 20
-            && snapshot.is_ascii()
-            && snapshot.get(4..5) == Some("-")
-            && snapshot.get(7..8) == Some("-")
-            && snapshot.get(10..11) == Some("T")
-            && snapshot.get(13..14) == Some(":")
-            && snapshot.get(16..17) == Some(":")
-            && snapshot.get(19..20) == Some("Z")
-            && snapshot.get(..19).is_some_and(|body| {
-                body.chars()
-                    .all(|c| c.is_ascii_digit() || c == '-' || c == ':' || c == 'T')
+            && snapshot.bytes().enumerate().all(|(i, byte)| match i {
+                4 | 7 => byte == b'-',
+                10 => byte == b'T',
+                13 | 16 => byte == b':',
+                19 => byte == b'Z',
+                _ => byte.is_ascii_digit(),
             });
         require(
             canonical,
@@ -865,6 +861,20 @@ fn release_v2_acceptance_map_rejects_drift_before_projection() -> Result<(), Box
         ),
         "editorial context should remain visible without changing the proof scope",
     )?;
+    for snapshot in [
+        "--26-12-14T00:00:00Z",
+        "2026-1T-14T00:00:00Z",
+        "2026-12-14T00:00::0Z",
+    ] {
+        *changed
+            .doc
+            .pointer_mut("/binding/issue_snapshot_utc")
+            .ok_or("snapshot")? = snapshot.into();
+        require(
+            changed.check_binding().is_err(),
+            "accepted a separator in a snapshot digit position",
+        )?;
+    }
     changed.doc = map.doc.clone();
     *changed
         .doc
