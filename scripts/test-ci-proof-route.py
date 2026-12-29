@@ -314,6 +314,34 @@ def assert_plan(name: str, plan: dict, class_name: str, narrow: bool) -> None:
                 fail(f"{name}: {job} reason does not name the narrow class")
 
 
+def check_name_status() -> None:
+    docs = "M\tdocs/design.md\n"
+    malformed = "MALFORMED\tdocs/design.md\n"
+    for name, successor, effective in (
+        ("malformed effective status", None, malformed),
+        ("malformed successor status", malformed, docs),
+        ("malformed status after valid prose", None, docs + "A1\tdocs/new.md\n"),
+    ):
+        plan = fixture("pull_request", successor, effective)
+        assert_plan(name, plan, "unknown", False)
+
+    parse = router().parse_name_status
+    entries = [
+        ("A", "docs/with spaces.md"),
+        ("M", "docs/café.md"),
+        ("D", "docs/old.md"),
+        ("T", "docs/type.md"),
+    ]
+    if parse("".join(f"{status}\t{path}\r\n" for status, path in entries)) != entries:
+        fail("valid name-status records lost a status or path")
+    for status in ("A_bad", "D0", "M100", "T100", "M ", "M\x00", "X", ""):
+        if parse(f"{status}\tdocs/design.md\n") is not None:
+            fail(f"accepted invalid status {status!r}")
+    for record in ('M\t"docs/quoted.md"\n', "A\tdocs/a.md\textra\n", "D\t\n"):
+        if parse(record) is not None:
+            fail(f"accepted malformed or quoted path in {record!r}")
+
+
 def check_classifications() -> None:
     ledger = "M\t.allow/review-dispositions/pr-4332-narrow-route.json\n"
     source = "M\tcrates/cargo-allow/src/lib.rs\n"
@@ -844,6 +872,7 @@ def check_classifications() -> None:
             "wrong_source",
         ),
         ("malformed predecessor evidence", {"schema_id": "nope"}, LEDGER_DELTA, "malformed"),
+        ("malformed movement status", proof_evidence(), LEDGER_DELTA.replace("M\t", "M_bad\t"), "absent"),
     ]
     for name, evidence, delta, reason in rejected:
         plan = fixture(
@@ -3245,6 +3274,7 @@ def check_release_lanes() -> None:
 
 
 def main() -> None:
+    check_name_status()
     check_classifications()
     check_release_lanes()
     check_script_decisions()

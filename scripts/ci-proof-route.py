@@ -767,17 +767,16 @@ def parse_name_status(text: str) -> list[tuple[str, str]] | None:
         if not line.strip():
             continue
         parts = line.split("\t")
-        status = parts[0]
-        if not status:
+        if len(parts) != 2:
             return None
-        code = status[0]
-        if code in {"R", "C"}:
+        status, path = parts
+        # diff_entries disables renames and does not request rewrite scores.
+        # Require the complete token so a malformed prefix cannot narrow CI.
+        if status not in {"A", "M", "D", "T"}:
             return None
-        if code not in {"A", "M", "D", "T"} or len(parts) != 2 or not parts[1]:
+        if not path or path.startswith('"'):
             return None
-        if parts[1].startswith('"'):
-            return None
-        entries.append((code, parts[1]))
+        entries.append((status, path))
         if len(entries) > MAX_PATHS:
             return None
     return entries
