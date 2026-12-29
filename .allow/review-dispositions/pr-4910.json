@@ -4,34 +4,33 @@
   "repository": "EffortlessMetrics/cargo-allow",
   "pr_number": 4910,
   "base_ref": "main",
-  "base_sha": "3a157415becb15ed5ec6dc0f2ab6a182bb52c643",
+  "base_sha": "801636145d0dbea1be99307c368c17c7f4350dca",
   "head_ref": "test/2030-package-docs-preservation",
-  "head_sha": "32881fad709f3def9c6a6eb1ca14dddb734a316d",
+  "head_sha": "4e2d48b12b99122efa871623b967c6a571d150d0",
   "merge_base": "3a157415becb15ed5ec6dc0f2ab6a182bb52c643",
   "review_protocol": "review-current-head-gen1",
   "scope_claim_boundary": "pull-request:4910",
-  "reviewed_diff_digest": "sha256:v2:c375845c056937e34e470f539db9b71b5229316146f21c77aae6a4b34d76a168",
+  "reviewed_diff_digest": "sha256:v2:edeaad296e0fd38275bd6862a49c0fa917503414650a998780e6f260acd90cfa",
   "actor_class": "independent_model",
-  "reviewer_identity": "Codex, separate non-author model reviewing the exact detached source. The author transcribed the decision. Shared model family, tools and author-supplied evidence limit independence. No human or hosted approval is claimed.",
+  "reviewer_identity": "Codex, separate non-author model in a detached local checkout. The model family, tooling and author packet are shared. I independently reconstructed the source and varied real offline fixtures. No human or hosted approval is claimed.",
   "independent_review": {
     "proven": {
-      "reference": "Independent review retained in cargo-allow-2030-32881fad-independent-review.txt (31,742 bytes, SHA-256 f5a3a213af9394c05404aff4145e1c062a23a0a5beb9d1f3adc2bcce0f2bdbb6). The reviewer reconstructed the exact source tree 56f3c3a9837d0067246e4523ddb32cdd5b268b5b, accepted the two test files with no material finding and supplied five independent experiments. The review of the previous fixture is superseded."
+      "reference": "Independent model review retained in cargo-allow-4910-80163614-4e2d48b1-independent-review.txt. The embedded reviewer script has SHA-256 e66dc0ec5b3dad642a69a5459eaed384a78eb9182f95abd993f81c6738b9d4d3. Its output has SHA-256 8583f3bb7c2581951e9f2c223369dd2ff421e2f21015e7025a4d6c241a03b4a3."
     }
   },
   "claimed_verdict": "review_clean",
   "findings": [],
   "threads_inspected": [
-    "Scope. The 9,035-byte patch adds 126 lines to scripts/test-final-package-docs.py and eight to scripts/test-exact-candidate-staged-packaging.py. The production readers, #3752 guard and inventory, package manifests, policy and workflows are unchanged.",
-    "Ownership. The old synthetic workspace triggered two valid guard failures. The standalone test now takes its version directly from FINAL_IDENTITY. The reviewer traced both variants at two versions. Neither reads a checkout manifest or lockfile. The #2886 workspace fixture already owns inheritance. Its top member opts in and its sibling does not. Reversing the selection moved inheritance to the leaf alone.",
-    "Contract. The real v1 asset audit and URL parser run on packaged bytes. The nested docs.rs settings come from tomllib on the same bytes. The explicit sensor variant and the absent pair both yield Complete asset receipts. Neither the receipt nor an equal URL supplies public documentation approval.",
-    "Counterexamples. Ten independently packaged cases produced 30 expected comparisons. Six edits between metadata collection and packaging were detected. Wrong workspace and sibling selection, missing inheritance inputs and omission after resolution were rejected. The supplied probes also caught 11 documentation and three staging faults.",
-    "Qualification. The reviewer passed all seven guard tests, ten staged tests, 13 documentation checks and 12 local pre-push checks after filling a private dependency cache. The local plan selects 29 applicable PR obligations. The package-smoke job reaches both suites. Hosted results, feature-complete rustdoc and publication are outside this source review. Keep #2030 open.",
-    "Pre-opening source review only. No PR conversations existed at review time. Verify the assigned PR number and branch, live base and merge base, canonical record path and sole record-only successor before relying on this disposition. Reassess a changed pair or new finding."
+    "Scope. Both merge orders and application of the 13,230-byte patch to the new base produced tree 1078ff21612553b954b6cbab5e8bec95e2c7a07d. The 2,793-entry map agreed. Local execution used ceab1b731fc0dde3aa240660fe16bc2d3ab2069f with parents B then H. The three reviewed paths include the historical record. The five #4907 paths are disjoint.",
+    "Ownership. #3752 and its inventory are unchanged. The #3773 standalone test uses FINAL_IDENTITY in a private package. The #2886 staged test exercises the established workspace resolver. No package metadata, production logic, workflow, policy or release authority changed. Leave #2030 open for real package selections and packaged rustdoc.",
+    "Controls. All seven identity tests, 13 documentation checks and ten staged tests passed locally. A cold CLI build timed out on the first documentation run. Prebuilding offline with Cargo dev and test opt-level=0 and debug=0 let the original suite pass with its unchanged timeout. Eight separate manifest changes after Cargo metadata capture failed at lines 227 and 228. Reversed and disabled inheritance selected exactly the expected members. Missing inherited values failed for each opt-in.",
+    "Discussion 5089767739 at scripts/test-final-package-docs.py line 192 is NonBlocking. I read the current unresolved thread at the reviewed head. Python str.encode() defaults to UTF-8 strict. Both spellings matched the production digest on six offline Cargo archives including Unicode paths. Three wrong receipts failed. No reply or resolution was made.",
+    "The current historical record belongs to the old base and source. A local base_moved projection on this pair failed on base_sha and requested Draft. A writer must handle any record-only successor and independently verify that exact delta, feedback and current checks."
   ],
   "evidence_class": "current_observation",
   "required_ci": {
-    "owner": "The delivery lead verifies the submitted revision, synthetic merge tree, conversations, pregate, test, review-readiness, frozen-subject-lock and all applicable source-bearing CI results. Queue and main qualification remain separate.",
-    "observation_ref": "Pre-opening source review. Hosted qualification pending."
+    "owner": "The integration owner verifies the actual submitted revision, provider merge composition, conversations, current review-readiness, frozen-subject-lock, pregate, test and all applicable CI. Queue and main are separate.",
+    "observation_ref": "Local pull-request routing selected 29 applicable obligations with shared_impact and narrow=false. Fresh hosted qualification was outside this review. The prior preview predates the reviewed base."
   },
-  "reviewed_at_utc": "2026-12-29T18:42:05Z"
+  "reviewed_at_utc": "2026-12-29T20:09:51Z"
 }
