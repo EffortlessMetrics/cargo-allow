@@ -1,0 +1,37 @@
+{
+  "schema_id": "cargo-allow.review-disposition.v1",
+  "schema_version": 1,
+  "repository": "EffortlessMetrics/cargo-allow",
+  "pr_number": 4909,
+  "base_ref": "main",
+  "base_sha": "3a157415becb15ed5ec6dc0f2ab6a182bb52c643",
+  "head_ref": "fix/4332-exact-name-status",
+  "head_sha": "7ac10ed4bc684e1f9bdaa689c2f0d7ae7b0d1d22",
+  "merge_base": "3a157415becb15ed5ec6dc0f2ab6a182bb52c643",
+  "review_protocol": "review-current-head-gen1",
+  "scope_claim_boundary": "pull-request:4909",
+  "reviewed_diff_digest": "sha256:v2:29ffece74ca58f3d2fcbb924c01900d2e5499ae543867ed2ab9185e62778eeb9",
+  "actor_class": "same_maintainer",
+  "reviewer_identity": "Codex performed directed author review. A separate read-only model reviewer accepted the exact base, tree and two-file patch before the source commit was created. That reviewer also examined the prior version, shared repository context and did not author or repair this change. Neither review is a human or GitHub approval.",
+  "independent_review": {
+    "proven": {
+      "reference": "Independent ACCEPT on 2026-12-29 for base 3a157415becb15ed5ec6dc0f2ab6a182bb52c643, tree d1707c5138bb0cab410113c4746d05c155e554b4, patch SHA-256 e08991762593b5b81f29642972ae0d77c8b2080d52a4281a83d82a3925e8bfbf. Retained cargo-allow-4332-independent-review-3a157415-d1707c51.md (UTF-8 with final LF, SHA-256 4f353c81308c5be535b335d59ad80e50fe5f69fc3b75fd86fec494bdfd852f4f) and evidence archive cargo-allow-4332-3a157415-d1707c51.tar.xz (SHA-256 fee81e5142876d65c4cd1f195023190bfe5f3566b8483202935015961c3f12c3). The author verified that the commit below has the accepted tree, parent, patch bytes and v2 digest."
+    }
+  },
+  "claimed_verdict": "review_clean",
+  "findings": [],
+  "threads_inspected": [
+    "Pre-opening source review for #4332. Inspected the live issue, the full two-file diff and the current workflow on main. No open PR touched either script. The reviewed commit is 7ac10ed4bc684e1f9bdaa689c2f0d7ae7b0d1d22. The only permitted subsequent delta for this review is its own disposition.",
+    "Intent and regression. git diff --name-status --no-renames produces bare A, M, D and T for supported changes. The previous parser truncated status strings. The new regression fails on that parser when malformed effective prose selects docs_only. Successor status and proof movement are separate controls.",
+    "Consumers. Checked the effective diff, successor diff and recorded proof movement through the installed planner. Malformed status tokens now keep the wide plan. Invalid movement denies reuse. Known Git paths, workflow output keys and job policy remain unchanged.",
+    "Controls. Both routing suites and the workflow wiring tests passed. All 94 Git comparisons and 51 of 64 raw cases retained identical plans and output bytes. The 13 changes were malformed inputs. The independent reviewer reproduced the case index and checked 44 overlapping comparisons, including quoted paths, CRLF, the path bound and valid ledger reuse.",
+    "Scope. A separate consumed-Markdown classification observation after #4868 is unchanged on both versions. No path classification rule, workflow, required context, queue rule or policy changed. No hosted timing result is inferred from planner decisions.",
+    "Decision. No blocking parser finding. This review requires the assigned number, branch, base and reviewed source to match. Inspect all subsequent conversations, the disposition-only delta and current checks on the live PR. Any material finding or change of base, producer flags or source requires fresh affected review."
+  ],
+  "evidence_class": "current_observation",
+  "required_ci": {
+    "owner": "The delivery lead verifies the disposition delta, active checks, conversations and actual preview identity before any separate queue decision.",
+    "observation_ref": "Local source 7ac10ed4bc684e1f9bdaa689c2f0d7ae7b0d1d22 passed the enforcing no-new check (receipt SHA-256 44f8b1cec98a8ba0a1b49439c6601741257ab7c8cfe67e2a621dd3dbb590f8db). The advisory comparison retained 1,163 findings with no introductions or removals. Hosted PR and queue results were unavailable at this pre-opening review."
+  },
+  "reviewed_at_utc": "2026-12-29T17:34:57Z"
+}
