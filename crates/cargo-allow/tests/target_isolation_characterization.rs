@@ -30,23 +30,24 @@ fn characterize_shared_target_worktree_executable_identity()
 -> Result<(), Box<dyn std::error::Error>> {
     if require_command("git").is_err() || require_command("cargo").is_err() {
         eprintln!("target_isolation_characterization: git or cargo unavailable; not run");
-        return Ok(());
+        return Err("git or cargo unavailable (not run)".into());
     }
 
-    let scratch = scratch_root()?;
-    let artifact_path = scratch.join("target-isolation-characterization.json");
+    let mut scratch = ScratchGuard::new()?;
+    let artifact_path = scratch.root.join("target-isolation-characterization.json");
 
-    let repo = scratch.join("repo");
-    let worktree_b = scratch.join("worktree-b");
-    let shared_target_ba = scratch.join("shared-target-b-then-a");
-    let shared_target_ab = scratch.join("shared-target-a-then-b");
-    let reference_target_a = scratch.join("reference-target-a");
-    let reference_target_b = scratch.join("reference-target-b");
-    let cargo_home = scratch.join("cargo-home");
+    let repo = scratch.root.join("repo");
+    let worktree_b = scratch.worktree_b.clone();
+    let shared_target_ba = scratch.root.join("shared-target-b-then-a");
+    let shared_target_ab = scratch.root.join("shared-target-a-then-b");
+    let reference_target_a = scratch.root.join("reference-target-a");
+    let reference_target_b = scratch.root.join("reference-target-b");
+    let cargo_home = scratch.root.join("cargo-home");
     fs::create_dir_all(&cargo_home)?;
 
     init_fixture_repository(&repo)?;
     git_worktree_add(&repo, &worktree_b)?;
+    scratch.mark_worktree_registered();
 
     write_worktree_sources(&repo, "FIXTURE_LABEL_A")?;
     write_worktree_sources(&worktree_b, "FIXTURE_LABEL_B")?;
@@ -65,6 +66,25 @@ fn characterize_shared_target_worktree_executable_identity()
         "reference_build_b",
         "FIXTURE_LABEL_B",
     )?;
+
+    writer_checks::equal(
+        &ref_a.json.get("stdout_on_run").and_then(Value::as_str),
+        &Some("FIXTURE_LABEL_A"),
+        "reference A stdout must print its worktree label",
+    )
+    .map_err(|err| -> Box<dyn std::error::Error> { err.into() })?;
+    writer_checks::equal(
+        &ref_b.json.get("stdout_on_run").and_then(Value::as_str),
+        &Some("FIXTURE_LABEL_B"),
+        "reference B stdout must print its worktree label",
+    )
+    .map_err(|err| -> Box<dyn std::error::Error> { err.into() })?;
+    writer_checks::require(
+        ref_a.executable_digest != ref_b.executable_digest
+            || ref_a.json.get("stdout_on_run") != ref_b.json.get("stdout_on_run"),
+        "reference A and B must be distinguishable by digest or stdout",
+    )
+    .map_err(|err| -> Box<dyn std::error::Error> { err.into() })?;
 
     let mut invocations = Vec::new();
     invocations.push(ref_a.json.clone());
@@ -108,13 +128,22 @@ fn characterize_shared_target_worktree_executable_identity()
         "scenarios": [scenario_b_then_a, scenario_a_then_b],
     });
 
-    fs::write(&artifact_path, serde_json::to_string_pretty(&artifact)?)?;
+    let pretty = serde_json::to_string_pretty(&artifact)?;
+    fs::write(&artifact_path, &pretty)?;
+
+    let durable = durable_artifact_path();
+    if let Some(parent) = durable.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    fs::write(&durable, &pretty)?;
+
+    println!("target_isolation_characterization artifact:\n{pretty}");
     eprintln!(
-        "target_isolation_characterization artifact: {}",
-        artifact_path.display()
+        "target_isolation_characterization durable copy: {}",
+        durable.display()
     );
 
-    assert_stanza(&artifact, "schema", ARTIFACT_SCHEMA)?;
+    assert_stanza(&artifact, "schema", ARTIFACT_SCHEMA);
     writer_checks::equal(
         &artifact
             .get("invocations")
@@ -147,6 +176,43 @@ fn characterize_shared_target_worktree_executable_identity()
     }
 
     Ok(())
+}
+
+struct ScratchGuard {
+    root: PathBuf,
+    worktree_b: PathBuf,
+    repo: PathBuf,
+    worktree_registered: bool,
+}
+
+impl ScratchGuard {
+    fn new() -> Result<Self, Box<dyn std::error::Error>> {
+        let root = scratch_root()?;
+        Ok(Self {
+            repo: root.join("repo"),
+            worktree_b: root.join("worktree-b"),
+            worktree_registered: false,
+            root,
+        })
+    }
+
+    fn mark_worktree_registered(&mut self) {
+        self.worktree_registered = true;
+    }
+}
+
+impl Drop for ScratchGuard {
+    fn drop(&mut self) {
+        if self.worktree_registered {
+            let _ = git_worktree_remove(&self.repo, &self.worktree_b);
+        }
+        let _ = fs::remove_dir_all(&self.root);
+    }
+}
+
+fn durable_artifact_path() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/cargo-allow/target-isolation-characterization.json")
 }
 
 struct ScenarioRequest {
@@ -254,6 +320,16 @@ fn reference_build(
         expected_label,
         None,
     )?;
+    let stdout = record
+        .get("stdout_on_run")
+        .and_then(Value::as_str)
+        .ok_or("reference build missing stdout_on_run")?;
+    writer_checks::equal(
+        &Some(stdout),
+        &Some(expected_label),
+        format!("{phase} stdout must match expected label"),
+    )
+    .map_err(|err| -> Box<dyn std::error::Error> { err.into() })?;
     let digest = record
         .get("executable_digest")
         .and_then(Value::as_str)
@@ -307,14 +383,11 @@ fn cargo_build_record(
 }
 
 fn source_tree_record(workdir: &Path) -> Result<Value, Box<dyn std::error::Error>> {
-    let head = git_output(workdir, &["rev-parse", "HEAD"])?;
     let main_rs = workdir.join("src/main.rs");
-    let config = workdir.join(".cargo/config.toml");
     let mut files = BTreeMap::new();
     files.insert("src/main.rs".to_string(), digest_file(&main_rs)?);
-    files.insert(".cargo/config.toml".to_string(), digest_file(&config)?);
     Ok(json!({
-        "git_head": head.trim(),
+        "source_identity_note": "Per-worktree label is carried in uncommitted src/main.rs; source_file_digests discriminate selected source bytes.",
         "source_file_digests": files,
     }))
 }
@@ -374,7 +447,6 @@ fn init_fixture_repository(repo: &Path) -> Result<(), Box<dyn std::error::Error>
 
 fn write_worktree_sources(workdir: &Path, label: &str) -> Result<(), Box<dyn std::error::Error>> {
     fs::create_dir_all(workdir.join("src"))?;
-    fs::create_dir_all(workdir.join(".cargo"))?;
     fs::write(
         workdir.join("Cargo.toml"),
         r#"[package]
@@ -389,25 +461,15 @@ path = "src/main.rs"
     )?;
     fs::write(
         workdir.join("src/main.rs"),
-        "fn main() {\n    let label = option_env!(\"FIXTURE_SOURCE_LABEL\").unwrap_or(\"UNSET\");\n    println!(\"{label}\");\n}\n",
-    )?;
-    fs::write(
-        workdir.join(".cargo/config.toml"),
-        format!(
-            r#"[env]
-FIXTURE_SOURCE_LABEL = {{ value = "{label}", force = true }}
-"#
-        ),
+        format!("fn main() {{\n    println!(\"{label}\");\n}}\n"),
     )?;
     Ok(())
 }
 
 fn set_source_mtime(workdir: &Path, when: SystemTime) -> Result<(), Box<dyn std::error::Error>> {
-    for rel in ["src/main.rs", ".cargo/config.toml"] {
-        let path = workdir.join(rel);
-        let file = fs::OpenOptions::new().write(true).open(&path)?;
-        file.set_modified(when)?;
-    }
+    let path = workdir.join("src/main.rs");
+    let file = fs::OpenOptions::new().write(true).open(&path)?;
+    file.set_modified(when)?;
     Ok(())
 }
 
@@ -444,6 +506,22 @@ fn git_worktree_add(repo: &Path, path: &Path) -> Result<(), Box<dyn std::error::
     }
 }
 
+fn git_worktree_remove(repo: &Path, path: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    let status = isolated("git")
+        .arg("-C")
+        .arg(repo)
+        .arg("worktree")
+        .arg("remove")
+        .arg("--force")
+        .arg(path)
+        .status()?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(format!("git worktree remove failed with {status}").into())
+    }
+}
+
 fn git(repo: &Path, args: &[&str]) -> Result<(), Box<dyn std::error::Error>> {
     let status = isolated("git").arg("-C").arg(repo).args(args).status()?;
     if status.success() {
@@ -451,12 +529,6 @@ fn git(repo: &Path, args: &[&str]) -> Result<(), Box<dyn std::error::Error>> {
     } else {
         Err(format!("git {:?} failed with {status}", args).into())
     }
-}
-
-fn git_output(repo: &Path, args: &[&str]) -> Result<String, Box<dyn std::error::Error>> {
-    let output = isolated("git").arg("-C").arg(repo).args(args).output()?;
-    require_success(&output, "git")?;
-    Ok(String::from_utf8(output.stdout)?)
 }
 
 fn require_success(output: &Output, what: &str) -> Result<(), Box<dyn std::error::Error>> {
@@ -529,16 +601,11 @@ fn toolchain_label() -> String {
         .unwrap_or_else(|| "rustc unavailable".to_string())
 }
 
-fn assert_stanza(
-    value: &Value,
-    key: &str,
-    expected: &str,
-) -> Result<(), Box<dyn std::error::Error>> {
+fn assert_stanza(value: &Value, key: &str, expected: &str) {
     writer_checks::equal(
         &value.get(key).and_then(Value::as_str),
         &Some(expected),
         format!("artifact key `{key}` must match fixture schema id"),
     )
-    .map_err(|err| -> Box<dyn std::error::Error> { err.into() })?;
-    Ok(())
+    .unwrap_or_else(|err| std::panic::panic_any(err));
 }
