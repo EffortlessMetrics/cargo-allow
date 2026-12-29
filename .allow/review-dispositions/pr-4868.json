@@ -1,0 +1,48 @@
+{
+  "schema_id": "cargo-allow.review-disposition.v1",
+  "schema_version": 1,
+  "repository": "EffortlessMetrics/cargo-allow",
+  "pr_number": 4868,
+  "base_ref": "main",
+  "base_sha": "ede5aa41d6fadebe66f521a0567fce8e72bdbef5",
+  "head_ref": "fix/3735-release-v2-acceptance-map",
+  "head_sha": "6c92038c4bce737133efbfa19867cbd6142c0548",
+  "merge_base": "ede5aa41d6fadebe66f521a0567fce8e72bdbef5",
+  "review_protocol": "review-current-head-gen1",
+  "scope_claim_boundary": "pull-request:4868",
+  "reviewed_diff_digest": "sha256:v2:49c17e5068b4888e7fea58e2627e9eb7b77c1ae04c1651598350cbf11ccf7eaa",
+  "actor_class": "same_maintainer",
+  "reviewer_identity": "Codex, author and integrator. I paused editing for directed review of this exact source. A prior independent model review covered the identical product tree, not this merge commit or the review record. No independent review of the new ancestry was requested or retained.",
+  "independent_review": "not_retained",
+  "claimed_verdict": "review_clean",
+  "findings": [
+    {
+      "id": "4868-changie-lifecycle",
+      "severity": "advisory",
+      "owned_seam": "core/release changelog lifecycle",
+      "source_path": ".changes/Documentation-20261214-181500.yaml",
+      "source_line": 1,
+      "repair_route": "Keep the existing allow-0312 review due notice visible for core/release. The Documentation fragment fits the rule. Any lifecycle change requires its own decision.",
+      "claim_boundary": "The file review does not renew the rule or change its review date."
+    }
+  ],
+  "threads_inspected": [
+    "Reviewed all 19 paths against landed #4906. The merge preserves #4868 head 979c822056491d5325d9df48935a85518d0765dc and has tree 997bca0e7cb534a51007a34843cbd5306d638c45, identical to 5de7cb22f5bd1856873b7991f50454b297f0dfb6. The local preview has that tree too. The old disposition fails on this pair. The December 14 PR description and checks are historical.",
+    "Owner decision on 2026-12-29 at 01:54:43 UTC. The maintainer approved exactly two added_allow entries in policy/allow.toml. Each is a non_rust_file documentation entry with owner release/qualification and review_after 2027-03-14. For each entry the path, symbol and glob equal the single file below. No other exceptions, lifecycle changes, gate changes or release actions were approved.",
+    "allow-3735-release-v2-acceptance-map-json covers docs/release/evidence/release-v2-acceptance-map.v1.json. I checked all 26 requirements, the five historical issues, proof ownership and 62 authority digests. The machine source maps current evidence and remaining work without claiming release qualification.",
+    "allow-3735-release-v2-acceptance-map-md covers docs/release/evidence/release-v2-acceptance-map.v1.md. I checked all 26 projected headings, dispositions, scopes, authorities and claims. The maintained renderer verified the committed projection. Omitting either entry left exactly its own file uncovered. Four neighboring paths remained uncovered with both entries.",
+    "Reviewed .allow/revisions/3735-release-v2-acceptance-map.toml under allow-review-revisions-directory. Its two reasons and exact added_allow after fingerprints match the decisions. Removing either record exposed only the corresponding missing note. All 1,161 pre-existing ledger entries remain unchanged.",
+    "Reviewed .changes/Documentation-20261214-181500.yaml under allow-0312. The single Documentation entry describes only the checked map. The committed Changie scan inspected 42 files without diagnostics. The review date of 2026-10-19 remains unchanged. The complete diff on this tree reports six review items with zero unreceipted findings.",
+    "Read the three submitted reviews, both conversation comments and all five inline threads. The resolved diagnostic-path concern now uses exclusive file creation and a process-specific path. Four conversations on the old head still require replies and resolution against the published update.",
+    "4935427249 and 4935427271. SOURCE_ISSUES and the 26 ordered requirements reject dropping #2499 with its rows. The checker enforces exact disposition, blocker and proof-scope sets. Regenerating Markdown cannot authorize a new value.",
+    "4935427281. Per-row paths and declarations, current source digests and the reviewed catalog reject stale or substituted authorities. 4935427298. R22-23 requires a non-Complete ReleaseCloseoutReceiptV1 on failed or uncertain reconciliation. #3726 owns the real draft check. Only successful reconciliation permits Complete.",
+    "Five acceptance-map tests, the observer contract and 24 readiness tests passed. A fresh temporary checkout rejected 86 regenerated counterexamples and accepted restored input. The local producer and CLI used intercepted responses. All four floor pairs grade current with 36 direct rows. The audit changes no release gate.",
+    "Keep #4869 separate across policy, README and eight proof files. The writer 0.1.1 published checksum, authenticated provider retention and readback including full replay transport, and Windows installation and rollback remain separate release obligations. No publication or release authority follows."
+  ],
+  "required_ci": {
+    "owner": "The #4868 delivery owner must verify the single-record delta, resolve current conversations and check pregate, test, review-readiness and frozen-subject-lock on the final PR head. Native queue and landed-main evidence are separate.",
+    "observation_ref": ""
+  },
+  "evidence_class": "current_observation",
+  "reviewed_at_utc": "2026-12-29T02:05:07Z"
+}
