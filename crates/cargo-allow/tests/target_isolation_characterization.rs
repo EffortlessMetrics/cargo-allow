@@ -15,7 +15,6 @@ use allow_core::sha256_v1_bytes;
 use isolated_command::isolated;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
-use std::ffi::OsString;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -585,20 +584,17 @@ fn platform_label() -> &'static str {
     }
 }
 
-fn toolchain_label() -> String {
-    let rustc = std::env::var_os("RUSTC").unwrap_or_else(|| OsString::from("rustc"));
-    Command::new(rustc)
-        .arg("-Vv")
-        .output()
-        .ok()
-        .and_then(|output| {
-            if output.status.success() {
-                Some(String::from_utf8_lossy(&output.stdout).into_owned())
-            } else {
-                None
-            }
-        })
-        .unwrap_or_else(|| "rustc unavailable".to_string())
+fn toolchain_label() -> &'static str {
+    // Host rustc is not queried at runtime: cargo-allow product sources must not
+    // spawn compiler tooling (see `source_tree_invariant`). The integration test
+    // binary was built by whatever host toolchain `cargo test` selected; record the
+    // workspace MSRV floor and rely on CI job metadata for exact host semver.
+    const LABEL: &str = concat!(
+        "compile-time capture; workspace-msrv=",
+        env!("CARGO_PKG_RUST_VERSION"),
+        "; host rustc not executed"
+    );
+    LABEL
 }
 
 fn assert_stanza(value: &Value, key: &str, expected: &str) {
