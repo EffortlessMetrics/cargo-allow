@@ -1,0 +1,36 @@
+{
+  "schema_id": "cargo-allow.review-disposition.v1",
+  "schema_version": 1,
+  "repository": "EffortlessMetrics/cargo-allow",
+  "pr_number": 4912,
+  "base_ref": "main",
+  "base_sha": "1804d6c50c6b9b1ac3f986811702520cc58cb193",
+  "head_ref": "cursor/restore-proof-root-operand-8fde",
+  "head_sha": "4051fe1372d7c664e6a3e9073b29147a91370e6c",
+  "merge_base": "1804d6c50c6b9b1ac3f986811702520cc58cb193",
+  "reviewed_diff_digest": "sha256:v2:a2cf95bb42dc261423b8124f337ba4410740f7412e56547b65373fe2e0f1b383",
+  "review_protocol": "review-current-head-gen1",
+  "actor_class": "independent_human",
+  "reviewer_identity": "EffortlessSteven submitted GitHub review 6552299540 on source head 4051fe1372d7c664e6a3e9073b29147a91370e6c (base and merge-base 1804d6c50c6b9b1ac3f986811702520cc58cb193). The PR author is Cursor Agent. This disposition-only record carries the retained review; it does not re-judge the source.",
+  "independent_review": {
+    "proven": {
+      "reference": "https://github.com/EffortlessMetrics/cargo-allow/pull/4912#pullrequestreview-6552299540 — review on 4051fe1372d7c664e6a3e9073b29147a91370e6c: restores the discriminating `--root proof` operand; test-only, claim boundary matches #4207; ready to enqueue once required checks are green. No blocking findings stated."
+    }
+  },
+  "claimed_verdict": "review_clean",
+  "findings": [],
+  "threads_inspected": [
+    "https://github.com/EffortlessMetrics/cargo-allow/pull/4912#pullrequestreview-6552299540 — maintainer review on the one-line source commit.",
+    "https://github.com/EffortlessMetrics/cargo-allow/pull/4912#issuecomment-8201950141 — PR body correction: exact head SHA for review.",
+    "https://github.com/EffortlessMetrics/cargo-allow/issues/4207 — bounded test-only regression; no dispatcher or harness changes.",
+    "Gemini and CodeRabbit bot comments on the source diff: informational only, not counted as retained review evidence.",
+    "Reviewed diff is a single operand change in crates/cargo-proof/tests/cargo_subcommand.rs restoring `--root proof` for the real-Cargo dispatch parity case aligned with crates/cargo-proof/src/cli.rs unit controls."
+  ],
+  "required_ci": {
+    "owner": "Delivery lead verifies live required checks, review-readiness on the disposition-bearing head, and merge-queue admission separately; this record does not enqueue or merge.",
+    "observation_ref": "https://github.com/EffortlessMetrics/cargo-allow/pull/4912"
+  },
+  "evidence_class": "current_observation",
+  "scope_claim_boundary": "pull-request:4912",
+  "reviewed_at_utc": "2026-12-29T22:29:00Z"
+}
