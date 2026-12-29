@@ -1,13 +1,47 @@
 //! Keep disposable Git fixtures independent of a caller's repository selection.
 
 use std::fs;
-use std::path::PathBuf;
+use std::io;
+use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 pub use crate::isolated_command::{isolate_repository, isolated};
 
-struct Canary(PathBuf);
+pub(crate) struct Canary(PathBuf);
+
+impl Canary {
+    pub(crate) const ATTEMPTS: usize = 128;
+
+    pub(crate) fn new() -> io::Result<Self> {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        Self::reserve(&std::env::temp_dir(), &NEXT)
+    }
+
+    pub(crate) fn reserve(parent: &Path, sequence: &AtomicUsize) -> io::Result<Self> {
+        for _ in 0..Self::ATTEMPTS {
+            let id = sequence.fetch_add(1, Ordering::Relaxed);
+            let root = parent.join(format!(
+                "cargo-allow-git-environment-canary-{}-{id}",
+                std::process::id()
+            ));
+            // Only a successful exclusive create gives Drop ownership of this path.
+            match fs::create_dir(&root) {
+                Ok(()) => return Ok(Self(root)),
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+                Err(error) => return Err(error),
+            }
+        }
+        Err(io::Error::new(
+            io::ErrorKind::AlreadyExists,
+            "exhausted Git canary directory candidates",
+        ))
+    }
+
+    pub(crate) fn path(&self) -> &Path {
+        &self.0
+    }
+}
 
 impl Drop for Canary {
     fn drop(&mut self) {
@@ -49,19 +83,11 @@ pub fn run_fixture_test(
 /// The index-only case reproduces `git -C` staging into a foreign index; the
 /// full case also redirects the repository, worktree, object store and policy.
 pub fn require_isolated_fixture_test(test_name: &str) -> Result<(), String> {
-    let unique = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_err(|error| error.to_string())?
-        .as_nanos();
-    let root = std::env::temp_dir().join(format!(
-        "cargo-allow-git-environment-canary-{}-{unique}",
-        std::process::id(),
-    ));
-    fs::create_dir(&root).map_err(|error| error.to_string())?;
-    let canary = Canary(root);
-    fs::create_dir(canary.0.join("src")).map_err(|error| error.to_string())?;
+    let canary = Canary::new().map_err(|error| error.to_string())?;
+    let root = canary.path();
+    fs::create_dir(root.join("src")).map_err(|error| error.to_string())?;
     for path in ["src/subject.rs", "src/lib.rs"] {
-        fs::write(canary.0.join(path), b"// external index canary\n")
+        fs::write(root.join(path), b"// external index canary\n")
             .map_err(|error| error.to_string())?;
     }
     for args in [
@@ -74,7 +100,7 @@ pub fn require_isolated_fixture_test(test_name: &str) -> Result<(), String> {
         let mut command = isolated("git");
         command
             .args(["-c", "maintenance.auto=false", "-C"])
-            .arg(&canary.0)
+            .arg(root)
             .args(&args);
         let output = command.output().map_err(|error| error.to_string())?;
         if !output.status.success() {
@@ -84,11 +110,11 @@ pub fn require_isolated_fixture_test(test_name: &str) -> Result<(), String> {
             ));
         }
     }
-    let git_dir = canary.0.join(".git");
+    let git_dir = root.join(".git");
     let index = git_dir.join("index");
     // An invalid boolean makes inherited commit settings fail deterministically
     // without invoking a contributor's signing tool.
-    let global = canary.0.join("global.gitconfig");
+    let global = root.join("global.gitconfig");
     let config = b"[commit]\n    gpgSign = invalid-fixture-value\n";
     fs::write(&global, config).map_err(|error| error.to_string())?;
     let snapshot = || -> Result<_, String> {
@@ -96,7 +122,7 @@ pub fn require_isolated_fixture_test(test_name: &str) -> Result<(), String> {
         // changing the HEAD file or the final contents of the index.
         let git = |args: &[&str]| -> Result<_, String> {
             let output = isolated("git")
-                .current_dir(&canary.0)
+                .current_dir(root)
                 .args(args)
                 .output()
                 .map_err(|error| error.to_string())?;
@@ -119,11 +145,9 @@ pub fn require_isolated_fixture_test(test_name: &str) -> Result<(), String> {
             ])?,
             read(git_dir.join("config"))?,
             read(global.clone())?,
-            read(canary.0.join("src/lib.rs"))?,
-            read(canary.0.join("src/subject.rs"))?,
-            canary
-                .0
-                .join("policy")
+            read(root.join("src/lib.rs"))?,
+            read(root.join("src/subject.rs"))?,
+            root.join("policy")
                 .try_exists()
                 .map_err(|error| error.to_string())?,
             git_dir
@@ -139,14 +163,14 @@ pub fn require_isolated_fixture_test(test_name: &str) -> Result<(), String> {
             if !index_only {
                 command
                     .env("GIT_DIR", &git_dir)
-                    .env("GIT_WORK_TREE", &canary.0)
+                    .env("GIT_WORK_TREE", root)
                     .env("GIT_COMMON_DIR", &git_dir)
                     .env("GIT_CONFIG", git_dir.join("config"))
                     .env("GIT_CONFIG_GLOBAL", &global)
                     .env("GIT_OBJECT_DIRECTORY", git_dir.join("objects"))
                     .env("GIT_ALTERNATE_OBJECT_DIRECTORIES", git_dir.join("objects"))
-                    .env("CARGO_ALLOW_ROOT", &canary.0)
-                    .env("CARGO_ALLOW_CONFIG", canary.0.join("foreign.toml"))
+                    .env("CARGO_ALLOW_ROOT", root)
+                    .env("CARGO_ALLOW_CONFIG", root.join("foreign.toml"))
                     .env("CARGO_ALLOW_MODE", "foreign-invalid-mode")
                     .env("CARGO_ALLOW_QUIET", "1");
             }

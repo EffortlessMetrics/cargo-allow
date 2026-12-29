@@ -1,7 +1,11 @@
 //! Process isolation for unit fixtures that invoke the inventory or CLI directly.
 
 use crate::isolated_command::selection_variables;
-use crate::repository_environment::{require_isolated_fixture_test, run_fixture_test};
+use crate::repository_environment::{Canary, require_isolated_fixture_test, run_fixture_test};
+use std::fs;
+use std::io;
+use std::sync::Barrier;
+use std::sync::atomic::AtomicUsize;
 
 /// Call before any fixture setup. A child command can clear its environment,
 /// but an in-process reader inherits its test process. Re-run just the current
@@ -79,6 +83,108 @@ fn parity_fixtures_run_in_their_own_repositories() -> Result<(), String> {
         "spec_system_workspace::tests::staged_graph_compilation_uses_one_candidate_for_spec_and_subject_inputs",
     ] {
         require_isolated_fixture_test(name)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn concurrent_canaries_keep_separate_owners_and_cleanup() -> io::Result<()> {
+    let parent = Canary::new()?;
+    let prior = Canary::reserve(parent.path(), &AtomicUsize::new(0))?;
+    let marker = prior.path().join("owner");
+    fs::write(&marker, b"prior")?;
+
+    // Both contenders start at the occupied name and compete for the next one.
+    let start = Barrier::new(2);
+    let reserve = || {
+        start.wait();
+        Canary::reserve(parent.path(), &AtomicUsize::new(0))
+    };
+    let (left, right) = std::thread::scope(|scope| {
+        let peer = scope.spawn(reserve);
+        let here = reserve();
+        let there = peer
+            .join()
+            .map_err(|_| io::Error::other("canary worker panicked"))?;
+        Ok::<_, io::Error>((here?, there?))
+    })?;
+    let a = left.path().to_owned();
+    let b = right.path().to_owned();
+    if a == b || a == prior.path() || b == prior.path() {
+        return Err(io::Error::other("canaries shared an occupied path"));
+    }
+    fs::write(a.join("owner"), b"left")?;
+    fs::write(b.join("owner"), b"right")?;
+    drop(left);
+    if a.try_exists()? || fs::read(b.join("owner"))? != b"right" {
+        return Err(io::Error::other(
+            "first cleanup must remove only its own directory",
+        ));
+    }
+    drop(right);
+    if b.try_exists()? || fs::read(marker)? != b"prior" {
+        return Err(io::Error::other(
+            "second cleanup must preserve the prior owner",
+        ));
+    }
+    Ok(())
+}
+
+#[test]
+fn canaries_skip_files_and_propagate_other_io_errors_immediately() -> io::Result<()> {
+    let parent = Canary::new()?;
+    let first = Canary::reserve(parent.path(), &AtomicUsize::new(0))?;
+    let file = first.path().to_owned();
+    drop(first);
+    fs::write(&file, b"occupied")?;
+    let sequence = AtomicUsize::new(0);
+    let fresh = Canary::reserve(parent.path(), &sequence)?;
+    if sequence.into_inner() != 2 || fresh.path() == file || !fresh.path().is_dir() {
+        return Err(io::Error::other(
+            "file collision must select the next directory",
+        ));
+    }
+    drop(fresh);
+
+    let blocked = AtomicUsize::new(0);
+    let Err(expected) = fs::create_dir(file.join("child")) else {
+        return Err(io::Error::other("expected a non-directory parent"));
+    };
+    let Err(error) = Canary::reserve(&file, &blocked) else {
+        return Err(io::Error::other("claimed a directory under a file"));
+    };
+    if blocked.into_inner() != 1 || error.raw_os_error() != expected.raw_os_error() {
+        return Err(io::Error::other(
+            "a non-collision error was retried or replaced",
+        ));
+    }
+    if fs::read(file)? != b"occupied" {
+        return Err(io::Error::other("allocation changed the existing file"));
+    }
+    Ok(())
+}
+
+#[test]
+fn canary_exhaustion_leaves_every_occupied_directory_intact() -> io::Result<()> {
+    let parent = Canary::new()?;
+    let sequence = AtomicUsize::new(0);
+    let mut owners = Vec::new();
+    for _ in 0..Canary::ATTEMPTS {
+        let owner = Canary::reserve(parent.path(), &sequence)?;
+        fs::write(owner.path().join("owner"), b"held")?;
+        owners.push(owner);
+    }
+    let retry = AtomicUsize::new(0);
+    let Err(error) = Canary::reserve(parent.path(), &retry) else {
+        return Err(io::Error::other("allocation exceeded its collision budget"));
+    };
+    if error.kind() != io::ErrorKind::AlreadyExists || retry.into_inner() != Canary::ATTEMPTS {
+        return Err(io::Error::other("unexpected canary exhaustion result"));
+    }
+    for owner in owners {
+        if fs::read(owner.path().join("owner"))? != b"held" {
+            return Err(io::Error::other("exhaustion changed an existing owner"));
+        }
     }
     Ok(())
 }
