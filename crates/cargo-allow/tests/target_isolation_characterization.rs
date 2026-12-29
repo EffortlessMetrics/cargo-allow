@@ -8,6 +8,8 @@
 
 #[path = "support/isolated_command.rs"]
 mod isolated_command;
+#[path = "support/writer_checks.rs"]
+mod writer_checks;
 
 use allow_core::sha256_v1_bytes;
 use isolated_command::isolated;
@@ -43,16 +45,7 @@ fn characterize_shared_target_worktree_executable_identity()
     fs::create_dir_all(&cargo_home)?;
 
     init_fixture_repository(&repo)?;
-    git(
-        &repo,
-        &[
-            "worktree",
-            "add",
-            "-b",
-            "fixture-b",
-            worktree_b.to_str().expect("utf8"),
-        ],
-    )?;
+    git_worktree_add(&repo, &worktree_b)?;
 
     write_worktree_sources(&repo, "FIXTURE_LABEL_A")?;
     write_worktree_sources(&worktree_b, "FIXTURE_LABEL_B")?;
@@ -121,14 +114,15 @@ fn characterize_shared_target_worktree_executable_identity()
     );
 
     assert_stanza(&artifact, "schema", ARTIFACT_SCHEMA)?;
-    assert_eq!(
-        artifact
+    writer_checks::equal(
+        &artifact
             .get("invocations")
             .and_then(Value::as_array)
             .map(Vec::len),
-        Some(invocations.len()),
-        "artifact must retain every invocation record"
-    );
+        &Some(invocations.len()),
+        "artifact invocation count",
+    )
+    .map_err(|err| -> Box<dyn std::error::Error> { err.into() })?;
 
     for scenario in artifact
         .get("scenarios")
@@ -143,10 +137,11 @@ fn characterize_shared_target_worktree_executable_identity()
             "stdout_matches_expected_label",
             "shared_executable_path",
         ] {
-            assert!(
+            writer_checks::require(
                 scenario.get(key).is_some(),
-                "scenario missing `{key}`: {scenario}"
-            );
+                format!("scenario missing `{key}`: {scenario}"),
+            )
+            .map_err(|err| -> Box<dyn std::error::Error> { err.into() })?;
         }
     }
 
@@ -431,6 +426,23 @@ fn system_time_secs(time: SystemTime) -> u64 {
         .unwrap_or(0)
 }
 
+fn git_worktree_add(repo: &Path, path: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    let status = isolated("git")
+        .arg("-C")
+        .arg(repo)
+        .arg("worktree")
+        .arg("add")
+        .arg("-b")
+        .arg("fixture-b")
+        .arg(path)
+        .status()?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(format!("git worktree add failed with {status}").into())
+    }
+}
+
 fn git(repo: &Path, args: &[&str]) -> Result<(), Box<dyn std::error::Error>> {
     let status = isolated("git").arg("-C").arg(repo).args(args).status()?;
     if status.success() {
@@ -520,10 +532,11 @@ fn assert_stanza(
     key: &str,
     expected: &str,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    assert_eq!(
-        value.get(key).and_then(Value::as_str),
-        Some(expected),
-        "artifact key `{key}` must match fixture schema id"
-    );
+    writer_checks::equal(
+        &value.get(key).and_then(Value::as_str),
+        &Some(expected),
+        format!("artifact key `{key}` must match fixture schema id"),
+    )
+    .map_err(|err| -> Box<dyn std::error::Error> { err.into() })?;
     Ok(())
 }
