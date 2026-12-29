@@ -165,10 +165,10 @@
  "floor_lock_digest": "sha256:v1:066500ff6800688cf705c22e1d550a2dbb2f74231897c25e3c971381d20f7ad6",
  "execution_provenance": {
   "command": "bash scripts/proof-direct-floors.sh",
-  "working_directory": "/workspace/git-fixture-followup/tree",
-  "source_commit": "217896cd0ba9bce6e4d173a4e04dc8d85987a030",
-  "source_tree": "e0bd58a9f5e094e8642deedc903f5b44f2681e48",
-  "selected_source_digest": "560bf44912348186913110fa17d731df9f679459fbcb0b0905b8755b47350483",
+  "working_directory": "/workspace/acceptance-after-4908/tree",
+  "source_commit": "e8df1c16b004248620b5d96944553b4ece756fa2",
+  "source_tree": "96bb5eb3c27e77d20380465ee7eb5d1b2137196f",
+  "selected_source_digest": "822156f66c52ecb827b60f9ab5ddf0c9e8028de99f17cc0af30b7bc3c646c4bf",
   "selected_source_scope": [
    "crates/**/*.rs: every workspace Rust source, CR-stripped, framed path<NUL>content<NUL> in sorted path order"
   ],
@@ -193,8 +193,8 @@
   "observed rustc 1.95.0; cargo 1.95.0; rustdoc 1.95.0; host x86_64-unknown-linux-gnu; every selected class explicitly targets that host using the observed tool paths; collector-owned RUSTC/RUSTDOC override inherited and configured tool selection, and compiler wrappers are disabled",
   "package is a single-package --no-verify archive sample; see its exact command",
   "product workspace projection: cargo-allow.direct-floor-product-workspace.v1; manifest sha256:v1:0569deea30c4f2e31e89bee5024f12d5f753527cb39c2689435837c308e716ee; certified members crates/cargo-allow, crates/allow-core, crates/allow-policy, crates/allow-inventory, crates/allow-files, crates/allow-rust, crates/allow-match, crates/allow-report, crates/allow-diff, crates/allow-policy-legacy, crates/effortless-repo-protocol, crates/effortless-repo-snapshot, crates/effortless-repo-edit; execution members crates/cargo-allow, crates/allow-core, crates/allow-policy, crates/allow-inventory, crates/allow-files, crates/allow-rust, crates/allow-match, crates/allow-report, crates/allow-diff, crates/allow-policy-legacy, crates/effortless-repo-protocol, crates/effortless-repo-snapshot, crates/effortless-repo-edit, crates/effortless-rust-source-index, crates/intent-model, crates/intent-protocol, crates/intent-engine",
-  "local floor subject: source d09d774671e7ffc71a0f0a3bc89572d3b7c0a065; executed commit 217896cd0ba9bce6e4d173a4e04dc8d85987a030; tree e0bd58a9f5e094e8642deedc903f5b44f2681e48; only the deterministic root workspace projection and floor lock differ; this local derived candidate is not an upstream commit",
-  "original-workspace topology preflight: source d09d774671e7ffc71a0f0a3bc89572d3b7c0a065; tree b91c07f73fe05ad7a72e0eb02b61f71dd3e05fa1; 5 passed; stdout sha256:v1:745e1422cb2dc021bafaa14635bd4b2bed708b596e22045ec73e91e01138bf08; stderr sha256:v1:c4eb6167fa1cf1efe684cb59a5bc1240858ebf9a35b32232d6442579bdb71a2a; the selection companion records its command and tests; current-lock repository contracts are not direct-floor compatibility evidence"
+  "local floor subject: source 828d70c972b18a74f07288814aa30d427f386174; executed commit e8df1c16b004248620b5d96944553b4ece756fa2; tree 96bb5eb3c27e77d20380465ee7eb5d1b2137196f; only the deterministic root workspace projection and floor lock differ; this local derived candidate is not an upstream commit",
+  "original-workspace topology preflight: source 828d70c972b18a74f07288814aa30d427f386174; tree eb17fdccf7945be9843615370a857288341c8ab4; 5 passed; stdout sha256:v1:c2a2ca71e90103cc3a187c137a6a8376683b63abb5c2818f92b20cb268799e2a; stderr sha256:v1:c2d66879c7cf646f17d9ecdc2e3cd6d2e320a1776b566755807fb1115f767b5e; the selection companion records its command and tests; current-lock repository contracts are not direct-floor compatibility evidence"
  ],
  "claim_boundary": "Exact selected proof of the cargo-allow release set's declared direct dependency floors at the claimed MSRV, over the release set's package closure under the bounded classes: check, test, package (package is a single-package archive sample, not closure packaging). Transitive minimal combinations are not certified."
 }

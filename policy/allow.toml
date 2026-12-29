@@ -24908,3 +24908,47 @@ glob = "scripts/installed-core-walkthrough.py"
 [allow.last_seen]
 line = 1
 column = 1
+
+[[allow]]
+id = "allow-3735-release-v2-acceptance-map-json"
+kind = "non_rust_file"
+family = "documentation"
+path = "docs/release/evidence/release-v2-acceptance-map.v1.json"
+owner = "release/qualification"
+classification = "release_v2_acceptance_map"
+reason = "Checked deterministic V1-to-V2 release evidence acceptance map binding historical requirements onto current ReleaseManifestV2 authorities and bounded owners; audit and spec reconciliation only, with no publication or release authority."
+evidence = ["issue:3735", "test:release_v2_acceptance_map", "doc:docs/release/README.md"]
+created = "2026-12-14"
+review_after = "2027-03-14"
+
+[allow.selector]
+ast_kind = "tracked_file"
+symbol = "docs/release/evidence/release-v2-acceptance-map.v1.json"
+target_fingerprint = "json"
+glob = "docs/release/evidence/release-v2-acceptance-map.v1.json"
+
+[allow.last_seen]
+line = 1
+column = 1
+
+[[allow]]
+id = "allow-3735-release-v2-acceptance-map-md"
+kind = "non_rust_file"
+family = "documentation"
+path = "docs/release/evidence/release-v2-acceptance-map.v1.md"
+owner = "release/qualification"
+classification = "release_v2_acceptance_map"
+reason = "Generated Markdown projection of the checked release-v2-acceptance-map.v1 JSON; the release_v2_acceptance_map checker regenerates it byte-exactly and fails on divergence, and it authorizes no release action."
+evidence = ["issue:3735", "test:release_v2_acceptance_map", "doc:docs/release/README.md"]
+created = "2026-12-14"
+review_after = "2027-03-14"
+
+[allow.selector]
+ast_kind = "tracked_file"
+symbol = "docs/release/evidence/release-v2-acceptance-map.v1.md"
+target_fingerprint = "md"
+glob = "docs/release/evidence/release-v2-acceptance-map.v1.md"
+
+[allow.last_seen]
+line = 1
+column = 1

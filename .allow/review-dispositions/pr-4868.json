@@ -1,0 +1,50 @@
+{
+  "schema_id": "cargo-allow.review-disposition.v1",
+  "schema_version": 1,
+  "repository": "EffortlessMetrics/cargo-allow",
+  "pr_number": 4868,
+  "base_ref": "main",
+  "base_sha": "47ca72c0602142855415b76d3062283436f8bde1",
+  "head_ref": "fix/3735-release-v2-acceptance-map",
+  "head_sha": "999e3505d3f6e3c07dcfdf0ce818c146d720ff97",
+  "merge_base": "47ca72c0602142855415b76d3062283436f8bde1",
+  "review_protocol": "review-current-head-gen1",
+  "scope_claim_boundary": "pull-request:4868",
+  "reviewed_diff_digest": "sha256:v2:998d3ebf558edbdd7e59d94a7052cce2845cf1eccf768aeae7496d68055bdeae",
+  "actor_class": "independent_model",
+  "reviewer_identity": "A separate Codex reviewer authored neither candidate commit. The reviewer shared prior context, repository tools, dependency caches and retained observations, reconstructed both commits and ran fresh Linux controls. The delivery owner transcribed this review. It carries no human or GitHub approval.",
+  "independent_review": {
+    "proven": {
+      "reference": "Independent acceptance of the exact 20-path change in cargo-allow-4868-999e3505-independent-review.txt (SHA-256 1284c7c124ed6aed6415106f7bb2d9fcf437d5c976d494cd9f6c147610f04163). Executable evidence in cargo-allow-4868-999e3505-independent-checks-tar-xz-base64.txt (SHA-256 60d9d29b0ffd724a29448bdccf659cbb8b863a902fef6bc7de1c2896a291afc9). The decoded tar has SHA-256 c68225a647c5205b9c10f8a9175f0b68aa16fa4b37d3d088adf830dd6251311a and includes verify_review.py. The reviewer found no blocking defect."
+    }
+  },
+  "claimed_verdict": "review_clean",
+  "findings": [
+    {
+      "id": "4868-changie-lifecycle",
+      "severity": "advisory",
+      "owned_seam": "core/release changelog lifecycle",
+      "source_path": ".changes/Documentation-20261214-181500.yaml",
+      "source_line": 1,
+      "repair_route": "Keep the existing allow-0312 review due notice visible for core/release. The Documentation fragment fits the rule. Any lifecycle change requires its own decision.",
+      "claim_boundary": "The file review does not renew the rule or change its review date."
+    }
+  ],
+  "threads_inspected": [
+    "The reviewer reconstructed source 828d70c972b18a74f07288814aa30d427f386174 from public 7b465c304e9a809086a847a2ae0c138574b074ea and landed #4908, then verified the reviewed tree 21aff95b1fc8b4dc9030f3e88cb8e3a075ac87d3. Only eight generated proof files conflicted. All 12 other PR files match the public head. The #4908 fixture helper, tests and disposition match main. The PR description names the earlier review pair.",
+    "The reviewer inspected 11 submitted reviews, two conversation comments and six resolved outdated threads. 4916682287 covered exclusive diagnostic output. 4935427249 and 4935427271 covered the five source issues and closed vocabularies. All 26 ordered requirements remain covered. 5081134297 remains fixed by the lexical timestamp check. The separate qualification reader remains outside this change.",
+    "4935427281 and 4935427298 covered authority references and failed reconciliation. The reviewer matched 120 bindings to 62 authorities and observed 335 refusals and five valid controls with regenerated Markdown. The real observer and manifest CLI produced 52 refusals and five valid results on local fixtures. An unpublished result stays IncompletePrePublication. Seven files alone cannot prove full replay or #3726 draft closeout.",
+    "Owner decision on 2026-12-29 at 01:54:43 UTC. The maintainer approved exactly two added_allow entries in policy/allow.toml. Each is a non_rust_file documentation entry with owner release/qualification and review_after 2027-03-14. For each entry the path, symbol and glob equal the single file below. No other exceptions, lifecycle changes, gate changes or release actions were approved.",
+    "allow-3735-release-v2-acceptance-map-json covers docs/release/evidence/release-v2-acceptance-map.v1.json. The reviewed source binds current evidence and remaining obligations. allow-3735-release-v2-acceptance-map-md covers docs/release/evidence/release-v2-acceptance-map.v1.md. The maintained renderer checked the projection. Both literal entries retain the approved fingerprints.",
+    "The two reasons in .allow/revisions/3735-release-v2-acceptance-map.toml match the approved additions under allow-review-revisions-directory. The map and projection match the literal rules. The historical .allow/review-dispositions/pr-4868.json fits allow-review-dispositions-directory. The Documentation fragment .changes/Documentation-20261214-181500.yaml fits allow-0312 with its overdue review still visible. These account for the five file findings.",
+    "The reviewer verified all four proof pairs, 36 direct rows and 152 crate checksums. The 59 freshness cases included all single-row omissions. Sixteen cargo-allow rows remain blocking and 20 check-only rows advisory. The aborted admission has no credit. The completed repeat used the same projected tree and commands. The original missing summary remains unexplained.",
+    "The reviewer ran the 22 fixture cases on Linux and allocator controls on Rust 1.95.0 and 1.101.0. Hosted platform proof remains separate. The direct-floor evidence grants no transitive or supplier authority.",
+    "Keep #4869 separate across policy, README and eight proof files. The writer 0.1.1 published checksum, authenticated provider retention and readback including full replay transport, and Windows installation and rollback remain separate release obligations. No publication or release authority follows."
+  ],
+  "required_ci": {
+    "owner": "The #4868 delivery owner must verify the disposition-only successor, all review conversations, pregate, test, review-readiness, frozen-subject-lock and all selected platform obligations before protected admission. Verify the actual merge group and main separately.",
+    "observation_ref": ""
+  },
+  "evidence_class": "current_observation",
+  "reviewed_at_utc": "2026-12-29T14:13:26Z"
+}
