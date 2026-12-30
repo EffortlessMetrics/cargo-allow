@@ -2,36 +2,37 @@
   "schema_id": "cargo-allow.review-disposition.v1",
   "schema_version": 1,
   "repository": "EffortlessMetrics/cargo-allow",
-  "pr_number": 4909,
   "base_ref": "main",
-  "base_sha": "3a157415becb15ed5ec6dc0f2ab6a182bb52c643",
   "head_ref": "fix/4332-exact-name-status",
-  "head_sha": "7ac10ed4bc684e1f9bdaa689c2f0d7ae7b0d1d22",
-  "merge_base": "3a157415becb15ed5ec6dc0f2ab6a182bb52c643",
+  "pr_number": 4909,
+  "base_sha": "6635bcf3e6d3fb8883f4b84e43acc39e85bd5b72",
+  "head_sha": "416ce0ee4a057397e202b4bba788b53c30298565",
+  "merge_base": "6635bcf3e6d3fb8883f4b84e43acc39e85bd5b72",
   "review_protocol": "review-current-head-gen1",
   "scope_claim_boundary": "pull-request:4909",
-  "reviewed_diff_digest": "sha256:v2:29ffece74ca58f3d2fcbb924c01900d2e5499ae543867ed2ab9185e62778eeb9",
-  "actor_class": "same_maintainer",
-  "reviewer_identity": "Codex performed directed author review. A separate read-only model reviewer accepted the exact base, tree and two-file patch before the source commit was created. That reviewer also examined the prior version, shared repository context and did not author or repair this change. Neither review is a human or GitHub approval.",
+  "reviewed_diff_digest": "sha256:v2:358264e55fb346bf0a224099f6b7d9cc294b402bcce484cee1bf619b0490d97c",
+  "actor_class": "independent_model",
+  "reviewer_identity": "Separate read-only Codex model reviewer. I did not author, repair, push or publish #4909. I shared the original handoff, source and some tooling with the writer. I independently reconstructed the exact tree, inspected the live refs, producer and consumers, and used additional Git, CLI, native policy and floor controls. This grants no human or GitHub approval.",
   "independent_review": {
     "proven": {
-      "reference": "Independent ACCEPT on 2026-12-29 for base 3a157415becb15ed5ec6dc0f2ab6a182bb52c643, tree d1707c5138bb0cab410113c4746d05c155e554b4, patch SHA-256 e08991762593b5b81f29642972ae0d77c8b2080d52a4281a83d82a3925e8bfbf. Retained cargo-allow-4332-independent-review-3a157415-d1707c51.md (UTF-8 with final LF, SHA-256 4f353c81308c5be535b335d59ad80e50fe5f69fc3b75fd86fec494bdfd852f4f) and evidence archive cargo-allow-4332-3a157415-d1707c51.tar.xz (SHA-256 fee81e5142876d65c4cd1f195023190bfe5f3566b8483202935015961c3f12c3). The author verified that the commit below has the accepted tree, parent, patch bytes and v2 digest."
+      "reference": "Independent ACCEPT on 2026-12-30T02:37:51Z for base and merge base 6635bcf3e6d3fb8883f4b84e43acc39e85bd5b72, private candidate 416ce0ee4a057397e202b4bba788b53c30298565, tree 21b3902e1bea3709a8aed33b296c94102221bee6. Retained private UTF-8 report cargo-allow-4909-6635bcf3-416ce0ee-independent-review.txt with final LF, 77216 bytes, SHA-256 5135217f2ee13d2adfe8d8f91e8b9870b2e9490ed1f7045369cbba42d44d69b0. It includes the exact bindings, checks, independent test sources and limits. Effective review digest sha256:v2:358264e55fb346bf0a224099f6b7d9cc294b402bcce484cee1bf619b0490d97c."
     }
   },
   "claimed_verdict": "review_clean",
   "findings": [],
   "threads_inspected": [
-    "Pre-opening source review for #4332. Inspected the live issue, the full two-file diff and the current workflow on main. No open PR touched either script. The reviewed commit is 7ac10ed4bc684e1f9bdaa689c2f0d7ae7b0d1d22. The only permitted subsequent delta for this review is its own disposition.",
-    "Intent and regression. git diff --name-status --no-renames produces bare A, M, D and T for supported changes. The previous parser truncated status strings. The new regression fails on that parser when malformed effective prose selects docs_only. Successor status and proof movement are separate controls.",
-    "Consumers. Checked the effective diff, successor diff and recorded proof movement through the installed planner. Malformed status tokens now keep the wide plan. Invalid movement denies reuse. Known Git paths, workflow output keys and job policy remain unchanged.",
-    "Controls. Both routing suites and the workflow wiring tests passed. All 94 Git comparisons and 51 of 64 raw cases retained identical plans and output bytes. The 13 changes were malformed inputs. The independent reviewer reproduced the case index and checked 44 overlapping comparisons, including quoted paths, CRLF, the path bound and valid ledger reuse.",
-    "Scope. A separate consumed-Markdown classification observation after #4868 is unchanged on both versions. No path classification rule, workflow, required context, queue rule or policy changed. No hosted timing result is inferred from planner decisions.",
-    "Decision. No blocking parser finding. This review requires the assigned number, branch, base and reviewed source to match. Inspect all subsequent conversations, the disposition-only delta and current checks on the live PR. Any material finding or change of base, producer flags or source requires fresh affected review."
+    "Intent and binding. Inspected #4332, #3768, the PR body, all three paths and the existing disposition. The public head is 37dbf24db9a7c5955ffafb6b1b03cac2cd6ee4b0. Its historical preview uses 3a157415becb15ed5ec6dc0f2ab6a182bb52c643. Both Git merge orders reproduced the candidate tree and all 17 paths from main were preserved. This disposition reviews the private B to C delta.",
+    "Conversation. No inline threads. Gemini submitted a comment with no finding. Codecov reported patch coverage. CodeRabbit reported a review limit, which supplies no review. The original PR body and retained record describe the prior pair. Refresh the binding and proof summary for any real successor.",
+    "Parser. The producer disables renames and requests no rewrite scores. The old parser failed the new controls. Complete A, M, D and T tokens preserve normal routing. Malformed effective or successor statuses keep proof wide. Malformed proof movement denies reuse. Valid predecessor controls still work. The earlier consumed-Markdown observation is unchanged and separate.",
+    "Independent checks. Reproduced 98 Git-backed comparisons and 81 raw cases. Added 22 Git-backed and 93 fixture comparisons. Checked 2,445 records against NUL-delimited Git output. All changed cases were malformed and kept all 29 applicable PR lanes. The local candidate plan selects shared_impact with release lanes executing.",
+    "Integration. Both workflow wiring controls, all 45 actual local manifest handoff scenarios, the checksum suite, the full local Linux packaging step, ten Cargo dispatch tests, twenty version controls and all twelve configured pre-push stages passed. Four current floor pairs became stale under substitution of the old bytes. Restoring C restored the current results.",
+    "Policy. Enforcing no-new passed. The sole advisory introduction is this retained configuration file, covered by allow-review-dispositions-directory. All 1,163 prior items are retained. There are no policy changes or missing change notes. The release freeze remains invalidated for refreeze.",
+    "Disposition. No material finding on this exact source. Keep this review bound to B and C. Separately verify the actual disposition-only successor and all provider evidence. A material finding, moved base, producer change or other source movement requires a fresh affected review."
   ],
   "evidence_class": "current_observation",
   "required_ci": {
-    "owner": "The delivery lead verifies the disposition delta, active checks, conversations and actual preview identity before any separate queue decision.",
-    "observation_ref": "Local source 7ac10ed4bc684e1f9bdaa689c2f0d7ae7b0d1d22 passed the enforcing no-new check (receipt SHA-256 44f8b1cec98a8ba0a1b49439c6601741257ab7c8cfe67e2a621dd3dbb590f8db). The advisory comparison retained 1,163 findings with no introductions or removals. Hosted PR and queue results were unavailable at this pre-opening review."
+    "owner": "The delivery lead rechecks the actual record delta, live refs, conversations, provider composition, pregate, test, review-readiness, frozen-subject-lock and every applicable check. Protected queue and post-landing proof remain separate.",
+    "observation_ref": "Published H had package-smoke failure 162702081087, skipped test and stale review-readiness 162702694514 at 2026-12-30T02:16:26Z. The local readiness projector reproduced that failure text. The detached C checkout passed its local controls. No hosted result is claimed for C or any successor, and no release or merge authority follows."
   },
-  "reviewed_at_utc": "2026-12-29T17:34:57Z"
+  "reviewed_at_utc": "2026-12-30T02:37:51Z"
 }
