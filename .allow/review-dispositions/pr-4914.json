@@ -1,0 +1,36 @@
+{
+  "schema_id": "cargo-allow.review-disposition.v1",
+  "schema_version": 1,
+  "repository": "EffortlessMetrics/cargo-allow",
+  "pr_number": 4914,
+  "base_ref": "main",
+  "base_sha": "633b25ca99a4728c6fcdbce2bd6cafbe760d918b",
+  "head_ref": "fix/2569-generated-markdown-routing",
+  "head_sha": "dd2ff0242607dad738751938e7c3d98c5f62546b",
+  "merge_base": "633b25ca99a4728c6fcdbce2bd6cafbe760d918b",
+  "review_protocol": "review-current-head-gen1",
+  "scope_claim_boundary": "pull-request:4914",
+  "reviewed_diff_digest": "sha256:v2:e88e115b4135e1bc0043ead0484f179eca303110c312bf7e55e069ca91f9f4b8",
+  "actor_class": "independent_model",
+  "reviewer_identity": "A separately delegated Codex reviewer accepted this exact source. The reviewer authored the earlier #4868 consumer, diagnosed the gap and reviewed the earlier classifier pair. The reviewer did not author or repair this classifier change. Prior knowledge, shared tooling and model family limit independence. The delivery author transcribed the decision and bound it to the actual PR. No human approval is claimed.",
+  "independent_review": {
+    "proven": {
+      "reference": "Independent ACCEPT after #4869 on base and merge base 633b25ca99a4728c6fcdbce2bd6cafbe760d918b, source dd2ff0242607dad738751938e7c3d98c5f62546b, tree 65aa6a000e5ab26481719bf7a2908ed3951546bd and the 9,970-byte v2 diff above. The review's final main observation was 2026-12-30T08:34:28Z. Retained cargo-allow-2569-633b25ca-dd2ff024-independent-ACCEPT.txt, 6,260 bytes, SHA-256 f26bd926edd7ce3b9f982b42dc7db5b8e539cc67fdf57ddc822939a59f3535f9. Retained reviewer replay tar.xz, 51,124 decoded bytes, SHA-256 a4d5c14a502537e2dd83363e26c01df31332f685ae87629de031cc8ddfc5be75. The delivery author verified both files and all 29 payload digests, then reproduced the comparison, class inventory and ordinary plans from the replay."
+    }
+  },
+  "claimed_verdict": "review_clean",
+  "findings": [],
+  "threads_inspected": [
+    "The independent decision covered the private three-file source before the PR existed. The delivery author confirmed #4914 by creation and readback at source dd2ff0242607dad738751938e7c3d98c5f62546b, with the reviewed base, matching merge preview and the named branch. At binding there were no review threads or submitted reviews. Gemini reported a quota limit in comment 8215831523 and supplied no review. CodeRabbit found no actionable defect in comment 8215840172 and flagged the missing review record. Opening check 163154577471 confirmed that absence. Verify the fresh review-readiness result on the record-only successor.",
+    "Intent and risk. The two Rust contract readers compare generated Markdown to its JSON source. Their .join calls span lines. The previous inventory missed both projections, allowing the guarded comparison steps to skip a Markdown-only change. The existing scanner now recognizes whitespace around this literal form.",
+    "Consumers. The only new pins are docs/release/evidence/next-release-qualification.md and docs/release/evidence/release-v2-acceptance-map.v1.md. For each A, M, D and T comparison across 2,802 paths, only those two changed class. Nine of 21 ordinary planner comparisons widened from 10 to 29 selections. Twelve stayed unchanged and none narrowed. Nearby prose retained its existing route.",
+    "Scope. The source diff covers docs/ci.md, scripts/ci-proof-route.py and scripts/test-ci-proof-route.py. All 74 top-level routing functions, five methods, #4909 parser, workflows, policy, Rust readers and all 16 incoming #4869 paths remain intact. The inventory test covers the documented literal form. It makes no general Rust parsing claim.",
+    "Decision. No source findings remain. Inspect the record-only increment, the current review surfaces and exact required checks on the final head. A material change to the pair or evidence requires fresh affected review. The broader #2569 remains open."
+  ],
+  "required_ci": {
+    "owner": "The delivery lead verifies the actual head, review surfaces, required contexts, native queue qualification and landing separately. This record confers no merge or release authority.",
+    "observation_ref": "On dd2ff0242607dad738751938e7c3d98c5f62546b the author ran all 13 local pre-push stages and the workspace suite. The reviewer verified all six reader tests, seven workflow contracts, five examples and the guide boundary. The source diff retained 1,167 findings and introduced or removed none. The source guard reported no new or stale entries. All four direct floors were current. The successor and hosted results are separate observations."
+  },
+  "evidence_class": "current_observation",
+  "reviewed_at_utc": "2026-12-30T08:34:28Z"
+}
