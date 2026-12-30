@@ -78,6 +78,29 @@ fn generated(args: &[&str]) -> Result<String, Box<dyn std::error::Error>> {
     Ok(String::from_utf8(result.stdout)?)
 }
 
+#[test]
+fn man_typo_points_to_the_generated_manual() -> Result<(), Box<dyn std::error::Error>> {
+    for (args, hint) in [
+        (["man"].as_slice(), "cargo-allow reference --format man"),
+        (&["hooks", "man"], "plan"),
+        (&["completion"], "completions"),
+    ] {
+        let output = run(args);
+        let stderr = String::from_utf8(output.stderr)?;
+        if output.status.code() != Some(2)
+            || !output.stdout.is_empty()
+            || !stderr.contains(hint)
+            || stderr.contains("command-migration-evidence")
+        {
+            return Err(format!("unexpected diagnostic for {args:?}: {stderr}").into());
+        }
+    }
+    if !generated(&["reference", "--format", "man"])?.starts_with(".TH CARGO-ALLOW 1 ") {
+        return Err("expected a cargo-allow manpage".into());
+    }
+    Ok(())
+}
+
 /// A script can contain every command and still dispatch to an empty option
 /// table. Exercise the registered function with the words Bash supplies.
 #[cfg(unix)]

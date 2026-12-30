@@ -684,4 +684,4 @@ pub(super) const REQUIRED: [Rule; 26] = [
 // Digest of the reviewed path + NUL + hex SHA-256 + LF records in path order.
 // A changed implementation needs explicit review even if the JSON is rehashed.
 pub(super) const REVIEWED_CATALOG: &str =
-    "sha256:v1:5ef6d7022a70d88ab3b0b453fae95d6846569bf746316a9c4f15c7d77d500d19";
+    "sha256:v1:e550de5470deda8941f74e375df95c0b7e5ed3488fcae4029f41ded7520f6380";

@@ -230,6 +230,24 @@ fn resolve_output_style(choice: ColorChoice) -> allow_report::Style {
     style
 }
 
+fn suggest_manual(mut error: clap::Error) -> clap::Error {
+    use clap::error::{ContextKind, ContextValue};
+
+    // Clap considers hidden commands for typos. Keep other hints such as `hooks man` -> `plan`.
+    if let Some(ContextValue::String(name)) = error.get(ContextKind::InvalidSubcommand)
+        && name == "man"
+        && let Some(ContextValue::Strings(hints)) = error.get(ContextKind::SuggestedSubcommand)
+        && hints.as_slice() == ["command-migration-evidence"]
+    {
+        error.remove(ContextKind::SuggestedSubcommand);
+        error.insert(
+            ContextKind::Suggested,
+            ContextValue::StyledStrs(vec!["use 'cargo-allow reference --format man'".into()]),
+        );
+    }
+    error
+}
+
 pub(crate) fn run() -> CargoAllowResult<()> {
     // Preserve OS-native argv all the way into clap. `std::env::args()` panics
     // when any argument is not valid UTF-8, which rejected otherwise supported
@@ -238,6 +256,7 @@ pub(crate) fn run() -> CargoAllowResult<()> {
     let mut parser = CargoAllowCli::command();
     let matches = parser
         .try_get_matches_from_mut(normalized_args(env::args_os()))
+        .map_err(suggest_manual)
         .unwrap_or_else(|error| error.exit());
     let mut cli = CargoAllowCli::from_arg_matches(&matches).unwrap_or_else(|error| error.exit());
     // Preserve the distinction between an omitted format and explicit human

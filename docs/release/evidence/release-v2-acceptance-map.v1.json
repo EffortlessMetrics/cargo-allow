@@ -39,7 +39,7 @@
       "crates/allow-report/src/artifacts/release_manifest_v2/selected.rs": "e778b5fb6217f01ba7bcaa6218d0e6a6694da2f1d36299e057d1167991190601",
       "crates/allow-report/src/artifacts/release_operation_authority_v1.rs": "a736624ff188e3cdcbd9e4d3765c3db5e06a4f94c51331f3700fdd82d963722a",
       "crates/allow-report/src/artifacts/workflow_security_lane_v1.rs": "8504a138f0158706ff4b831470c6c79748c4994bf0ff08cad3f8eb7e20d15013",
-      "crates/cargo-allow/src/cli.rs": "dea729e7e50808fb8f45f8c64b5b363e8fb6de02a22791947dfe3fdc47c4ae93",
+      "crates/cargo-allow/src/cli.rs": "c894902a38297c9a5807b1af9a42b51ac5dc358f68ce80cac572d8e6668fc7fc",
       "crates/cargo-allow/src/cli/release_final_tag_bridge.rs": "df22a8538eb5c7bc515d55719c2eed39349b42590de9152bee6bdbde1467c278",
       "crates/cargo-allow/src/cli/release_freeze_command.rs": "a44fe578be134fc0241e49b321a6154a4371c6e2377728679ea67e74972b0910",
       "crates/cargo-allow/src/cli/release_freeze_qualification.rs": "2bde23ce585a2553c48d885a6cb9301c4809d8f359a1ea23ba0bbd92cdf3fa2c",
