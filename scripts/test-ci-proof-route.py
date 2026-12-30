@@ -26,6 +26,10 @@ ROUTER = ROOT / "scripts" / "ci-proof-route.py"
 CI = ROOT / ".github" / "workflows" / "ci.yml"
 # Unread prose outside docs/architecture and outside both pins.
 PROSE_DOC = "docs/ci/receipts/direct-floor-proof-cargo-allow-v1.selection.md"
+RELEASE_PROJECTIONS = (
+    "docs/release/evidence/next-release-qualification.md",
+    "docs/release/evidence/release-v2-acceptance-map.v1.md",
+)
 
 NARROW_IF_WITH_PREGATE = (
     "${{ !cancelled() && needs.pregate.result == 'success' && "
@@ -2001,8 +2005,9 @@ def guarded_step_markdown() -> set[str]:
         r'\bread\s*\(\s*&?[A-Za-z_][\w.]*\s*,\s*"(docs/[^"]+\.md)"\s*,?\s*\)',
         re.S,
     )
+    # Rustfmt can put .join on the line after the receiver.
     join_re = re.compile(
-        r'(?:read_to_string|fs::read|std::fs::read)\s*\(\s*[\w.:]+\.join\(\s*"(docs/[^"]+\.md)"\s*\)',
+        r'(?:read_to_string|fs::read|std::fs::read)\s*\(\s*[\w.:]+\s*\.\s*join\s*\(\s*"(docs/[^"]+\.md)"\s*\)',
         re.S,
     )
     read_text_re = re.compile(
@@ -2183,7 +2188,7 @@ def _scan_indirect_readers() -> tuple[set[str], set[str], set[str], set[str], fr
 
 
 def derive_indirect_readers() -> set[str]:
-    """Readers the 75-path markdown pin does not keep.
+    """Readers the 77-path markdown pin does not keep.
 
     Repository-root markdown embedded with include_str!, an assigned
     ``join("docs/...md")`` later passed to ``read_to_string`` or ``fs::read``,
@@ -2460,8 +2465,8 @@ def check_helper_readers() -> None:
     problems = helper_reader_problems(pinned, fresh)
     if problems:
         fail("helper readers " + "; ".join(problems))
-    if len(machine) != 75:
-        fail("helper scan changed the 75-path markdown pin")
+    if len(machine) != 77:
+        fail("helper scan changed the 77-path markdown pin")
     if pinned & machine or pinned & indirect:
         fail("helper pin overlaps an existing pin")
     if set(route.INDIRECT_CONSUMED_PATHS) != {"CHANGELOG.md", "README.md", "SECURITY.md", "SUPPORT.md"}:
@@ -2492,7 +2497,7 @@ def check_helper_readers() -> None:
     )
     for path in already:
         if path not in derived or path not in machine or path in pinned:
-            fail(f"{path} should stay on the 75-path pin")
+            fail(f"{path} should stay on the 77-path pin")
     absent = (
         "docs/identity.md",
         "docs/design.md",
@@ -2732,14 +2737,15 @@ def check_consumed_markdown() -> None:
         missing = sorted(derived - pinned)
         extra = sorted(pinned - derived)
         fail(f"machine-consumed markdown pin drifted missing={missing} extra={extra}")
-    if len(pinned) != 75:
-        fail(f"machine-consumed markdown pin count {len(pinned)}, expected 75")
+    if len(pinned) != 77:
+        fail(f"machine-consumed markdown pin count {len(pinned)}, expected 77")
     prose = PROSE_DOC
     if prose in pinned or route.path_kind(prose) != "docs":
         fail(f"{prose} no longer samples prose docs_only")
     required = (
         "docs/ci.md",
         "docs/release/README.md",
+        *RELEASE_PROJECTIONS,
         "docs/status/SUPPORT_TIERS.md",
         "docs/specs/CARGO-ALLOW-SPEC-0009-design-to-proof-walking-skeleton.md",
         "docs/specs/CARGO-ALLOW-SPEC-0011-three-product-convergence.md",
@@ -2811,6 +2817,7 @@ def check_machine_docs() -> None:
         "docs/architecture/nested/new-reader.md": "docs",
         "docs/how-to/run-changie-sensor.md": "other",
         "docs/release/README.md": "other",
+        "docs/release/evidence/command-mutation-1/README.md": "docs",
         "docs/ci/receipts/direct-floor-proof-cargo-allow-v1.selection.md": "docs",
         ".changes/note.yaml": "other",
         ".changes/v0.2.0.md": "other",
@@ -2871,6 +2878,7 @@ def check_machine_docs() -> None:
 
 def check_machine_docs_git(root: Path) -> None:
     samples = (
+        *RELEASE_PROJECTIONS,
         "docs/assets/feature-configuration-matrix-v1.json",
         "docs/ci-lanes.toml",
         "docs/support-matrix.toml",
