@@ -4,33 +4,43 @@
   "repository": "EffortlessMetrics/cargo-allow",
   "pr_number": 4910,
   "base_ref": "main",
-  "base_sha": "801636145d0dbea1be99307c368c17c7f4350dca",
+  "base_sha": "6635bcf3e6d3fb8883f4b84e43acc39e85bd5b72",
   "head_ref": "test/2030-package-docs-preservation",
-  "head_sha": "4e2d48b12b99122efa871623b967c6a571d150d0",
+  "head_sha": "2529b1de71fa4e55f983442ba33ed78118561c20",
   "merge_base": "3a157415becb15ed5ec6dc0f2ab6a182bb52c643",
   "review_protocol": "review-current-head-gen1",
   "scope_claim_boundary": "pull-request:4910",
-  "reviewed_diff_digest": "sha256:v2:edeaad296e0fd38275bd6862a49c0fa917503414650a998780e6f260acd90cfa",
+  "reviewed_diff_digest": "sha256:v2:b5f619942e529668ecf8a7d0755a1ab01ea76714eb19d8fcb5c77186ded4c862",
   "actor_class": "independent_model",
-  "reviewer_identity": "Codex, separate non-author model in a detached local checkout. The model family, tooling and author packet are shared. I independently reconstructed the source and varied real offline fixtures. No human or hosted approval is claimed.",
+  "reviewer_identity": "Codex, separate non-author model and prior independent reviewer. I independently composed the current source, tested the real consumers and varied temporary fixtures. Shared model family, tools, earlier review and author packet limit independence. No human or hosted approval is claimed.",
   "independent_review": {
     "proven": {
-      "reference": "Independent model review retained in cargo-allow-4910-80163614-4e2d48b1-independent-review.txt. The embedded reviewer script has SHA-256 e66dc0ec5b3dad642a69a5459eaed384a78eb9182f95abd993f81c6738b9d4d3. Its output has SHA-256 8583f3bb7c2581951e9f2c223369dd2ff421e2f21015e7025a4d6c241a03b4a3."
+      "reference": "Private independent review retained in cargo-allow-4910-6635bcf3-2529b1de-independent-review.txt (40,423 bytes, SHA-256 5e3a1e55f3aa0995fb5f658329aef95254f0022941812bce3ace286e0269bbb9). The packet contains the exact binding, observed checks, local replay and independent supplemental scripts."
     }
   },
   "claimed_verdict": "review_clean",
-  "findings": [],
+  "findings": [
+    {
+      "id": "pr-4910-readiness-summary",
+      "severity": "advisory",
+      "owned_seam": "PR description, Review readiness",
+      "source_path": "https://github.com/EffortlessMetrics/cargo-allow/pull/4910",
+      "source_line": null,
+      "repair_route": "The writer should identify 3a157415 / 4e2d48b1 as submission-time evidence and distinguish the current reviewed pair from its later record-only successor when updating the PR.",
+      "claim_boundary": "Metadata only. The old description cannot establish current readiness. No package or test source change is needed."
+    }
+  ],
   "threads_inspected": [
-    "Scope. Both merge orders and application of the 13,230-byte patch to the new base produced tree 1078ff21612553b954b6cbab5e8bec95e2c7a07d. The 2,793-entry map agreed. Local execution used ceab1b731fc0dde3aa240660fe16bc2d3ab2069f with parents B then H. The three reviewed paths include the historical record. The five #4907 paths are disjoint.",
-    "Ownership. #3752 and its inventory are unchanged. The #3773 standalone test uses FINAL_IDENTITY in a private package. The #2886 staged test exercises the established workspace resolver. No package metadata, production logic, workflow, policy or release authority changed. Leave #2030 open for real package selections and packaged rustdoc.",
-    "Controls. All seven identity tests, 13 documentation checks and ten staged tests passed locally. A cold CLI build timed out on the first documentation run. Prebuilding offline with Cargo dev and test opt-level=0 and debug=0 let the original suite pass with its unchanged timeout. Eight separate manifest changes after Cargo metadata capture failed at lines 227 and 228. Reversed and disabled inheritance selected exactly the expected members. Missing inherited values failed for each opt-in.",
-    "Discussion 5089767739 at scripts/test-final-package-docs.py line 192 is NonBlocking. I read the current unresolved thread at the reviewed head. Python str.encode() defaults to UTF-8 strict. Both spellings matched the production digest on six offline Cargo archives including Unicode paths. Three wrong receipts failed. No reply or resolution was made.",
-    "The current historical record belongs to the old base and source. A local base_moved projection on this pair failed on base_sha and requested Draft. A writer must handle any record-only successor and independently verify that exact delta, feedback and current checks."
+    "Composition. Both merge orders, an isolated patch application and the complete 2,795-entry map agreed on tree 39f0da823a55945fbc94933f1848d7ddcd2fa9af. Local execution used 528e67c3e8d1f3bd424b625c1dfc4752b2842fb9. The 13,096-byte diff preserves both test scripts from my prior review. The only head change since that review is the canonical record.",
+    "Integration. The #4911 publisher wrapper isolates its manifest. All 45 handoff scenarios and 13 docs checks passed in sequence. The same docs checks passed directly. Ten staged tests, seven release-identity guard tests, the #4912 Cargo dispatch case, four floor checks and the candidate baseline passed. The enforcing no-new check reported zero new over 2,795 tracked files.",
+    "Documentation. Six fresh archives matched the supplied bytes with both spellings. Twelve real manifest edits and 28 additional incorrect receipts failed at the intended assertions. Ten staged rows agreed with their metadata, including a leaf override. Complete is an asset result. Keep #2030 open for package-specific URLs, selected features and packaged rustdoc.",
+    "NonBlocking. Current unresolved discussion 5089767739 at scripts/test-final-package-docs.py line 192 is a style suggestion. Default str.encode() uses strict UTF-8. Both spellings matched production and rejected UTF-16LE, omitted final LF and lost non-ASCII characters. No thread action was taken. The CodeRabbit check was neutral and supplies no current approval.",
+    "Currentness. The older base snapshot and preview do not qualify this composition. The live check 162790656249 and both offline adapter paths agreed on stale base_sha. The old record remains invalid on this base. Inspect any single-record successor against this exact head, check feedback and verify current required checks."
   ],
   "evidence_class": "current_observation",
   "required_ci": {
-    "owner": "The integration owner verifies the actual submitted revision, provider merge composition, conversations, current review-readiness, frozen-subject-lock, pregate, test and all applicable CI. Queue and main are separate.",
-    "observation_ref": "Local pull-request routing selected 29 applicable obligations with shared_impact and narrow=false. Fresh hosted qualification was outside this review. The prior preview predates the reviewed base."
+    "owner": "The integration owner verifies the actual successor, provider composition, current conversations, review-readiness, pregate, test, frozen-subject-lock and applicable CI. Queue and main qualification remain separate.",
+    "observation_ref": "The local plans selected 29 applicable PR obligations without narrowing. Existing hosted results do not establish qualification for the new composition. No hosted run was requested."
   },
-  "reviewed_at_utc": "2026-12-29T20:09:51Z"
+  "reviewed_at_utc": "2026-12-30T02:04:17Z"
 }
