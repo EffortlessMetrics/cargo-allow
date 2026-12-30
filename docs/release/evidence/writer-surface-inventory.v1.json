@@ -74,7 +74,7 @@
     "#3721": "spec-system secondary bootstrap, backup/restore/cleanup, lock/cache/temp secondary writers, multi-file writer settlement, and hosted Windows limits"
   },
   "source_identity": {
-    "source_digest": "sha256:d453ad8fa6a3abfee1fb004eac92da9b8cd9b8173368ab353e90f42c2a8c2756",
+    "source_digest": "sha256:8bf576c8502b91b0659278a62159f28424e3fb3a40ee541f72120f85d427b8ff",
     "source_files_scanned": 1225
   },
   "summary": {
