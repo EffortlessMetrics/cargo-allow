@@ -37,6 +37,7 @@ ADMISSION_SCHEMA = "cargo-allow.command-mutation-admission.v1"
 CATALOGUE_SCHEMA = "cargo-allow.command-migration-catalogue.v1"
 OBLIGATION_PREFIXES = ("C.init.", "C.propose.", "C.add.", "C.add_from_plan.")
 CONTROL_PREFIX = "control."
+MISSING_ROLLBACK_CONTROL = "control.missing-rollback-state"
 DISPOSITIONS = {
     "admitted",
     "admitted_with_contract_gap_observation",
@@ -369,6 +370,92 @@ def find_file_digest(store_root, snapshot_data, relative):
     return None
 
 
+def check_symlink_snapshots(creation, update, performed, store_root, errors):
+    """Compare logical fixture state, ignoring per-snapshot storage paths."""
+    alias = "policy/allow-link.toml"
+
+    def state(member):
+        data = check_member(store_root, member, errors, "symlink snapshot")
+        view = snapshot_view(data, errors, "symlink snapshot") if data is not None else None
+        if view is None:
+            return {}
+        entries = json.loads(data).get("entries", [])
+        need(len(view) == len(entries), "duplicate symlink snapshot path", errors)
+        ledger = view.get("policy/allow.toml")
+        if need(ledger and ledger[0] == "file", "missing target ledger", errors):
+            content = next(e.get("content") for e in entries if e["path"] == "policy/allow.toml")
+            check_member(store_root, content, errors, "symlink target ledger")
+        return view
+
+    before = state(creation.get("before"))
+    after = state(creation.get("after"))
+    need(alias not in before, "symlink existed before setup", errors)
+    if not performed:
+        need(after == before and update.get("before") is None and update.get("after") is None,
+             "failed symlink creation changed the fixture or ran the update", errors)
+        return
+    link = after.get(alias)
+    need(link and link[0] == "symlink" and link[3:] == (None, "allow.toml")
+         and after == {**before, alias: link}, "setup must only add the policy symlink", errors)
+    need(creation.get("changed_paths") == [
+        {"path": alias, "change": "added", "declared": True,
+         "before_digest": None, "after_digest": None}],
+         "symlink setup effects contradict the snapshots", errors)
+    need(after == state(update.get("before")) == state(update.get("after")),
+         "symlink fixture changed between setup and refusal", errors)
+
+
+def check_symlink_probe(steps, errors, *, store_root=None, disposition=None):
+    """Check the paired creation and update in a collection or its manifest."""
+    if not need(len(steps) == 2, "symlink probe requires creation and update", errors):
+        return
+    creation, update = steps
+    outcome = creation.get("control_outcome") or {}
+    setup, attempt = (steps if store_root is None else
+                      [step.get("process", {}) for step in steps])
+    need(creation.get("route") == "fixture_control" and outcome.get("action") == "symlink"
+         and all(s.get("observation_class") == "platform_probe" for s in steps),
+         "invalid symlink probe steps", errors)
+    need(update.get("changed_paths") == [], "symlink update must record no writes", errors)
+    if store_root is not None:
+        check_symlink_snapshots(creation, update, outcome.get("performed"), store_root, errors)
+    else:
+        # The manifest omits added links, which have no file-content digest.
+        need(creation.get("changed_paths") == [], "unexpected setup writes", errors)
+    if outcome.get("performed") is False:
+        # The original #4725 manifest used mutation for this unstarted step.
+        need(update.get("route") in ("refusal", "mutation")
+             and not update.get("argv") and not update.get("stderr")
+             and not update.get("retained_stderr") and not update.get("stderr_digest")
+             and creation.get("changed_paths") == []
+             and all(p.get("started") is False and "exit_code" in p and p["exit_code"] is None
+                     and p.get("timed_out") is False for p in (setup, attempt)),
+             "unavailable symlink probe must be unstarted with no exit or writes", errors)
+        return
+    need(outcome.get("performed") is True and setup.get("started") is True
+         and setup.get("timed_out") is False
+         and setup.get("exit_code") == 0 and update.get("route") == "refusal"
+         and attempt.get("started") is True, "missing symlink creation or refusal", errors)
+    if attempt.get("timed_out"):
+        need(store_root is not None or disposition == "incomplete",
+             "timed-out symlink update must remain incomplete", errors)
+        return
+    code = attempt.get("exit_code")
+    need(type(code) is int and code == 1, "symlink refusal requires exit 1", errors)
+    if store_root is None:
+        lines = update.get("retained_stderr")
+        need(valid_digest(update.get("stderr_digest")), "missing symlink stderr digest", errors)
+    else:
+        data = check_member(store_root, update.get("stderr"), errors, "symlink stderr")
+        lines = data.decode("utf-8", errors="replace").splitlines() if data else []
+    # The CLI redacts the fixture root, including roots containing spaces.
+    diagnostic = ("error[E0007_ARTIFACT]: target <repository-root>/policy/allow-link.toml "
+                  "is a symlink; refusing to follow for atomic replace (#2491)")
+    need(isinstance(lines, list) and lines and isinstance(lines[0], str)
+         and lines[0].replace("\\", "/") == diagnostic,
+         "missing E0007_ARTIFACT symlink refusal", errors)
+
+
 def admit_collection(catalogue_bytes, context, bundle, store_root,
                      context_bytes=None):
     errors = []
@@ -473,6 +560,8 @@ def admit_collection(catalogue_bytes, context, bundle, store_root,
                         f"step {step.get('index')}: retained argv contradicts the "
                         "pinned template")
                     valid = False
+        if case_id == "control.symlink-alias":
+            check_symlink_probe(steps, case_errors, store_root=store_root)
         final = steps[-1].get("after") if steps else None
         if final is not None:
             final_data = check_member(store_root, final, case_errors, "final snapshot")
@@ -531,6 +620,10 @@ def retained_lines(path, limit=8, width=200):
 
 
 def derive_disposition(case_id, steps, template_by_index):
+    # This negative control either lacks a backup or failed to remove it.
+    # Restoring a surviving backup cannot prove rollback without state.
+    if case_id == MISSING_ROLLBACK_CONTROL:
+        return "incomplete"
     for step in steps:
         template = template_by_index.get(step.get("index"), {})
         probe = template.get("probe_write_path")
@@ -669,6 +762,8 @@ def verify_manifest(catalogue_bytes, manifest):
              f"{case_id}: unknown disposition {disposition}", case_errors)
         need(git_identity(case.get("fixture_commit", "")),
              f"{case_id}: fixture commit is not a Git object identity", case_errors)
+        if case_id == "control.symlink-alias":
+            check_symlink_probe(case.get("steps", []), case_errors, disposition=disposition)
         saw_probe_write = False
         saw_not_proven = False
         saw_failed_rollback = False
@@ -715,7 +810,7 @@ def verify_manifest(catalogue_bytes, manifest):
             for role, member_digest in step.get("artifact_digests", {}).items():
                 need(valid_digest(member_digest),
                      f"{case_id}: malformed artifact digest for {role}", case_errors)
-            if step.get("route") == "refusal":
+            if step.get("route") == "refusal" and case_id != "control.symlink-alias":
                 need(exit_code is not None and exit_code != 0,
                      f"{case_id}: refusal step recorded exit {exit_code}",
                      case_errors)
@@ -745,7 +840,10 @@ def verify_manifest(catalogue_bytes, manifest):
             case_errors.append(
                 f"{case_id}: unavailable platform probe must be disposed "
                 "'not_proven_platform'")
-        if saw_failed_rollback and disposition not in ("incomplete",):
+        if case_id == MISSING_ROLLBACK_CONTROL:
+            need(disposition == "incomplete",
+                 f"{case_id}: missing-state control must remain incomplete", case_errors)
+        elif saw_failed_rollback and disposition != "incomplete":
             case_errors.append(
                 f"{case_id}: failed rollback state must be disposed 'incomplete'")
         result["cases"][-1]["semantic_validity"] = (
