@@ -1,0 +1,11 @@
+[[records]]
+allow_ids = ["allow-3151-qualification-reader"]
+change_kinds = ["added_allow"]
+after_fingerprint = "sha256:v1:c668f796c8fae3801686b4302e0aef072dc559cb1776b3def3826cd1be3ee615"
+reason = "Review the shared Python reader that binds the installed executable, package graph and walkthrough before accepting or exporting the unpublished GNU candidate. This records only the exact new reader path."
+
+[[records]]
+allow_ids = ["allow-3151-harness-fields"]
+change_kinds = ["added_allow"]
+after_fingerprint = "sha256:v1:eb8587c25c630dd2e3327fdf5c84f2037ac5b63e15915f26f49c89327a89ab84"
+reason = "Share a lossless shell decoder for the path and token returned by each owned-directory allocation. Scope this record to that one script and exercise whitespace and quotes in the harness tests."

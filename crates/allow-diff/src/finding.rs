@@ -38,56 +38,77 @@ impl FindingPostureKind {
     }
 }
 
+/// Compare occurrence counts by structural key. Coordinates only help choose
+/// navigation hints once the direction and size of a change are known.
 pub fn finding_posture_changes(base: &[Finding], head: &[Finding]) -> Vec<FindingPostureChange> {
     let base_by_key = findings_by_key(base);
     let head_by_key = findings_by_key(head);
     let mut changes = Vec::new();
-    for (key, counted) in &head_by_key {
-        let base_count = base_by_key
-            .get(key)
-            .map(|counted| counted.count)
-            .unwrap_or(0);
-        if counted.count > base_count {
-            for _ in 0..(counted.count - base_count) {
-                changes.push(finding_posture_change(
-                    FindingPostureKind::New,
-                    key,
-                    counted.finding,
-                ));
+    for (kind, side, opposite) in [
+        (FindingPostureKind::New, &head_by_key, &base_by_key),
+        (FindingPostureKind::Removed, &base_by_key, &head_by_key),
+    ] {
+        for (key, occurrences) in side {
+            let other = opposite.get(key);
+            let count = occurrences
+                .len()
+                .saturating_sub(other.map_or(0, Occurrences::len));
+            if count == 0 {
+                continue;
             }
-        }
-    }
-    for (key, counted) in &base_by_key {
-        let head_count = head_by_key
-            .get(key)
-            .map(|counted| counted.count)
-            .unwrap_or(0);
-        if counted.count > head_count {
-            for _ in 0..(counted.count - head_count) {
-                changes.push(finding_posture_change(
-                    FindingPostureKind::Removed,
-                    key,
-                    counted.finding,
-                ));
+            for finding in occurrences.unpaired_hints(other).take(count) {
+                changes.push(finding_posture_change(kind, key, finding));
             }
         }
     }
     changes
 }
 
-#[derive(Debug, Clone, Copy)]
-struct CountedFinding<'a> {
-    finding: &'a Finding,
-    count: usize,
+// Avoid allocating a separate buffer for each unique finding.
+struct Occurrences<'a> {
+    first: &'a Finding,
+    rest: Vec<&'a Finding>,
 }
 
-fn findings_by_key(findings: &[Finding]) -> BTreeMap<String, CountedFinding<'_>> {
+impl<'a> Occurrences<'a> {
+    fn len(&self) -> usize {
+        1 + self.rest.len()
+    }
+
+    fn iter(&self) -> impl Iterator<Item = &'a Finding> {
+        std::iter::once(self.first).chain(self.rest.iter().copied())
+    }
+
+    fn unpaired_hints(&self, other: Option<&Self>) -> impl Iterator<Item = &'a Finding> {
+        // Skip each shared position once per occurrence. When several calls
+        // moved, the remaining hints are examples in scanner order.
+        let location = |row: &Finding| row.span.as_ref().map(|span| (span.line, span.column));
+        let mut available = BTreeMap::new();
+        for row in other.into_iter().flat_map(Self::iter) {
+            *available.entry(location(row)).or_insert(0usize) += 1;
+        }
+        self.iter().filter(move |row| {
+            if let Some(count) = available.get_mut(&location(row))
+                && *count > 0
+            {
+                *count -= 1;
+                return false;
+            }
+            true
+        })
+    }
+}
+
+fn findings_by_key(findings: &[Finding]) -> BTreeMap<String, Occurrences<'_>> {
     let mut by_key = BTreeMap::new();
     for finding in findings {
         by_key
             .entry(finding_identity_key(finding))
-            .and_modify(|counted: &mut CountedFinding<'_>| counted.count += 1)
-            .or_insert(CountedFinding { finding, count: 1 });
+            .and_modify(|group: &mut Occurrences<'_>| group.rest.push(finding))
+            .or_insert(Occurrences {
+                first: finding,
+                rest: Vec::new(),
+            });
     }
     by_key
 }
@@ -135,17 +156,14 @@ mod tests {
         let counted_first = by_key
             .get(&first_key)
             .unwrap_or_else(|| std::panic::panic_any("expected counted first finding"));
-        assert_eq!(counted_first.count, 2);
-        assert_eq!(counted_first.finding.path, PathBuf::from("src/lib.rs"));
+        assert_eq!(counted_first.len(), 2);
+        assert_eq!(counted_first.first.path, PathBuf::from("src/lib.rs"));
 
         let counted_different = by_key
             .get(&different_key)
             .unwrap_or_else(|| std::panic::panic_any("expected counted different finding"));
-        assert_eq!(counted_different.count, 1);
-        assert_eq!(
-            counted_different.finding.path,
-            PathBuf::from("src/other.rs")
-        );
+        assert_eq!(counted_different.len(), 1);
+        assert_eq!(counted_different.first.path, PathBuf::from("src/other.rs"));
     }
 
     #[test]
@@ -157,8 +175,8 @@ mod tests {
             .get(&finding_identity_key(&finding))
             .unwrap_or_else(|| std::panic::panic_any("expected counted finding"));
 
-        assert_eq!(counted.count, 1);
-        assert_eq!(counted.finding.identity.container.as_deref(), Some("load"));
+        assert_eq!(counted.len(), 1);
+        assert_eq!(counted.first.identity.container.as_deref(), Some("load"));
     }
 
     #[test]

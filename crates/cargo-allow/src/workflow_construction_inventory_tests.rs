@@ -28,6 +28,9 @@ fn live_inventory() -> allow_report::WorkflowConstructionInventoryV1 {
 
 #[test]
 fn workflow_construction_inventory_covers_the_live_denominator() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     let inventory = live_inventory();
     assert_eq!(
         inventory.schema_id,
@@ -52,8 +55,8 @@ fn workflow_construction_inventory_covers_the_live_denominator() {
         .collect();
     assert_eq!(
         workflows.len(),
-        10,
-        "ten current workflows after retiring the namespace publisher: {workflows:?}"
+        11,
+        "eleven current workflows including supplier inspection: {workflows:?}"
     );
     for expected in [
         ".github/workflows/ci.yml",
@@ -66,6 +69,7 @@ fn workflow_construction_inventory_covers_the_live_denominator() {
         ".github/workflows/campaign-issue-closeout.yml",
         ".github/workflows/feature-configuration-qualification.yml",
         ".github/workflows/sensor-burden-audit.yml",
+        ".github/workflows/supplier-inspection.yml",
     ] {
         assert!(paths.contains(&expected), "{expected} is inventoried");
     }
@@ -82,6 +86,9 @@ fn workflow_construction_inventory_covers_the_live_denominator() {
 
 #[test]
 fn workflow_construction_inventory_classifies_every_surface() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     let inventory = live_inventory();
     for surface in &inventory.surfaces {
         match surface.kind {
@@ -117,6 +124,9 @@ fn workflow_construction_inventory_classifies_every_surface() {
 
 #[test]
 fn workflow_construction_inventory_binds_nested_local_actions() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     // Negative control 3: a local composite action is inventoried as
     // its own surface and the calling workflow is recorded as the
     // referencing parent, so unsafe nested steps cannot hide behind
@@ -139,6 +149,9 @@ fn workflow_construction_inventory_binds_nested_local_actions() {
 
 #[test]
 fn workflow_construction_inventory_names_its_exclusions() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     let inventory = live_inventory();
     let reasons: Vec<&str> = inventory
         .exclusions
@@ -163,6 +176,9 @@ fn workflow_construction_inventory_names_its_exclusions() {
 
 #[test]
 fn workflow_construction_inventory_tool_selections_match_the_workflow_pins() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     // The declared actionlint selection must match the pin the pregate
     // workflow actually carries: version and release-asset digest
     // move together or the download check fails.
@@ -173,14 +189,14 @@ fn workflow_construction_inventory_tool_selections_match_the_workflow_pins() {
         .find(|tool| tool.tool == "actionlint")
         .expect("actionlint is a declared selection");
     assert_eq!(actionlint.status, WorkflowSecurityToolStatusV1::Selected);
-    assert_eq!(actionlint.version.as_deref(), Some("1.7.7"));
+    assert_eq!(actionlint.version.as_deref(), Some("1.7.12"));
     let pin = actionlint.pin_identity.as_deref().expect("pin identity");
     assert!(pin.starts_with("sha256:"));
 
     let ci_text = std::fs::read_to_string(workspace_root().join(".github/workflows/ci.yml"))
         .expect("ci.yml reads");
     assert!(
-        ci_text.contains("ACTIONLINT_VERSION: \"1.7.7\""),
+        ci_text.contains("ACTIONLINT_VERSION: \"1.7.12\""),
         "the workflow pins the declared version"
     );
     assert!(
@@ -221,6 +237,9 @@ fn workflow_construction_inventory_tool_selections_match_the_workflow_pins() {
 
 #[test]
 fn workflow_construction_inventory_covers_every_family_with_fixtures() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     let inventory = live_inventory();
     assert_eq!(
         inventory.families.len(),
@@ -262,6 +281,9 @@ fn workflow_construction_inventory_covers_every_family_with_fixtures() {
 
 #[test]
 fn workflow_construction_inventory_is_deterministic_and_round_trips() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     let first = live_inventory();
     let second = live_inventory();
     assert_eq!(first, second, "the inventory is deterministic");

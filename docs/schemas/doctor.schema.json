@@ -368,6 +368,11 @@
               "kind": {
                 "type": "string"
               },
+              "ledger_ids": {
+                "type": "array",
+                "items": { "type": "string" },
+                "description": "Ledger IDs contributing to this divergence."
+              },
               "ledger_id": {
                 "type": [
                   "string",

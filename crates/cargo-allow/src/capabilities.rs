@@ -1,7 +1,7 @@
 use allow_core::{CargoAllowError, CargoAllowErrorKind, CargoAllowResult};
 use clap::{Parser, ValueEnum};
 use serde::Serialize;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use crate::policy_config::observe_policy_for_diagnostics;
 use crate::{RootArgs, current_dir, emit_text, resolve_source_tree_root};
@@ -469,19 +469,25 @@ const CAPABILITIES: &[SensorCapability] = &[
     ),
 ];
 
-pub(crate) fn cmd_capabilities(args: &CapabilitiesArgs) -> CargoAllowResult<()> {
-    if args.provider_contract {
-        if args.root.root.is_some()
+pub(crate) fn validate_provider_options(args: &CapabilitiesArgs) -> CargoAllowResult<()> {
+    if args.provider_contract
+        && (args.root.root.is_some()
             || args.config.is_some()
             || args.class.is_some()
             || args.kind.is_some()
-            || args.family.is_some()
-        {
-            return Err(CargoAllowError::with_kind(
-                CargoAllowErrorKind::Usage,
-                "--provider-contract cannot be combined with sensor catalog filters or repository policy selection",
-            ));
-        }
+            || args.family.is_some())
+    {
+        return Err(CargoAllowError::with_kind(
+            CargoAllowErrorKind::Usage,
+            "--provider-contract cannot be combined with sensor catalog filters or repository policy selection",
+        ));
+    }
+    Ok(())
+}
+
+pub(crate) fn cmd_capabilities(args: &CapabilitiesArgs) -> CargoAllowResult<()> {
+    if args.provider_contract {
+        validate_provider_options(args)?;
         let contract = crate::provider_contract::provider_contract();
         let rendered = match args.format {
             CapabilityFormat::Human => format!(
@@ -531,80 +537,6 @@ pub(crate) fn cmd_capabilities(args: &CapabilitiesArgs) -> CargoAllowResult<()> 
     emit_text(args.output.as_deref(), &format!("{rendered}\n"))
 }
 
-/// Whether `path` names the default `policy/allow.toml` under `root`,
-/// compared spelling-insensitively: an explicit `--config
-/// "$PWD/policy/allow.toml"` resolves to the same missing file as the
-/// relative default spelling, and both deserve the init remedy (#4558).
-/// The file is confirmed missing, so canonicalization cannot run on it
-/// directly; the deepest existing ancestor is canonicalized instead, which
-/// also resolves symlinked temp ancestors (macOS `/var` → `/private/var`)
-/// and Windows verbatim prefixes, then separators are normalized and the
-/// comparison case-folds on Windows, where path case is not significant.
-fn is_default_policy_path(path: &Path, root: &Path) -> bool {
-    /// Fold `.` and `..` lexically before canonicalization: canonicalize
-    /// resolves parent segments on the EXISTING prefix, so a missing file
-    /// under `policy/..` would otherwise reconstruct against the wrong
-    /// base (#4574 review).
-    fn lexically_normalized(path: &Path) -> PathBuf {
-        let mut result = PathBuf::new();
-        for component in path.components() {
-            match component {
-                std::path::Component::CurDir => {}
-                std::path::Component::ParentDir => {
-                    if !result.pop() {
-                        result.push(component);
-                    }
-                }
-                other => result.push(other.as_os_str()),
-            }
-        }
-        result
-    }
-    fn best_effort_canonical(path: &Path) -> PathBuf {
-        let mut missing: Vec<std::ffi::OsString> = Vec::new();
-        let mut cursor = lexically_normalized(path);
-        loop {
-            if let Ok(resolved) = cursor.canonicalize() {
-                let mut result = resolved;
-                for component in missing.iter().rev() {
-                    result.push(component);
-                }
-                return result;
-            }
-            match cursor.file_name() {
-                Some(name) => {
-                    missing.push(name.to_os_string());
-                    if !cursor.pop() {
-                        return path.to_path_buf();
-                    }
-                }
-                None => return path.to_path_buf(),
-            }
-        }
-    }
-    fn normalized(path: &Path) -> String {
-        let text = allow_core::strip_win32_verbatim_prefix(&path.display().to_string());
-        let text = text.replace(std::path::MAIN_SEPARATOR, "/");
-        // A canonicalized Windows UNC root collapses to one leading slash
-        // while a user-spelled UNC path keeps two; compare past the
-        // leading slashes (#4573 review).
-        let text = text.trim_start_matches('/');
-        if cfg!(windows) {
-            text.to_ascii_lowercase()
-        } else {
-            text.to_string()
-        }
-    }
-    normalized(&best_effort_canonical(path))
-        == normalized(&best_effort_canonical(
-            &root.join("policy").join("allow.toml"),
-        ))
-}
-
-#[cfg(test)]
-#[path = "capabilities_default_policy_path_tests.rs"]
-mod default_policy_path_tests;
-
 fn configured_file_family_capabilities(
     args: &CapabilitiesArgs,
 ) -> CargoAllowResult<Vec<ConfiguredFileFamilyCapability>> {
@@ -623,32 +555,9 @@ fn configured_file_family_capabilities(
             CargoAllowErrorKind::InvalidPolicy,
             format!("failed to load capability policy: {error}"),
         );
-        // Only a confirmed-missing file gets a creation remedy: a stat
-        // failure on an existing file must keep the generic repair path
-        // (#4545 review).
-        let confirmed_missing = policy_path
-            .as_deref()
-            .is_some_and(|path| matches!(path.try_exists(), Ok(false)));
-        if confirmed_missing
-            && policy_path.as_deref().is_some_and(|path| {
-                is_default_policy_path(path, &root)
-            })
-        {
-            // docs/getting-started.md §2b: before adoption the default
-            // policy file does not exist yet, and the remedy is §4's
-            // `cargo-allow init`, not repairing a policy entry (#4545).
-            error.with_next_step(
-                "run `cargo-allow init` to create the starter policy, then rerun this command.",
-            )
-        } else if confirmed_missing {
-            // A missing nondefault selection cannot be fixed by `init`,
-            // which only writes the default `policy/allow.toml` (#4545
-            // review).
-            error.with_next_step(
-                "create a cargo-allow policy at the reported path, or rerun with --config pointing at an existing policy, then retry.",
-            )
-        } else {
-            error
+        match policy_path.as_deref() {
+            Some(path) => crate::policy_config::with_policy_path_hint(&root, path, error),
+            None => error,
         }
     })?;
 

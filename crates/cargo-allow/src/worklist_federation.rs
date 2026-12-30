@@ -2,6 +2,7 @@ use super::{WorkItem, worklist_types::WorkItemLedger};
 use allow_policy::federation::FederationDivergenceRecord;
 
 pub(super) fn work_items_from_federation_divergences(
+    scope: crate::core_command_summary::CommandScope<'_>,
     divergences: &[FederationDivergenceRecord],
     start_index: usize,
 ) -> Vec<WorkItem> {
@@ -26,6 +27,7 @@ pub(super) fn work_items_from_federation_divergences(
                 risk: "medium",
                 difficulty: super::worklist_priority::DIFFICULTY_SMALL,
                 status: allow_core::MatchStatus::Stale,
+                blocks_no_new: record.kind.is_blocking(),
                 allow_id: record.sample_entry_ids.first().cloned(),
                 candidate_ids: Vec::new(),
                 finding_index: None,
@@ -36,10 +38,13 @@ pub(super) fn work_items_from_federation_divergences(
                 source_package: None,
                 message: record.message.clone(),
                 suggested_actions: vec![record.recommended_action.to_string()],
-                proof_commands: vec![
-                    "cargo-allow doctor".to_string(),
-                    "cargo-allow check --mode no-new".to_string(),
-                ],
+                proof_commands: [
+                    vec!["doctor".into()],
+                    vec!["check".into(), "--mode".into(), "no-new".into()],
+                ]
+                .into_iter()
+                .filter_map(|args| scope.display_command(args))
+                .collect(),
                 ledger: WorkItemLedger {
                     ledger_id: Some(record.mirror_ledger_id.clone()),
                     ledger_path: Some(record.mirror_path.clone()),

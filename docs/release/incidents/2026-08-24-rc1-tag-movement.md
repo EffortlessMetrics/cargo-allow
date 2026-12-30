@@ -181,3 +181,76 @@ The typed record classifies the first eight rows `PublishedExactCandidate` again
 ### Superseded claim: exact-version installation first succeeded in the final green run
 
 Provider readback: `install-smoke` succeeded on both Ubuntu and Windows in every run from `32689821900` through `32698363934`, not only in the final run.
+
+## 8. Reproducing the two disputed archives
+
+On 2026-12-24, a [separate comparison](https://github.com/EffortlessMetrics/cargo-allow/issues/3759#issuecomment-8036929849)
+reproduced all ten public archives byte for byte with Cargo 1.100.1 on Linux.
+All nine libraries matched the source at `f8bbd3a8`. The CLI matched
+`73d0c781`. This covers 1,492,894 compressed bytes and 914 archive members,
+including 884 files checked against the corresponding Git blobs.
+
+The table compares two packaging commands at each disputed source commit.
+The workspace column matches the earliest retained candidate checksum for
+that package. Packaging the crate individually matches the public checksum.
+
+| Package | Version | Reproduced source | Workspace | Registry |
+| --- | --- | --- | --- | --- |
+| `allow-diff` | `0.2.0-rc.1` | `f8bbd3a83b6286cf00693cfdb951c4c21ae24ace` | `sha256:86fe2512fda53f78468273d5829876cf16c9c55e2f39d41652644fdd2fb22afd` | `sha256:ae3f4ed17b8877640c00e8fabd1e4e1778eff52dc102cc5103ee49ca92c5a488` |
+| `cargo-allow` | `0.2.0-rc.1` | `73d0c7813e078c6d439c4f31cdeea760df56d788` | `sha256:42b652369e26dbc430c81ac6e03c8bdb8f07fc1717238752696c534d727a566b` | `sha256:212dfcc89d7ce2170e2cd7507231cbbf75e2a43e987f6ef0691f3ad222168143` |
+
+To repeat the comparison in clean checkouts, run
+`cargo package --locked --no-verify -p NAME` for each package. Save the
+archive before switching commands. Repeat with
+`cargo package --workspace --locked --no-verify` and one `--exclude NAME`
+for every workspace member outside the original 13 selected packages, as
+in the [original packaging step](https://github.com/EffortlessMetrics/cargo-allow/blob/f8bbd3a83b6286cf00693cfdb951c4c21ae24ace/scripts/release-topology-publisher.py#L283-L288).
+Across the attempts this reproduced all six retained workspace checksums
+for `allow-diff` and all five for the CLI. Swapping the two source commits
+failed to reproduce either public archive.
+
+Only the packaged `Cargo.lock` differed between the two methods at each
+matching commit. Workspace packaging recorded newly built dependency
+checksums. Individual packaging used the checksums already on crates.io.
+Substituting the checksum of `effortless-repo-snapshot` for `allow-diff`
+and those of nine release libraries and three shared crates for the CLI
+made the respective lockfiles byte-identical.
+
+Both rows remain `PublishedAcrossCandidateHistory`. Reproduction today
+cannot recover a missing upload response or the original candidate archives.
+The tag moved. Keep the pilot restrictions and prepare a fresh 0.2.0
+candidate with its own evidence.
+
+## 9. Release and attestation readback on 2026-12-24
+
+The current tag, peeled commit, release ID and flags still match section 4.
+All eight run heads, trees and conclusions and all 37 job outcomes matched
+the retained record. The Actions API now lists none of the 23 earlier
+workflow artifacts. Keep the original observations for their contents and
+the first failing steps.
+
+The seven public release files remain downloadable. All 4,065,163 bytes
+matched the recorded asset sizes and SHA-256 digests by provider ID and
+name. The archive, executable and manifest matched their checksum files.
+The public manifest itself records `unpublished` with no registry checksums
+for its ten rows. It cannot prove the registry uploads.
+
+GitHub CLI 2.108.0 verified four build attestations for the public archive
+and manifest. Each verification required this repository's
+`.github/workflows/release.yml`, `refs/tags/v0.2.0-rc.1`, a GitHub-hosted
+runner and the exact source commit below. Offline verification used the
+GitHub API bundles and the [Sigstore trust data](https://github.com/sigstore/root-signing/tree/930d04e41ecb37a1e20f3de88bc9a0a766a65d75)
+checked against signed TUF metadata.
+
+| Workflow run | Attested source | Asset ID | Attested SHA-256 |
+| --- | --- | --- | --- |
+| `32693345514` | `36428be8eafa30b14a9cbc1738a5400935a08bd7` | `527214046` | `sha256:242438c6a9ca5345bb439055fa17d9fef2dc3e622d38f4805012b652c53a06bf` |
+| `32696120014` | `d39c1ed0d144c7031ec41176c566b1206f2bc5b3` | `527214046` | `sha256:242438c6a9ca5345bb439055fa17d9fef2dc3e622d38f4805012b652c53a06bf` |
+| `32698363934` | `8bdabcd18723e36bbcfada423fa44779eefa599c` | `527214046` | `sha256:242438c6a9ca5345bb439055fa17d9fef2dc3e622d38f4805012b652c53a06bf` |
+| `32698363934` | `8bdabcd18723e36bbcfada423fa44779eefa599c` | `527214043` | `sha256:a0458fdf012c11cb56f4fd771e788c8cdc8e4676f8551e301aa89a3d5608ff33` |
+
+The Linux archive is identical across three source commits. Requiring the
+final commit rejected the earlier run `32693345514`'s attestation even
+though the bytes matched. Verify the source as well as the artifact.
+Neither these attestations nor the surviving tag settle the missing upload
+responses or remove the incident.

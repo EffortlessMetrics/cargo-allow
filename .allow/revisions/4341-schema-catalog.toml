@@ -1,0 +1,7 @@
+schema_version = 1
+
+[[records]]
+allow_ids = ["allow-4341-schema-catalog-guard"]
+change_kinds = ["added_allow"]
+after_fingerprint = "sha256:v1:ace6d6ec439df7c5a306212a4e78ce59ab008b251f45677e34f4336e8a9f8715"
+reason = "Record the exact read-only catalog test for #4341. The selector covers only scripts/test-schema-catalog.py."

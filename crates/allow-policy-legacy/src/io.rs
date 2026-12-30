@@ -1,12 +1,27 @@
-use allow_core::{CargoAllowError, CargoAllowResult, read_text_file_capped};
+use allow_core::{
+    CappedReadError, CargoAllowError, CargoAllowErrorKind, CargoAllowResult, read_text_file_capped,
+};
 use std::path::Path;
 
 pub(crate) fn read_policy(path: &Path) -> CargoAllowResult<String> {
-    read_text_file_capped(path).map_err(|e| {
-        CargoAllowError::new(format!(
-            "failed to read legacy policy {}: {e}",
-            allow_core::strip_win32_verbatim_prefix(&path.display().to_string())
-        ))
+    let invalid = |reason: &str, next: &'static str| {
+        let name = allow_core::strip_win32_verbatim_prefix(&path.display().to_string());
+        CargoAllowError::with_kind(
+            CargoAllowErrorKind::InvalidPolicy,
+            format!("failed to read legacy policy {name}: {reason}"),
+        )
+        .with_next_step(next)
+    };
+    let input = "verify the project root and supply a readable legacy policy file for this kind.";
+    read_text_file_capped(path).map_err(|err| {
+        let next = match err {
+            CappedReadError::NotUtf8(_) => "supply a UTF-8 TOML file for the selected policy.",
+            CappedReadError::Oversized { .. } => {
+                "select a legacy policy file within the reported size limit."
+            }
+            CappedReadError::Io(_) => input,
+        };
+        invalid(&err.to_string(), next)
     })
 }
 

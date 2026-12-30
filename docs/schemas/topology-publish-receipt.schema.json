@@ -20,6 +20,7 @@
     "complete": { "type": "boolean" },
     "incident_state": { "enum": ["none", "partial", "release_incident"] },
     "first_irreversible_row": { "type": ["integer", "null"], "minimum": 1 },
+    "registry_preflight_only": { "const": true },
     "shared_registry_preflight_complete": { "type": "boolean" },
     "shared_registry_preflight": {
       "type": "array",
@@ -63,7 +64,6 @@
     "recovery_receipt": { "type": "string", "minLength": 1 },
     "rows": {
       "type": "array",
-      "minItems": 1,
       "items": {
         "type": "object",
         "additionalProperties": false,
@@ -81,5 +81,27 @@
         }
       }
     }
-  }
+  },
+  "if": { "required": ["registry_preflight_only"] },
+  "then": {
+    "required": ["shared_registry_preflight"],
+    "properties": {
+      "mode": { "const": "cargo-allow" },
+      "publish": { "const": false },
+      "incident_state": { "const": "none" },
+      "first_irreversible_row": { "type": "null" },
+      "rows": { "maxItems": 0 }
+    },
+    "if": { "properties": { "complete": { "const": true } } },
+    "then": {
+      "required": ["shared_registry_preflight_complete"],
+      "properties": {
+        "shared_registry_preflight_complete": { "const": true },
+        "shared_registry_preflight": {
+          "items": { "properties": { "state": { "const": "already_published_exact" } } }
+        }
+      }
+    }
+  },
+  "else": { "properties": { "rows": { "minItems": 1 } } }
 }

@@ -54,6 +54,19 @@ impl LegacyNonRustRule {
     }
 }
 
+#[derive(Debug, Clone)]
+pub(crate) struct LegacyGeneratedRule {
+    pub(crate) id: String,
+    pub(crate) path: String,
+    pub(crate) owner: String,
+    pub(crate) reason: String,
+    pub(crate) generator: Option<String>,
+    pub(crate) regenerate_command: Option<String>,
+    pub(crate) evidence: Vec<String>,
+    pub(crate) created: Option<String>,
+    pub(crate) expires: Option<String>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -107,17 +120,4 @@ mod tests {
             ledger: None,
         }
     }
-}
-
-#[derive(Debug, Clone)]
-pub(crate) struct LegacyGeneratedRule {
-    pub(crate) id: String,
-    pub(crate) path: String,
-    pub(crate) owner: String,
-    pub(crate) reason: String,
-    pub(crate) generator: Option<String>,
-    pub(crate) regenerate_command: Option<String>,
-    pub(crate) evidence: Vec<String>,
-    pub(crate) created: Option<String>,
-    pub(crate) expires: Option<String>,
 }

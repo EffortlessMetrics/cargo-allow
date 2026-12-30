@@ -98,7 +98,7 @@ fn clippy_compat_preserves_matched_new_and_stale_drift() {
 
 #[test]
 fn clippy_compat_accepts_minimal_legacy_entries_as_baseline_debt() {
-    let path = fixture_dir().join("clippy-exceptions.toml");
+    let path = fixture_dir().file("clippy-exceptions.toml");
     fs::write(
         &path,
         r#"schema_version = 1
@@ -136,7 +136,7 @@ lint = "clippy::unwrap_used"
 
 #[test]
 fn clippy_compat_preserves_legacy_evidence_when_present() {
-    let path = fixture_dir().join("clippy-exceptions-with-evidence.toml");
+    let path = fixture_dir().file("clippy-exceptions-with-evidence.toml");
     fs::write(
         &path,
         r#"schema_version = 1
@@ -175,7 +175,7 @@ evidence = ["test:lint_policy_is_linked", "issue:#123"]
 
 #[test]
 fn clippy_compat_accepts_covered_by_as_legacy_evidence() {
-    let path = fixture_dir().join("clippy-exceptions-covered-by.toml");
+    let path = fixture_dir().file("clippy-exceptions-covered-by.toml");
     fs::write(
         &path,
         r#"schema_version = 1

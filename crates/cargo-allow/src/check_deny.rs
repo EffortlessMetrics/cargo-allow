@@ -12,12 +12,14 @@ pub(crate) fn validate_deny_statuses(
         .collect::<Vec<_>>();
     for status in statuses {
         if !supported.iter().any(|field| field == status) {
+            let problem = if AdvisoryClass::parse_field_name(status).is_some() {
+                format!("--deny field `{status}` is absent from this run's advisory counts")
+            } else {
+                format!("unknown --deny status `{status}`")
+            };
             return Err(CargoAllowError::with_kind(
                 CargoAllowErrorKind::Usage,
-                format!(
-                    "unknown --deny status `{status}`; supported advisory classes: {}",
-                    supported.join(", ")
-                ),
+                format!("{problem}. Choose one of {}", supported.join(", ")),
             ));
         }
     }

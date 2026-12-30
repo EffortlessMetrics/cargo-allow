@@ -1,0 +1,37 @@
+{
+  "schema_id": "cargo-allow.review-disposition.v1",
+  "schema_version": 1,
+  "repository": "EffortlessMetrics/cargo-allow",
+  "pr_number": 4911,
+  "base_ref": "main",
+  "base_sha": "801636145d0dbea1be99307c368c17c7f4350dca",
+  "head_ref": "test/3761-isolate-wrapper-manifest",
+  "head_sha": "af0d9ea5b3bce1cebe961ee32a40b30bad0f3940",
+  "merge_base": "801636145d0dbea1be99307c368c17c7f4350dca",
+  "review_protocol": "review-current-head-gen1",
+  "scope_claim_boundary": "pull-request:4911",
+  "reviewed_diff_digest": "sha256:v2:47bbd76b7b4e921834c6d1c820f61cfe548dfea8113cbd939e17026cfe9b04db",
+  "actor_class": "same_maintainer",
+  "reviewer_identity": "Codex performed directed author review of the committed source. A separate model reviewer accepted the exact base, candidate tree and patch before the source commit. The reviewer did not author or repair the fixture change. The shared model family and tooling limit independence. Neither review is human or GitHub approval.",
+  "independent_review": {
+    "proven": {
+      "reference": "Independent ACCEPT at 2026-12-29 19:44:06 UTC for base 801636145d0dbea1be99307c368c17c7f4350dca, tree 7d6d7acf5c804bd3ccc4bff412836325d20860a2, patch SHA-256 47bbd76b7b4e921834c6d1c820f61cfe548dfea8113cbd939e17026cfe9b04db. Retained cargo-allow-3761-7d6d7acf-independent-ACCEPT.txt (SHA-256 11a5d6e062053940d5a8d7555c665d4f4758794a2d07eaaac9286f4fe2b62f49) and decoded reviewer replay ZIP (SHA-256 32d08e0c8b3e53ada0c2be6adcc2b68f5c085e3d2dd5ae638aa5b82dd92fbef0). The author verified both digests, replay checksums and source bytes. The reviewed source commit has that exact parent, tree and v2 diff."
+    }
+  },
+  "claimed_verdict": "review_clean",
+  "findings": [],
+  "threads_inspected": [
+    "Pre-opening review for #3761. Read the seven-file preservation decision, current issue, CI and all 17 changed lines in scripts/test-release-topology-publisher.py. The wrapper block on draft #4864 is the same as the original block on main. The 14 open PRs and 12 matching branch tips showed no competing repair.",
+    "Intent. The workflow and wrapper each generate a complete manifest. The wrapper takes OUTPUT and RESULT_OUT, and the writer derives the checksum path. Distinct paths preserve the first result. The fixture checks payload equality, a complete result and the digest of the actual wrapper bytes.",
+    "Counterexample. In disposable controls, an identical retry preserved both manifest and checksum modification times. Crossing a UTC second changed generated_at and the occupied pair refused replacement. A changed fixture run ID also made the original shared destination fail. Both generations succeeded after separation and wrong authorization still failed.",
+    "Consumers. Traced scripts/test-release-binary.sh, the publication handoff, scripts/generate-release-manifest.sh and the typed manifest writer. All 45 handoff cases passed at the author commit. The full Linux fixture step, 20 packaging controls and 13 crate documentation checks passed locally on the same tree.",
+    "Boundary. The #4909 log shows the refusal at line 2073 without the two timestamps. The historical trigger is unproven. No change to the publisher, immutable writer, authorization, release inputs, policy or workflows. #3761 stays open for downstream evidence.",
+    "Decision. No blocking source finding. This record applies only to the named PR, branch, base and source with its own disposition-only successor. Verify the assigned PR number, effective diff, preview, conversations and actual checks. Revisit affected review dimensions if the pair or scope changes."
+  ],
+  "evidence_class": "current_observation",
+  "required_ci": {
+    "owner": "The delivery lead verifies the disposition-only successor and all live review, thread and admission conditions before any separate integration decision.",
+    "observation_ref": "Local source af0d9ea5b3bce1cebe961ee32a40b30bad0f3940 passed enforcing no-new (receipt SHA-256 aa822916f264ba9f2bf2b43193a5b70b95a5894b59b1e70eb9dbfa0da1386ac1). Its complete policy diff retained 1163 findings with no movement. The same source tree passed the 12 default pre-push stages, workspace Clippy and 6319 tests with seven ignored. Hosted qualification is separate."
+  },
+  "reviewed_at_utc": "2026-12-29T20:19:40Z"
+}

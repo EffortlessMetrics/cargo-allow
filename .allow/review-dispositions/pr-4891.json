@@ -1,0 +1,35 @@
+{
+  "schema_id": "cargo-allow.review-disposition.v1",
+  "schema_version": 1,
+  "repository": "EffortlessMetrics/cargo-allow",
+  "pr_number": 4891,
+  "base_ref": "main",
+  "base_sha": "41ea7a54ec96527eb6a301a52951a6c30d810767",
+  "head_ref": "fix/4214-source-evidence",
+  "head_sha": "e2bb18e4a4429f3390fe8e8aa3eda8dbde72c4ec",
+  "merge_base": "d348486fc3515e32a9c740744061d6c8adf6baeb",
+  "reviewed_diff_digest": "sha256:v2:ab60a12d1346d3f20b08b031211f1d6bcd9dafe2355ef92bc4249d92b5eae6ca",
+  "review_protocol": "review-current-head-gen1",
+  "actor_class": "same_maintainer",
+  "reviewer_identity": "Codex, author-side directed review in this thread. Source edits paused during review.",
+  "independent_review": "not_retained",
+  "claimed_verdict": "review_clean",
+  "findings": [],
+  "threads_inspected": [
+    "I paused edits and reviewed e2bb18e4a4 against live main 41ea7a54ec. The merge base is d348486fc3. I inspected the 20 changed files, the GitHub comparison, preview 617d1576e9 on the original base and the merge with the newly landed documentation change. Both merge orders agree. There are no shared changed paths. Tree 173596dcd7 contains the exact reviewed Rust inputs and eight receipts. Removing this patch recovers the live base.",
+    "I traced min-version-drift from the CLI through the live selection and the report evaluator, then checked the CI and pre-push consumers. Older JSON still decodes. Missing source evidence is unproven. A malformed source identity is incomplete. A different valid digest is stale with matching manifests and Cargo.lock. The full, nonzero Git IDs must have the same width. This offline shape check cannot attest to the contents of absent Git objects. Executable capture remains separate under #4225.",
+    "Rust 1.95 run 50947814820 on 2ea9c492a4 passed 5,706 tests with seven ignored. I verified all 35 rows and each retained file against artifact 17500459572, including the starting commit, executed tree, executed commit and selected-source digest. The 1,396 selected sources, manifests and lock inputs match this change. All four live drift results were current. On the retained checkout 1,955 cargo-allow unit tests passed unfiltered.",
+    "I exercised 14 product checks, 80 malformed metadata cases, 24 observations on copies and 100 CLI calls. The old code could treat a non-directory path as missing evidence and pass an advisory product. Read and JSON errors now stop before grading. Omitting --receipt or naming a missing file preserves the unproven verdict and product-specific blocking rules. I checked absolute paths, relative paths with a distinct root, and both output formats. Editing a selected source staled the receipt and restoring it recovered the verdict. The documented check and evaluate commands left the checkout clean.",
+    "I compared the rehearsal report with its JSON subject on both executed and skipped routes. The base and head labels now agree. The production freeze summary still goes through emit_text. Negative composition tests capture the same serialization, verify the denial and compare the digest of the saved receipt to the output. No approval, tag or publication path was enabled. A rollback would require proof for the resulting Rust sources.",
+    "On the integration tree the enforcing check found zero new or expired violations in 17,747 findings, with no policy failures, missing notes, missing evidence, weak references or broken references. I ran nine link checks across 211 pages, 727 links and 84 fragments. The direct-floor suite passed 34 shell checks and 122 Python tests. The Windows junction control was skipped on Linux. No ledger policy or dependency versions changed.",
+    "I read all conversation, review and inline surfaces. No threads were unresolved. Gemini and CodeRabbit reported limits, which supply no approval. Codecov reported one missed line in the command file. Its patch check passed at 98.38%. I checked actual read, parse, missing, stale and recovery behavior separately. I found no material defect in this comparison.",
+    "Source run 50951446375 passed all 32 applicable jobs. The queue-only check was inapplicable. I verified 25 relevant tests across Linux, Windows and both macOS jobs. The separate readiness publisher reported the missing disposition for this pair. Recheck the evidence-only delta and actual queue candidate. A changed source, changed integration context or material feedback requires reassessment. The shared prerequisite mismatch still blocks release."
+  ],
+  "required_ci": {
+    "owner": "The delivery lead checks the admission head and the native queue candidate separately.",
+    "observation_ref": "https://github.com/EffortlessMetrics/cargo-allow/actions/runs/50951446375"
+  },
+  "evidence_class": "current_observation",
+  "scope_claim_boundary": "pull-request:4891",
+  "reviewed_at_utc": "2026-12-22T02:45:24Z"
+}

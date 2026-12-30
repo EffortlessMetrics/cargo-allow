@@ -119,7 +119,10 @@ fn render_list_human_columns_internal(
         inventory.files_scanned_suffix()
     ));
     if let Some(root) = inventory.root {
-        out.push_str(&format!("source_tree_root: {root}\n"));
+        out.push_str(&format!(
+            "source_tree_root: {}\n",
+            crate::sanitize_terminal_text(root)
+        ));
     }
     if concise {
         push_concise_summary(&mut out, rows, style);

@@ -64,6 +64,7 @@ mod release_operation_v1;
 mod relocated_package_docs_receipt_v1;
 mod review_disposition_v1;
 mod review_readiness_check_v1;
+mod support_policy_decision_v1;
 mod why;
 mod workflow_construction_aggregate_v1;
 mod workflow_construction_v1;
@@ -576,9 +577,9 @@ pub use release_manifest_v2::{
     ReleaseManifestAuthenticationV2, ReleaseManifestEnvelopeV2, ReleaseManifestOperationV2,
     ReleaseManifestPackageRowV2, ReleaseManifestPayloadV2, ReleaseManifestPublicationPostureV2,
     ReleaseManifestResultV2, ReleaseManifestSupportPostureV2, ReleaseManifestV2Validation,
-    render_release_manifest_v2_envelope, render_release_manifest_v2_envelope_bytes,
-    render_release_manifest_v2_payload, render_release_manifest_v2_payload_bytes,
-    validate_release_manifest_v2,
+    project_prepublication_manifest_v2, render_release_manifest_v2_envelope,
+    render_release_manifest_v2_envelope_bytes, render_release_manifest_v2_payload,
+    render_release_manifest_v2_payload_bytes, validate_release_manifest_v2,
 };
 pub use release_operation_authority_v1::{
     CargoAllowReleaseOperationAssetRowV1, CargoAllowReleaseOperationAuthorityKindV1,
@@ -633,6 +634,9 @@ pub use relocated_package_docs_receipt_v1::{
     RelocatedPackageDocsAggregateV1, RelocatedPackageDocsBasisV1, RelocatedPackageDocsNegativeV1,
     RelocatedPackageDocsReferenceProjectionV1, RelocatedPackageDocsResultV1,
     RelocatedPackageDocsRowV1,
+};
+pub use support_policy_decision_v1::{
+    CargoAllowSupportPolicyDecisionV1, SUPPORT_POLICY_DECISION_DIGEST, SupportPolicyErrorV1,
 };
 pub use why::{
     EvaluationContext, EvaluationResultClass, WhyCandidateEntry, WhyLineTargeting, WhyProofPlan,

@@ -9,6 +9,7 @@ fn context<'a>(report: &'a allow_report::ReportContext<'a>) -> ArtifactEmitConte
         outcomes: &OUTCOMES,
         failed: false,
         report_context: report,
+        guidance: Default::default(),
         receipt_context: None,
     }
 }
@@ -47,6 +48,96 @@ fn receipt_render_for_unregistered_command_fails_instead_of_panicking() -> Resul
             Ok(())
         }
     }
+}
+
+#[test]
+fn report_guidance_only_affects_rendered_operator_reports() -> Result<(), String> {
+    let report = allow_report::ReportContext::default();
+    let cfg = config("policy-a", "subject-a");
+    let plain = context(&report);
+    let selected = ArtifactEmitContext {
+        guidance: allow_report::ReportGuidance {
+            next_step: Some("Review fixture & ledger"),
+            outcome_failures: None,
+        },
+        ..context(&report)
+    };
+    if semantic_result_digest(&cfg, &plain) != semantic_result_digest(&cfg, &selected) {
+        return Err("a displayed step changed the semantic result".to_owned());
+    }
+    for format in [RendererFormatV1::Json, RendererFormatV1::Receipt] {
+        if render_one(format, &plain)? != render_one(format, &selected)? {
+            return Err(format!("a displayed step changed {format:?}"));
+        }
+    }
+    // SARIF reads the clock for each invocation. Require both timestamps
+    // and compare every other field even if the renders cross a second.
+    let sarif = |ctx: &ArtifactEmitContext<'_>| -> Result<serde_json::Value, String> {
+        let rendered = render_one(RendererFormatV1::Sarif, ctx)?;
+        let mut value: serde_json::Value =
+            serde_json::from_str(&rendered).map_err(|error| error.to_string())?;
+        for key in ["startTimeUtc", "endTimeUtc"] {
+            let stamp = value
+                .pointer_mut(&format!("/runs/0/invocations/0/{key}"))
+                .filter(|field| field.is_string())
+                .ok_or_else(|| format!("missing SARIF {key}"))?;
+            *stamp = serde_json::Value::Null;
+        }
+        Ok(value)
+    };
+    if sarif(&plain)? != sarif(&selected)? {
+        return Err("a displayed step changed SARIF".to_owned());
+    }
+    for (format, text) in [
+        (RendererFormatV1::Markdown, "Review fixture & ledger"),
+        (RendererFormatV1::Html, "Review fixture &amp; ledger"),
+    ] {
+        let rendered = render_one(format, &selected)?;
+        if !rendered.contains(text) || rendered == render_one(format, &plain)? {
+            return Err(format!("missing selected step in {format:?}"));
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn digest_identifies_enforcement_but_ignores_per_run_telemetry() -> Result<(), &'static str> {
+    use allow_report::ReportContext;
+    let cfg = config("policy-a", "subject-a");
+    let initial = ReportContext::default();
+    let baseline = semantic_result_digest(&cfg, &context(&initial));
+    let denied = ["review_due".to_string()];
+    for changed in [
+        ReportContext {
+            lifecycle_posture: Some("candidate_mode"),
+            ..initial
+        },
+        ReportContext {
+            denied_classes: Some(&denied),
+            ..initial
+        },
+        ReportContext {
+            federation_registry_invalid: true,
+            ..initial
+        },
+        ReportContext {
+            partial_coverage_reason: Some("skipped one file"),
+            ..initial
+        },
+    ] {
+        if baseline == semantic_result_digest(&cfg, &context(&changed)) {
+            return Err("changed enforcement facts must change the semantic digest");
+        }
+    }
+    let rerun = ReportContext {
+        started_at: Some("2026-11-20T13:00:00Z"),
+        run_id: Some("other-run"),
+        ..initial
+    };
+    if baseline != semantic_result_digest(&cfg, &context(&rerun)) {
+        return Err("run metadata changed the semantic digest");
+    }
+    Ok(())
 }
 
 #[test]
@@ -313,6 +404,7 @@ fn summary_ref_requires_a_component_boundary_under_the_root() -> Result<(), Stri
         outcomes: &[],
         failed: false,
         report_context: &report,
+        guidance: Default::default(),
         receipt_context: None,
     };
     let reference = summary_ref_text(&sidecar, &ctx);

@@ -37,7 +37,10 @@ pub fn render_worklist_human_styled(
         inventory.files_scanned_suffix()
     ));
     if let Some(root) = inventory.root {
-        out.push_str(&format!("Source tree root: {root}\n"));
+        out.push_str(&format!(
+            "Source tree root: {}\n",
+            crate::sanitize_terminal_text(root)
+        ));
     }
     out.push_str(&worklist_filters_human(filters));
     out.push_str(&format!("Work items: {}\n", items.len()));
@@ -101,7 +104,10 @@ pub fn render_worklist_human_styled(
                     crate::style::sanitize_terminal_text(path)
                 ));
             } else {
-                out.push_str(&format!("  path: {path}\n"));
+                out.push_str(&format!(
+                    "  path: {}\n",
+                    crate::sanitize_terminal_text(path)
+                ));
             }
         }
         if let Some(package) = item.source_package {

@@ -1,8 +1,11 @@
 //! Characterization and cutover evidence for spec-system delegation (#2601-C).
 
+#[path = "support/isolated_command.rs"]
+mod isolated_command;
+
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::Output;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const FIXTURE: &str =
@@ -67,7 +70,7 @@ impl FixtureRepo {
     }
 
     fn git(&self, args: &[&str]) -> Result<Output, String> {
-        let output = Command::new("git")
+        let output = isolated_command::isolated("git")
             .arg("-C")
             .arg(&self.root)
             .args(args)
@@ -106,7 +109,7 @@ timeout_secs = 30
 }
 
 fn run_cargo_allow(args: &[&str]) -> Result<Output, String> {
-    Command::new(env!("CARGO_BIN_EXE_cargo-allow"))
+    isolated_command::isolated(env!("CARGO_BIN_EXE_cargo-allow"))
         .args(args)
         .output()
         .map_err(|error| error.to_string())

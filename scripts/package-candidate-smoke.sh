@@ -103,28 +103,22 @@ if [[ "${SKIP_PACKAGE:-0}" != "1" ]]; then
   log "packaging exact cargo-allow candidate with cargo package --workspace --locked"
   rm -rf "${packages_dir}"
   mkdir -p "${packages_dir}"
-  # Package the V2-selected cargo-allow graph together so its unpublished
-  # internal versions verify against one another without pulling sibling
-  # experimental products or accidentally resolving same-named public crates.
-  CARGO_TARGET_DIR="${package_target_dir}" cargo package --workspace --locked \
-    --exclude effortless-rust-source-index \
-    --exclude intent-model \
-    --exclude intent-protocol \
-    --exclude intent-compiler \
-    --exclude intent-edit \
-    --exclude cargo-intent \
-    --exclude proof-protocol \
-    --exclude proof-orchestrator \
-    --exclude cargo-proof
+  # Cargo must resolve published prerequisites from the registry. Packaging
+  # them again would write different checksums into downstream Cargo.lock.
+  exclusions="$(python3 -B scripts/exact_candidate_package_identity.py --exclusions)"
+  package_flags=(--workspace --locked)
+  while IFS= read -r name; do
+    [[ -z "${name}" ]] || package_flags+=(--exclude "${name}")
+  done <<<"${exclusions}"
+  CARGO_TARGET_DIR="${package_target_dir}" cargo package "${package_flags[@]}"
+  python3 -B scripts/exact_candidate_package_identity.py --stage "${package_target_dir}/package" "${packages_dir}"
   for crate in "${crates[@]}"; do
     crate_version="$(read_crate_version "${crate}")"
-    crate_file="${package_target_dir}/package/${crate}-${crate_version}.crate"
-    [[ -f "${crate_file}" ]] || fail "missing packaged crate ${crate_file}"
-    cp "${crate_file}" "${packages_dir}/"
     echo "packaged=${crate}-${crate_version}.crate" >>"${receipt}"
   done
 else
   log "SKIP_PACKAGE=1; reusing packages under ${packages_dir}"
+  python3 -B scripts/exact_candidate_package_identity.py --verify "${packages_dir}"
 fi
 
 for crate in "${crates[@]}"; do

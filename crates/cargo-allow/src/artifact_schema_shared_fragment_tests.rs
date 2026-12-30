@@ -131,6 +131,10 @@ fn artifact_local_fragments_match_common_wire_shapes() {
         "receipt",
         include_str!("../../../docs/schemas/receipt.schema.json"),
     );
+    let artifact_set = parse_schema(
+        "evaluation-artifact-set",
+        include_str!("../../../docs/schemas/evaluation-artifact-set.schema.json"),
+    );
     let prune = parse_schema(
         "prune",
         include_str!("../../../docs/schemas/prune.schema.json"),
@@ -226,6 +230,7 @@ fn artifact_local_fragments_match_common_wire_shapes() {
     ] {
         assert_common_fragment_matches("receipt", &receipt, &common, fragment);
     }
+    assert_common_fragment_matches("evaluation-artifact-set", &artifact_set, &common, "counts");
     assert_common_fragment_matches("prune", &prune, &common, "stale_entry");
     assert_common_fragment_matches_named("explain", &explain, "match_outcome", &common, "outcome");
 }

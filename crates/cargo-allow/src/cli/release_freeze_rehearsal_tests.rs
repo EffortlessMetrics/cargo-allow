@@ -221,14 +221,7 @@ pub(super) fn require_noncomplete_composition(
             .into());
         }
     }
-    let error = super::cmd_compose(root, args)
-        .err()
-        .ok_or("rehearsal denial became a Complete freeze")?;
-    if error.kind() != allow_core::CargoAllowErrorKind::InstrumentFailure
-        || !error.to_string().contains("state=Incomplete")
-    {
-        return Err(format!("composition failed outside the final verdict: {error}").into());
-    }
+    super::compose_fixture_tests::require_incomplete_summary(root, args, subject, None)?;
     let replay: CargoAllowFinalFreezeReplayV1 = serde_json::from_slice(&std::fs::read(
         args.out_dir.join("final-freeze.replay.json"),
     )?)?;

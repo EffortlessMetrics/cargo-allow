@@ -101,6 +101,23 @@ fn unknown_fields_and_paths_get_stable_rule_ids() {
 }
 
 #[test]
+fn fragment_root_resolves_internal_parents_in_both_fields() -> Result<(), String> {
+    let expected = "notes/next/Fixed.yaml";
+    let decoy = "drafts/notes/old/next/Fixed.yaml";
+    let report = lint(ChangieLintCandidate {
+        config: config_doc("changesDir: drafts/../notes\nunreleasedDir: old/../next\n"),
+        entries: vec![
+            entry(expected, ChangieEntryState::File),
+            entry(decoy, ChangieEntryState::File),
+        ],
+    });
+    if report.discovered != [expected] || report.not_discovered != [decoy] {
+        return Err(format!("wrong note selected: {report:?}"));
+    }
+    Ok(())
+}
+
+#[test]
 fn normalization_collisions_relate_both_declarations() {
     let report = lint(ChangieLintCandidate {
         config: config_doc(
@@ -346,6 +363,42 @@ fn discovery_contract_is_exact_about_extension_and_nesting() {
             .map(|ea| ea.actual.clone()),
         Some("directory".to_string())
     );
+}
+
+#[test]
+fn invalid_candidate_paths_remain_visible_in_every_state() -> Result<(), String> {
+    let path = ".changes/Fixed:legacy.yaml";
+    for state in [
+        ChangieEntryState::DeletedTracked,
+        ChangieEntryState::RenamedAway,
+        ChangieEntryState::File,
+        ChangieEntryState::Directory,
+        ChangieEntryState::Symlink,
+        ChangieEntryState::Gitlink,
+        ChangieEntryState::UnsupportedMode,
+        ChangieEntryState::Missing,
+        ChangieEntryState::TypeChanged,
+        ChangieEntryState::NotUtf8,
+    ] {
+        let label = state.as_str();
+        let outside = entry("docs/other.yaml", state.clone());
+        let report = lint(ChangieLintCandidate {
+            config: config_doc("changesDir: .changes\nunreleasedDir: .\n"),
+            entries: vec![entry(path, state), outside],
+        });
+        let [issue] = report.diagnostics.as_slice() else {
+            return Err(format!("expected one unsupported {label} path: {report:?}"));
+        };
+        if issue.rule != ChangieRule::FragmentEntryUnsupported
+            || issue.result_class != ChangieResultClass::Partial
+            || issue.repo_path != path
+            || !report.discovered.is_empty()
+            || report.not_discovered.first().map(String::as_str) != Some(path)
+        {
+            return Err(format!("lost {label} candidate: {report:?}"));
+        }
+    }
+    Ok(())
 }
 
 #[test]

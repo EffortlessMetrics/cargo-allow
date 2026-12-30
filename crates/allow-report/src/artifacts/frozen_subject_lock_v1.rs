@@ -134,9 +134,11 @@ impl LoadBearingOwnerV1 {
             Self::WorkflowsActions => &[".github"],
             Self::ReleaseEvidenceProducers => &[
                 "scripts/release-",
+                "scripts/release_support_policy.py",
                 "scripts/generate-release-manifest.sh",
                 "scripts/observe-live-release-controls.sh",
                 "scripts/final-package-docs",
+                "scripts/final-package-docs.py",
                 "scripts/exact-candidate-",
                 "scripts/exact-upgrade-rollback-journey.sh",
                 "scripts/validate-upgrade-rollback-journey.py",
@@ -706,11 +708,23 @@ mod tests {
 
     #[test]
     fn control_6_schema_producer_movement_is_load_bearing() {
-        let lock = evaluate_frozen_subject_lock(&input(&[(
-            "A",
-            "docs/schemas/candidate-preparation-plan-v1.schema.json",
-        )]));
-        assert_eq!(lock.verdict, FrozenSubjectVerdictV1::RequiresInvalidation);
+        for (status, path) in [
+            (
+                "A",
+                "docs/schemas/candidate-preparation-plan-v1.schema.json",
+            ),
+            ("M", "docs/support-matrix.toml"),
+            ("M", "scripts/release_support_policy.py"),
+            ("M", "scripts/final-package-docs.py"),
+            ("M", "scripts/exact-upgrade-rollback-journey.sh"),
+        ] {
+            let lock = evaluate_frozen_subject_lock(&input(&[(status, path)]));
+            assert_eq!(
+                lock.verdict,
+                FrozenSubjectVerdictV1::RequiresInvalidation,
+                "{path}"
+            );
+        }
     }
 
     #[test]
@@ -938,6 +952,14 @@ mod coverage_tests {
             ),
             (
                 "scripts/release-topology-publisher.py",
+                "release_evidence_producers",
+            ),
+            (
+                "scripts/release_support_policy.py",
+                "release_evidence_producers",
+            ),
+            (
+                "scripts/final-package-docs.py",
                 "release_evidence_producers",
             ),
         ];

@@ -42,6 +42,40 @@ pub(crate) struct ParityArgs {
     pub(crate) cutover_evidence: Option<PathBuf>,
 }
 
+/// Check before output preflight, which also reads Git metadata. The real
+/// add and propose readers run in process. They can reach the caller's files
+/// even when the fixture's Git children have their own repository.
+pub(crate) fn validate_fixture_environment(args: &ParityArgs) -> CargoAllowResult<()> {
+    if matches!(args.stage, ParityStageArg::RepoSnapshot) {
+        // Snapshot evidence deliberately uses the selected index.
+        return Ok(());
+    }
+    let redirects: Vec<_> = [
+        "GIT_DIR",
+        "GIT_WORK_TREE",
+        "GIT_COMMON_DIR",
+        "GIT_OBJECT_DIRECTORY",
+        "GIT_INDEX_FILE",
+    ]
+    .into_iter()
+    .filter(|key| std::env::var_os(key).is_some())
+    .collect();
+    if redirects.is_empty() {
+        return Ok(());
+    }
+    Err(CargoAllowError::with_kind(
+        CargoAllowErrorKind::Usage,
+        format!(
+            "RepoEdit cannot verify its temporary repositories while {} can redirect Git reads",
+            redirects.join(", ")
+        ),
+    )
+    .with_next_step(format!(
+        "unset {} in a subshell and retry, or use --stage repo-snapshot to inspect the selected index only.",
+        redirects.join(" ")
+    )))
+}
+
 pub(crate) fn cmd_parity(args: &ParityArgs) -> CargoAllowResult<()> {
     let cwd = current_dir()?;
     let root = resolve_source_tree_root(args.root.root.as_deref(), cwd.clone())?;
@@ -844,6 +878,7 @@ fn cutover_source_input_paths(
         }
         ExtractionStage::RepoEdit => {
             paths.insert("crates/effortless-repo-edit/src".to_string());
+            paths.insert("crates/cargo-allow/src/isolated_command.rs".to_string());
             "crates/cargo-allow/src/extraction_repo_edit_runtime.rs".to_string()
         }
         other => {
@@ -1692,6 +1727,9 @@ mod tests {
 
     #[test]
     fn parity_command_emits_complete_repo_edit_runtime_evidence() -> Result<(), String> {
+        if crate::fixture_test_support::reran_isolated() {
+            return Ok(());
+        }
         let root = workspace_root();
         let fixture = fixture_root("command-repo-edit");
         fs::create_dir_all(&fixture).map_err(|error| error.to_string())?;
@@ -1720,7 +1758,7 @@ mod tests {
     }
 
     fn run_test_git(root: &Path, args: &[&str]) -> Result<(), String> {
-        let output = Command::new("git")
+        let output = crate::repository_environment::isolated("git")
             .arg("-C")
             .arg(root)
             .args(args)
@@ -1758,6 +1796,9 @@ mod tests {
     #[test]
     fn cutover_clean_guard_rejects_index_worktree_and_untracked_derivation_inputs()
     -> Result<(), String> {
+        if crate::fixture_test_support::reran_isolated() {
+            return Ok(());
+        }
         for (name, path, prepare) in [
             ("guard-unstaged", "Cargo.toml", "unstaged"),
             (
@@ -1823,6 +1864,9 @@ mod tests {
 
     #[test]
     fn cutover_clean_guard_rejects_missing_watched_input() -> Result<(), String> {
+        if crate::fixture_test_support::reran_isolated() {
+            return Ok(());
+        }
         let path = "policy/product-crates-v2.toml";
         let root = clean_guard_fixture("guard-missing", path)?;
         fs::remove_file(root.join(path)).map_err(|error| error.to_string())?;

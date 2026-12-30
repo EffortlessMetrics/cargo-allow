@@ -131,12 +131,9 @@ fn trace_child_scan_binds_all_outputs_to_revision_resolved_before_ref_retarget()
         |root| {
             fs::write(root.join("src/lib.rs"), "fn broken( {}\n")
                 .unwrap_or_else(|err| std::panic::panic_any(format!("retarget source: {err}")));
-            git(&root.to_path_buf(), &["add", "."]);
-            git(&root.to_path_buf(), &["commit", "-m", "retarget"]);
-            git(
-                &root.to_path_buf(),
-                &["update-ref", "refs/heads/moving", "HEAD"],
-            );
+            git(root, &["add", "."]);
+            git(root, &["commit", "-m", "retarget"]);
+            git(root, &["update-ref", "refs/heads/moving", "HEAD"]);
         },
     )
     .unwrap_or_else(|err| std::panic::panic_any(format!("retargeted scan: {err}")));

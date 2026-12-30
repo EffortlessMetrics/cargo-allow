@@ -54,7 +54,11 @@ fn syntax_tool_run(
         tool: "actionlint".to_string(),
         version: selection.version.clone().expect("selected version"),
         pin_identity: selection.pin_identity.clone().expect("selected pin"),
-        arguments: vec!["-shellcheck=".to_string()],
+        arguments: vec![
+            "-shellcheck=".to_string(),
+            "-format".to_string(),
+            "{{json .}}".to_string(),
+        ],
         covered,
         uncovered,
         raw_findings: Vec::new(),
@@ -105,6 +109,9 @@ fn live_reports() -> (
 
 #[test]
 fn workflow_construction_aggregate_clean_when_both_lanes_are_clean() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     let (inventory, syntax, security) = live_reports();
     let aggregate = aggregate_workflow_construction(&inventory, &syntax, &security);
     assert_eq!(
@@ -132,6 +139,9 @@ fn workflow_construction_aggregate_clean_when_both_lanes_are_clean() {
 
 #[test]
 fn workflow_construction_aggregate_findings_stay_visible() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     // A security finding keeps its disposition in the aggregate and
     // makes the aggregate carry findings.
     let (inventory, syntax, _clean_security) = live_reports();
@@ -159,6 +169,9 @@ fn workflow_construction_aggregate_findings_stay_visible() {
 
 #[test]
 fn workflow_construction_aggregate_exception_accepted_keeps_findings_result() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     // Signal visibility: an exception-accepted finding reduces the
     // open count but never restores clean on its own.
     let (inventory, clean_syntax, _clean_security) = live_reports();
@@ -194,6 +207,9 @@ fn workflow_construction_aggregate_exception_accepted_keeps_findings_result() {
 
 #[test]
 fn workflow_construction_aggregate_syntax_findings_dominate_clean_security() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     let (inventory, _unused_syntax, clean_security) = live_reports();
     let mut syntax_run = syntax_tool_run(&inventory);
     syntax_run.raw_findings = vec![WorkflowSyntaxRawFindingV1 {
@@ -217,6 +233,9 @@ fn workflow_construction_aggregate_syntax_findings_dominate_clean_security() {
 
 #[test]
 fn workflow_construction_aggregate_instrument_failure_dominates() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     // A dead tool must not look like a passing one: an instrument
     // failure in either lane dominates even a clean partner lane.
     let (inventory, _clean_syntax, security) = live_reports();
@@ -242,6 +261,9 @@ fn workflow_construction_aggregate_instrument_failure_dominates() {
 
 #[test]
 fn workflow_construction_aggregate_instrument_failure_view_names_the_reasons() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     // The aggregate's instrument-failure view carries the dominating
     // reason and the retention note, so stored artifacts explain
     // themselves.
@@ -264,6 +286,9 @@ fn workflow_construction_aggregate_instrument_failure_view_names_the_reasons() {
 
 #[test]
 fn workflow_construction_aggregate_denominator_drift_fails_closed() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     // Reports graded against different tree states cannot be combined.
     let (inventory, mut syntax, security) = live_reports();
     syntax.denominator_digest = "sha256:v1:another-tree".to_string();
@@ -284,6 +309,9 @@ fn workflow_construction_aggregate_denominator_drift_fails_closed() {
 
 #[test]
 fn workflow_construction_aggregate_views_render_and_round_trip() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     let (inventory, syntax, security) = live_reports();
     let aggregate = aggregate_workflow_construction(&inventory, &syntax, &security);
     let human = allow_report::render_workflow_construction_aggregate_human(&aggregate);

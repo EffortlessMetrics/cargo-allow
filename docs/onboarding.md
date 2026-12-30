@@ -6,61 +6,78 @@ Default cargo-allow is the source-exception ledger: it scans repository files,
 checks syntax-visible findings against `policy/allow.toml`, and emits reports,
 receipts, diffs, explanations, and worklists.
 
-Opt-in profiles use the same source-tree/no-execution model for other governed
-repo structures. The first profile is `spec-system`, which validates the static
-source-of-truth graph for proposals, specs, ADRs, plans, requirements, support
-tiers, policy ledgers, proof-command fields, release records, and closeouts.
+On published `0.1.11`, start with `cargo-allow doctor` and `cargo-allow audit`.
+Use `cargo-allow --help` to list commands. Append `--help` to a command
+to see its options.
+
+With the **source candidate**, `cargo-allow adopt` recommends one next step.
+Policy access is read-only. The scan can cache results in `target/cargo-allow/`.
+The candidate groups tasks in `cargo-allow --help`. Its `cargo-allow reference`
+command lists options and identifies experimental features.
 
 ## Choose Your Path
 
-| I want to... | Start with | Then read |
-| --- | --- | --- |
-| get one bounded adoption recommendation (source candidate) | `cargo run -p cargo-allow -- adopt` | [Getting started](getting-started.md#2a-get-one-current-adoption-recommendation-source-candidate) |
-| audit source exceptions | `cargo-allow doctor` then `cargo-allow audit` | [Getting started](getting-started.md) |
-| manage one exception (Published `0.1.11`) | `cargo-allow list` / `cargo-allow explain` / `cargo-allow why` | [Manage an exception](how-to/manage-an-exception.md), [Explain why a finding](how-to/explain-why-a-finding.md) |
-| adopt no-new governance | `cargo-allow check --mode no-new` | [Adopt no-new-debt](how-to/adopt-no-new-debt.md) |
-| try spec-system | `cargo-allow init --profile spec-system --dry-run` | [Adopt the spec-system profile](how-to/adopt-spec-system-profile.md) |
-| add CI | `cargo-allow check --mode no-new` | [Run in CI](how-to/run-in-ci.md) |
-| move another repo | start with one repository and upload artifacts | [Adopt cargo-allow across repos](how-to/adopt-cargo-allow-across-repos.md) |
-| file adoption friction | use the adoption-friction issue template | [Cross-repo feedback loop](how-to/adopt-cargo-allow-across-repos.md#7-file-cargo-allow-issues-for-friction) and [issue template](../.github/ISSUE_TEMPLATE/cargo-allow-adoption-friction.yml) |
+| I want to… | Start with | Effect | Then read |
+| --- | --- | --- | --- |
+| Get one recommendation (source candidate) | `cargo-allow adopt` | Suggests one step without changing policy | [Getting started](getting-started.md#2a-get-one-current-adoption-recommendation-source-candidate) |
+| Audit source exceptions | `cargo-allow doctor` then `cargo-allow audit` | Reports setup and findings, even without a ledger | [Getting started](getting-started.md) |
+| Inspect one exception | `cargo-allow list` then `cargo-allow explain <id>` | Reads the existing policy | [Manage an exception](how-to/manage-an-exception.md), [Explain a finding](how-to/explain-why-a-finding.md) |
+| Start a policy | `cargo-allow init --dry-run` or `cargo-allow propose` | Previews a starter ledger or existing debt | [Choose a bootstrap path](#adopt-no-new-governance) |
+| Check changes or add CI | `cargo-allow check --mode no-new` | Checks against an existing policy without editing it | [Adopt no-new-debt](how-to/adopt-no-new-debt.md), [Run in CI](how-to/run-in-ci.md) |
+| Try the optional spec-system profile | `cargo-allow init --profile spec-system --dry-run` | Previews files before creation | [Adopt the spec-system profile](how-to/adopt-spec-system-profile.md) |
+
+For a wider rollout, [start with one repository](how-to/adopt-cargo-allow-across-repos.md).
+If you hit a problem, see the [feedback guide](how-to/adopt-cargo-allow-across-repos.md#7-file-cargo-allow-issues-for-friction)
+and [adoption issue template](../.github/ISSUE_TEMPLATE/cargo-allow-adoption-friction.yml).
 
 ## Audit Source Exceptions
 
-On the current source-candidate channel, get one read-only recommendation
-before choosing a bootstrap path:
+To run the source candidate from the cargo-allow checkout against another
+repository, replace the path below.
 
 ```bash
-cargo run -p cargo-allow -- adopt
+cargo run -p cargo-allow -- adopt --root /path/to/your/repo
 ```
+
+Keep the suggested command's `--root` and any explicit `--config`.
+From the checkout, replace just the leading `cargo-allow` with
+`cargo run -p cargo-allow --`. If you see `Input needed:`, follow the
+[adoption guide](getting-started.md#2a-get-one-current-adoption-recommendation-source-candidate)
+to choose a finding or entry.
+
+With the installed binary, run these commands from the target repository.
 
 ```bash
 cargo-allow doctor
 cargo-allow audit
-cargo-allow check --mode no-new
 ```
 
-Success looks like:
-
-- `doctor` reports setup state clearly.
-- `audit` emits source-tree inventory.
-- `check --mode no-new` reports no new unreceipted findings or gives a clear
-  repair queue.
-
-Inspect:
-
-- `target/cargo-allow/check.md`
-- `target/cargo-allow/check.receipt.json`
+`doctor` reports setup and `audit` inventories findings. Both work before
+you have a policy. If the repository already has a policy, run
+`cargo-allow check --mode no-new`. Use `cargo-allow worklist` to see what
+needs review. To save the report and receipt, follow the
+[CI guide](how-to/run-in-ci.md).
 
 Do not claim this proves the project is safe, buildable, type-checked, or free
 of exceptions outside the scanned source-tree/source-syntax surface.
 
 ## Adopt No-New Governance
 
-For an existing repository, create a reviewed baseline and then prevent new
-unreceipted findings:
+With no ledger yet, choose [one bootstrap path](getting-started.md#4-choose-one-bootstrap-path).
+Preview a starter ledger with `cargo-allow init --dry-run`. Plain `init` writes
+that ledger and leaves existing findings for review. To start with a baseline
+instead, preview it with `cargo-allow propose`. Review the proposed debt and
+check the [50-finding limit](getting-started.md#propose--existing-debt-preview-then-write).
+To save the default preview, run
 
 ```bash
 cargo-allow propose --write policy/allow.toml
+```
+
+After either path, review the ledger. In Git, stage it with
+`git add -- policy/allow.toml` so the gate includes it.
+
+```bash
 cargo-allow check --mode no-new
 ```
 
@@ -72,31 +89,16 @@ Success looks like:
 
 ## Receipt One New Finding
 
-Once `check --mode no-new` is failing on a finding you have decided to accept,
-the supported route is plan-then-apply. Source candidate only (current
-`main`); these plan flags are not in the Published `0.1.11` surface.
+Use `cargo-allow why` to diagnose a new finding. If you decide to accept
+it, review the owner, reason and evidence. The **source candidate** adds
+[a plan and apply workflow](getting-started.md#receipt-one-finding-source-candidate-plan-then-apply).
+Track local evidence in Git before generating the plan.
 
-```bash
-cargo run -p cargo-allow -- why \
-  --kind panic --path src/lib.rs --line 42 \
-  --plan target/cargo-allow/add-plan.json
-
-cargo run -p cargo-allow -- add \
-  --from-plan target/cargo-allow/add-plan.json \
-  --update \
-  --owner core \
-  --reason "<why this exception is acceptable>" \
-  --evidence doc:docs/design.md
-
-cargo run -p cargo-allow -- why --kind panic --path src/lib.rs --line 42
-cargo run -p cargo-allow -- check --mode no-new
-```
-
-`why --plan` is read-only. `add --from-plan --update` re-verifies the plan
-against the live tree before one atomic write, and refuses if anything moved.
-The third command is a targeted recheck of that one finding; the fourth is the
-repository proof. A passing targeted recheck does not mean the repository
-check passes.
+1. `why --plan` writes a plan file and leaves policy unchanged.
+2. Review the file. `add --from-plan --update` checks the plan against the
+   live tree before one atomic write. A stale plan requires a fresh preview.
+3. Recheck the finding with `why`, then the repository with
+   `check --mode no-new`. The evidence file itself may need a ledger entry.
 
 Next:
 
@@ -105,6 +107,10 @@ Next:
 - [Source exception ledger](source-exception-ledger.md)
 
 ## Try Spec-System
+
+This optional profile checks the static links between proposals, specs,
+decisions, plans and other governance records. You can operate the source
+exception ledger without it.
 
 Preview before writing files:
 

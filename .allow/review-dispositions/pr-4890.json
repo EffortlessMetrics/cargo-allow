@@ -1,0 +1,34 @@
+{
+  "schema_id": "cargo-allow.review-disposition.v1",
+  "schema_version": 1,
+  "repository": "EffortlessMetrics/cargo-allow",
+  "pr_number": 4890,
+  "base_ref": "main",
+  "base_sha": "d271a755af7635f0942106c47b27239339b0bd01",
+  "head_ref": "fix/1356-diff-locations",
+  "head_sha": "ba1c8c4f6f8f4199454adb2b614bd4a830ee134d",
+  "merge_base": "d271a755af7635f0942106c47b27239339b0bd01",
+  "reviewed_diff_digest": "sha256:v2:21dacdffe597a0ea69458919f3d010a7c50e62bcc5cb090edceb227c4d8aec8b",
+  "review_protocol": "review-current-head-gen1",
+  "actor_class": "same_maintainer",
+  "reviewer_identity": "Codex, author-side directed review in this thread. Source edits paused during review.",
+  "independent_review": "not_retained",
+  "claimed_verdict": "review_clean",
+  "findings": [],
+  "threads_inspected": [
+    "I reviewed all 24 paths at ba1c8c4f6f against d271a755af, also the merge base. The live GitHub preview d7f0615010 has those two parents and tree 9b60382ed8. I checked both change notes, the operator guide, Rust changes and tests, the four pairs of retained proof files and the review record. The sole addition since 4f60ebfa18 is that record. It binds the correct source, base, merge base, earlier checks and diff digest.",
+    "A change in count needs its own navigation hints. I traced the comparator from grouping by structural key through the subtraction of shared coordinates with multiplicity. It reports only surplus rows in scan order. Coordinates are examples when calls move. I checked the 1,024 pairs of call-site sets in the working tree and in both revision directions. Each comparison corrected 374 hints while preserving all structural fields and the 630 additions and 630 removals.",
+    "I followed both human and Markdown paths. The CLI indexes all observed head findings at visible locations, including unchanged calls. It only suggests a read-only why command if kind, native path, line, column and identity select one target. It preserves the selected policy, root and untracked setting. I checked the explicit Git filename lookup, the missing-policy fallback, omitted working-tree advice for a committed head and escaped single-line reports. Callers without context remain responsible for the paths they supply.",
+    "I re-read submitted reviews, the entire inline thread and the conversation. I reproduced 5008051618 on the earlier source and checked the repair in 4a224fd982, reply 5008515903, resolution and follow-up 5008528646. The broad-policy replay now uses the audit JSON in all eight ambiguous cases and sixteen controls still reach the intended target. The updated CodeRabbit summary raises no further issue. Both Gemini notices report a quota limit and provide no review.",
+    "The fresh enforcing scan reported 17,742 findings with zero new or expired violations and no missing, weak or broken evidence. The comparison has nine additions and six removals with no policy failures or missing change notes. All four dependency products are current. Rust, manifests, lock and proof bytes match the earlier reviewed source, including all 35 rows of artifact 17483322291.",
+    "Run 50915569195 passed all 32 applicable jobs on the exact reviewed commit. Only the queue job was out of scope. I checked eighteen regressions on all four platforms and the Unix alias regression on Linux and both Macs. Codecov check 157189375956 passed at 97.46% patch coverage. This does not prove release readiness. The rehearsal still reports a shared prerequisite mismatch and incomplete authorization.",
+    "The native queue reported review-readiness expected despite successful check 157172553266 and three other successful requirements. I verified there was no queue entry. I found no remaining product, evidence or integration blocker in this change. Qualify the next record-only head and actual merge group separately. A changed pair, new finding, or ambiguous command requires reinspection."
+  ],
+  "required_ci": {
+    "owner": "The delivery lead checks the admission head and the native queue candidate separately.",
+    "observation_ref": "https://github.com/EffortlessMetrics/cargo-allow/actions/runs/50915569195"
+  },
+  "evidence_class": "current_observation",
+  "scope_claim_boundary": "pull-request:4890",
+  "reviewed_at_utc": "2026-12-21T23:06:47Z"
+}

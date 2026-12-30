@@ -1,0 +1,3 @@
+kind: Changed
+body: Maintain the current stable minor and handle security reports privately on a best-effort basis without response deadlines. Document conditional Linux and Windows support and the notice required to raise the Rust minimum.
+time: 2026-12-24T15:24:39Z

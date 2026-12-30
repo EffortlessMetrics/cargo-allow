@@ -7,12 +7,15 @@
 //!
 //! Focused test: self-contained subprocess helpers + a minimal git fixture.
 
+#[path = "support/isolated_command.rs"]
+mod isolated_command;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn cargo_allow() -> Command {
-    Command::new(env!("CARGO_BIN_EXE_cargo-allow"))
+    isolated_command::isolated(env!("CARGO_BIN_EXE_cargo-allow"))
 }
 
 fn temp_root(label: &str) -> PathBuf {
@@ -41,7 +44,7 @@ fn drop_root(root: PathBuf) {
 /// (so it remains git-tracked but is absent on disk).
 fn repo_with_deleted_tracked_file(root: &Path) {
     let git = |args: &[&str]| -> std::process::Output {
-        Command::new("git")
+        isolated_command::isolated("git")
             .arg("-C")
             .arg(root)
             .args(args)
@@ -65,7 +68,7 @@ fn repo_with_deleted_tracked_file(root: &Path) {
 fn repo_with_empty_tracked_set(root: &Path) {
     fs::write(root.join("untracked.txt"), "untracked\n")
         .unwrap_or_else(|err| std::panic::panic_any(format!("write untracked.txt: {err}")));
-    let output = Command::new("git")
+    let output = isolated_command::isolated("git")
         .arg("-C")
         .arg(root)
         .arg("init")

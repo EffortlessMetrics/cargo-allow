@@ -64,6 +64,9 @@ pub fn filter_spec_system_report_for_artifact(
                 CargoAllowErrorKind::Artifact,
                 format!("no spec-system artifact `{artifact_id}`"),
             )
+            .with_next_step(format!(
+                "run `{SPEC_SYSTEM_WORKLIST_PROOF_COMMAND}` and use a registered artifact ID."
+            ))
         })?;
     let links = report
         .links

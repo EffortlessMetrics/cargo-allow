@@ -9,7 +9,9 @@ as PR posture changes.
 
 ## Failing Weakening Signals
 
-These changes are failing policy-posture signals:
+Each of these changes produces a `fail` row in `diff.policy_changes`.
+A single edit can produce several rows. Check them all, then use the
+[net posture](pr-posture.md#net-posture) to decide what to review next.
 
 - `scope_broadened`: exact paths or narrow globs become broader source-tree
   scopes.
@@ -18,13 +20,16 @@ These changes are failing policy-posture signals:
   removed.
 - `occurrence_limit_loosened`: a capped baseline allows more occurrences or
   becomes unlimited.
-- `evidence_removed`: typed evidence is removed.
+- `evidence_removed` when a typed reference is removed, even if another
+  typed reference remains.
+- `link_removed` when a local file link is removed.
+- `created_removed` when the creation date is removed.
 - `owner_removed` or `owner_unassigned`: concrete ownership is removed.
 - `reason_removed`: rationale is removed.
 - `classification_removed`: classification is removed.
-- `baseline_debt_introduced`: reviewed policy becomes generated baseline debt.
-- `baseline_debt_normalized`: generated baseline debt is made to look reviewed
-  without the expected review work.
+- `baseline_debt_added` when a new entry carries generated baseline debt.
+- `baseline_debt_introduced` when a retained entry changes from another
+  classification to `baseline_debt`.
 - `requirement_loosened`: policy requirements such as owner, reason,
   classification, lifecycle enforcement, or
   `requirements.unsafe.verified_evidence_required` are relaxed.
@@ -33,7 +38,7 @@ These changes are failing policy-posture signals:
 
 ## Review-Required Changes
 
-These changes are not always worse, but they require review:
+The following changes usually produce a `review` row.
 
 - `scope_changed`: the retained exception is retargeted to a different exact
   source-tree surface.
@@ -58,7 +63,39 @@ These changes usually improve posture:
 - typed evidence added.
 - concrete owner, reason, classification, or lifecycle added.
 - ignored inventory scope removed.
-- generated `baseline_debt` reduced by removing or reviewing entries.
+- `baseline_debt_normalized` when an existing `baseline_debt` entry
+  changes to a different, nonempty classification.
+
+For that last case, inspect the retained entry and the review behind it.
+The tool compares the two classification values. It cannot verify that
+someone actually reviewed the exception. A simultaneous weakening such
+as removing the owner still produces its own failure.
+
+## Evidence and link changes
+
+For each retained entry, `diff` groups additions to `evidence` into one
+`evidence_added` row. It groups additions to `links` separately in a
+`link_added` row. Each list also has its own removal row when values
+are removed. Use the first matching rule for each row.
+
+| Values in one row | Severity |
+| --- | --- |
+| Add any broken local reference | `fail` |
+| Add any weak value, even alongside a typed reference | `review` |
+| Add only valid typed references | `improvement` |
+| Remove any typed evidence or any local file link | `fail` |
+| Remove only weak values and leave a typed value in the same list | `improvement` |
+| Any other removal | `review` |
+
+A free-form string, unknown prefix or empty target is weak. Adding both
+`test:parser` and `manual review` produces one `review` row. Removing one
+of two weak references also requires review when no typed value remains.
+Removing a nonlocal typed link requires review. Removing a local file
+link such as `doc:docs/parser.md` fails.
+
+Read the added and removed values separately. Replacing a local evidence
+path can produce both an improvement and a failure. Verify the new target
+and review the loss of the old reference.
 
 ## Why Selector Precision Matters
 

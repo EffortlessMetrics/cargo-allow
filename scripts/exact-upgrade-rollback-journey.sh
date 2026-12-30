@@ -31,6 +31,7 @@ FIXTURE="${ROOT}/docs/dogfood/fixtures/release/upgrade-rollback-repository.toml"
 command -v cargo >/dev/null || fail "cargo is required"
 command -v python3 >/dev/null || fail "python3 is required"
 command -v git >/dev/null || fail "git is required"
+support_policy="$(python3 -B "${ROOT}/scripts/release_support_policy.py")"
 
 python3 - "${CANDIDATE_BIN}" "${PACKAGE_SET_DIR}/install" "${PACKAGE_RECEIPT}" <<'PY'
 import hashlib
@@ -70,11 +71,15 @@ if actual_sha != expected_sha:
     )
 PY
 
-[[ ! -L "${WORK_DIR}" ]] || fail "WORK_DIR must not be a symlink: ${WORK_DIR}"
-if [[ -z "${OLD_BIN:-}" ]]; then
-  rm -rf "${WORK_DIR}"
+reservation=(prepare-run --repository "${ROOT}" --lane rollback --path "${WORK_DIR}")
+if [[ -n "${OLD_BIN:-}" ]]; then
+  reservation+=(--old-binary "${OLD_BIN}")
 fi
-mkdir -p "${WORK_DIR}/old-install" "${WORK_DIR}/old-cargo-home" "${WORK_DIR}/clean-repository" "${WORK_DIR}/repository" "${WORK_DIR}/artifacts"
+python3 "${ROOT}/scripts/candidate-harness-owned-dir.py" "${reservation[@]}"
+mkdir "${WORK_DIR}/artifacts"
+if [[ -z "${OLD_BIN:-}" ]]; then
+  mkdir "${WORK_DIR}/old-install" "${WORK_DIR}/old-cargo-home"
+fi
 old_root="${WORK_DIR}/old-install"
 old_bin="${old_root}/bin/cargo-allow"
 if [[ ! -f "${old_bin}" && -f "${old_bin}.exe" ]]; then
@@ -124,12 +129,11 @@ FIXTURE="${FIXTURE}" \
 OLD_VERSION="${old_version}" \
 CANDIDATE_VERSION="${candidate_version}" \
 CHECKOUT_ROOT="${ROOT}" \
+SUPPORT_POLICY_DIGEST="${support_policy%$'\r'}" \
 python3 - <<'PY'
 import hashlib
 import json
 import os
-import shutil
-import stat
 import subprocess
 import sys
 from pathlib import Path
@@ -137,17 +141,6 @@ from pathlib import Path
 
 def fail(message: str) -> None:
     raise SystemExit(f"exact-upgrade-rollback: error: {message}")
-
-
-def rmtree_force(path: Path) -> None:
-    if not path.exists():
-        return
-
-    def handle_ro(func, target, _exc):
-        os.chmod(target, stat.S_IWRITE)
-        func(target)
-
-    shutil.rmtree(path, onexc=handle_ro) if sys.version_info >= (3, 12) else shutil.rmtree(path, onerror=handle_ro)
 
 
 def sha256_file(path: Path) -> str:
@@ -282,6 +275,86 @@ def compatible_surface_projection(data: dict, keys: tuple[str, ...], label: str)
 
 
 ADDITIVE_GUIDANCE_FIELDS = ("proof_commands", "suggested_actions")
+LIST_DUE = "cargo-allow list --review-due --format json"
+LIST_DRIFT = "cargo-allow list --location-drift --format json"
+
+
+def upgrade_worklist_expectation(worklist: dict, drift_ids: list[str]) -> dict:
+    # 0.1.11 used the queue name as a list filter, hiding moved entries.
+    # Correct only that exact command for independently verified drift IDs.
+    # Keep the original snapshot intact for the 0.1.11 rollback comparison.
+    items = []
+    for item in worklist["work_items"]:
+        if (
+            item.get("kind") == "review_due" and item.get("status") == "location_drift"
+            and item.get("allow_id") in drift_ids
+        ):
+            commands = item["proof_commands"]
+            if commands.count(LIST_DUE) != 1:
+                fail("unexpected 0.1.11 list guidance for location drift")
+            item = {**item, "proof_commands": [LIST_DRIFT if c == LIST_DUE else c for c in commands]}
+        items.append(item)
+    return {**worklist, "work_items": items}
+
+
+def candidate_worklist_projection(worklist: dict, repo: Path) -> dict:
+    """Verify the candidate scope before comparing ordered guidance."""
+    import shlex
+    from pathlib import PureWindowsPath
+
+    policy = repo / "policy/allow.toml"
+    scope = ["--config", str(policy.relative_to(repo)), "--root", repo.as_posix()]
+    forbidden = {"--config", "--root", "--write", "--update", "--include-untracked"}
+
+    def original_command(command: str, allow_id: str) -> str:
+        # Never execute report text. Only the known fixture suffix and the
+        # item-specific selector on the two stale previews may be projected out.
+        if not isinstance(command, str):
+            fail("candidate:worklist: non-string proof command")
+        lexer = shlex.shlex(command, posix=True)
+        lexer.whitespace_split = True
+        lexer.commenters = ""
+        if isinstance(repo, PureWindowsPath):
+            lexer.quotes = '"'
+            lexer.escape = ""
+        try:
+            args = list(lexer)
+        except ValueError as error:
+            fail(f"candidate:worklist: malformed proof command: {error}")
+        prefix = args[:-len(scope)]
+        # All pre-scope arguments in this fixed fixture are plain words.
+        # Joining parsed arguments alone could hide a change in argument count.
+        if (
+            args[-len(scope):] != scope
+            or len(prefix) < 2 or prefix[0] != "cargo-allow"
+            or command.partition(" --config ")[0] != " ".join(prefix)
+            or any(arg.partition("=")[0] in forbidden for arg in prefix)
+        ):
+            fail(f"candidate:worklist: unexpected proof scope or write: {command!r}")
+        previews = (["--dry-run"], ["--format", "json"])
+        selector = ["--allow-id", allow_id]
+        if prefix[1] == "refresh":
+            if prefix[2:4] != selector or prefix[4:] not in previews:
+                fail(f"candidate:worklist: expected refresh preview for {allow_id}: {command!r}")
+        if prefix[1] == "prune":
+            if prefix[2:3] != ["--stale"] or prefix[3:-2] not in previews or prefix[-2:] != selector:
+                fail(f"candidate:worklist: expected stale preview for {allow_id}: {command!r}")
+            prefix = prefix[:-2]
+        return " ".join(prefix)
+
+    items = []
+    for item in worklist["work_items"]:
+        if not isinstance(item, dict):
+            fail("candidate:worklist: expected a work item object")
+        commands = item.get("proof_commands")
+        allow_id = item.get("allow_id")
+        if not isinstance(commands, list) or not isinstance(allow_id, str) or not allow_id:
+            fail("candidate:worklist: missing proof commands or allow_id")
+        projected = [original_command(c, allow_id) for c in commands]
+        if item.get("status") == "location_drift" and LIST_DUE in projected:
+            fail(f"candidate:worklist: review-date filter hides drifted entry {allow_id}")
+        items.append({**item, "proof_commands": projected})
+    return {**worklist, "work_items": items}
 
 
 def compare_ordered_subsequence(label: str, expected: list, actual: list) -> None:
@@ -306,16 +379,20 @@ def compare_compatible_projection(label: str, expected: object, actual: object) 
     Version-additive object fields are ignored, but every shared scalar, list
     length, and list element must agree. The only exception is the guidance
     lists (proof_commands, suggested_actions): the candidate may insert
-    additional commands/actions while retaining every 0.1.11 entry in its
-    original order. This makes the ReadWithCompatibleProjection claim
-    observable instead of accepting an empty object or a passed status alone.
+    additional commands/actions while retaining the projected 0.1.11 entries
+    in order. Rollback compares the original lists exactly.
     """
     if isinstance(expected, dict) and isinstance(actual, dict):
+        if "proof_commands" in expected:
+            required = {"id", "kind", "status", "allow_id", *ADDITIVE_GUIDANCE_FIELDS}
+            missing = (required & expected.keys()) - actual.keys()
+            if missing:
+                fail(f"{label}: dropped worklist fields {sorted(missing)}")
         for key in sorted(set(expected) & set(actual)):
             compare_compatible_projection(f"{label}.{key}", expected[key], actual[key])
         return
     if isinstance(expected, list) and isinstance(actual, list):
-        if label.rsplit(".", 1)[-1] in ADDITIVE_GUIDANCE_FIELDS:
+        if not label.startswith("rollback:") and label.rsplit(".", 1)[-1] in ADDITIVE_GUIDANCE_FIELDS:
             compare_ordered_subsequence(label, expected, actual)
             return
         if len(expected) != len(actual):
@@ -367,7 +444,6 @@ clean_policy_text = fixture_text[:header_cutoff].rstrip() + "\n"
 
 # 1. Materialize clean_strict repository fixture (optional profiles absent).
 clean_repo = work_dir / "clean-repository"
-rmtree_force(clean_repo)
 clean_repo.mkdir(parents=True)
 write_lf(clean_repo / "policy/allow.toml", clean_policy_text)
 write_lf(clean_repo / "src/main.rs", "fn main() {}\n")
@@ -378,7 +454,6 @@ clean_unrelated_pre = sha256_file(clean_repo / "unrelated.txt")
 
 # 2. Materialize stateful_brownfield_lifecycle repository fixture.
 repo = work_dir / "repository"
-rmtree_force(repo)
 repo.mkdir(parents=True)
 (repo / "policy").mkdir(parents=True, exist_ok=True)
 (repo / "policy/allow.toml").write_bytes(fixture_bytes)
@@ -405,7 +480,6 @@ base_commit = init_git_repo(repo, env)
 preimage_dir = work_dir / "preimages"
 if preimage_dir.is_symlink():
     fail("preimage directory must not be a symlink")
-rmtree_force(preimage_dir)
 preimage_dir.mkdir(parents=True)
 preimage_policy = preimage_dir / "policy.allow.toml"
 preimage_policy.write_bytes((repo / "policy/allow.toml").read_bytes())
@@ -457,6 +531,14 @@ def run_readonly_suite(binary: Path, leg: str, label: str) -> dict:
     p_lst = run_cmd([str(binary), "list", "--root", str(repo), "--config", str(stateful_policy), "--format", "json"], repo, env)
     lst = parse_json_output(p_lst, f"{label}:list")
     snap = extract_list_snapshot(lst)
+    # Run a known argv, never a command taken from the report.
+    drift = run_cmd([
+        str(binary), "list", "--location-drift", "--root", str(repo),
+        "--config", str(stateful_policy), "--format", "json",
+    ], repo, env)
+    selected = extract_list_snapshot(parse_json_output(drift, f"{label}:list --location-drift"))
+    if selected["allow_ids"] != snap["location_drift_ids"]:
+        fail(f"{label}:list --location-drift did not select the moved entries")
     steps.append({"leg": leg, "id": f"{label}:list", "exit_code": p_lst.returncode})
 
     p_exp = run_cmd([str(binary), "explain", "allow-0001", "--root", str(repo), "--config", str(stateful_policy), "--format", "json"], repo, env)
@@ -517,11 +599,12 @@ if candidate_snap["location_drift_ids"] != from_snap["location_drift_ids"]:
 if candidate_snap["stale_ids"] != from_snap["stale_ids"]:
     fail(f"0.2.0 stale detection drifted: {candidate_snap['stale_ids']}")
 for surface in ("audit", "worklist", "diff"):
-    compare_compatible_projection(
-        f"candidate:{surface}",
-        from_snap["projections"][surface],
-        candidate_snap["projections"][surface],
-    )
+    expected = from_snap["projections"][surface]
+    actual = candidate_snap["projections"][surface]
+    if surface == "worklist":
+        expected = upgrade_worklist_expectation(expected, from_snap["location_drift_ids"])
+        actual = candidate_worklist_projection(actual, repo)
+    compare_compatible_projection(f"candidate:{surface}", expected, actual)
 post_readonly_policy_sha = sha256_file(repo / "policy/allow.toml")
 
 # Negative control: shallow / missing-base diff must fail closed without mutating policy.
@@ -974,6 +1057,7 @@ for surface in ("audit", "worklist", "diff"):
 receipt = {
     "schema_version": 1,
     "schema_id": "cargo-allow.exact-upgrade-rollback-journey.v1",
+    "support_policy_digest": os.environ["SUPPORT_POLICY_DIGEST"],
     "tool": "cargo-allow",
     "result": "Passed",
     "upgrade_verdict": "SupportedUpgrade",
@@ -1114,7 +1198,7 @@ receipt = {
             "category": "command",
             "disposition": "ReadWithCompatibleProjection",
             "evidence_step_ids": ["old-0.1.11:worklist", "candidate-0.2.0:worklist", "rollback-0.1.11:worklist"],
-            "notes": "Generates bounded JSON worklist without mutating repository state.",
+            "notes": "Checks ordered guidance with root, policy and entry scope. For verified drift, the candidate corrects the 0.1.11 list filter to --location-drift. Rollback uses the original guidance.",
         },
         {
             "surface": "diff",
@@ -1219,23 +1303,24 @@ receipt = {
     "limitations": [
         "candidate_leg_consumes_the_existing_exact_candidate_package_receipt",
         "post_publication_crates_io_0_2_0_leg_requires_separate_refresh_after_publish",
-        "rust_1_85_msrv_guidance_is_governed_by_the_separate_msrv_lane",
+        "rollback_build_floor_and_candidate_msrv_require_separate_compiler_proof",
     ],
 }
 
 receipt_staging = receipt_path.with_name(receipt_path.name + ".staged")
-if receipt_staging.is_symlink():
-    fail("receipt staging path must not be a symlink")
-if receipt_staging.exists():
-    if not receipt_staging.is_file():
-        fail("receipt staging destination must be a regular file")
-    receipt_staging.unlink()
-receipt_staging.write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
+with receipt_staging.open("x", encoding="utf-8") as output:
+    output.write(json.dumps(receipt, indent=2) + "\n")
 PY
 
 python3 "${ROOT}/scripts/validate-upgrade-rollback-journey.py" --receipt "${RECEIPT}.staged" --schema "${SCHEMA}" --fixture "${FIXTURE}" || {
-  rm -f "${RECEIPT}.staged"
-  fail "receipt validation failed; Passed receipt was not published"
+  fail "receipt validation failed, inspect ${RECEIPT}.staged"
 }
-mv -f "${RECEIPT}.staged" "${RECEIPT}"
+# Commit the validated file without replacing an existing receipt.
+python3 - "${RECEIPT}.staged" "${RECEIPT}" <<'LINK'
+import os
+import sys
+
+os.link(sys.argv[1], sys.argv[2])
+os.unlink(sys.argv[1])
+LINK
 printf 'exact-upgrade-rollback: passed; receipt: %s\n' "${RECEIPT}"

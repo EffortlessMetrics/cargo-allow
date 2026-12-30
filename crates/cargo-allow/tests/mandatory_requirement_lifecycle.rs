@@ -7,24 +7,11 @@
 use serde_json::Value;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::Output;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-/// Keep disposable Git fixtures independent of a caller's repository
-/// selection (same law as `tests/support/repository_environment.rs`).
-fn isolate_repository(command: &mut Command) -> &mut Command {
-    for name in [
-        "GIT_DIR",
-        "GIT_WORK_TREE",
-        "GIT_INDEX_FILE",
-        "GIT_COMMON_DIR",
-        "GIT_OBJECT_DIRECTORY",
-        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
-    ] {
-        command.env_remove(name);
-    }
-    command
-}
+#[path = "support/isolated_command.rs"]
+mod isolated_command;
 
 /// One combined date × requirement-health case from the #4644 probe: the
 /// finding, policy, selector, and evidence stay fixed while only the
@@ -209,14 +196,12 @@ container = "probe"
 }
 
 fn run_check_with_receipt(root: &Path, kind: &str, receipt: &Path) -> Result<Output, String> {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_cargo-allow"));
-    command
+    isolated_command::isolated(env!("CARGO_BIN_EXE_cargo-allow"))
         .args(["check", "--root"])
         .arg(root)
         .args(["--kind", kind, "--mode", "no-new", "--format", "json"])
         .arg("--receipt")
-        .arg(receipt);
-    isolate_repository(&mut command)
+        .arg(receipt)
         .output()
         .map_err(|error| format!("run check ({kind}): {error}"))
 }
@@ -269,9 +254,9 @@ impl Fixture {
                 "fixture",
             ],
         ] {
-            let mut command = Command::new("git");
-            command.current_dir(&root).args(&args);
-            let output = isolate_repository(&mut command)
+            let output = isolated_command::isolated("git")
+                .current_dir(&root)
+                .args(&args)
                 .output()
                 .map_err(|error| format!("git {args:?}: {error}"))?;
             require(

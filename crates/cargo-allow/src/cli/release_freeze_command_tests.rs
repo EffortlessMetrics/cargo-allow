@@ -193,6 +193,9 @@ struct CountingSubjectInputs {
 }
 
 impl CountingSubjectInputs {
+    const COMMIT: &'static str = "committed-subject";
+    const TREE: &'static str = "committed-tree";
+
     fn committed() -> std::collections::BTreeMap<&'static str, &'static str> {
         std::collections::BTreeMap::from([
             (
@@ -246,8 +249,8 @@ impl subject::SubjectInputs for CountingSubjectInputs {
                     "H Cargo.toml\0"
                 }
             }
-            ["rev-parse", "HEAD"] => "committed-subject",
-            ["rev-parse", "HEAD^{tree}"] => "committed-tree",
+            ["rev-parse", "HEAD"] => Self::COMMIT,
+            ["rev-parse", "HEAD^{tree}"] => Self::TREE,
             ["log", "-1", "--format=%cI"] => "2026-09-13T00:00:00Z",
             ["show", blob] => {
                 let path = blob
@@ -413,6 +416,122 @@ fn collector_rejects_dirty_or_hidden_subject_before_working_reads()
                 inputs.reads
             )
             .into());
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn package_and_rollback_evidence_expire_when_the_support_ruling_changes()
+-> Result<(), Box<dyn std::error::Error>> {
+    use subject::{FreezeEvidenceRole, SubjectIdentity, bind_evidence};
+
+    let subject = SubjectIdentity::collect(&mut CountingSubjectInputs::clean(), "0.2.0")?;
+    for role in [
+        FreezeEvidenceRole::PackageDocs,
+        FreezeEvidenceRole::UpgradeRollback,
+    ] {
+        let mut evidence = serde_json::json!({
+            "basis": {
+                "commit": CountingSubjectInputs::COMMIT, "tree": CountingSubjectInputs::TREE,
+                "cargo_lock_sha256": subject.cargo_lock_digest,
+                "topology_sha256": subject.topology_digest,
+                "release_identity": {"version": "0.2.0"}
+            },
+            "candidate": {"version": "0.2.0"},
+            "result": "Passed"
+        });
+        for digest in [
+            None,
+            Some("sha256:v1:0000000000000000000000000000000000000000000000000000000000000000"),
+            Some(allow_report::SUPPORT_POLICY_DECISION_DIGEST),
+        ] {
+            if let Some(digest) = digest {
+                evidence
+                    .as_object_mut()
+                    .ok_or("expected a receipt object")?
+                    .insert("support_policy_digest".into(), digest.into());
+            }
+            let failures = bind_evidence(&subject, role, &evidence)
+                .into_iter()
+                .filter(|note| note.starts_with("fail:"))
+                .collect::<Vec<_>>();
+            let current = digest == Some(allow_report::SUPPORT_POLICY_DECISION_DIGEST);
+            let matches = match failures.as_slice() {
+                [] => current,
+                [failure] => !current && failure.contains("support policy digest"),
+                _ => false,
+            };
+            if !matches {
+                return Err(format!("{role:?} digest {digest:?} got {failures:?}").into());
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn shared_prerequisites_come_from_the_topology_checksum_authority()
+-> Result<(), Box<dyn std::error::Error>> {
+    let checksum = format!("sha256:{}", "b".repeat(64));
+    let source = format!(
+        r#"
+[[package]]
+cargo_package_name = "cargo-allow"
+product_family = "cargo-allow"
+candidate_inclusion = true
+package_version = "0.2.0"
+
+[[package]]
+cargo_package_name = "effortless-repo-edit"
+product_family = "shared"
+candidate_inclusion = true
+package_version = "0.1.1"
+expected_registry_checksum = "{checksum}"
+
+[[package]]
+cargo_package_name = "cargo-intent"
+product_family = "intent"
+candidate_inclusion = true
+package_version = "0.3.0"
+"#
+    );
+    let rows = subject::parse_shared_prerequisites(&source)?;
+    if rows
+        != [(
+            "effortless-repo-edit".into(),
+            "0.1.1".into(),
+            checksum.clone(),
+        )]
+    {
+        return Err(
+            format!("the topology did not select exactly the shared package: {rows:?}").into(),
+        );
+    }
+    for malformed in [
+        String::new(),
+        "sha256:".to_string(),
+        "sha256:bbbb".to_string(),
+        "b".repeat(64),
+        format!("sha256:v1:{}", "a".repeat(64)),
+        format!("sha256:{}", "A".repeat(64)),
+        format!("sha256:{}", "z".repeat(64)),
+        format!("sha256:{}", "a".repeat(65)),
+    ] {
+        let changed = source.replace(&checksum, &malformed);
+        let error = subject::parse_shared_prerequisites(&changed)
+            .err()
+            .ok_or_else(|| format!("accepted invalid registry checksum {malformed:?}"))?;
+        let help = error.next_step().ok_or("missing registry guidance")?;
+        if !help.contains("crates.io")
+            || !help.contains(subject::TOPOLOGY_PATH)
+            || !help.contains("unpublished")
+            || !error.message().contains("effortless-repo-edit")
+            || !error.message().contains("0.1.1")
+        {
+            return Err(
+                format!("missing recovery detail for {malformed:?}: {error} ({help})").into(),
+            );
         }
     }
     Ok(())

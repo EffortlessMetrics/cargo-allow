@@ -8,12 +8,18 @@
 # Inputs (environment):
 #   VERSION        workspace version (e.g. 0.2.0)            [required]
 #   REPOSITORY     GitHub repository full name                [required]
-#   TAG            git tag ref (e.g. v0.2.0)                  [required]
+#   TAG            selected tag, including before creation (e.g. v0.2.0)
 #   COMMIT         commit SHA                                 [required]
 #   TREE           tree SHA                                   [required]
 #   AUTH_SOURCE    authentication class (crates_io_api_token) [required]
-#   AUTHORIZATION_DIGEST  compiled one-use authorization digest
-#   WORKFLOW_RUN_ID  GitHub Actions run id
+#   AUTHORIZATION_DIGEST  check against a published topology receipt only
+#   WORKFLOW_RUN_ID  GitHub Actions run id, required for a snapshot
+#   WORKFLOW_ATTEMPT  attempt number, required for a snapshot
+#   REGISTRY_OBSERVATION  final registry preflight input beside packages/
+#                         (snapshot mode, before release authorization)
+# The snapshot reads its five Linux files next to OUTPUT. The platform,
+# toolchain, runner, receipt and publication options below apply only to
+# topology generation.
 #   PLATFORMS      space-separated proven platforms (default: linux)
 #   RUST_TOOLCHAIN  toolchain used for the binary (default: stable)
 #   RUNNER          runner used for the binary (default: ubuntu-latest)
@@ -26,14 +32,12 @@
 #                    complete); the command fails closed otherwise
 #   OUTPUT         output path (default: target/cargo-allow/release-manifest-v2.json)
 #   RESULT_OUT     typed result receipt path
-#   GITHUB_OUTPUT  GitHub Actions output file for result and manifest_sha256
-#   MSRV           retained as release evidence for
-#                  scripts/check-msrv-consistency.sh; the typed manifest
-#                  does not consume it
+#   GITHUB_OUTPUT  GitHub Actions output file for result=<name>
+#                  The manifest SHA-256 is in RESULT_OUT and the checksum file.
 #
 # Outputs:
 #   <OUTPUT> — the typed ReleaseManifestV2 envelope
-#   <OUTPUT>.sha256 — SHA-256 checksum record of the manifest bytes
+#   <OUTPUT with .json replaced by .sha256> — checksum of the manifest bytes
 #   <RESULT_OUT> — cargo-allow.release-manifest-result.v1 typed receipt
 set -euo pipefail
 
@@ -46,7 +50,6 @@ tag="${TAG:?TAG is required}"
 commit="${COMMIT:?COMMIT is required}"
 tree="${TREE:?TREE is required}"
 auth_source="${AUTH_SOURCE:?AUTH_SOURCE is required}"
-msrv="${MSRV:?MSRV is required}"
 command -v cargo >/dev/null 2>&1 || {
   printf 'release-manifest: error: cargo is required to run the typed authority\n' >&2
   exit 1
@@ -63,6 +66,8 @@ args=(
 )
 [ -n "${AUTHORIZATION_DIGEST:-}" ] && args+=(--authorization-digest "${AUTHORIZATION_DIGEST}")
 [ -n "${WORKFLOW_RUN_ID:-}" ] && args+=(--workflow-run-id "${WORKFLOW_RUN_ID}")
+[ -n "${WORKFLOW_ATTEMPT:-}" ] && args+=(--workflow-attempt "${WORKFLOW_ATTEMPT}")
+[ -n "${REGISTRY_OBSERVATION:-}" ] && args+=(--registry-observation "${REGISTRY_OBSERVATION}")
 [ -n "${BINARY_PACKAGE_RECEIPT:-}" ] && args+=(--binary-package-receipt "${BINARY_PACKAGE_RECEIPT}")
 [ -n "${BINARY_INSTALL_RECEIPT:-}" ] && args+=(--binary-install-receipt "${BINARY_INSTALL_RECEIPT}")
 [ -n "${TOPOLOGY_RECEIPT:-}" ] && args+=(--topology-receipt "${TOPOLOGY_RECEIPT}")

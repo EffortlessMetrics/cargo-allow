@@ -3,6 +3,8 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
+const SKILL_PATH: &str = ".agents/skills/review-current-head/SKILL.md";
+
 #[test]
 fn current_head_review_skill_contract_is_wired() -> Result<(), Box<dyn Error>> {
     let root = repository_root()?;
@@ -13,7 +15,7 @@ fn current_head_review_skill_contract_is_wired() -> Result<(), Box<dyn Error>> {
         return Ok(());
     }
 
-    let skill = read(&root, ".agents/skills/review-current-head/SKILL.md")?;
+    let skill = read(&root, SKILL_PATH)?;
     require(
         skill.starts_with("---\nname: review-current-head\n"),
         "review-current-head skill must retain its canonical front matter",
@@ -51,11 +53,7 @@ fn current_head_review_skill_contract_is_wired() -> Result<(), Box<dyn Error>> {
     }
 
     let agents = read(&root, "AGENTS.md")?;
-    require_contains(
-        &agents,
-        ".agents/skills/review-current-head/SKILL.md",
-        "AGENTS.md",
-    )?;
+    require_contains(&agents, SKILL_PATH, "AGENTS.md")?;
     require_contains(
         &agents,
         "If the reviewer pushes a repair, the prior review is stale",
@@ -78,11 +76,7 @@ fn current_head_review_skill_contract_is_wired() -> Result<(), Box<dyn Error>> {
         "## Current-Head Review and Merge Readiness",
         "CONTRIBUTING.md",
     )?;
-    require_contains(
-        &contributing,
-        ".agents/skills/review-current-head/SKILL.md",
-        "CONTRIBUTING.md",
-    )?;
+    require_contains(&contributing, SKILL_PATH, "CONTRIBUTING.md")?;
     require_contains(
         &contributing,
         "Any author or repair commit makes the affected review evidence stale.",
@@ -97,6 +91,7 @@ fn current_head_review_skill_contract_is_wired() -> Result<(), Box<dyn Error>> {
         "## Review readiness",
         "Final reviewed base and merge-base:",
         "Final reviewed head:",
+        "Directed review questions, decisive observations and remaining gaps:",
         "Final review source and independence posture:",
         "Required-check and unresolved-thread disposition:",
     ] {
@@ -109,11 +104,7 @@ fn current_head_review_skill_contract_is_wired() -> Result<(), Box<dyn Error>> {
         "## Current-Head Review",
         "agent operating model",
     )?;
-    require_contains(
-        &operating_model,
-        ".agents/skills/review-current-head/SKILL.md",
-        "agent operating model",
-    )?;
+    require_contains(&operating_model, SKILL_PATH, "agent operating model")?;
 
     let posture = read(&root, "docs/how-to/review-pr-posture.md")?;
     require_contains(
@@ -122,6 +113,69 @@ fn current_head_review_skill_contract_is_wired() -> Result<(), Box<dyn Error>> {
         "PR posture guide",
     )?;
 
+    Ok(())
+}
+
+#[test]
+fn directed_review_routes_resolve_to_one_question_sequence() -> Result<(), Box<dyn Error>> {
+    let root = repository_root()?;
+    if !root.join(".git").exists() {
+        return Ok(());
+    }
+    let skill = read(&root, SKILL_PATH)?;
+    let canonical = root.join(SKILL_PATH).canonicalize()?;
+    let (_, after_heading) = skill
+        .split_once("\n## Directed review\n")
+        .ok_or_else(|| io::Error::other("missing directed review section"))?;
+    let section = after_heading.split("\n## ").next().unwrap_or_default();
+    require_contains(section, "same active thread", "directed review")?;
+    require_contains(section, "one question at a time", "directed review")?;
+    let mut remaining = section;
+    for dimension in [
+        "Intent",
+        "Counterexample",
+        "Consumers",
+        "Risk",
+        "Scope",
+        "Decision",
+    ] {
+        let label = format!("**{dimension}.**");
+        let (_, rest) = remaining.split_once(&label).ok_or_else(|| {
+            io::Error::other(format!("missing or misplaced review step for {dimension}"))
+        })?;
+        let question = rest.split("**").next().unwrap_or_default();
+        require(
+            question.contains('?'),
+            &format!("missing directed question for {dimension}"),
+        )?;
+        remaining = rest;
+    }
+    for entry in [
+        "AGENTS.md",
+        "CLAUDE.md",
+        "GEMINI.md",
+        "CONTRIBUTING.md",
+        ".agents/skills/cargo-allow-0.2-campaign/SKILL.md",
+        "docs/source-of-truth/agent-operating-model.md",
+    ] {
+        let text = read(&root, entry)?;
+        let link = text
+            .split("](")
+            .skip(1)
+            .filter_map(|tail| tail.split_once(')').map(|(target, _)| target))
+            .find_map(|target| target.strip_suffix("#directed-review"))
+            .ok_or_else(|| io::Error::other(format!("missing directed review link in {entry}")))?;
+        let source = root.join(entry);
+        let parent = source
+            .parent()
+            .ok_or_else(|| io::Error::other("missing link parent"))?;
+        require(
+            parent.join(link).canonicalize().map_err(|error| {
+                io::Error::other(format!("broken review link in {entry}: {error}"))
+            })? == canonical,
+            &format!("{entry} points to a different review procedure"),
+        )?;
+    }
     Ok(())
 }
 

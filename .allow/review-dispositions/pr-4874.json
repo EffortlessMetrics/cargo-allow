@@ -1,0 +1,38 @@
+{
+  "schema_id": "cargo-allow.review-disposition.v1",
+  "schema_version": 1,
+  "repository": "EffortlessMetrics/cargo-allow",
+  "pr_number": 4874,
+  "base_ref": "main",
+  "base_sha": "a5bf8e08f23ceefdd264684ff9e1a3c9f13cf517",
+  "head_ref": "fix/protect-report-destinations",
+  "head_sha": "b80ceb1da6456ad706fdadb96d54dcaa3d40b3fa",
+  "merge_base": "a5bf8e08f23ceefdd264684ff9e1a3c9f13cf517",
+  "reviewed_diff_digest": "sha256:v2:a95885ff1c59d1e931c23b5828f568680fe66ea636c9a611d26b6fda4d21e92f",
+  "review_protocol": "review-current-head-gen1",
+  "actor_class": "same_maintainer",
+  "reviewer_identity": "Codex, author-side directed review in the same active thread. Paused writing to inspect the current diff, consumers and counterexamples.",
+  "independent_review": "not_retained",
+  "claimed_verdict": "review_clean",
+  "findings": [],
+  "threads_inspected": [
+    "Reviewed 128 paths against a5bf8e08 (also the merge base), including the queued CLI work from #4873. Followed the five-path gitlink and invocation-directory fix, the eight-file generated floor update and two fixture scripts. No Rust or manifest changed after the tested 270534a7 source.",
+    "Executed the guide's three-output check. The enforcing report and receipt passed. The summary still showed 1,235 advisory or review outcomes. Replayed the eleven unsafe migration commands with a custom path containing spaces and a quote. The last check failed on remaining debt and the separate example ledger stayed untouched. The fresh-consumer exercise kept the staged blocking report and evidence.",
+    "An earlier version wrote inside an uninitialized gitlink, including behind a misleading empty .git. A fresh clone now refuses exports and bootstrap at all three tested destinations. Submodule initialization still succeeds, its tracked bytes stay protected and three adjacent reports succeed. The new caller-relative check also accepts ../target from a child directory and rejects root escapes. Thirty containment tests passed.",
+    "Traced successful, staged and failed check paths through dispatch and the held output. Followed the alternate index, separate metadata, markerless checkout, each enclosing worktree, emitted artifacts, policy backup and hook routes. Replayed 23 Git controls, 16 report and metadata cases, eight nested cases and 36 writer cases including deleted paths, first adds, unrecognized tracked files, valid old settings and fresh candidates.",
+    "Cleanup only recognizes check reports and rechecks their held identity and digest. Changed bytes and replacement inodes survive. An explicitly chosen untracked export can still replace arbitrary bytes. A later failure can leave earlier outputs installed. No multi-file atomicity or protection from arbitrary races is claimed. Windows GNU cross-check passed on Rust 1.95. Native execution needs separate proof.",
+    "Reused the shared editor for conditional writes and backup reservation, and the same destination guard before dispatch and at emission. No exception ledger adjustment. Current main already requires an API missing in effortless-repo-edit 0.1.0. Registry consumption is still a release blocker and outside this repair.",
+    "Verified run 49680348720 from 270534a7, its SHA-256, eight retained files and 35 dependency selections. All four live drift checks passed. Package baseline, formatting and workspace Clippy passed. No-new reported 17,722 findings, zero new, stale or expired, 1,207 reviews due and 12 location changes. Required change note passed.",
+    "The first workspace run caught a transient change in the first read-only check fixture. Reproduced a disappearing .git/objects/maintenance.lock by delaying Git cleanup. The old commit spawned detached maintenance. The new regression failed before the fix and passed afterward. Replayed the same delay without the mismatch and ran 83 collector tests (81 passed, two platform skips). Only Git inside fixture setup gets process-local options. Both native routes still compare the complete before and after snapshots.",
+    "Compared b80ceb1d against ba1f1cfd. The only delta was the review record for this PR. The exact head passed 6,087 workspace tests with seven ignored and run 49684284184 completed 32 jobs successfully. Only the queue-specific job was skipped. This preserves the consumer and failure-path results for the reviewed source.",
+    "Checked all five conversation posts, 30 submitted reviews including replies and all 20 threads. The three provider-closed findings were checked against provider export, alternate index protection and report cleanup. No open thread. Quota skips provide no independent review. The updated Codecov report measured 92.99 percent of patch lines. Checked the platform-specific command renderer and the late backup, conditional write and destination refusal paths. A Windows cross-check only proves compilation.",
+    "The cancelled Review contracts suite and raced publisher each passed on attempt 2. The latest check and required contexts showed success, yet GitHub declined queue admission for b80ceb1d. Recheck admission on the new head. No code finding remains. Require fresh queue proof before landing. No release authorization."
+  ],
+  "required_ci": {
+    "owner": "Delivery lead checks required GitHub results on the exact admission head and the native merge group separately.",
+    "observation_ref": ""
+  },
+  "evidence_class": "current_observation",
+  "scope_claim_boundary": "pull-request:4874",
+  "reviewed_at_utc": "2026-12-16T01:16:22Z"
+}

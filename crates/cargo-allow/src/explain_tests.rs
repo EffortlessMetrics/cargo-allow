@@ -255,7 +255,7 @@ fn explain_spec_system_profile_rejects_include_untracked() {
 }
 
 #[test]
-fn explain_spec_system_profile_rejects_unknown_artifact() {
+fn explain_spec_system_profile_rejects_unknown_artifact() -> Result<(), &'static str> {
     let root = spec_system_fixture_dir();
     write_spec_system_fixture(&root);
 
@@ -273,14 +273,19 @@ fn explain_spec_system_profile_rejects_unknown_artifact() {
 
     fs::remove_dir_all(&root)
         .unwrap_or_else(|err| std::panic::panic_any(format!("remove fixture dir: {err}")));
-    assert!(result.is_err());
-    let Err(err) = result else {
-        return;
-    };
-    assert!(
-        err.to_string()
-            .contains("no spec-system artifact `CARGO-ALLOW-SPEC-9999`")
-    );
+    let err = result.err().ok_or("unknown artifact was accepted")?;
+    if !err
+        .to_string()
+        .contains("no spec-system artifact `CARGO-ALLOW-SPEC-9999`")
+    {
+        return Err("diagnostic must identify the missing artifact");
+    }
+    if !err.next_step().is_some_and(|step| {
+        step.contains("cargo-allow worklist --profile spec-system --format json")
+    }) {
+        return Err("missing spec-system worklist remedy");
+    }
+    Ok(())
 }
 
 #[test]
@@ -329,6 +334,7 @@ fn explain_summary_reuses_the_rendered_status() -> Result<(), String> {
         &outcomes,
         None,
         ExplainContext {
+            proofs: Default::default(),
             inventory: source_context.inventory(),
             as_of: EXPLAIN_TEST_AS_OF,
         },
@@ -344,7 +350,7 @@ fn explain_summary_reuses_the_rendered_status() -> Result<(), String> {
     entry.lifecycle.expires = Some("2000-01-01".to_string());
     let summary = super::explain_summary(
         &detail_json,
-        root,
+        crate::core_command_summary::CommandScope::for_test(root),
         &source_context,
         super::ExplainEntryFacts {
             entry: &entry,
@@ -352,7 +358,7 @@ fn explain_summary_reuses_the_rendered_status() -> Result<(), String> {
             matching_finding_count: 1,
             suggested_actions,
             inventory_facts,
-            calendar_expiry_blocks_no_new: false,
+            gate: Default::default(),
         },
     )
     .map_err(|error| error.to_string())?;
@@ -427,6 +433,7 @@ fn explain_surfaces_agree_with_their_own_as_of_snapshot() -> Result<(), String> 
                 &outcomes,
                 None,
                 ExplainContext {
+                    proofs: Default::default(),
                     inventory: source_context.inventory(),
                     as_of,
                 },
@@ -443,7 +450,7 @@ fn explain_surfaces_agree_with_their_own_as_of_snapshot() -> Result<(), String> 
         // alone, so only the as_of snapshot can move the reason code.
         let summary = super::explain_summary(
             &detail_json,
-            root,
+            crate::core_command_summary::CommandScope::for_test(root),
             &source_context,
             super::ExplainEntryFacts {
                 entry: &entry,
@@ -451,7 +458,7 @@ fn explain_surfaces_agree_with_their_own_as_of_snapshot() -> Result<(), String> 
                 matching_finding_count: 1,
                 suggested_actions: Vec::new(),
                 inventory_facts,
-                calendar_expiry_blocks_no_new: false,
+                gate: Default::default(),
             },
         )
         .map_err(|error| error.to_string())?;
@@ -517,6 +524,9 @@ fn rendered_explain_status_accepts_the_vocabulary_and_rejects_unknown_data() -> 
 
 #[test]
 fn explain_entry_text_reports_live_match_status() {
+    if crate::fixture_test_support::reran_isolated() {
+        return;
+    }
     let mut cfg = AllowConfig::empty();
     let entry = test_entry("allow-file", FindingKind::NonRustFile);
     cfg.allow.push(entry.clone());
@@ -617,7 +627,7 @@ fn explain_entry_text_reports_evidence_reference_status() {
 }
 
 #[test]
-fn explain_entry_text_reports_local_evidence_outside_source_tree_inventory_as_missing() {
+fn explain_entry_text_distinguishes_existing_evidence_outside_the_inventory() {
     let root = migrate_fixture_dir();
     fs::create_dir_all(root.join("docs"))
         .unwrap_or_else(|err| std::panic::panic_any(format!("create docs dir: {err}")));
@@ -646,7 +656,11 @@ fn explain_entry_text_reports_local_evidence_outside_source_tree_inventory_as_mi
         allow_report::Style::PLAIN,
     );
 
-    assert!(text.contains("missing: doc:docs/untracked.md (status=local_file_missing"));
+    assert!(
+        text.contains(
+            "outside-inventory: doc:docs/untracked.md (status=local_file_not_inventoried"
+        )
+    );
     assert!(text.contains("not in the default source-tree inventory"));
     assert!(text.contains("action: commit the referenced evidence file"));
     assert!(text.contains("action: or rerun with --include-untracked"));
@@ -859,6 +873,7 @@ fn explain_preserves_all_competitors_after_an_occurrence_limit_failure() -> Resu
         entry,
         &findings,
         ExplainContext {
+            proofs: Default::default(),
             inventory: allow_report::InventoryContext::default(),
             as_of: EXPLAIN_TEST_AS_OF,
         },

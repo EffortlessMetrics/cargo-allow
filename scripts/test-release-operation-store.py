@@ -714,6 +714,48 @@ class ReadbackTests(unittest.TestCase):
                     expected_producer=producer(), members=members)
         self.assertEqual(self.provider.calls, [])
 
+    def test_only_selected_freeze_archive_gets_the_manifest_budget(self):
+        name = "cargo-allow-v0.2.0-x86_64-unknown-linux-gnu.tar.gz"
+        limit = 12 * 1024 * 1024
+        data = b"\xa5" * limit
+        self.provider.artifact_files = {name: data}
+        self.provider.artifact_zip = archive(self.provider.artifact_files)
+        transfer = self.provider.transfer()
+        transfer["role"] = "SelectedEvidenceBundle"
+
+        def read(envelope, logical_id="linux-archive", role="ReleaseAsset", path=name):
+            return self.store.read_artifact_members(
+                envelope, artifact_id=505, expected_producer=producer(),
+                members={logical_id: (role, path)})
+
+        # A generic tag/authorization read gets no extra bytes, even when
+        # the name, producer and digest are all valid.
+        with self.assertRaises(STORE.StoreError):
+            self.read_artifact(transfer)
+        for change in ("id", "role", "prefix", "case", "sidecar", "over", "empty"):
+            with self.subTest(change=change), self.assertRaises(STORE.StoreError):
+                changed = copy.deepcopy(transfer)
+                row = changed["files"][0]
+                if change == "over":
+                    row["size_bytes"] += 1
+                if change == "empty":
+                    row["size_bytes"] = 0
+                row["path"] = {"prefix": "nested/" + name, "case": name.upper(),
+                               "sidecar": name + ".sha256"}.get(change, name)
+                read(changed, "other" if change == "id" else "linux-archive",
+                     "PackageArchive" if change == "role" else "ReleaseAsset", row["path"])
+        self.assertEqual(self.provider.calls, [])
+        self.assertEqual(read(transfer).members[0].data, data)
+        for change in ("size", "digest"):
+            with self.subTest(change=change), self.assertRaisesRegex(STORE.StoreError, "mismatch"):
+                changed = copy.deepcopy(transfer)
+                if change == "size":
+                    changed["files"][0]["size_bytes"] -= 1
+                else:
+                    changed["files"][0]["sha256"] = digest(b"other bytes")
+                read(changed)
+        self.assertEqual(self.provider.mutations(), [])
+
     def test_member_readback_still_checks_exact_producer_bytes_and_expiry(self):
         for change in ("producer", "bytes", "expiry"):
             with self.subTest(change=change):

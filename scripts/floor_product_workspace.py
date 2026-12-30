@@ -92,9 +92,9 @@ def _execution_members(
 ) -> list[str]:
     """Include workspace path dependencies causally reachable from the selection.
 
-    Development and target-specific dependencies enter the execution workspace
-    because Cargo resolves the workspace lock for test execution across those
-    tables. Their external requirements are not added to certified floor rows.
+    Even development and inactive target-specific dependencies enter the
+    execution workspace because Cargo resolves one lock across those tables.
+    Only the host-selected normal/build closure contributes certified floors.
     """
 
     selected = set(selected_paths)

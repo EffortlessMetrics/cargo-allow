@@ -37,6 +37,38 @@ use spec_system_bootstrap::{spec_system_bootstrap_files, spec_system_legacy_comp
 mod spec_system_config;
 use spec_system_config::{load_spec_system_config, profile_config_findings};
 
+/// Reserve the profile, its bootstrap files and the artifact files the
+/// profile actually reads, even immediately after init and before git add.
+pub(crate) fn protected_report_inputs(root: &Path, config: Option<&Path>) -> Vec<PathBuf> {
+    let loaded = load_spec_system_config(root, config);
+    let cfg = loaded.cfg;
+    let profile = root.join(loaded.path);
+    let mut paths = vec![
+        profile.with_extension("toml.bak"),
+        root.join(&cfg.roots.support_tiers),
+        root.join(".allow/goals/active.toml"),
+    ];
+    paths.extend(
+        spec_system_bootstrap_files(&profile, true)
+            .into_iter()
+            .map(|file| root.join(file.path)),
+    );
+    if let Some(goal) = active_goal_manifest_source_path(&cfg) {
+        paths.push(root.join(goal));
+    }
+    let ledger_path = root.join(&cfg.roots.artifact_ledger);
+    if let Ok(ledger) = load_doc_artifacts(&ledger_path) {
+        paths.extend(
+            ledger
+                .artifact
+                .into_iter()
+                .map(|entry| root.join(entry.path)),
+        );
+    }
+    paths.push(ledger_path);
+    paths
+}
+
 #[path = "spec_system_readiness.rs"]
 mod spec_system_readiness;
 use spec_system_readiness::{

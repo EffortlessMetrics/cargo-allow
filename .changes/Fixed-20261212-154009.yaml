@@ -1,0 +1,3 @@
+kind: Fixed
+body: Preserve unrelated entries during migration updates, protect recovery files, and check all spec-system bootstrap destinations before changing them.
+time: 2026-12-12T15:40:09.773002086-05:00

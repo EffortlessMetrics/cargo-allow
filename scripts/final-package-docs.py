@@ -25,6 +25,8 @@ from typing import Any
 
 import importlib.util
 
+from release_support_policy import support_policy_digest
+
 ROOT = Path(__file__).resolve().parent.parent
 BASIS_SCHEMA = "cargo-allow.final-package-docs-basis.v1"
 RECEIPT_SCHEMA = "cargo-allow.final-package-docs.v1"
@@ -156,13 +158,25 @@ def load_basis(path: Path) -> dict[str, Any]:
             "under #3759 and the final basis must be stable 0.2.0"
         )
     projection = authority_projection(version, tag)
-    for field in ("version", "tag", "channel", "github_prerelease", "rc_ordinal"):
-        if projection.get(field) != identity.get(field):
+    # A basis can carry the compact receipt identity or the complete typed
+    # CLI projection. Check extra claims before narrowing the output. The
+    # CLI can derive the same tag when invoked without an explicit --tag.
+    for field in sorted(identity.keys() | {"rc_ordinal"}):
+        observed = identity.get(field)
+        if field == "tag_source" and observed in ("derived", "observed"):
+            continue
+        # JSON comparison keeps boolean values distinct from numbers.
+        if field not in projection or (
+            json.dumps(projection[field], sort_keys=True) != json.dumps(observed, sort_keys=True)
+        ):
             fail(
                 "basis release_identity does not match the typed authority "
                 f"projection for version {version!r} tag {tag!r}: field {field!r} "
                 f"is {identity.get(field)!r}, authority projects {projection.get(field)!r}"
             )
+    basis["release_identity"] = {
+        key: projection[key] for key in ("version", "tag", "channel", "github_prerelease")
+    }
     return basis
 
 
@@ -175,14 +189,13 @@ def load_selected_rows(publisher: Any) -> tuple[list[dict[str, Any]], list[dict[
     if len(shared) != 3:
         fail(f"expected three selected shared prerequisite rows, found {len(shared)}")
     for row in shared:
-        if row["package_version"] != "0.1.0":
+        name = row["cargo_package_name"]
+        if publisher.SHARED_VERSIONS.get(name) != row["package_version"]:
             fail(
-                f"shared prerequisite {row['cargo_package_name']} moved off the "
-                f"independently published 0.1.0 line: {row['package_version']}"
+                f"shared prerequisite {name} moved off its selected version: {row['package_version']}"
             )
-        expected = row.get("expected_registry_checksum")
-        if not isinstance(expected, str) or not expected.startswith("sha256:"):
-            fail(f"shared prerequisite {row['cargo_package_name']} lacks retained expected checksum")
+        if publisher.registry_pin(row) is None:
+            fail(f"shared prerequisite {name} lacks retained expected checksum")
     return cargo_allow, shared
 
 
@@ -243,10 +256,11 @@ def audit_dependencies(name: str, version: str, dependencies: list[tuple[str, st
                     f"the exact ={version} final line"
                 )
         elif lowered.startswith(("effortless-", "intent-", "proof-")):
-            if requirement != "0.1.0":
+            selected = PUBLISHER.SHARED_VERSIONS.get(lowered)
+            if selected is None or requirement != f"={selected}":
                 fail(
-                    f"{name}: shared/experimental prerequisite {dep_name} moved off "
-                    f"the independently published 0.1.0 line: {requirement}"
+                    f"{name}: shared/experimental prerequisite {dep_name} does not "
+                    f"match an exact selected shared version: {requirement}"
                 )
 
 
@@ -336,12 +350,9 @@ def io_bytes_io(payload: bytes):
 
 def audit_channel_law() -> dict[str, Any]:
     getting_started = (ROOT / "docs/getting-started.md").read_text(encoding="utf-8")
-    support_matrix = (ROOT / "docs/support-matrix.toml").read_text(encoding="utf-8")
     for identity in ("0.1.11", "0.2.0-rc.1", "0.2.0"):
         if identity not in getting_started:
             fail(f"getting-started lost the {identity} channel identity")
-    if "cargo-allow" not in support_matrix or "supported" not in support_matrix:
-        fail("support matrix lost the cargo-allow support posture")
     return {
         "getting_started": "docs/getting-started.md",
         "support_matrix": "docs/support-matrix.toml",
@@ -375,8 +386,13 @@ def build_receipt(basis_path: Path, receipt_path: Path, skip_package: bool) -> d
         rows.append(audit_packaged_crate(publisher, row, crate_path))
 
     channel = audit_channel_law()
+    try:
+        decision = support_policy_digest(ROOT)
+    except (OSError, TypeError, ValueError) as error:
+        fail(f"support policy verification: {error}")
     receipt = {
         "schema": RECEIPT_SCHEMA,
+        "support_policy_digest": decision,
         "basis": {
             "commit": basis["commit"],
             "tree": basis["tree"],

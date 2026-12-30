@@ -181,12 +181,18 @@ fn diff_json_projection_includes_shared_analysis_context() -> Result<(), Box<dyn
         retained: 3,
         removed: 0,
     };
+    let missing = [crate::MissingChangeNote {
+        allow_id: "allow-\"quoted\"".to_string(),
+        change_kind: "added_allow".to_string(),
+        severity: "review".to_string(),
+        before_fingerprint: None,
+        after_fingerprint: Some(format!("sha256:v1:{}", "a".repeat(64))),
+    }];
     let context = ReportContext {
         diff_analysis: Some(analysis),
         ..ReportContext::default()
     };
-    let json = render_json_with_context_and_diff(
-        "diff",
+    let json = crate::render_diff_json_with_notes(
         &[],
         &[],
         true,
@@ -206,8 +212,12 @@ fn diff_json_projection_includes_shared_analysis_context() -> Result<(), Box<dyn
             finding_changes: &[],
             policy_changes: &[],
         },
+        Some(&missing),
     );
     let value: serde_json::Value = serde_json::from_str(&json)?;
+    if value.pointer("/diff/missing_change_notes") != Some(&serde_json::json!(missing)) {
+        return Err(format!("missing added-entry diagnostic in {value}").into());
+    }
     assert_eq!(
         value["diff"]["diff_analysis"]["result_class"],
         "base_partial"

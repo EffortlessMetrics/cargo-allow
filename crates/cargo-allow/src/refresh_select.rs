@@ -21,10 +21,7 @@ pub(crate) fn select_location_drift_refresh(
         .ok_or_else(|| {
             CargoAllowError::with_kind(
                 CargoAllowErrorKind::Usage,
-                format!(
-                    "allow entry id `{allow_id}` was not found in policy; \
-                     run `cargo-allow list --format json` to see valid entry IDs"
-                ),
+                format!("allow entry id `{allow_id}` was not found in policy"),
             )
         })?;
     let outcome = outcomes
@@ -73,8 +70,7 @@ pub(crate) fn select_all_location_drift_refresh(
     if selected.is_empty() {
         return Err(CargoAllowError::with_kind(
             CargoAllowErrorKind::Usage,
-            "no allow entries have advisory location drift to refresh; \
-             run `cargo-allow worklist --status location_drift --format json` to find refreshable entries",
+            "no allow entries have advisory location drift to refresh",
         ));
     }
     Ok(selected)
@@ -91,8 +87,7 @@ fn validate_drift_selection(
         return Err(CargoAllowError::with_kind(
             CargoAllowErrorKind::Usage,
             format!(
-                "allow entry `{allow_id}` has status `{}`; refresh requires advisory location_drift; \
-                 run `cargo-allow worklist --status location_drift --format json` to find refreshable entries",
+                "allow entry `{allow_id}` has status `{}`. Refresh requires advisory location_drift",
                 outcome.status.as_str()
             ),
         ));

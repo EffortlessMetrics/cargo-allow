@@ -1,0 +1,35 @@
+{
+  "schema_id": "cargo-allow.review-disposition.v1",
+  "schema_version": 1,
+  "repository": "EffortlessMetrics/cargo-allow",
+  "pr_number": 4881,
+  "base_ref": "main",
+  "base_sha": "8163070e2c8aaff9fc3a65e2dcbf989a0763db62",
+  "head_ref": "fix/3920-push-dependency-delta",
+  "head_sha": "2fe89723662d0fef589e8170f3f59cd7503f927c",
+  "merge_base": "8163070e2c8aaff9fc3a65e2dcbf989a0763db62",
+  "reviewed_diff_digest": "sha256:v2:85b5ad0687b9995934073b391fbaea15d3efef52001eb8bcc7f2f9c343fe3a5b",
+  "review_protocol": "review-current-head-gen1",
+  "actor_class": "same_maintainer",
+  "reviewer_identity": "Codex, author-side directed review in this thread. Paused source edits for the review.",
+  "independent_review": "not_retained",
+  "claimed_verdict": "review_clean",
+  "findings": [],
+  "threads_inspected": [
+    "What should a dependency change produce? The push after #4877 compared 8ca7de8c with itself. Replaying 7945848f to 8ca7de8c with this same producer yielded 194 rows, the two expected files and applicable=true. The workflow now uses the push event's before commit, including for multiple commits. The guide shows both replay cases.",
+    "Which green case concealed a defect? At 047e5798 the workflow could check out an older branch whose producer exits zero on unchanged inputs without setting applicable=false. On the older scripts in #4882, #4883 and #4884 the upload condition would be true even with nothing to upload. I withdrew my previous verdict, returned this PR to Draft and removed the obsolete record.",
+    "Does the repair select the right input? Job 156205759805 checked out the event merge 3e8d8c5f. The workflow checks both parents, takes its tested script with it and switches to 2fe89723 for the actual comparison with 8163070e. All 22 input controls and both workflow tests passed. A real Git fixture ran the YAML step on an older head, refused a wrong parent without switching and reported applicable=false on a docs-only branch. The live PR comparison skipped only its upload.",
+    "What could misreport success? The producer rejects a missing hosted base and a failed Git diff. It reads committed roots, members and lockfiles, works in a fresh temporary directory and checks both files for nonempty output. The step uploads only after success and rejects a missing applicable output. Permissions stay read-only. Only the hosted PR job switches its disposable checkout. A merge group stays on the actual group commit.",
+    "What else consumes the change? The release classifier correctly widened to a rehearsal. Job 156206397677 observed a shared-prerequisite mismatch and incomplete authorization. I reapplied all five file patches and reproduced their Git tree and the published v2 digest. The isolation tests on #4884 and the docs on #4878 preserved both edits in either order in a source comparison. No ledger rule, package version or permission changed.",
+    "What evidence supports this review? CI 50623303215 attempt 1 passed all 32 applicable jobs. The enforcing scan reported 17,731 findings and zero new exceptions. All four floor checks were current. Linux passed 5,613 tests, each Mac 5,610 and Windows 5,536 with seven ignored on each. A release fixture split one Linux test line. The complete passing name set matches job 156070571614 on the same crates tree. All three Unix targets ran the dependency input integration test.",
+    "I checked 22 latency samples, package and rollback evidence, the product and compatibility consumers and the upload digests against GitHub metadata. I did not rehash downloaded ZIP archives on this source. I found no inline threads or submitted reviews. Of four conversation comments, two are Gemini quota notices. CodeRabbit reported no actionable issue and requested live group and push observation. Codecov does not prove the shell behavior. No independent verdict claimed.",
+    "What remains? I found no blocking defect on this base and source. The expected missing-disposition check is the reason for this record. Recheck the evidence-only change, feedback and admission checks on the final head. Observe the actual queue group and main push separately. A different event pair, stale artifact, unexpected upload or changed review input requires another pass. A dependency-changing live push remains unobserved on this version. No release authorization."
+  ],
+  "required_ci": {
+    "owner": "The delivery lead verifies required results on the admission head and the native merge group separately.",
+    "observation_ref": "https://github.com/EffortlessMetrics/cargo-allow/actions/runs/50623303215"
+  },
+  "evidence_class": "current_observation",
+  "scope_claim_boundary": "pull-request:4881",
+  "reviewed_at_utc": "2026-12-20T12:48:51Z"
+}

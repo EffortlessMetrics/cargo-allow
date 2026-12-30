@@ -43,26 +43,28 @@ pub(crate) struct DiffArgs {
         allow_hyphen_values = true
     )]
     pub(super) base: Option<String>,
-    /// Optional head Git revision; defaults to committed HEAD and resolves first.
+    /// Compare the selected commit's sources, policy and revision notes.
+    /// Without --head, compare the working tree and local notes. The list
+    /// of changed Git paths still uses committed HEAD.
     #[arg(
         long,
         value_parser = parse_revision_arg,
         allow_hyphen_values = true
     )]
     pub(super) head: Option<String>,
-    /// Require a revision note for weakening policy edits. When set, the diff
-    /// fails if any policy change with posture_delta `worsened` or
-    /// `review_required` lacks a matching note in --revisions-dir (#1475/#2075).
+    /// Require matching revision notes for worsening or review-required policy
+    /// changes. With --format json, inspect diff.missing_change_notes for the
+    /// exact allow IDs, change kinds and fingerprints still needed.
     #[arg(long)]
     pub(super) require_change_note: bool,
-    /// Directory containing revision-note TOML files. Defaults to
-    /// `.allow/revisions/`. Each file is an append-only note keyed on
-    /// `allow_id` + `change_kind` and, for retained entries, exact
-    /// before/after content fingerprints.
+    /// Read .toml files directly in this directory. With --head, use a
+    /// directory inside that commit with no parent components. Otherwise
+    /// read local notes, including untracked drafts.
     #[arg(long, default_value = ".allow/revisions")]
     pub(super) revisions_dir: PathBuf,
-    /// Write a bounded starter revision-note template for missing weakening notes.
-    /// The template is evidence, not approval, and is never written outside the repository root.
+    /// Write a starter TOML file for outstanding notes to a new path relative
+    /// to the repository root. Requires --require-change-note. Review the
+    /// draft and rerun the comparison to check it.
     #[arg(long)]
     pub(super) write_change_note_template: Option<PathBuf>,
 }
@@ -86,6 +88,26 @@ fn parse_revision_arg(value: &str) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn diff_help_describes_base_and_head_as_posture_revisions() -> Result<(), String> {
+        use clap::CommandFactory;
+        let mut cli = crate::cli::CargoAllowCli::command();
+        let diff = cli.find_subcommand_mut("diff").ok_or("missing diff")?;
+        for help in [diff.render_help(), diff.render_long_help()] {
+            let text = help.to_string();
+            for phrase in [
+                "Base Git revision; resolves to an exact commit before comparison",
+                "Without --head, compare the working tree and local notes",
+                "changed Git paths still uses committed HEAD",
+            ] {
+                if !text.contains(phrase) {
+                    return Err(format!("diff help lost {phrase:?}: {text}"));
+                }
+            }
+        }
+        Ok(())
+    }
 
     #[test]
     fn diff_args_accept_common_revision_forms() {

@@ -709,8 +709,8 @@ path = "crates/cargo-allow/tests/core_release_freeze_qualification_cli.rs"
 subject = "scripts/qualify-release-freeze.py and the actual Rust freeze composer"
 producer = "compiled cargo-allow producer/consumer with intercepted standard-library provider reads"
 consumer = "#2501 qualified freeze and serialized retained replay inputs"
-claimed_acceptance_row = "actual prepare/readback/typed-compose/replay qualification and custody boundaries"
-assertion_mechanism = "native binary preparation, separate immutable object retention, fresh intercepted reads, exact original producer/member mapping, serialized replay and targeted positive/negative controls"
+claimed_acceptance_row = "actual prepare/readback/typed-compose/replay qualification and custody boundaries including the #3151 installed core"
+assertion_mechanism = "native binary preparation, separate immutable object retention, fresh intercepted reads, exact original producer/member mapping, six-member installed-core readback, refusal of changed guide, false success, missing step and split transfer, serialized replay"
 evidence_class = "ProductionBehaviorValidation"
 disposition = "bounded production behavior with synthetic provider responses"
 required_stronger_owner = "#2501 actual selected Complete freeze and workflow retention; #3792 rehearsal/registry proof; #2284 current controls; #3761 frozen manifest role; #3925 actual size feasibility"
@@ -891,6 +891,23 @@ required_stronger_owner = "#2262"
 may_satisfy_release_gate = false
 last_reconciled_commit = "main@current"
 claim_boundary = "The checker validates the ledger's internal contract and derivation; hosted qualification runs, live repository controls, operator pilots, and real registry receipts remain operator or post-publication evidence."
+
+[[surfaces]]
+id = "release-v2-acceptance-map"
+owner_issue = 3735
+semantic_authority = "V1-era to ReleaseManifestV2 acceptance map"
+path = "crates/cargo-allow/tests/release_v2_acceptance_map.rs"
+subject = "docs/release/evidence/release-v2-acceptance-map.v1.json"
+producer = "Rust integration test"
+consumer = "#3735/#2501 release evidence reconciliation"
+claimed_acceptance_row = "All 26 requirements retain their subjects, dispositions and owners, and the Markdown matches the checked map."
+assertion_mechanism = "JSON validation, closed vocabularies, required rows, authority declarations and digests, reviewed basis and regenerated Markdown comparison"
+evidence_class = "TypedModelValidation"
+disposition = "bounded projection"
+required_stronger_owner = "#2501"
+may_satisfy_release_gate = false
+last_reconciled_commit = "main@current"
+claim_boundary = "The checker validates the mapping artifact's internal contract and projection; it does not implement missing V2 gates or establish release qualification."
 
 [[surfaces]]
 id = "cross-platform-semantic-determinism"

@@ -1,0 +1,35 @@
+{
+  "schema_id": "cargo-allow.review-disposition.v1",
+  "schema_version": 1,
+  "repository": "EffortlessMetrics/cargo-allow",
+  "pr_number": 4887,
+  "base_ref": "main",
+  "base_sha": "d348486fc3515e32a9c740744061d6c8adf6baeb",
+  "head_ref": "fix/1785-doc-links",
+  "head_sha": "6407181fc384e0626c58752b6b42c03c639782cb",
+  "merge_base": "d348486fc3515e32a9c740744061d6c8adf6baeb",
+  "reviewed_diff_digest": "sha256:v2:886ace51381706c3645c049ec8eeba95b36c3e1e94709e77fa836cff7639c637",
+  "review_protocol": "review-current-head-gen1",
+  "actor_class": "same_maintainer",
+  "reviewer_identity": "Codex, author-side directed review in this thread. Source edits paused during review.",
+  "independent_review": "not_retained",
+  "claimed_verdict": "review_clean",
+  "findings": [],
+  "threads_inspected": [
+    "I reviewed the 14 changed paths at 6407181fc3 as the author. Main and the merge base are both d348486fc3. The GitHub comparison, preview 4ea23f1f73 and a local merge agree on the resulting files. Tree 447431f460 contains the earlier diff guidance. Since the previous review, the only local repair is the path test and its check in scripts/test-doc-links.py. The other parent brings in main.",
+    "Run python3 -B scripts/test-doc-links.py with new files staged. I checked the source and rendered links on rustdoc 1.95.0 and 1.100.1. Both passed nine tests across 211 pages, 726 relative links and 83 Markdown fragments. Restoring each old reference in isolation produced the intended failure seven times. Deleting either of two linked pages also failed.",
+    "Review 6451044481 invalidated the earlier result. The old code accepted five links that used files as directories, including a percent-encoded trailing slash before a query. Commit 8bc3ea98e6 now preserves the directory requirement before normalization. The fixture rejects all five and accepts four controls. I ran another 596 link and image cases per rustdoc version across two source directories, including queries, fragments, encoded paths and dot segments. Each run rejected 300 bad references and accepted 296 valid ones.",
+    "I inspected both CodeRabbit reviews, the inline findings and replies, and the conversation. I verified the reply 5010116488 before resolving the thread for comment 5009993404. The two earlier findings on explicit HTML IDs and combining marks are also resolved. I confirmed duplicate suffixes and filtering of rustdoc permalinks. The new head has no independent approval from quota-limited providers.",
+    "I traced the sample and Git reader in the protocol and snapshot crates, the archived goals, the F0 and F1 outcomes, the 0.1.10 changelog and tagged import adapters at 5fb9790aa8. The historical checklist exists at 651d9c9063. The wording separates the optional active manifest from the archived example and explains how a passing shadow gate can have new findings. Public installation guidance and past release outcomes stay unchanged.",
+    "I checked the existing test job and both routing plans. Eight cases across two repositories showed that a caller's Git variables cannot hide the target's missing page. In a separate integration checkout, the identical script passed inside a partial commit with all 35 test files unchanged. A malformed remote URL and unrelated non-UTF-8 or carriage-return filenames did not hide local errors. The reader uses working copies of tracked files and rejects symlinked pages. It approximates heading slugs, skips external URLs and never runs examples.",
+    "I verified the exact-path policy entry and its revision record. The guard reported zero new or expired violations in 17,744 findings. The inventory added the script and its note. The comparison had one policy review item, zero policy failures, zero missing notes and no missing, weak or broken evidence. All four dependency proofs were current. Revert the test, workflow step, router changes and policy records together if needed.",
+    "At 6407181fc3, run 50939245019 passed all 32 applicable checks, including all four platforms and the nine documentation tests. Only queue qualification was inapplicable. The separate readiness check failed as expected without the review record for this pair. I checked the live base, source and feedback again. I found no remaining material defect. A new finding or a change to the compared source or integration context requires reassessment. The record-only head and actual merge group must still qualify. The shared release prerequisite mismatch remains outside this documentation change. This is no authority to publish."
+  ],
+  "required_ci": {
+    "owner": "The delivery lead checks the admission head and the native queue candidate separately.",
+    "observation_ref": "https://github.com/EffortlessMetrics/cargo-allow/actions/runs/50939245019"
+  },
+  "evidence_class": "current_observation",
+  "scope_claim_boundary": "pull-request:4887",
+  "reviewed_at_utc": "2026-12-22T01:27:41Z"
+}

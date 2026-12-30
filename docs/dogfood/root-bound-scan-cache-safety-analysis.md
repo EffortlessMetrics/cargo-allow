@@ -1,85 +1,65 @@
-# Root-Bound Scan Cache Safety Analysis (#3915, PR B)
+# How the persistent scan cache checks its destination
 
-Scope: the `unsafe` surface introduced by
-`crates/allow-rust/src/root_bound_scan_cache.rs` — the `openat`/`mkdirat`
-FFI declaration and its four call sites in the Unix
-`ensure_owned_descendant` walk. Read this together with
-`crates/allow-rust/src/root_bound_scan_cache.rs`, which owns the identity
-law summarized here.
+The CLI uses a local cache to reuse parsed Rust syntax. A cache miss or a
+refused write costs another parse. A cache hit still requires the current
+source digest and scanner generation. The CLI evaluates policy again on
+every scan. Use `check --persistent-cache off` to avoid disk cache access.
 
-## What the unsafe code does
+## Which directory is eligible
 
-`ensure_owned_descendant` binds the persistent scan-cache directory as an
-owned descendant of one canonicalized repository root before the store is
-allowed to flush. On Unix it walks the cache path one component at a time
-from an open directory handle:
+Before opening a store, the CLI checks the selected root and Git ownership
+of `target/cargo-allow/cache`. A tracked path, even one deleted from the
+working tree, can contain user data. If ownership is unclear the CLI warns
+and scans in memory. The [cache guide](../performance-budgets.md) describes
+how to handle an unrecognized file. Library callers must reserve their own
+directory for trusted cache data.
 
-- `openat(parent, name, O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)` opens or
-  re-opens each component without traversing symlinks;
-- `mkdirat(parent, name, 0o700)` creates a missing component relative to
-  the verified parent handle, never an attacker-chosen absolute path;
-- the returned descriptor is adopted as an `OwnedFd` and becomes the parent
-  for the next component.
-
-There is no safe std API for handle-relative component creation; the raw
-FFI is the only std-reachable way to satisfy the no-follow creation
-guarantee. On Windows the same function is implemented with
-`create_dir` + immediate `symlink_metadata` re-verification per component
-(no unsafe code); `CreateDirectoryW` fails with `AlreadyExists` on an
-existing final component, including a reparse point, instead of
-traversing it.
+The root-bound store keeps open handles to the requested root and deepest
+existing cache parent. An alias above the root, such as macOS `/var` for
+`/private/var`, is acceptable if both spellings identify the same directory.
+A symlink or reparse point at the root or on a cache component disables
+persistence. This includes some cloud-backed working directories.
 
 ## Prevention and detection boundary
 
-The Windows walk prevents traversal at creation time but cannot prevent a
-component being swapped for a reparse point after its verification and
-before the flush write; there the guarantee is detection, not prevention:
-the flush sequence's identity rebind, artifact snapshot validation, and
-the inner store's boundary re-checks refuse the flush (typed disposition,
-cold fallback, no content written). The worst case under an actively
-racing repo-local attacker is one outside empty-directory creation with
-no file content behind it. The same detect-after boundary applies on Unix
-to the root directory handle itself; the walked components below it are
-handle-bound, so no outside directory is created there.
+On Unix, directory creation starts with the admitted root handle. For each
+component, `rustix::fs::openat` requires a directory and refuses to follow
+a symlink. If the component is missing, `mkdirat` requests mode `0700`.
+The walk opens it with the same checks even if another writer just created
+it. Each successful open supplies an owned descriptor for the next step.
+These safe APIs replace the local C declarations and raw descriptor
+conversion introduced in #3915.
 
-Cloud-placeholder directories (OneDrive and similar reparse-point-backed
-roots) carry the reparse attribute, so repositories rooted under them
-fail admission by design and scan cold with a warning.
+File opens on Unix use native no-follow and nonblocking flags. A named
+pipe that takes the place of a regular file cannot make the open wait
+for a writer. Header inspection, identity checks and bounded store reads
+check the opened file type. Temporary file cleanup checks age and contents
+on the same handle before comparing its identity with the path.
 
-## Invariants
+On Windows, the walk creates one directory at a time, checks its attributes
+for reparse points and rechecks the bound handles before writing. Cache
+file opens request the reparse point itself. The Windows walk uses paths
+between checks, so a concurrent replacement can change what the next
+operation sees.
 
-1. No path mutation before admission: the requested root and the deepest
-   existing cache parent are bound by open identity
-   (`same_file::Handle`) before any component is created.
-2. No traversal: every component open or creation is `O_NOFOLLOW`
-   relative to a verified parent descriptor; a symlink or reparse point at
-   any walked component fails closed as
-   `InRootSymlinkOrReparseEscape` or `DestinationAliasOrTypeChange`.
-3. No outside write: creation is bounded by the verified root; the
-   parity fixture proves an admission failure leaves no artifact behind an
-   in-root alias (`persistent_cache_admission_failure_falls_back_without_outside_write`).
-4. Recheck after mutation: after component creation the flush sequence
-   re-binds the deepest parent and re-validates lock, temp, and
-   destination identity across the atomic replacement boundary.
+On both platforms, the writer checks the root, parent, lock, temporary file
+and destination around a flush. The final rename and cleanup use path
+names. An identity comparison and a later operation are separate steps.
+Treat the cache as trusted local storage. Keep it out of shared writable
+directories. Checksums detect accidental damage and do not authenticate
+the writer.
 
-## Negative controls
+## Regression checks
 
-- `root_bound_store_preserves_cached_and_uncached_scan_semantics` — cached
-  and uncached scans stay equal; reopen reads persisted bytes.
-- `root_bound_store_replaces_an_existing_destination_on_second_dirty_flush`
-  — replacement flushes rewrite the destination only inside the verified
-  target.
-- `injected_temp_artifact_is_a_destination_change_not_an_instrument_failure`
-  — an injected foreign temp artifact fails the flush as a destination
-  change, never as silent I/O loss.
-- `external_alias` / in-root alias / root-replacement fixtures in
-  `crates/allow-rust/src/tests/cache_root_alias.rs` classify benign
-  pre-root aliases versus at-or-below-root movement.
+Run `cargo test --locked -p allow-rust --lib` for the library and
+`cargo test --locked -p cargo-allow --test persistent_cache_cli` for the CLI.
 
-## Review boundary
-
-This analysis covers source-identity guarantees only. It does not claim
-macro-expanded, type-aware, MIR-level, build-aware, control-flow, or
-data-flow verification, and it does not make cache state correctness
-authority: persistence stays advisory and every non-admitted state falls
-back to correct cold scanning.
+| Test | What it checks |
+| --- | --- |
+| `unix_creation_starts_from_the_bound_directory` | Replacing the root spelling cannot redirect directory creation to the replacement. |
+| `cache_opens_do_not_wait_for_a_fifo_writer` | A child finishes the file checks with no writer connected, and the named pipe survives. |
+| `unix_mid_walk_component_swap_is_detected_and_refused` | A substituted symlink stops the flush without changing either store location. |
+| `windows_mid_walk_component_swap_is_structurally_refused` | Windows refuses the fixture's directory rename while the handles are held. |
+| `injected_temp_artifact_is_a_destination_change_not_an_instrument_failure` | The wrapper reports a changed destination when a temporary file appears. |
+| `tracked_scan_cache_is_neither_replaced_nor_restored` | The CLI respects tracked cache paths, including local deletions. |
+| `root_bound_store_replaces_an_existing_destination_on_second_dirty_flush` | A legitimate writer can update an existing store. |

@@ -185,7 +185,9 @@ fn render_migrate_summary_json_records_policy_migration_context() {
     );
     assert_eq!(
         baseline_debt.get("command").and_then(Value::as_str),
-        Some("cargo-allow worklist --item-kind baseline_debt --format json"),
+        Some(
+            "cargo-allow worklist --item-kind baseline_debt --format json --config policy/allow.toml --root H:/Code/Rust/cargo-allow"
+        ),
         "migrate baseline-debt queue command"
     );
     let queues = value
@@ -217,12 +219,16 @@ fn render_migrate_summary_json_records_policy_migration_context() {
     );
     assert_eq!(
         broken.get("command").and_then(Value::as_str),
-        Some("cargo-allow worklist --item-kind broken_evidence_link --format json"),
+        Some(
+            "cargo-allow worklist --item-kind broken_evidence_link --format json --config policy/allow.toml --root H:/Code/Rust/cargo-allow"
+        ),
         "migrate broken evidence queue command"
     );
     assert_eq!(
         broken.get("unsafe_command").and_then(Value::as_str),
-        Some("cargo-allow worklist --item-kind broken_evidence_link --kind unsafe --format json"),
+        Some(
+            "cargo-allow worklist --item-kind broken_evidence_link --kind unsafe --format json --config policy/allow.toml --root H:/Code/Rust/cargo-allow"
+        ),
         "migrate broken evidence unsafe queue command"
     );
     assert_eq!(
@@ -242,13 +248,15 @@ fn render_migrate_summary_json_records_policy_migration_context() {
     );
     assert_eq!(
         weak.get("command").and_then(Value::as_str),
-        Some("cargo-allow worklist --item-kind weak_evidence_reference --format json"),
+        Some(
+            "cargo-allow worklist --item-kind weak_evidence_reference --format json --config policy/allow.toml --root H:/Code/Rust/cargo-allow"
+        ),
         "migrate weak evidence queue command"
     );
     assert_eq!(
         weak.get("unsafe_command").and_then(Value::as_str),
         Some(
-            "cargo-allow worklist --item-kind weak_evidence_reference --kind unsafe --format json"
+            "cargo-allow worklist --item-kind weak_evidence_reference --kind unsafe --format json --config policy/allow.toml --root H:/Code/Rust/cargo-allow"
         ),
         "migrate weak evidence unsafe queue command"
     );

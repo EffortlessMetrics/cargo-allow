@@ -1,0 +1,3 @@
+kind: Fixed
+body: Check summaries now count only the findings that failed, even when several findings share a policy entry. Help explains the 0.2 defaults and the explicit rules that still apply in audit mode.
+time: 2026-12-24T11:26:38.064950807-05:00

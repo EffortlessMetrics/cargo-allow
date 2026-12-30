@@ -2666,3 +2666,6 @@ fn retained_rc1_installed_docs_execution_admits_its_named_disagreements() -> Exp
     }
     Ok(())
 }
+
+#[path = "release_freeze_walkthrough_tests.rs"]
+mod walkthrough;

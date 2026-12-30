@@ -141,9 +141,11 @@ pub fn render_why_target_scan_json(report: WhyTargetScanReport<'_>) -> String {
     out
 }
 
+// Keep one row per plan or candidate. Scoped argv and display commands
+// both carry the checkout path and share the 8 KiB operator-loop budget.
 fn render_proof_plan_json(plan: &crate::WhyProofPlan<'_>) -> String {
     format!(
-        "      {{\n        \"program\": \"{}\",\n        \"args\": {}\n      }}",
+        "      {{\"program\": \"{}\", \"args\": {}}}",
         json_escape(plan.program),
         json_string_array(plan.args)
     )
@@ -151,23 +153,23 @@ fn render_proof_plan_json(plan: &crate::WhyProofPlan<'_>) -> String {
 
 fn render_candidate_entry_json(candidate: &crate::WhyCandidateEntry<'_>) -> String {
     let mut fields = vec![
-        format!("      \"id\": \"{}\"", json_escape(candidate.id)),
-        format!("      \"kind\": \"{}\"", json_escape(candidate.kind)),
+        format!("\"id\": \"{}\"", json_escape(candidate.id)),
+        format!("\"kind\": \"{}\"", json_escape(candidate.kind)),
     ];
     if let Some(family) = candidate.family {
-        fields.push(format!("      \"family\": \"{}\"", json_escape(family)));
+        fields.push(format!("\"family\": \"{}\"", json_escape(family)));
     }
     fields.extend([
-        format!("      \"path\": {}", option_json(candidate.path)),
-        format!("      \"glob\": {}", option_json(candidate.glob)),
+        format!("\"path\": {}", option_json(candidate.path)),
+        format!("\"glob\": {}", option_json(candidate.glob)),
         format!(
-            "      \"selector_glob\": {}",
+            "\"selector_glob\": {}",
             option_json(candidate.selector_glob)
         ),
         format!(
-            "      \"mismatch_reasons\": {}",
+            "\"mismatch_reasons\": {}",
             json_string_array(candidate.mismatch_reasons)
         ),
     ]);
-    format!("    {{\n{}\n    }}", fields.join(",\n"))
+    format!("    {{{}}}", fields.join(", "))
 }

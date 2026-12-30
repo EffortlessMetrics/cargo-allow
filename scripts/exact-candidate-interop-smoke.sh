@@ -21,7 +21,7 @@
 #   bash scripts/exact-candidate-interop-smoke.sh
 #
 # Optional:
-#   WORK_DIR=<path>           work root (default: target/exact-candidate-interop)
+#   WORK_DIR=<path>           new or empty work root (default: target/exact-candidate-interop)
 #   CARGO_ALLOW_BIN=<path>    installed cargo-allow (candidate smoke durable copy)
 #   CARGO_INTENT_BIN=<path>   installed cargo-intent
 #   CARGO_PROOF_BIN=<path>    installed cargo-proof
@@ -157,20 +157,8 @@ done
 
 ROOT_NATIVE="$(to_cargo_path "${ROOT}")"
 CONSUMER_NATIVE="$(to_cargo_path "${consumer_dir}")"
-python3 - "${CONSUMER_NATIVE}" "${ROOT_NATIVE}" <<'PY'
-import sys
-from pathlib import Path
-
-consumer = Path(sys.argv[1]).resolve()
-root = Path(sys.argv[2]).resolve()
-if root in consumer.parents or consumer == root:
-    raise SystemExit(f"consumer must be outside workspace: {consumer}")
-print("consumer_outside_workspace_ok")
-PY
-
-rm -rf "${work_dir}"
-mkdir -p "${work_dir}"
-mkdir -p "${consumer_dir}/src" "${consumer_dir}/policy"
+python3 "${ROOT}/scripts/candidate-harness-owned-dir.py" prepare-run --lane interop \
+  --repository "${ROOT_NATIVE}" --path "$(to_cargo_path "${work_dir}")" --consumer "${CONSUMER_NATIVE}"
 
 printf 'pub fn load(value: Option<u8>) -> u8 { value.unwrap() }\n' >"${consumer_dir}/src/lib.rs"
 git -C "${consumer_dir}" init -q
@@ -861,7 +849,7 @@ receipt = {
     ],
 }
 
-with open(os.environ["RECEIPT_PATH"], "w", encoding="utf-8") as handle:
+with open(os.environ["RECEIPT_PATH"], "x", encoding="utf-8") as handle:
     json.dump(receipt, handle, indent=2)
     handle.write("\n")
 PY

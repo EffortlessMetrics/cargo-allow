@@ -814,9 +814,7 @@ impl TempGitRepo {
     }
 
     fn hash_blob(&self, contents: &str) -> String {
-        let mut child = Command::new("git")
-            .arg("-C")
-            .arg(&self.path)
+        let mut child = fixture_git_command(&self.path)
             .arg("hash-object")
             .arg("-w")
             .arg("--stdin")
@@ -861,8 +859,7 @@ impl TempGitRepo {
 
     /// Run git with temporary `-c` overrides (for plumbing names Windows protects).
     fn git_with_config(&self, config: &[(&str, &str)], args: &[&str]) {
-        let mut command = Command::new("git");
-        command.arg("-C").arg(&self.path);
+        let mut command = fixture_git_command(&self.path);
         for (key, value) in config {
             command.arg("-c").arg(format!("{key}={value}"));
         }
@@ -892,9 +889,7 @@ impl TempGitRepo {
     }
 
     fn git_output(&self, args: &[&str]) -> std::process::Output {
-        Command::new("git")
-            .arg("-C")
-            .arg(&self.path)
+        fixture_git_command(&self.path)
             .args(args)
             .output()
             .unwrap_or_else(|err| std::panic::panic_any(format!("git process starts: {err}")))

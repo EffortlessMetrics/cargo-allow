@@ -136,6 +136,88 @@ def validate_work_directory(path: Path, repository: Path, target: Path) -> Path:
     return candidate
 
 
+def prepare_run(repository: Path, path: Path, lane: str, consumer: Path | None = None,
+                old_binary: Path | None = None) -> None:
+    """Reserve fresh outputs without resetting a caller's existing directory.
+
+    All checks precede directory creation. An explicit rollback binary may
+    already live in the work directory, outside this run's output names.
+    """
+    repo = canonical_existing(repository, "repository")
+    target = repo / "target"
+    validate_target(repo, target)
+    if (consumer is not None) != (lane == "interop") or (old_binary and lane != "rollback"):
+        fail("unexpected consumer or rollback input for this run")
+
+    def reject_aliases(raw: Path) -> None:
+        # Checking only the final directory would let an intermediate link
+        # redirect a repository path into an unrelated location. macOS puts
+        # system temporary files below the /tmp and /var aliases.
+        for parent in raw.absolute().parents:
+            if parent == repo:
+                break
+            if parent in (Path("/tmp"), Path("/var")) and parent.resolve() == Path("/private") / parent.name:
+                break
+            if os.path.lexists(parent) and is_reparse_point(parent):
+                fail(f"indirect path through {parent}: {raw}")
+
+    def destination(raw: Path, label: str, *, external: bool) -> Path:
+        reject_aliases(raw)
+        if not raw.name or ".." in raw.parts or raw.is_symlink():
+            fail(f"{label} requires a dedicated directory without links or '..': {raw}")
+        candidate = raw.absolute()
+        if candidate.exists():
+            resolved = canonical_existing(candidate, label)
+        else:
+            resolved = canonical_existing(candidate.parent, f"{label} parent") / candidate.name
+        if resolved.parent == resolved or resolved == repo or resolved in repo.parents:
+            fail(f"{label} overlaps the checkout or its ancestors: {raw}")
+        if external:
+            return validate_caller_directory(candidate, repo)
+        if repo in resolved.parents or lane in ("install", "qualification"):
+            return validate_work_directory(candidate, repo, target)
+        return validate_caller_directory(candidate, repo)
+
+    work = destination(path, "work directory", external=False)
+    other = destination(consumer, "consumer directory", external=True) if consumer else None
+    if other and (other == work or other in work.parents or work in other.parents):
+        fail("consumer and work directories must be disjoint")
+    if other and other.exists() and any(other.iterdir()):
+        fail(f"choose a new or empty CONSUMER_DIR, preserving {other}")
+
+    retained = None
+    if old_binary:
+        reject_aliases(old_binary)
+        if not old_binary.is_file() or is_reparse_point(old_binary):
+            fail("OLD_BIN must be a regular non-symlink file")
+        source = old_binary.resolve(strict=True)
+        if work not in source.parents:
+            fail(f"OLD_BIN must be under {work}")
+        retained = work / source.relative_to(work).parts[0]
+        if retained.name.casefold() in {
+            "clean-repository", "repository", "artifacts", "preimages", ".candidate-run",
+            "exact-upgrade-rollback-journey.receipt.json",
+            "exact-upgrade-rollback-journey.receipt.json.staged",
+        } or is_reparse_point(retained):
+            fail("OLD_BIN overlaps an output path or an alias")
+    if work.exists() and any(child != retained for child in work.iterdir()):
+        variable = "OUTPUT_DIR" if lane in ("install", "qualification") else "WORK_DIR"
+        fail(f"choose a fresh {variable}, preserving the existing contents of {work}")
+
+    # Creation is exclusive even if two runs passed the same empty-path check.
+    try:
+        if not work.exists():
+            work.mkdir(mode=0o700)
+        (work / ".candidate-run").mkdir(mode=0o700)
+        if other:
+            if not other.exists():
+                other.mkdir(mode=0o700)
+            (other / "src").mkdir(mode=0o700)
+            (other / "policy").mkdir(mode=0o700)
+    except OSError as error:
+        fail(f"cannot reserve fresh run directories, existing files preserved: {error}")
+
+
 def claim(directory: Path, purpose: str) -> tuple[Path, str]:
     validate_purpose(purpose)
     owned = canonical_existing(directory, "claim directory")
@@ -447,7 +529,16 @@ def main() -> int:
     claim_parser = subparsers.add_parser("claim")
     claim_parser.add_argument("--path", type=Path, required=True)
     claim_parser.add_argument("--purpose", required=True)
+    run = subparsers.add_parser("prepare-run")
+    run.add_argument("--repository", type=Path, required=True)
+    run.add_argument("--lane", choices=["install", "qualification", "interop", "rollback"], required=True)
+    run.add_argument("--path", type=Path, required=True)
+    run.add_argument("--old-binary", type=Path)
+    run.add_argument("--consumer", type=Path)
     args = parser.parse_args()
+    if args.command == "prepare-run":
+        prepare_run(args.repository, args.path, args.lane, args.consumer, args.old_binary)
+        return 0
     if args.command == "allocate":
         directory, token = allocate(args.root, args.purpose, args.durable)
         print(json.dumps({"path": str(directory), "purpose": args.purpose, "token": token}))

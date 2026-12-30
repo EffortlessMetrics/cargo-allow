@@ -270,6 +270,7 @@ mod tests {
             risk: RISK_LOW,
             difficulty: "small",
             status: MatchStatus::New,
+            blocks_no_new: true,
             allow_id: Some("allow-1".to_string()),
             candidate_ids: Vec::new(),
             finding_index: Some(0),

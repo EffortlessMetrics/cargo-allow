@@ -51,6 +51,9 @@ pub(crate) struct WorkItem {
     pub(super) risk: &'static str,
     pub(super) difficulty: &'static str,
     pub(super) status: MatchStatus,
+    /// Private input to the summary. Status alone cannot distinguish an
+    /// advisory queue signal from a finding that fails the configured gate.
+    pub(super) blocks_no_new: bool,
     pub(super) allow_id: Option<String>,
     pub(super) candidate_ids: Vec<String>,
     pub(super) finding_index: Option<usize>,

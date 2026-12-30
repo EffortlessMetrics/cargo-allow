@@ -16,7 +16,7 @@ Activate this skill when the task is to:
 - hand off a finished author head to `review-current-head`;
 - reconcile a merged child issue on `main` and route to the next unblocked lane.
 
-Do not activate as the primary substantive PR review skill. Hand substantive PR review to `review-current-head` after the author head is final; a review pass or delegated reviewer does not transfer the lead's ownership of delivery.
+Do not activate as the primary substantive PR review skill. Hand substantive PR review to `review-current-head` after the author head is final. The delivery lead keeps the same active thread for [directed review](../review-current-head/SKILL.md#directed-review).
 
 ## Required Live Inputs
 
@@ -47,7 +47,7 @@ BlockedOrStale
 
 ### ReversibleImplementation
 
-May edit source, tests, docs, schemas, workflows, fixtures, and repository policy in a scoped branch; run validation; push; open/update a PR; hand off for current-head review; merge only after a fresh non-blocking current-pair review and terminal required checks; then verify `main` and update issues.
+May edit source, tests, docs, schemas, workflows, fixtures, and repository policy in a scoped branch; run validation; push; open/update a PR; hand off for current-head review; enqueue only after a fresh non-blocking current-pair review and terminal required admission checks, observe the merge group, then verify `main` and reconcile issues.
 
 ### ReadOnlyReview
 
@@ -101,18 +101,18 @@ claim boundary
 ## PR Lifecycle and Merge Rules
 
 1. Reconcile current main and any existing candidate. Do not restack merely because unrelated main advanced.
-2. Implement one complete objective on a bounded branch, using subagents where they help and one integration owner.
+2. Implement one complete objective on a bounded branch with one integration owner. Keep the working context through review, repair and landing.
 3. Run narrow tests and falsifying review first; select the candidate intended to land before expensive qualification. Other alternatives remain on focused proof.
 4. Run the default source-tree guard:
    ```bash
    cargo run -p cargo-allow -- check --mode no-new --format markdown --receipt target/cargo-allow/check.receipt.json --output target/cargo-allow/check.md
    ```
-5. Inspect installed workflow triggers and the coordinated source/settings generation in `docs/ci/merge-queue-cutover.md`. Publish a coherent candidate through the PR template. Draft, Ready, open, synchronize and body/label events must allocate zero Actions, including cheap wrappers; source edits alone do not establish activation.
-6. Obtain the substantive `review-current-head` pass, preserving honest review independence. Inspect formal reviews, inline/outdated unresolved threads and ordinary Conversation findings. Repair/refute material findings, reply before resolving and confirm readback. Keep checks and review in the warm owning session.
-7. Make the current product/scope/integration judgment and bind conditional landing authority to exact H. Verify the installed native enqueue operation and actual head; then enqueue. Reconcile duplicate or uncertain responses before retry. Do not require a future G result at admission, invent a green bridge or use a direct-merge/auto-merge fallback.
+5. Inspect live rules and [workflow triggers](../../../docs/ci/merge-queue-cutover.md). Publish the selected candidate through the PR template. The installed first stage still runs PR and main-push checks. Verify any later cutover before relying on zero development Actions.
+6. Switch to read-only review in the same thread. Ask the directed questions in `review-current-head` one at a time. Inspect formal reviews, inline and outdated threads, and ordinary Conversation findings. Verify or refute findings against current evidence. Reply before resolving and confirm readback. Return to writing for repairs and repeat affected review on the new pair. Retain one truthful disposition, including the reviewer relationship and evidence limits.
+7. Check the live base, merge base, head, evidence-only delta, required PR checks and product fit. Bind conditional landing authority to exact H. Use the installed native queue with the expected head SHA. Read back uncertain responses before retrying. G is created after admission. Do not bypass the queue or enable routine auto-merge.
 8. Retain the owning lead through native queue wait and actual-G proof using supported events/waits or bounded checks. Inspect G, base/composition, run/attempt and required results. Failed, missing, cancelled, partial, silently skipped or wrong-subject proof cannot authorize landing. Classify red evidence before repair or justified retry; changed composition needs a new G.
 9. Enqueueing already grants conditional protected landing authority. Do not assume a manual pause after green G. New material findings at unchanged H require withdrawal and readback; if native landing wins the race, record M and route the repair. Source or UI readiness alone is not an effective withdrawal receipt.
-10. Read back actual M and reconcile the child and #3768. Reuse applicable evidence instead of routine main replay; run affected in-session checks for a real composition change. Retain accessible proof bytes before cleaning task-owned disposable state; a receiver must retrieve unique evidence before an executor transfer.
+10. Read back actual M, compare its tree to G, inspect any main-push runs and reconcile the child and #3768. Reuse applicable local evidence and run affected integration checks for composition changes. Retain accessible proof bytes before cleaning task-owned disposable state; a receiver must retrieve unique evidence before an executor transfer.
 
 A real interruption or exhausted execution window gets a precise continuation with
 candidate, owner, request/run/attempt, evidence, findings and next action. Resume

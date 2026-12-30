@@ -24,7 +24,14 @@ pub(crate) fn work_item_kind_for_status(
     entry: Option<&AllowEntry>,
 ) -> String {
     match status {
-        MatchStatus::New if outcome.allow_id.is_some() => OCCURRENCE_LIMIT_EXCEEDED.to_string(),
+        // An expired broad selector also re-raises a linked finding as New.
+        // Its ID alone says nothing about an occurrence limit (#4238).
+        MatchStatus::New
+            if outcome.allow_id.is_some()
+                && entry.is_some_and(|entry| entry.occurrence_limit.is_some()) =>
+        {
+            OCCURRENCE_LIMIT_EXCEEDED.to_string()
+        }
         MatchStatus::New => NEW_UNRECEIPTED_FINDING.to_string(),
         MatchStatus::Expired => EXPIRED_ALLOW.to_string(),
         MatchStatus::Stale => STALE_ALLOW.to_string(),
@@ -130,6 +137,8 @@ mod tests {
 
     #[test]
     fn work_item_kind_maps_status_and_unsafe_evidence_cases() {
+        let mut bounded = entry(FindingKind::GeneratedCode, None);
+        bounded.occurrence_limit = Some(1);
         let cases = vec![
             (outcome(MatchStatus::Matched, None), None, None, MATCHED),
             (
@@ -141,8 +150,14 @@ mod tests {
             (
                 outcome(MatchStatus::New, Some("allow-limit")),
                 None,
-                None,
+                Some(bounded),
                 OCCURRENCE_LIMIT_EXCEEDED,
+            ),
+            (
+                outcome(MatchStatus::New, Some("allow-expired")),
+                None,
+                Some(entry(FindingKind::GeneratedCode, None)),
+                NEW_UNRECEIPTED_FINDING,
             ),
             (
                 outcome(MatchStatus::Expired, Some("allow-expired")),

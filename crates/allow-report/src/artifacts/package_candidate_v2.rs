@@ -201,6 +201,35 @@ pub fn validate_package_candidate_v2(
         }
     }
 
+    // Retain the historical all-0.1.0 candidates. The current shared set
+    // has an independently versioned writer. Only the exact three selected
+    // identities in release order may use that mixed patch set.
+    let current_shared_set = payload
+        .rows
+        .iter()
+        .filter(|row| row.product_family == PackageCandidateFamilyV2::Shared01)
+        .map(|row| {
+            (
+                row.logical_id.as_str(),
+                row.cargo_package_name.as_str(),
+                row.cargo_package_version.as_str(),
+            )
+        })
+        .eq(super::RELEASE_AUTHORIZATION_SELECTION
+            .into_iter()
+            .filter(|(_, _, _, shared)| *shared)
+            .map(|(id, package, version, _)| (id, package, version)));
+    let family_is_selected = |family| {
+        family_versions
+            .get(&family)
+            .is_some_and(|versions| match family {
+                PackageCandidateFamilyV2::CargoAllow02 => versions.len() == 1,
+                PackageCandidateFamilyV2::Shared01 => {
+                    current_shared_set || (versions.len() == 1 && versions.contains("0.1.0"))
+                }
+            })
+    };
+
     // Dependency rows carry package names, so membership and order are
     // resolved by package name (renamed logical ids stay row-internal).
     let order_of: std::collections::BTreeMap<&str, u32> = payload
@@ -281,16 +310,14 @@ pub fn validate_package_candidate_v2(
                     dependency.package_name
                 ));
             }
-            // A mixed-version family has no coherent selected version. Preserve
-            // its existing family-identity classification before comparing edges.
+            // Check every internal edge against its selected package. Keep
+            // invalid family identities classified as identity conflicts.
             if dependency.dependency_kind == PackageCandidateDependencyKindV2::Internal
                 && let Some(selected) = payload
                     .rows
                     .iter()
                     .find(|selected| selected.cargo_package_name == dependency.package_name)
-                && family_versions
-                    .get(&selected.product_family)
-                    .is_some_and(|versions| versions.len() == 1)
+                && family_is_selected(selected.product_family)
                 && dependency.package_version != selected.cargo_package_version
             {
                 gaps.push(format!(
@@ -317,12 +344,10 @@ pub fn validate_package_candidate_v2(
         gaps.push("root package row is absent from the candidate".to_string());
     }
 
-    // One version per family: never substitute cargo-allow's version for a
-    // shared dependency row, and never fork a family across versions.
     for (family, versions) in &family_versions {
-        if versions.len() > 1 {
+        if !family_is_selected(*family) {
             gaps.push(format!(
-                "family {} carries mixed versions {versions:?}",
+                "family {} carries unsupported or mixed versions {versions:?}",
                 family.as_str()
             ));
         }

@@ -29,6 +29,39 @@ pub struct RevisionScanResult {
     pub findings: Vec<Finding>,
 }
 
+impl RevisionScanResult {
+    /// Stream selected regular blobs from the exact commit that was scanned.
+    /// Companion files such as revision notes can be outside the scan scope.
+    /// Apply the same size and UTF-8 limits as the source reader, with one
+    /// batched Git read instead of a subprocess per file.
+    pub fn visit_regular_files(
+        &self,
+        root: &Path,
+        select: impl Fn(&Path) -> bool,
+        mut visit: impl FnMut(&Path, &str) -> CargoAllowResult<()>,
+    ) -> CargoAllowResult<()> {
+        let files = crate::revision_git::git_tree_files_at_revision(root, &self.revision.commit)?;
+        let paths = files
+            .iter()
+            .filter(|file| select(&file.path))
+            .map(|file| file.path.clone())
+            .collect::<Vec<_>>();
+        read_files_at_revision(root, &files, &paths, |path, result| {
+            let text = result.map_err(|error| {
+                CargoAllowError::with_kind(
+                    CargoAllowErrorKind::Inventory,
+                    format!(
+                        "read {} at {}: {error}",
+                        path.display(),
+                        self.revision.commit
+                    ),
+                )
+            })?;
+            visit(path, text)
+        })
+    }
+}
+
 pub fn findings_at_revision(
     root: impl AsRef<Path>,
     revision: &str,

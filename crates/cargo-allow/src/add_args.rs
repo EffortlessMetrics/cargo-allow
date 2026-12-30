@@ -76,7 +76,8 @@ pub(crate) struct AddArgs {
     /// Write proposed policy to this path.
     #[arg(long)]
     pub(crate) write: Option<PathBuf>,
-    /// Overwrite an existing output policy file.
+    /// Replace an existing --write candidate after saving its .toml.bak
+    /// recovery copy. Move any previous backup to a safe place first.
     #[arg(long)]
     pub(super) force: bool,
     /// Update the live policy in place instead of printing/writing a candidate

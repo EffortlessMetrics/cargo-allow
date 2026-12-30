@@ -1,0 +1,3 @@
+kind: Fixed
+body: Reject --expect-staged-identity without a staged precommit check. On a mismatch, show how to review the Git index and inspect its identity in the selected repository.
+time: 2026-12-15T15:57:26.050861963-05:00

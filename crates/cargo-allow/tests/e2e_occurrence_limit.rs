@@ -11,7 +11,8 @@ use support::{
 };
 
 #[test]
-fn capped_manifest_policy_reports_extra_crate_manifest_as_new_debt() {
+fn capped_manifest_policy_reports_extra_crate_manifest_as_new_debt()
+-> Result<(), Box<dyn std::error::Error>> {
     let root = temp_root("e2e-manifest-occurrence-limit");
     write_file(
         &root,
@@ -172,5 +173,55 @@ glob = "crates/*/Cargo.toml"
         "worklist path should point at the excess manifest",
     );
 
+    let result = check_capped_summaries(&root);
     remove_temp_root(root);
+    result
+}
+
+fn check_capped_summaries(root: &std::path::Path) -> Result<(), Box<dyn std::error::Error>> {
+    // Both manifests use one entry. Only the second one should contribute
+    // to the blocking count, including in a pre-commit hook.
+    for args in [["init", "-q"].as_slice(), &["add", "crates", "policy"]] {
+        let output = support::isolated("git")
+            .current_dir(root)
+            .args(args)
+            .output()?;
+        assert_status("git", &output, true);
+    }
+    for staged in [false, true] {
+        for format in ["human", "markdown", "html"] {
+            let report_path = root.join(format!("target/{staged}-{format}.txt"));
+            let receipt_path = report_path.with_extension("json");
+            let mut command = cargo_allow_command();
+            command
+                .current_dir(root)
+                .args(["check", "--kind", "non-rust", "--mode", "no-new"])
+                .args(["--format", format])
+                .arg("--output")
+                .arg(&report_path)
+                .arg("--receipt")
+                .arg(&receipt_path);
+            if staged {
+                command.args(["--phase", "precommit", "--staged"]);
+            }
+            let output = command.output()?;
+            let report = std::fs::read_to_string(report_path)?;
+            if output.status.code() != Some(1) || !report.contains("failed (1 new)") {
+                return Err(format!(
+                    "expected one overage in {format} (staged={staged}): {report} {}",
+                    String::from_utf8_lossy(&output.stderr)
+                )
+                .into());
+            }
+            let receipt: Value = serde_json::from_slice(&std::fs::read(receipt_path)?)?;
+            assert_json_u64(
+                &receipt,
+                "/counts/matched",
+                1,
+                "one manifest within the cap",
+            );
+            assert_json_u64(&receipt, "/counts/new", 1, "one manifest over the cap");
+        }
+    }
+    Ok(())
 }

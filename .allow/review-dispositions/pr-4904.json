@@ -1,0 +1,42 @@
+{
+  "schema_id": "cargo-allow.review-disposition.v1",
+  "schema_version": 1,
+  "repository": "EffortlessMetrics/cargo-allow",
+  "pr_number": 4904,
+  "base_ref": "main",
+  "base_sha": "e1d0f69d563c562163146b8981c62674d9856917",
+  "head_ref": "feat/3761-frozen-manifest",
+  "head_sha": "f6361786a1921539db69e9c6a2b405f86ec23916",
+  "merge_base": "e1d0f69d563c562163146b8981c62674d9856917",
+  "review_protocol": "review-current-head-gen1",
+  "scope_claim_boundary": "pull-request:4904",
+  "reviewed_diff_digest": "sha256:v2:681b1459b63a96d8b35dfcd3601752142ee14bbcd7623567cf96a2598af842c8",
+  "actor_class": "same_maintainer",
+  "reviewer_identity": "Codex, same-thread directed author review. I stopped editing to inspect the live source, callers, test results and limits. No independent review is claimed.",
+  "independent_review": "not_retained",
+  "claimed_verdict": "review_clean",
+  "findings": [],
+  "threads_inspected": [
+    "Inspected all 37 changed paths at f6361786a192 against e1d0f69d563c, including the 18 changed since f6463d58bea3. Preview d45a1bc75f9c has the source tree 8368448a6c0d. Checked #3759, the #3761 decision and the campaign. The seven reviewed assets form a prepublication snapshot. They provide no approval or public release verdict.",
+    "Traced the CLI, registry evaluator, report, custody, freeze replay, tag fixture, shell callers and workflow. Ten selected packages bind exact sizes and hashes. The three shared archives require exact existing rows. The five Linux inputs require a pre-attestation receipt. Trusted preparation, checks on the inner executable and later registry and provider confirmation remain separate obligations.",
+    "Reproduced ignored identity switches, duplicate JSON fields and replacement of a reviewed pair via topology generation. After repair, checked exact identity even without a required result, repeated and escaped keys, input and output aliases, missing receipts, noncanonical bytes, occupied paths and FIFO refusal. All 85 command cases preserved the 18 originals on this source.",
+    "Read CodeRabbit review 6505364687. For 5053362022 the local inventory now includes registry evidence and all six companion files. The same admitted bytes feed both projections. The interleaved shared-row test verifies all 19 members by role, path, length, bytes and digest. Reply 5053688993 and resolution confirmed. Local retention still supplies no independent readback.",
+    "For 5053362024 I corrected the description and guide. The optional result log can move or contain a false success without changing the reconstructed verdict. Replay requires the exact manifest checksum, originals and asset-result node bound to digest, workflow, run and attempt. An omitted or altered original blocks it. Reply 5053689898 and resolution confirmed.",
+    "Reproduced both path defects in review 6505839133. For 5053718576 verified that archive bytes match both the replayed snapshot and package set. Original references now survive nested preflight and package directories, including the full-size Linux test. Checked 19 local members and 27 with simulated provider retention of a smaller fixture. Confirmed reply 5053882182 and resolution.",
+    "For 5053718586 reviewed default and standalone destinations, output reservation, the root and nested preflight, sidecar lookup and moving the bundle. The snapshot uses its containing directory. The historical default topology still uses checkout-relative paths. No fallback search on a miss. Confirmed reply 5053883146 and resolution.",
+    "Rechecked the RC.1 chronology, eight runs, 37 jobs, seven asset hashes, four attestation subjects and byte reproduction of ten packages. Preserve the two cross-candidate classifications. The moved tag and unavailable upload responses prevent clean provenance. The historical record remains unchanged. No RC evidence can qualify final 0.2.0.",
+    "Rust 1.95 run 51754915392 on 87561d9c3d78 preceded only the eight proof files. Verified 36 dependency floors and eight negative controls. Rust 1.101 workspace on this source reported 6,305 passed and seven ignored. All 13 local steps passed. No-new found zero new and zero stale in 2,777 files. Diff additions are a change note and a test assertion.",
+    "Traced duplicate-key rejection and the preparation producer checks. Seven negative cases keep surrounding hashes current but fail the manifest check. Repeated the missing and conflicting archive cases from the workspace root with an existing package unchanged. The CLI and report selections passed 179 and 62 tests respectively before importing the proof files.",
+    "Full-size local replay and simulated small-provider readback gave the expected holds. The 2 MiB provider transport still blocks the observed Linux archive (#3792). #4900 has no public 0.1.1 checksum. Keep final qualification, authorization and delivery blocked. Roll back the producer and replay together and keep the incident record.",
+    "Rechecked submitted reviews, all four resolved threads and conversation findings. Codecov counted 70 uncovered lines, including 25 in test files. Check 160020380475 passed at 94.94% against 86.93%. The CodeRabbit and Gemini limits and skipped Devin run supply no independent review.",
+    "Runs 51757709534 and 51758300723 each completed 32 jobs. Only the merge-group qualifier was inapplicable. Verified the literal proof plans, four target receipts and ten manifest and lineage regressions in each target log. The head after the source review added only this disposition.",
+    "Both isolated GNU installs replayed all 64 command cases. Verified the original archives, 1,269 source entries across 13 packages, 15 installed walkthrough cases and six retained originals. The rehearsal still reports incomplete authorization and the pending shared prerequisite.",
+    "GitHub refused admission at 09:24 UTC despite check 160008677892 succeeding at 08:55:05 UTC after Ready at 08:52:00. Its suite 139885678592 predates Ready. Readback confirmed an empty queue. Retain these observations for #4815 and qualify the updated record on the unchanged base."
+  ],
+  "evidence_class": "current_observation",
+  "required_ci": {
+    "owner": "The delivery lead verifies the subsequent review-only delta, all four admission checks and the native merge group separately, then compares the landed tree and follows its main replay. No release action.",
+    "observation_ref": "https://github.com/EffortlessMetrics/cargo-allow/actions/runs/51757709534"
+  },
+  "reviewed_at_utc": "2026-12-25T09:25:32Z"
+}

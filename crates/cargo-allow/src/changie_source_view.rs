@@ -17,6 +17,7 @@ use allow_files::changie_lint::sensor::ChangieSensor;
 use allow_files::changie_lint::{ChangieCandidateEntry, ChangieEntryState};
 use effortless_repo_snapshot::RepositorySourceView;
 use effortless_repo_snapshot::StagedPathStatus;
+use std::collections::BTreeMap;
 
 /// How the Changie configuration was selected (#3622). No ambient
 /// `CHANGIE_CONFIG_PATH` is inherited: selection is explicit input or
@@ -201,6 +202,13 @@ pub fn analyze_source_view(
     let view_kind = view_kind_of(view);
     let view_identity = view.source_identity().map(str::to_string);
     let mut limitations: Vec<String> = view.limitations().to_vec();
+    if view_kind == ChangieSourceViewKind::SavedWorktree
+        && view.inventory().source == effortless_repo_snapshot::SourceInventorySource::GitTracked
+    {
+        limitations.push(
+            "Saved worktree scans Git-tracked fragments only. To check an untracked note, stage it and rerun with --staged.".into(),
+        );
+    }
     let mut completeness = ChangieAcquisitionCompleteness::Complete;
 
     // --- config selection ---------------------------------------------------
@@ -333,11 +341,17 @@ fn select_config(
         inventory
             .files
             .iter()
-            .any(|file| file.to_string_lossy() == path)
+            .any(|file| file == std::path::Path::new(path))
     };
     match selection {
         ChangieConfigSelectionV1::Explicit(path) => {
-            if !contains(path) {
+            let normalized = ChangieRepoPath::from_repo_relative(path).map_err(|reason| {
+                ChangieSourceViewError::ConfigPathUnsafe {
+                    path: path.clone(),
+                    reason,
+                }
+            })?;
+            if !contains(normalized.as_str()) {
                 return Err(ChangieSourceViewError::ConfigNotFound {
                     mode: format!("explicit {path:?}"),
                     view: view_kind_of(view).as_str(),
@@ -345,7 +359,7 @@ fn select_config(
             }
             Ok(ChangieConfigSelectionRecord {
                 mode: selection.clone(),
-                selected_path: path.clone(),
+                selected_path: normalized.as_str().to_owned(),
                 candidates_present: Vec::new(),
                 ambiguous: false,
             })
@@ -390,32 +404,6 @@ fn select_config(
     }
 }
 
-fn safe_repo_relative(raw: &str) -> Result<(), String> {
-    if raw.is_empty() {
-        return Err("empty path".into());
-    }
-    if raw.starts_with('/') || raw.starts_with('\\') {
-        return Err("absolute path".into());
-    }
-    if raw.contains(':') {
-        return Err("drive letter or scheme separator".into());
-    }
-    let mut depth: i64 = 0;
-    for segment in raw.replace('\\', "/").split('/') {
-        match segment {
-            "" | "." => {}
-            ".." => {
-                depth -= 1;
-                if depth < 0 {
-                    return Err("escapes the repository root".into());
-                }
-            }
-            _ => depth += 1,
-        }
-    }
-    Ok(())
-}
-
 fn normalize_repo_relative(raw: &str) -> String {
     let owned = raw.replace('\\', "/");
     let mut parts: Vec<&str> = Vec::new();
@@ -435,30 +423,25 @@ fn population_from_view(
     completeness: &mut ChangieAcquisitionCompleteness,
     limitations: &mut Vec<String>,
 ) -> Result<PopulationAssembly, ChangieSourceViewError> {
-    // Derive the root only from the parsed config's own fields.
-    let string_field = |key: &str| -> Option<String> {
-        config
-            .root
-            .as_ref()
-            .and_then(|node| match &node.value {
-                allow_files::changie::ChangieValue::Mapping(mapping) => {
-                    mapping.first(key).map(|node| &node.value)
-                }
-                _ => None,
+    // Let lint diagnose missing or mistyped settings, including both at
+    // once. Never guess a population or try a different source view.
+    // Authored paths still go through the shared traversal checks below.
+    use allow_files::changie::{ChangieFieldPresence, ChangieNode, ChangieValue, config_field};
+    let has_directories = ["changesDir", "unreleasedDir"].iter().all(|key| {
+        matches!(
+            config_field(config, key),
+            ChangieFieldPresence::Present(ChangieNode {
+                value: ChangieValue::String(_),
+                ..
             })
-            .and_then(|value| match value {
-                allow_files::changie::ChangieValue::String(text) => Some(text.clone()),
-                _ => None,
-            })
-    };
-    // A malformed or non-mapping config carries no derivable path
-    // fields: its malformed content flows into the sensor with an empty
-    // population instead of failing before the sensor can report it.
-    let config_root_is_mapping = matches!(
-        config.root.as_ref().map(|node| &node.value),
-        Some(allow_files::changie::ChangieValue::Mapping(_))
-    );
-    if !config_root_is_mapping {
+        )
+    });
+    if !has_directories {
+        *completeness = ChangieAcquisitionCompleteness::Partial;
+        limitations.push(
+            "No fragments scanned. Set both changesDir and unreleasedDir to directory paths."
+                .into(),
+        );
         return Ok(PopulationAssembly {
             root: String::new(),
             population: Vec::new(),
@@ -466,20 +449,7 @@ fn population_from_view(
             omitted: Vec::new(),
         });
     }
-    let changes_dir = string_field("changesDir").unwrap_or_default();
-    let unreleased_dir = string_field("unreleasedDir").unwrap_or_default();
-    for (field, value) in [
-        ("changesDir", &changes_dir),
-        ("unreleasedDir", &unreleased_dir),
-    ] {
-        if let Err(reason) = safe_repo_relative(value) {
-            return Err(ChangieSourceViewError::ConfigPathUnsafe {
-                path: format!("{field}={value}"),
-                reason,
-            });
-        }
-    }
-    let root = normalize_repo_relative(&format!("{changes_dir}/{unreleased_dir}"));
+    let root = population_root(config)?;
     let root_prefix = format!("{root}/");
 
     // Enumerate candidates from the view's inventory — the same view
@@ -491,69 +461,56 @@ fn population_from_view(
     // fragment candidates and produce no findings — the discovery
     // contract's `.yml`/nested retention covers the plausible user
     // errors, and everything else is ordinary repository content.
+    let is_fragment = |path: &str| {
+        path.starts_with(&root_prefix) && (path.ends_with(".yaml") || path.ends_with(".yml"))
+    };
     let mut candidates: Vec<String> = view
         .inventory()
         .files
         .iter()
         .map(|path| normalize_repo_relative(&path.to_string_lossy()))
-        .filter(|path| path.starts_with(&root_prefix))
-        .filter(|path| path.ends_with(".yaml") || path.ends_with(".yml"))
+        .filter(|path| is_fragment(path))
         .collect();
     candidates.sort();
     candidates.dedup();
 
-    // Deleted/renamed-away tracked entries stay visible where the view
-    // exposes them, so a disappearing fragment cannot vanish silently
-    // (falsifier 5).
-    let mut deleted: Vec<String> = view
+    // The inventory describes present files. A staged rename also records
+    // the old path in previous_path. The destination still needs linting.
+    let mut removed: BTreeMap<_, _> = view
         .inventory()
         .deleted_tracked
         .iter()
         .map(|path| normalize_repo_relative(&path.to_string_lossy()))
-        .filter(|path| path.starts_with(&root_prefix))
+        .filter(|path| is_fragment(path))
+        .map(|path| (path, ChangieEntryState::DeletedTracked))
         .collect();
     if let RepositorySourceView::StagedIndex { snapshot, .. } = view {
-        // Staged deletions and renames-away are change records, not
-        // entries: enumerate them so a disappearing fragment stays
-        // typed instead of vanishing.
         for change in &snapshot.changes {
-            if !matches!(
-                change.status,
-                effortless_repo_snapshot::StagedPathStatus::Deleted
-                    | effortless_repo_snapshot::StagedPathStatus::Renamed
-            ) {
-                continue;
-            }
-            if let Some(path) = &change.path {
+            let (path, state) = match change.status {
+                StagedPathStatus::Deleted => (&change.path, ChangieEntryState::DeletedTracked),
+                StagedPathStatus::Renamed => {
+                    (&change.previous_path, ChangieEntryState::RenamedAway)
+                }
+                // A copy keeps its source in the index.
+                _ => continue,
+            };
+            if let Some(path) = path {
                 let normalized = normalize_repo_relative(&path.to_string_lossy());
-                if normalized.starts_with(&root_prefix) {
-                    deleted.push(normalized);
+                if is_fragment(&normalized) {
+                    removed.insert(normalized, state);
                 }
             }
         }
     }
-    deleted.sort();
-    deleted.dedup();
 
-    let staged_status_of = |path: &str| -> Option<(ChangieEntryState, bool)> {
+    let staged_kind = |path: &str| -> Option<ChangieEntryState> {
         if let RepositorySourceView::StagedIndex { snapshot, .. } = view {
-            let change = snapshot.changes.iter().find(|change| {
-                change.path.as_ref().is_some_and(|candidate| {
-                    normalize_repo_relative(&candidate.to_string_lossy()) == path
-                })
-            });
-            let deleted = change.is_some_and(|change| {
-                matches!(
-                    change.status,
-                    StagedPathStatus::Deleted | StagedPathStatus::Renamed
-                )
-            });
             let entry = snapshot.entries.iter().find(|entry| {
                 entry.path.as_ref().is_some_and(|candidate| {
                     normalize_repo_relative(&candidate.to_string_lossy()) == path
                 })
             });
-            let kind_state = entry.map(|entry| match entry.kind {
+            return entry.map(|entry| match entry.kind {
                 effortless_repo_snapshot::StagedEntryKind::RegularFile
                 | effortless_repo_snapshot::StagedEntryKind::ExecutableFile => {
                     ChangieEntryState::File
@@ -567,7 +524,6 @@ fn population_from_view(
                     ChangieEntryState::UnsupportedMode
                 }
             });
-            return kind_state.map(|state| (state, deleted));
         }
         None
     };
@@ -576,39 +532,21 @@ fn population_from_view(
     let mut entries: Vec<ChangieCandidateEntry> = Vec::new();
     let mut omitted: Vec<(String, String)> = Vec::new();
 
-    for path in deleted {
-        // Deleted/renamed entries keep their typed state even though no
-        // document can be parsed from them.
+    for (path, state) in removed {
         population.push(ChangiePopulationEntry {
             repo_path: path.clone(),
-            state: ChangieEntryState::DeletedTracked,
+            state: state.clone(),
             content_identity: None,
         });
         entries.push(ChangieCandidateEntry {
             repo_path: path,
-            state: ChangieEntryState::DeletedTracked,
+            state,
             fragment: None,
         });
     }
 
     for path in candidates {
-        let (state, staged_deleted) =
-            staged_status_of(&path).unwrap_or((ChangieEntryState::File, false));
-        if staged_deleted {
-            // A staged deletion: the view's inventory still lists the
-            // tracked path, but the staged state says it is gone.
-            population.push(ChangiePopulationEntry {
-                repo_path: path.clone(),
-                state: ChangieEntryState::DeletedTracked,
-                content_identity: None,
-            });
-            entries.push(ChangieCandidateEntry {
-                repo_path: path,
-                state: ChangieEntryState::DeletedTracked,
-                fragment: None,
-            });
-            continue;
-        }
+        let state = staged_kind(&path).unwrap_or(ChangieEntryState::File);
         let bytes = match view.read_bytes(std::path::Path::new(&path)) {
             Ok(bytes) => bytes,
             Err(err) => {
@@ -725,33 +663,14 @@ pub fn selected_config(
     Ok(ChangieSensor.parse_config(source))
 }
 
-/// The config-derived fragment root (`<changesDir>/<unreleasedDir>`),
-/// normalized, for schema-association patterns.
-pub fn population_root(config: &allow_files::changie::ChangieConfigDocument) -> String {
-    let string_field = |key: &str| -> Option<String> {
-        config
-            .root
-            .as_ref()
-            .and_then(|node| match &node.value {
-                allow_files::changie::ChangieValue::Mapping(mapping) => {
-                    mapping.first(key).map(|node| &node.value)
-                }
-                _ => None,
-            })
-            .and_then(|value| match value {
-                allow_files::changie::ChangieValue::String(text) => Some(text.clone()),
-                _ => None,
-            })
-    };
-    let changes_dir = string_field("changesDir").unwrap_or_default();
-    let unreleased_dir = string_field("unreleasedDir").unwrap_or_default();
-    let owned = format!("{changes_dir}/{unreleased_dir}").replace('\\', "/");
-    let mut parts: Vec<&str> = Vec::new();
-    for segment in owned.split('/') {
-        match segment {
-            "" | "." | ".." => {}
-            other => parts.push(other),
+/// Select the same directory for both commands, without opening another view.
+pub fn population_root(
+    config: &allow_files::changie::ChangieConfigDocument,
+) -> Result<String, ChangieSourceViewError> {
+    allow_files::changie_lint::fragment_root(config).map_err(|reason| {
+        ChangieSourceViewError::ConfigPathUnsafe {
+            path: "changesDir/unreleasedDir".into(),
+            reason,
         }
-    }
-    parts.join("/")
+    })
 }

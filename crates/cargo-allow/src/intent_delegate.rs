@@ -151,7 +151,8 @@ pub fn reject_embedded_spec_system_authority(root: &Path, surface: &str) -> Carg
                 "embedded spec-system {surface} authority is disabled while delegate_spec_system is enabled in {}; use cargo-intent or disable delegate_spec_system",
                 crate::intent_provider::DEFAULT_INTENT_DELEGATION_CONFIG
             ),
-        ));
+        )
+        .with_next_step("use the configured cargo-intent provider for spec-system operations."));
     }
     Ok(())
 }

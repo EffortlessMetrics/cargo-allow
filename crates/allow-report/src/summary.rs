@@ -62,6 +62,13 @@ impl Summary {
     pub fn count(&self, status: MatchStatus) -> usize {
         *self.by_status.get(&status).unwrap_or(&0)
     }
+
+    /// The `review_items` count shared by the report trend and the receipt.
+    /// Includes policy and mirror signals that have no match outcome, and
+    /// counts an entry missing required evidence only once.
+    pub fn review_item_count(&self, context: ReportContext<'_>) -> usize {
+        ReviewSignals::from_summary(self, context).review_items
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

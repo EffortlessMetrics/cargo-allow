@@ -34,6 +34,7 @@ import zlib
 
 
 REPOSITORY = "EffortlessMetrics/cargo-allow"
+FREEZE_LINUX_ARCHIVE = ("linux-archive", "ReleaseAsset", "cargo-allow-v0.2.0-x86_64-unknown-linux-gnu.tar.gz")
 API = "https://api.github.com"
 API_VERSION = "2022-11-28"
 _COMMITTER_NAME = "Cargo Allow Release Store"
@@ -170,6 +171,7 @@ class Limits:
     archive_bytes: int = 16 * 1024 * 1024
     files: int = 64
     job_pages: int = 10
+    freeze_linux_archive_bytes: int = 12 * 1024 * 1024
 
     def __post_init__(self) -> None:
         _require(isinstance(self.timeout_seconds, (int, float))
@@ -184,9 +186,19 @@ class Limits:
             (self.archive_bytes, 16 * 1024 * 1024),
             (self.files, 64),
             (self.job_pages, 10),
+            (self.freeze_linux_archive_bytes, 12 * 1024 * 1024),
         ]:
             _require(_integer(value) and value <= ceiling,
                      "invalid_input", "invalid resource bound")
+
+    def ordinary_bytes(self, size: int, *, freeze_archive: bool) -> int:
+        """Charge the one selected Linux archive to its own manifest limit."""
+        if freeze_archive:
+            _require(0 < size <= self.freeze_linux_archive_bytes,
+                     "invalid_input", "empty or oversized selected Linux archive")
+            return 0
+        _require(size <= self.file_bytes, "invalid_input", "oversized artifact file")
+        return size
 
 
 @dataclass(frozen=True, repr=False)
@@ -749,7 +761,8 @@ class GitHubReleaseStore:
             raise StoreError("uncertain", "ref append has no fresh usable witness") from None
         return _FreshAppend(_SEAL, readback, attempt._deadline, self._monotonic)
 
-    def _inventory(self, transfer: Mapping[str, Any]) -> dict[str, tuple[int, str]]:
+    def _inventory(self, transfer: Mapping[str, Any], *,
+                   freeze_archive: str | None = None) -> dict[str, tuple[int, str]]:
         rows = transfer.get("files")
         _require(isinstance(rows, list) and 0 < len(rows) <= self._limits.files,
                  "invalid_input", "bounded artifact inventory required")
@@ -760,11 +773,10 @@ class GitHubReleaseStore:
             path = row.get("path")
             self._archive_path(path)
             size = row.get("size_bytes")
-            _require(path not in result and _integer(size, positive=False)
-                     and size <= self._limits.file_bytes,
-                     "invalid_input", "duplicate or oversized artifact file")
+            _require(path not in result and _integer(size, positive=False),
+                     "invalid_input", "duplicate artifact file or invalid size")
             result[path] = (size, _digest(row.get("sha256")))
-            total += size
+            total += self._limits.ordinary_bytes(size, freeze_archive=path == freeze_archive)
         _require(total <= self._limits.total_file_bytes,
                  "invalid_input", "artifact inventory exceeds its bound")
         return result
@@ -778,7 +790,8 @@ class GitHubReleaseStore:
                  and all(not part.endswith((".", " ")) for part in path.split("/")),
                  "invalid_input", "unsafe artifact path")
 
-    def _unzip(self, raw: bytes, inventory: Mapping[str, tuple[int, str]]) -> Mapping[str, bytes]:
+    def _unzip(self, raw: bytes, inventory: Mapping[str, tuple[int, str]], *,
+               freeze_archive: str | None = None) -> Mapping[str, bytes]:
         files: dict[str, bytes] = {}
         folded: set[str] = set()
         try:
@@ -799,9 +812,10 @@ class GitHubReleaseStore:
                              and entry.filename.casefold() not in folded,
                              "mismatch", "unexpected, duplicate or nonregular artifact file")
                     size, digest = inventory[entry.filename]
-                    _require(entry.file_size == size and entry.file_size <= self._limits.file_bytes,
+                    _require(entry.file_size == size,
                              "mismatch", "artifact member size differs")
-                    total += entry.file_size
+                    total += self._limits.ordinary_bytes(
+                        entry.file_size, freeze_archive=entry.filename == freeze_archive)
                     _require(total <= self._limits.total_file_bytes,
                              "instrument_failure", "expanded artifact exceeds its bound")
                     with archive.open(entry) as member:
@@ -894,8 +908,12 @@ class GitHubReleaseStore:
         _require(isinstance(transfer, Mapping) and isinstance(members, Mapping)
                  and isinstance(expected_producer, Mapping),
                  "invalid_input", "selected member mapping required")
-        inventory = self._inventory(transfer)
         selected = dict(members)
+        # Only the mapped freeze read has an independent logical identity.
+        # Neither a filename nor an envelope supplied by the producer suffices.
+        archive_id, archive_role, archive_path = FREEZE_LINUX_ARCHIVE
+        freeze_archive = archive_path if selected.get(archive_id) == (archive_role, archive_path) else None
+        inventory = self._inventory(transfer, freeze_archive=freeze_archive)
         paths: set[str] = set()
         _require(len(selected) == len(inventory), "mismatch",
                  "logical member mapping does not cover the complete inventory")
@@ -916,7 +934,7 @@ class GitHubReleaseStore:
         envelope = _object(_json_bytes(dict(transfer)))
         producer = _object(_json_bytes(dict(expected_producer)))
         files, metadata = self._read_artifact(
-            envelope, artifact_id=artifact_id, expected_producer=producer)
+            envelope, artifact_id=artifact_id, expected_producer=producer, freeze_archive=freeze_archive)
         return ArtifactReadback(
             artifact_id, _json_bytes(envelope), metadata["created_at"],
             metadata["expires_at"], tuple(
@@ -928,7 +946,7 @@ class GitHubReleaseStore:
         )
 
     def _read_artifact(self, transfer: Mapping[str, Any], *, artifact_id: int,
-                       expected_producer: Mapping[str, Any]
+                       expected_producer: Mapping[str, Any], freeze_archive: str | None = None
                        ) -> tuple[Mapping[str, bytes], dict[str, Any]]:
         _require(_integer(artifact_id)
                  and isinstance(transfer, Mapping)
@@ -963,7 +981,7 @@ class GitHubReleaseStore:
         _sha(producer.get("commit_sha"))
         _sha(producer.get("tree_sha"))
         job_id = _selected_job_id(producer.get("job_id"))
-        inventory = self._inventory(transfer)
+        inventory = self._inventory(transfer, freeze_archive=freeze_archive)
         self._repository()
         metadata = self._artifact_metadata(artifact_id, transfer, producer)
         run_id, attempt = producer["run_id"], producer["run_attempt"]
@@ -1026,7 +1044,7 @@ class GitHubReleaseStore:
                  "artifact download was not delivered")
         # Artifact size_in_bytes can describe provider storage rather than the
         # transport ZIP, so the selected file inventory is the byte authority.
-        files = self._unzip(archive.body, inventory)
+        files = self._unzip(archive.body, inventory, freeze_archive=freeze_archive)
         after = self._artifact_metadata(artifact_id, transfer, producer)
         for key in ("id", "name", "created_at", "expires_at", "workflow_run", "digest"):
             _require(after.get(key) == metadata.get(key),

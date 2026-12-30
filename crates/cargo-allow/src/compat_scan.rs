@@ -59,6 +59,9 @@ mod tests {
 
     #[test]
     fn legacy_rust_compat_scan_filters_to_requested_kind_and_honors_ignored_paths() {
+        if crate::fixture_test_support::reran_isolated() {
+            return;
+        }
         let dir = migrate_fixture_dir();
         let src_dir = dir.join("src");
         let ignored_dir = dir.join("ignored");
@@ -108,6 +111,9 @@ mod tests {
     /// complete scan under `--compat`.
     #[test]
     fn legacy_rust_compat_scan_carries_scanner_completeness_facts() {
+        if crate::fixture_test_support::reran_isolated() {
+            return;
+        }
         let dir = migrate_fixture_dir();
         let src_dir = dir.join("src");
         fs::create_dir_all(&src_dir)
@@ -141,6 +147,9 @@ mod tests {
 
     #[test]
     fn non_rust_compat_scan_reports_only_non_rust_inventory_findings() {
+        if crate::fixture_test_support::reran_isolated() {
+            return;
+        }
         let dir = migrate_fixture_dir();
         let docs_dir = dir.join("docs");
         let src_dir = dir.join("src");

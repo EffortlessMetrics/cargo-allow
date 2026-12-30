@@ -1,10 +1,9 @@
 use crate::contracts::DOCTOR_ARTIFACT;
 use crate::evidence_repair::{
-    BROKEN_EVIDENCE_LINK_COMMAND, EvidenceRepairQueue, WEAK_EVIDENCE_REFERENCE_COMMAND,
-    evidence_repair_queues_from_counts, push_evidence_repair_queue_json_fields,
+    EvidenceRepairQueue, evidence_repair_queues_from_counts, push_evidence_repair_queue_json_fields,
 };
 use crate::json::{bool_json, option_json, push_json_fixed_artifact_preamble};
-use crate::{CLAIM_BOUNDARY_TEXT, DoctorReport, InventoryContext, Style};
+use crate::{CLAIM_BOUNDARY_TEXT, DoctorReport, InventoryContext, Style, sanitize_terminal_text};
 use allow_core::json_escape;
 
 pub fn render_doctor_human(facts: DoctorReport<'_>) -> String {
@@ -13,22 +12,34 @@ pub fn render_doctor_human(facts: DoctorReport<'_>) -> String {
 
 pub fn render_doctor_human_styled(facts: DoctorReport<'_>, style: Style) -> String {
     let mut out = String::new();
-    out.push_str(&format!("source tree root: {}\n", facts.source_tree_root));
+    out.push_str(&format!(
+        "source tree root: {}\n",
+        sanitize_terminal_text(facts.source_tree_root)
+    ));
     out.push_str(&format!("root discovery: {}\n", facts.root_discovery));
-    match facts.config_path {
-        Some(path) => {
-            out.push_str(&format!("config: {path}\n"));
+    match (facts.config_path, facts.config_diagnostic) {
+        (Some(path), _) => {
+            out.push_str(&format!("config: {}\n", sanitize_terminal_text(path)));
             if let Some(schema_version) = facts.config_schema_version {
-                out.push_str(&format!("policy schema version: {schema_version}\n"));
+                out.push_str(&format!(
+                    "policy schema version: {}\n",
+                    sanitize_terminal_text(schema_version)
+                ));
             }
             if let Some(policy) = facts.config_policy {
-                out.push_str(&format!("policy: {policy}\n"));
+                out.push_str(&format!("policy: {}\n", sanitize_terminal_text(policy)));
             }
             if let Some(owner) = facts.config_owner {
-                out.push_str(&format!("policy owner: {owner}\n"));
+                out.push_str(&format!(
+                    "policy owner: {}\n",
+                    sanitize_terminal_text(owner)
+                ));
             }
             if let Some(status) = facts.config_status {
-                out.push_str(&format!("policy status: {status}\n"));
+                out.push_str(&format!(
+                    "policy status: {}\n",
+                    sanitize_terminal_text(status)
+                ));
             }
             out.push_str(&format!(
                 "config status: {}{}\n",
@@ -45,39 +56,53 @@ pub fn render_doctor_human_styled(facts: DoctorReport<'_>, style: Style) -> Stri
                     provenance.precedence.unwrap_or("unavailable")
                 ));
             }
-            if facts.config_valid == Some(false) {
-                out.push_str(
-                    "config repair: inspect the diagnostic above; run \
-                     `cargo-allow check --mode no-new` for full validation details, \
-                     or `cargo-allow migrate --from <file> --update` to convert a \
-                     legacy policy\n",
-                );
+            if facts.config_valid == Some(false) && facts.broken_evidence_links.unwrap_or(0) == 0 {
+                out.push_str("config repair: inspect the diagnostic above. For a legacy policy, review a migration draft before updating the ledger.\n");
+                if let Some(check) = scoped_command(facts, &["check", "--mode", "no-new"]) {
+                    out.push_str(&format!("  Validate the selected policy with `{check}`.\n"));
+                }
             }
             if let Some(count) = facts.broken_evidence_links {
                 out.push_str(&format!("broken evidence links: {count}\n"));
-                if count > 0 {
-                    out.push_str(&format!(
-                        "broken evidence worklist: {BROKEN_EVIDENCE_LINK_COMMAND}\n"
-                    ));
+                if count > 0
+                    && let Some(command) = scoped_command(
+                        facts,
+                        &["worklist", "--broken-evidence", "--format", "json"],
+                    )
+                {
+                    out.push_str(&format!("broken evidence worklist: {command}\n"));
                 }
             }
             if let Some(count) = facts.weak_evidence_references {
                 out.push_str(&format!("weak evidence/link references: {count}\n"));
-                if count > 0 {
-                    out.push_str(&format!(
-                        "weak evidence worklist: {WEAK_EVIDENCE_REFERENCE_COMMAND}\n"
-                    ));
+                if count > 0
+                    && let Some(command) =
+                        scoped_command(facts, &["worklist", "--weak-evidence", "--format", "json"])
+                {
+                    out.push_str(&format!("weak evidence worklist: {command}\n"));
                 }
             }
         }
-        None => {
+        (None, Some(diagnostic)) => {
             out.push_str(&format!(
-                "config: not found; run `{}`\n",
-                suggested_init_command(facts.source_tree_root)
+                "config: not found\n  {}\n",
+                sanitize_terminal_text(diagnostic)
             ));
-            out.push_str(
-                "  tip: `cargo-allow audit` works without a policy to surface source findings before bootstrapping\n",
-            );
+        }
+        (None, None) => {
+            out.push_str("config: not found\n");
+            if let Some(init) = scoped_command(facts, &["init", "--dry-run"]) {
+                out.push_str(&format!("  Preview a starter policy with `{init}`.\n"));
+            } else {
+                out.push_str(
+                    "  Verify the selected root and policy path before creating a policy.\n",
+                );
+            }
+            if let Some(audit) = scoped_command(facts, &["audit"]) {
+                out.push_str(&format!(
+                    "  See findings without a policy with `{audit}`.\n"
+                ));
+            }
         }
     }
     out.push_str(&format!(
@@ -287,11 +312,13 @@ pub fn render_doctor_json(facts: DoctorReport<'_>) -> String {
         config_fields.push(format!("    \"valid\": {}", bool_json(valid)));
     }
     push_optional_string_field(&mut config_fields, "diagnostic", facts.config_diagnostic);
-    if facts.config_path.is_none() {
-        config_fields.push(format!(
-            "    \"suggested_init_command\": \"{}\"",
-            json_escape(&suggested_init_command(facts.source_tree_root))
-        ));
+    if facts.config_path.is_none() && facts.config_diagnostic.is_none() {
+        let init = scoped_command(facts, &["init", "--dry-run"]);
+        push_optional_string_field(
+            &mut config_fields,
+            "suggested_init_command",
+            init.as_deref(),
+        );
     }
     if let Some(count) = facts.broken_evidence_links {
         config_fields.push(format!("    \"broken_evidence_links\": {count}"));
@@ -575,7 +602,7 @@ fn config_status_label(valid: Option<bool>) -> &'static str {
 
 fn config_status_diagnostic_suffix(valid: Option<bool>, diagnostic: Option<&str>) -> String {
     match (valid, diagnostic) {
-        (Some(false), Some(diagnostic)) => format!(": {diagnostic}"),
+        (Some(false), Some(diagnostic)) => format!(": {}", sanitize_terminal_text(diagnostic)),
         _ => String::new(),
     }
 }
@@ -594,6 +621,23 @@ fn push_optional_string_field(fields: &mut Vec<String>, name: &str, value: Optio
     }
 }
 
-fn suggested_init_command(source_tree_root: &str) -> String {
-    format!("cargo-allow init --root \"{source_tree_root}\"")
+fn scoped_command(facts: DoctorReport<'_>, command: &[&str]) -> Option<String> {
+    // These paths are display strings. A replacement character may stand
+    // for bytes that cannot be reconstructed as an executable argument.
+    let root = facts.source_tree_root;
+    if root.is_empty() || root.contains(char::REPLACEMENT_CHARACTER) {
+        return None;
+    }
+    let mut args = command
+        .iter()
+        .map(|arg| (*arg).to_string())
+        .collect::<Vec<_>>();
+    if let Some(path) = facts.config_path {
+        if path.contains(char::REPLACEMENT_CHARACTER) {
+            return None;
+        }
+        crate::push_option_value(&mut args, "--config", path);
+    }
+    crate::push_option_value(&mut args, "--root", root);
+    crate::try_render_argv_for_display("cargo-allow", &args).ok()
 }

@@ -11,6 +11,8 @@ use std::process::{Command, Output};
 use std::sync::Barrier;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+#[path = "support/isolated_command.rs"]
+mod isolated_command;
 #[path = "support/repository_environment.rs"]
 mod repository_environment;
 

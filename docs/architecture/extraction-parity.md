@@ -58,3 +58,31 @@ command fails closed when any executed case is not semantically equivalent.
 This artifact is runtime parity evidence only; it does not promote policy
 dispositions, prove reachability or package ownership, or constitute an
 `ExtractionCutoverReceiptV1`.
+
+Without `--output`, stdout contains one JSON document. The synthetic
+repositories used by RepoEdit have their own Git setup. Commands such as
+`init` and `add` run inside them, so their progress and next steps stay out
+of the evidence stream.
+
+## Running from a Git hook
+
+Use `cargo allow extraction-parity --stage repo-snapshot` to check the index
+selected by the hook. This reads the selected index, including an alternate
+`GIT_INDEX_FILE`.
+
+The `repo-edit` and `all` stages also run commands that read files inside
+temporary repositories. Git settings inherited from a hook can send these
+reads back to the caller's checkout. If a redirect is set, the command exits 2
+before running the cases and names the variables to clear. For example,
+run the following from the cargo-allow checkout in Bash or Git Bash.
+
+```bash
+(
+  unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_INDEX_FILE
+  cargo allow extraction-parity --stage repo-edit
+)
+```
+
+The subshell leaves the hook environment intact. Running `--stage all` there
+checks the checkout's ordinary index. Use the snapshot command
+above if you need evidence for the hook's alternate index.

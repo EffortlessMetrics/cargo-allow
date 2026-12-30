@@ -50,26 +50,6 @@ impl Drop for Fixture {
     }
 }
 
-fn isolate_fixture_repository(command: &mut std::process::Command) {
-    for name in [
-        "GIT_DIR",
-        "GIT_WORK_TREE",
-        "GIT_INDEX_FILE",
-        "GIT_COMMON_DIR",
-        "GIT_OBJECT_DIRECTORY",
-        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
-    ] {
-        command.env_remove(name);
-    }
-}
-
-fn fixture_git_command(root: &Path) -> std::process::Command {
-    let mut command = std::process::Command::new("git");
-    command.arg("-C").arg(root);
-    isolate_fixture_repository(&mut command);
-    command
-}
-
 fn fixture_git(root: &Path, args: &[&str]) {
     let output = fixture_git_command(root)
         .args(args)
@@ -110,6 +90,8 @@ fn revision_fixtures_isolate_repository_environment() -> Result<(), String> {
     canary.commit();
     let git_dir = canary.0.join(".git");
     let index = git_dir.join("index");
+    let config = git_dir.join("config");
+    let config_before = fs::read(&config).map_err(|error| error.to_string())?;
     let index_before = fs::read(&index).map_err(|error| error.to_string())?;
     let head_before = fixture_git_command(&canary.0)
         .args(["rev-parse", "--verify", "HEAD"])
@@ -132,6 +114,7 @@ fn revision_fixtures_isolate_repository_environment() -> Result<(), String> {
                 .env("GIT_DIR", &git_dir)
                 .env("GIT_WORK_TREE", &canary.0)
                 .env("GIT_COMMON_DIR", &git_dir)
+                .env("GIT_CONFIG", &config)
                 .env("GIT_OBJECT_DIRECTORY", git_dir.join("objects"))
                 .env("GIT_ALTERNATE_OBJECT_DIRECTORIES", git_dir.join("objects"));
         }
@@ -141,12 +124,13 @@ fn revision_fixtures_isolate_repository_environment() -> Result<(), String> {
             .output()
             .map_err(|error| error.to_string())?;
         if fs::read(&index).map_err(|error| error.to_string())? != index_before
+            || fs::read(&config).map_err(|error| error.to_string())? != config_before
             || !head_after.status.success()
             || head_after.stdout != head_before.stdout
             || fs::read(canary.0.join("src/lib.rs")).map_err(|error| error.to_string())? != source
         {
             return Err(format!(
-                "fixture child changed the canary index, commit or source (index_only={index_only})"
+                "fixture child changed the canary index, config, commit or source (index_only={index_only})"
             ));
         }
         let stdout = String::from_utf8_lossy(&output.stdout);

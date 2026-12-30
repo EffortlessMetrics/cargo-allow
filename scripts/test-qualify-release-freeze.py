@@ -40,6 +40,7 @@ def load(name, path):
     return module
 
 
+TOPOLOGY_FIXTURE = load("release_test_fixtures", ROOT / "scripts/release_test_fixtures.py")
 BASE_FIXTURE = load("freeze_provider_fixture", ROOT / "scripts/test-release-operation-store.py")
 DRIVER = load("freeze_qualifier", ROOT / "scripts/qualify-release-freeze.py")
 STORE = DRIVER.store
@@ -103,7 +104,7 @@ class World(BASE_FIXTURE.Provider):
         self.source["body"] = self.source_body.decode()
         self.selection["qualification_source"] = self.source_input()
 
-    def add_object(self, object_id, files, members, *, commit=None, run=101, job=303, prepared=False):
+    def add_object(self, object_id, files, members, *, commit=None, run=101, job=303, prepared=False, core=False):
         identity = {**BASE_FIXTURE.producer(), "commit_sha":commit or self.head, "tree_sha":self.tree,
                     "run_id":run, "job_id":str(job)}
         metadata = copy.deepcopy(self.artifact)
@@ -113,6 +114,9 @@ class World(BASE_FIXTURE.Provider):
                                          "head_sha":identity["commit_sha"]}})
         attempt = {**self.run, "id":run, "head_sha":identity["commit_sha"]}
         job_record = {**self.jobs[0], "id":job, "run_id":run, "head_sha":identity["commit_sha"]}
+        if core:
+            attempt["path"] = identity["workflow_path"] = ".github/workflows/ci.yml"
+            metadata["name"] = "installed-core-experience"
         if prepared:
             job_record.update({"status":"in_progress", "conclusion":None, "completed_at":None})
         transfer = {**self.transfer(), "transfer_id":f"original-{object_id}", "role":"SelectedEvidenceBundle",
@@ -215,6 +219,20 @@ class ProtocolTests(unittest.TestCase):
         main_reads = [call for call in self.world.calls if call[1].endswith("/git/ref/heads/main")]
         self.assertGreaterEqual(len(main_reads), 4)
         self.assertNotIn(BASE_FIXTURE.FAKE_CREDENTIAL, json.dumps(result))
+
+    def test_non_archive_budget_still_spans_all_original_objects(self):
+        # Both objects fit separately. Including the selected archive must
+        # not add a single byte to the remaining members' aggregate budget.
+        name = "cargo-allow-v0.2.0-x86_64-unknown-linux-gnu.tar.gz"
+        files = {f"part-{i}": b"x" * (2 * 1024 * 1024) for i in range(4)}
+        members = [{"logical_id":p, "role":"PackageArchive", "path":p} for p in files]
+        files[name] = b"archive"
+        members.append({"logical_id":"linux-archive", "role":"ReleaseAsset", "path":name})
+        self.world.selection["artifacts"].append(self.world.add_object(506, files, members))
+        with self.assertRaisesRegex(STORE.StoreError, "selected freeze set exceeds"):
+            self.world.qualifier().run("prepare", self.root / "over", self.bridge_probe)
+        self.assertFalse(self.bridge_calls)
+        self.assertFalse((self.root / "over").exists())
 
     def test_main_review_merge_source_and_date_are_observed_independently(self):
         for defect in ("main", "review_head", "review_actor", "review_body", "parents", "merge_base", "source", "date", "job"):
@@ -523,6 +541,16 @@ PRODUCTS = ["allow-core", "allow-policy", "allow-policy-legacy", "allow-inventor
             "allow-match", "allow-report", "allow-diff", "cargo-allow"]
 
 
+def write_fixture_inputs(root):
+    topology = root / "policy/product-package-topology-v2.toml"
+    topology.parent.mkdir(parents=True, exist_ok=True)
+    TOPOLOGY_FIXTURE.write_published_fixture(topology)
+    for path in ("docs/support-matrix.toml", "docs/release/evidence/rc1-publication-incident.v1.json"):
+        target = root / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes((ROOT / path).read_bytes())
+
+
 def source_files(root, commit, tree):
     digest = lambda path: BASE_FIXTURE.digest((root / path).read_bytes())
     subject = {"commit":commit, "tree":tree, "lock":digest("Cargo.lock"), "topology":digest("policy/product-package-topology-v2.toml")}
@@ -530,6 +558,7 @@ def source_files(root, commit, tree):
     rows = [{"name":name, "version":"0.2.0", "crate_file":f"{name}-0.2.0.crate",
              "size_bytes":len(files[f"packages/{name}-0.2.0.crate"]), "sha256":BASE_FIXTURE.digest(files[f"packages/{name}-0.2.0.crate"])} for name in PRODUCTS]
     topology = tomllib.loads((root / "policy/product-package-topology-v2.toml").read_text())
+    policy = tomllib.loads((root / "docs/support-matrix.toml").read_text(encoding="utf-8"))["support_policy_digest"]
     rows.extend({"name":row["cargo_package_name"], "version":row["package_version"], "crate_file":"shared",
                  "size_bytes":0, "sha256":row["expected_registry_checksum"]}
                 for row in topology["package"] if row.get("product_family") == "shared" and row.get("candidate_inclusion"))
@@ -537,11 +566,11 @@ def source_files(root, commit, tree):
         "candidate-preparation":{"readiness":"stale", "reasons":["no transition to prepare"], "input_identity":{"head_commit":commit}},
         "package-set":{"schema_id":"cargo-allow.exact-candidate-package-set.v1", "result":"Passed",
                        "candidate":{"workspace_version":"0.2.0"}, "package_set":{"crates":rows}},
-        "package-docs":{"basis":{"commit":commit, "tree":tree, "cargo_lock_sha256":subject["lock"],
+        "package-docs":{"support_policy_digest":policy, "basis":{"commit":commit, "tree":tree, "cargo_lock_sha256":subject["lock"],
                                     "topology_sha256":subject["topology"], "release_identity":{"version":"0.2.0"}}},
         "rehearsal":rehearsal(subject),
         "install-journey":{"candidate":{"version":"0.2.0"}, "result":"Passed"},
-        "upgrade-rollback":{"candidate":{"version":"0.2.0"}, "result":"Passed"},
+        "upgrade-rollback":{"support_policy_digest":policy, "candidate":{"version":"0.2.0"}, "result":"Passed"},
         "controls":{"state":"Feasible", "commit":commit, "tree":tree},
     }
     members = [{"logical_id":name, "role":"PackageArchive", "path":f"packages/{name}-0.2.0.crate"} for name in PRODUCTS]
@@ -600,24 +629,27 @@ def experience_originals(root, commit, tree, package_set):
         return sha(data)
 
     candidate_rows, installed_rows, journey_rows = [], [], []
-    for order, row in enumerate(package_set["package_set"]["crates"], 1):
+    topology = tomllib.loads((root / "policy/product-package-topology-v2.toml").read_text())
+    selected = {row["cargo_package_name"]: row for row in topology["package"] if row.get("candidate_inclusion")}
+    for row in sorted(package_set["package_set"]["crates"], key=lambda item: selected[item["name"]]["release_order"]):
         name, version = row["name"], row["version"]
+        logical = selected[name]["logical_id"]
         upload = name in PRODUCTS
         archive = ("selected isolated archive " + name).encode()
         archive_sha = row["sha256"] if upload else sha(archive)
         candidate_rows.append({
-            "logical_id":name, "cargo_package_name":name, "cargo_package_version":version,
+            "logical_id":logical, "cargo_package_name":name, "cargo_package_version":version,
             "rust_library_name":name.replace("-", "_"), "workspace_source_path":"crates/" + name,
             "product_family":"cargo-allow-0.2" if upload else "shared-0.1",
             "publication_state":"selected", "publish":True, "support_tier":"fixture",
-            "release_order":order, "selected_features":[],
+            "release_order":selected[name]["release_order"], "selected_features":[],
             "expected_manifest_identity":name + ":" + version, "expected_dependency_rows":[],
             "required_assets":[], "crate_digest":archive_sha,
             "crate_size_bytes":row["size_bytes"] if upload else len(archive),
         })
         installed_rows.append({"package_name":name, "package_version":version,
             "crate_digest":archive_sha, "index_checksum":archive_sha, "resolved_version":version})
-        journey_rows.append({"logical_id":name, "package_name":name, "package_version":version,
+        journey_rows.append({"logical_id":logical, "package_name":name, "package_version":version,
                              "crate_digest":archive_sha})
     candidate = {
         "schema_id":"cargo-allow.package-candidate.v2", "schema_version":2,
@@ -745,9 +777,51 @@ def join_forged_command_case_projection(originals, members, original_input, comm
         members.append({"logical_id":"evidence:" + role, "role":"Evidence:" + role, "path":path})
 
 
+def installed_core_originals(originals, members, case):
+    """Exercise the real narrow reader using a synthetic provider object."""
+    retained = {"experience:package-candidate", "experience:isolated-install",
+                "experience:exact-candidate", "evidence:experience-input", "evidence:release-experience"}
+    members[:] = [row for row in members if row["logical_id"] in retained]
+    for path in list(originals):
+        if path not in {row["path"] for row in members}:
+            del originals[path]
+    guide = (ROOT / "docs/how-to/check-installed-candidate.md").read_bytes().replace(b"\r\n", b"\n")
+    originals["check-installed-candidate.md"] = guide if case != "core_changed_guide" else guide + b"!"
+    members.append({"logical_id": "experience:docs:installed-core", "role": "ExperienceReference",
+                    "path": "check-installed-candidate.md"})
+    oracle = json.loads((ROOT / "crates/cargo-allow/src/cli/installed_core_v2.json").read_bytes())
+    install = json.loads(originals["experience-isolated-install.json"])
+    install["toolchain"] = "1.95.0"
+    originals["experience-isolated-install.json"] = BASE_FIXTURE.encode(install)
+    journey = json.loads(originals["experience-exact-candidate.json"])
+    journey.update(toolchain=install["toolchain"], support_matrix_generation="1",
+                   isolated_install_receipt_digest=BASE_FIXTURE.digest(originals["experience-isolated-install.json"]),
+                   journey_steps=oracle["journey_steps"], artifact_schema_results=oracle["artifact_schema_results"],
+                   diff_base_identity="3" * 40)
+    if case == "core_missing_step":
+        journey["journey_steps"].pop()
+    originals["experience-exact-candidate.json"] = BASE_FIXTURE.encode(journey)
+    if case == "core_false_green":
+        oracle["commands"][6]["exit_code"] = 0
+    record = {"schema_id": "cargo-allow.release-experience-input.v2", "schema_version": 2,
+              "candidate_digest": journey["candidate_artifact_digest"],
+              "install_digest": journey["isolated_install_receipt_digest"],
+              "journey_digest": BASE_FIXTURE.digest(originals["experience-exact-candidate.json"]),
+              "binary_digest": journey["installed_executable_digest"],
+              "documentation_digest": BASE_FIXTURE.digest(guide), "commands": oracle["commands"]}
+    raw = json.dumps(record, indent=2).encode() + b"\n"
+    receipt = {"schema_id": "cargo-allow.release-experience.v2", "schema_version": 2,
+               "result": "complete", "scope": "installed_core_0_2",
+               "repository_commit": journey["repository_commit"], "repository_tree": journey["repository_tree"],
+               "input_digest": BASE_FIXTURE.digest(raw),
+               "limitations": ["#2466: external adoption unproven", "#3151: exhaustive installed examples unproven"]}
+    return record, receipt
+
+
 def experience_native_controls(binary):
     """Run actual prepare/readback/qualify/replay; never substitute an evaluator."""
-    cases = ("not_proven", "forged_complete", "missing_input", "missing_result",
+    cases = ("core_complete", "core_false_green", "core_changed_guide", "core_missing_step", "core_split",
+             "not_proven", "forged_complete", "missing_input", "missing_result",
              "missing_reference", "changed_reference", "reference_role", "foreign_journey",
              "expired", "changed_result", "duplicate_json", "producer",
              "unknown_package_top", "unknown_package_nested", "unknown_install_top",
@@ -764,10 +838,7 @@ def experience_native_controls(binary):
         (root / "Cargo.toml").write_text('[workspace.package]\nversion = "0.2.0"\n')
         (root / "Cargo.lock").write_bytes(b"synthetic committed lock\n")
         (root / ".gitignore").write_text("target/\n")
-        for path in ("policy/product-package-topology-v2.toml", "docs/support-matrix.toml", "docs/release/evidence/rc1-publication-incident.v1.json"):
-            target = root / path
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes((ROOT / path).read_bytes())
+        write_fixture_inputs(root)
         git(root, "add", "--all")
         git(root, "commit", "-m", "base")
         base = git(root, "rev-parse", "HEAD")
@@ -788,7 +859,9 @@ def experience_native_controls(binary):
             originals, original_members = experience_originals(root, head, tree, json.loads(files["package-set.json"]))
             original_input = json.loads(originals["evidence-experience-input.json"])
             original_result = json.loads(originals["evidence-release-experience.json"])
-            if case == "forged_complete":
+            if case.startswith("core_"):
+                original_input, original_result = installed_core_originals(originals, original_members, case)
+            elif case == "forged_complete":
                 for name in ("clean-pilot", "clean-pilot-friction"):
                     path = "experience-" + name + ".json"
                     originals[path] = ("arbitrary " + name).encode()
@@ -863,16 +936,26 @@ def experience_native_controls(binary):
                 originals["evidence-experience-input.json"] = originals["evidence-experience-input.json"].replace(
                     b'"schema_version": 1,', b'"schema_version": 1, "schema_version": 1,', 1)
             world.selection["artifacts"] = [world.add_object(505, files, members)]
-            # Each predecessor stays in a distinct original object/producer.
-            for object_id, logical_id in ((506, "experience:package-candidate"),
-                                          (507, "experience:isolated-install"),
-                                          (508, "experience:exact-candidate")):
-                group = [member for member in original_members if member["logical_id"] == logical_id]
-                payload = {member["path"]:originals.pop(member["path"]) for member in group}
-                original_members = [member for member in original_members if member["logical_id"] != logical_id]
-                world.selection["artifacts"].append(world.add_object(object_id, payload, group,
-                    run=object_id - 404, job=object_id - 202))
-            world.selection["artifacts"].append(world.add_object(509, originals, original_members, run=105, job=307))
+            if case.startswith("core_"):
+                if case == "core_split":
+                    guide = "check-installed-candidate.md"
+                    split = [row for row in original_members if row["path"] == guide]
+                    original_members = [row for row in original_members if row["path"] != guide]
+                    world.selection["artifacts"].append(world.add_object(
+                        508, {guide: originals.pop(guide)}, split, run=104, job=306, core=True))
+                world.selection["artifacts"].append(world.add_object(
+                    509, originals, original_members, run=105, job=307, core=True))
+            else:
+                # Each predecessor stays in a distinct original object/producer.
+                for object_id, logical_id in ((506, "experience:package-candidate"),
+                                              (507, "experience:isolated-install"),
+                                              (508, "experience:exact-candidate")):
+                    group = [member for member in original_members if member["logical_id"] == logical_id]
+                    payload = {member["path"]:originals.pop(member["path"]) for member in group}
+                    original_members = [member for member in original_members if member["logical_id"] != logical_id]
+                    world.selection["artifacts"].append(world.add_object(object_id, payload, group,
+                        run=object_id - 404, job=object_id - 202))
+                world.selection["artifacts"].append(world.add_object(509, originals, original_members, run=105, job=307))
             bridge_calls = []
             def checked_bridge(phase, wire, evidence, out):
                 bridge_calls.append(phase)
@@ -908,7 +991,9 @@ def experience_native_controls(binary):
                 qualified = case_root / "qualified"
                 result = world.qualifier().run("qualify", qualified, checked_bridge)
                 replay = json.loads((qualified / "final-freeze.replay-inputs.json").read_bytes())
-                expected = {"not_proven":"not_proven", "forged_complete":"not_proven",
+                expected = {"core_complete":"complete", "core_false_green":"mismatch", "core_changed_guide":"mismatch",
+                    "core_missing_step":"mismatch", "core_split":"mismatch",
+                    "not_proven":"not_proven", "forged_complete":"not_proven",
                     "missing_input":"incomplete", "missing_result":"incomplete", "missing_reference":"incomplete",
                     "changed_reference":"mismatch", "reference_role":"mismatch", "foreign_journey":"mismatch",
                     "expired":"stale", "changed_result":"mismatch",
@@ -926,11 +1011,17 @@ def experience_native_controls(binary):
                     raise AssertionError("unrelated qualifier/custody boundary failed: " + case)
                 for logical_id in ("release-experience-input", "release-experience"):
                     node = next(item for item in replay["evidence_graph"]["nodes"] if item["evidence_id"] == logical_id)
+                    required = [row for row in readiness["required_evidence"] if row["evidence_id"] == logical_id]
+                    blocked = any(row.get("evidence_id") == logical_id for row in readiness["rows"])
                     if (node["result"] != expected or not node["required"]
                             or node["authority_scope"] != "final_exact"
                             or logical_id not in replay["evidence_graph"]["required_node_ids"]
-                            or not any(row.get("evidence_id") == logical_id for row in readiness["rows"])):
-                        raise AssertionError("actual required experience row was masked or lost: " + case + "/" + logical_id)
+                            or len(required) != 1 or blocked != (expected != "complete")):
+                        raise AssertionError(f"actual required experience row was masked or lost: {case}/{logical_id} {node}")
+                    if case == "core_complete" and (required[0]["currentness"] != "current"
+                            or required[0]["result"] != "complete"
+                            or any(owner not in node["claim_boundary"] for owner in ("#2466", "#3151"))):
+                        raise AssertionError("installed core lost its checked result or a required limitation")
                     if case in ("not_proven", "forged_complete", "optional_fields") and any(owner not in node["claim_boundary"] for owner in ("#2466", "#3149", "#3151")):
                         raise AssertionError("matching model output fabricated an absent semantic producer")
                     if case.startswith("command_cases_"):
@@ -996,6 +1087,37 @@ def experience_native_controls(binary):
                 raise AssertionError("experience fixture used unexpected or mutating provider I/O")
         print(f"native experience: original receipts and references retained; {len(cases)} direct-row/compiled-consumer/replay controls; zero provider mutations")
 
+def large_archive_control(world, directory, bridge):
+    """Exercise both native reads at the manifest limit, including decimal JSON expansion."""
+    name = "cargo-allow-v0.2.0-x86_64-unknown-linux-gnu.tar.gz"
+    data = b"\xff" * (12 * 1024 * 1024)
+    archive = world.add_object(509, {name:data},
+                               [{"logical_id":"linux-archive", "role":"ReleaseAsset", "path":name}],
+                               run=105, job=307)
+    # Keep the original package and docs objects. Prepare again before
+    # selecting the new pair, never borrowing the previous fixture's pair.
+    world.selection["artifacts"] = [item for item in world.selection["artifacts"] if item["artifact_id"] != 507]
+    world.selection["artifacts"].append(archive)
+    prepared = directory / "prepared-large"
+    world.qualifier().run("prepare", prepared, bridge)
+    pair = {"final-freeze.receipt.json":(prepared / "final-freeze.receipt.json").read_bytes(),
+            "final-freeze.evidence-graph.json":(prepared / "final-freeze.evidence-graph.json").read_bytes()}
+    world.selection["artifacts"].append(world.add_object(510, pair,
+        [{"logical_id":"final-freeze-receipt", "role":"FreezeReceipt", "path":"final-freeze.receipt.json"},
+         {"logical_id":"final-freeze-evidence-graph", "role":"EvidenceGraph", "path":"final-freeze.evidence-graph.json"}],
+        run=106, job=308, prepared=True))
+    out = directory / "qualified-large"
+    result = world.qualifier().run("qualify", out, bridge)
+    replay = json.loads((out / "final-freeze.replay-inputs.json").read_bytes())
+    retained = [item for item in replay["retained_artifacts"] if item["artifact_id"] == "linux-archive"]
+    if (result["freeze_state"] != "Incomplete" or result["custody_disposition"] != "Complete"
+            or result.get("persisted_replay_verified") is not True or len(retained) != 1
+            or retained[0]["role"] != "ReleaseAsset" or bytes(retained[0]["bytes"]["bytes"]) != data
+            or world.objects[509]["transfer"] not in replay["retained_transfers"]):
+        raise AssertionError("large archive lost its bytes, envelope, custody or independent freeze holds")
+    print("native qualifier: 12 MiB Linux archive retained byte-for-byte through preparation and replay")
+
+
 def native_controls(binary):
     with tempfile.TemporaryDirectory(prefix="qualifier-native-") as directory:
         directory = Path(directory)
@@ -1007,10 +1129,7 @@ def native_controls(binary):
         (root / "Cargo.toml").write_text('[workspace.package]\nversion = "0.2.0"\n')
         (root / "Cargo.lock").write_bytes(b"synthetic committed lock\n")
         (root / ".gitignore").write_text("target/\n")
-        for path in ("policy/product-package-topology-v2.toml", "docs/support-matrix.toml", "docs/release/evidence/rc1-publication-incident.v1.json"):
-            target = root / path
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes((ROOT / path).read_bytes())
+        write_fixture_inputs(root)
         git(root, "add", "--all")
         git(root, "commit", "-m", "base")
         base = git(root, "rev-parse", "HEAD")
@@ -1088,6 +1207,7 @@ def native_controls(binary):
             world.selection, world.objects, world.record = selection_before, objects_before, record_before
             for number in world.objects: world.refresh_object(number)
             world.sync_source()
+        large_archive_control(world, directory, bridge)
         if world.unexpected or any(call[0] != "GET" for call in world.calls):
             raise AssertionError("native qualifier made an unexpected or mutating provider request")
         print(f"native qualifier: actual prepare/readback/typed-compose/serialized-replay positive; {control_count} discriminating controls; zero provider mutations")

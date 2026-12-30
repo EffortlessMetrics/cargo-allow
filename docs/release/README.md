@@ -20,14 +20,27 @@ materializes the current-main go/no-go input for the prospective 0.2.0 final
 release (#2263). It classifies evidence and routes work; it is not release
 authorization.
 
-The [writer surface inventory](writer-surface-inventory.generated.md) is a
-generated projection of the
-[WriterSurfaceInventoryV1 machine authority](evidence/writer-surface-inventory.v1.json)
-and the reviewed row dispositions in `policy/writer-surface-dispositions.toml`
-(#3719). It is a checked denominator and drift guard for shipped Rust
-filesystem writers. It does not prove writer atomicity or collision freedom and
-does not itself change any writer behavior; unresolved production rows name
-their follow-up owner (`#3720` or `#3721`).
+The [V2 acceptance map](evidence/release-v2-acceptance-map.v1.md) traces the
+26 historical requirements from #2495, #2496, #2497, #2472 and #2499 to
+their current owners (#3735). It separates the selected prepublication
+snapshot from the historical published topology. The map grants no release
+authority.
+
+The [reviewed contract](../../crates/cargo-allow/tests/support/release_v2_acceptance_contract.rs)
+fixes each row’s proof scope, owners, declarations and release claims.
+Only the source locator and historical premise are editorial context.
+When a mapped authority changes, review its producer and reader together.
+Reconcile any changed obligations with the contract and the
+[JSON map](evidence/release-v2-acceptance-map.v1.json). Update the
+LF-normalized file digests and the independent `REVIEWED_CATALOG` digest
+only after reviewing the affected behavior.
+
+Run `cargo test --locked -p cargo-allow --test release_v2_acceptance_map`.
+The test also runs the observer and manifest CLI with intercepted registry
+responses and synthetic candidate files. That local replay cannot prove
+publication authority or actual draft reconciliation. On projection drift,
+inspect the rendered Markdown at the path printed by the test, replace the
+projection and rerun the check.
 
 ## Rehearsal receipt output
 
@@ -53,8 +66,9 @@ hostile directory replacement. The receipt remains characterization evidence,
 not complete zero-mutation proof or release authorization.
 
 `release-freeze compose` validates the `1.0` rehearsal schema before admitting
-its result. It requires exactly the eight named phases, `Complete` results for
-the seven reversible phases, and an explicit `Incomplete` authorization hold
+its result. It requires exactly nine named phases, `Complete` results for
+the eight reversible phases including the escaped-defect corpus, and an
+explicit `Incomplete` authorization hold
 with `token_present: false`. The aggregate must agree with that hold, and each
 of the seven zero-mutation proof flags must be a boolean `true`. Duplicate JSON
 keys, missing or unknown phases, unsuccessful outcomes, and absent or
@@ -166,7 +180,9 @@ irreversible operations. A document, issue, pull request, rehearsal, or merged
 authorization-file template does not authorize either operation.
 
 The twelve-row namespace publication is already reconciled below. Do not
-repeat it. For the prospective stable release:
+repeat it. Before the stable release, prepare and separately authorize the
+[repo-edit 0.1.1 prerequisite](repo-edit-0.1.1.md). The next steps apply to
+cargo-allow itself.
 
 1. **Rehearse without publishing.** A normal `workflow_dispatch` of
    [`.github/workflows/release.yml`](../../.github/workflows/release.yml) and
@@ -190,6 +206,124 @@ repeat it. For the prospective stable release:
    `effortless-rust-source-index` belongs only to the historical namespace set;
    cargo-intent and cargo-proof packages are not part of the cargo-allow
    candidate.
+
+### Prepare the seven files for review
+
+Use a dedicated directory for the snapshot. All paths in the selected
+manifest are relative to that directory, including when you use the
+default `target/cargo-allow`. Keep the following original inputs there.
+
+- `preflight.json` is the full `FinalRegistryPreflightInputV1` from the
+  registry observer. It binds the selected source, ten absent uploads and
+  three verified prerequisites. A status summary cannot replace this file.
+- `packages/` contains the ten original `<name>-0.2.0.crate` archives.
+  Keep that directory beside the preflight. For example, if you use
+  `observations/preflight.json`, keep `observations/packages/` and the
+  package-set receipt in `observations/`. Use that preflight path for both
+  preparation and freeze. Leave the seven assets at the root.
+- The root contains `cargo-allow-v0.2.0-x86_64-unknown-linux-gnu.tar.gz`,
+  the adjacent `.sha256` and `.executable.sha256` files, and
+  `release-binary.receipt.json` and `release-binary-install.receipt.json`.
+
+From the checkout, set `bundle` to that directory. Supply the full source
+commit and tree from the candidate and the GitHub run ID and attempt that
+prepared the files. Start with unused output names. A repeat with identical
+inputs verifies the same manifest and checksum in place. If one is missing
+or differs, preserve the directory for inspection and start again in a
+fresh directory. Do not replace a file in a reviewed set.
+
+The same protection applies to the older `--topology-receipt` mode. It
+includes the generation time in its output, so rerunning it can produce
+different bytes. Use `--manifest` to check an existing pair. Give a new
+generation its own output directory.
+
+Use ordinary files for every input. Each JSON object must have unique
+keys. If a receipt repeats a field, recover the original from its producer
+before retrying. The reader accepts up to 12 MiB for
+the selected Linux archive and 8 MiB per other input. Give `--result-out`
+a fresh path outside the seven files. Reruns can update an empty file or
+a previous manifest result receipt. If you pass `--github-output`, use
+an empty file or one with complete, single-line `name=value` entries.
+The command below records the authentication **class** and uses no
+registry token.
+
+```sh
+cargo run --locked -p cargo-allow -- release-manifest \
+  --version 0.2.0 --repository EffortlessMetrics/cargo-allow --tag v0.2.0 \
+  --commit "$commit" --tree "$tree" --auth-source crates_io_api_token \
+  --workflow-run-id "$run_id" --workflow-attempt "$attempt" \
+  --registry-observation "$bundle/preflight.json" \
+  --output "$bundle/release-manifest-v2.json" \
+  --result-out "$bundle/../manifest-preparation.result.json" \
+  --require-result incomplete_pre_publication
+```
+
+The typed command binds 16 inputs. It derives the time from the observation
+and writes `release-manifest-v2.json` and `release-manifest-v2.sha256`.
+These two and the five Linux files are the reviewed assets. Keep the
+preflight and ten package archives for replay. Save the separate
+`--result-out` file for diagnosis. Its location is up to the operator.
+Replay derives the required `incomplete_pre_publication` verdict from
+the originals and never uses a saved command status to establish it.
+Never attach a fixture as provider evidence. A `TestFixture` observation
+can exercise the command locally but cannot qualify a release.
+
+For `release-freeze compose`, pass both
+`--evidence "registry-observation=$bundle/preflight.json"` and
+`--evidence "release-manifest=$bundle/release-manifest-v2.json"` with the
+other required evidence. The graph uses `asset-result` for the manifest.
+Preserve all seven original names at the custody root and keep the original
+relative paths for the registry input and packages. Replay reconstructs
+the envelope and checksum and compares them byte for byte. An unchanged
+result string cannot compensate for a missing or changed member.
+
+Local composition records 19 members for a valid snapshot. These are the
+seven assets, ten package archives, preflight and freeze receipt. Expect
+an incomplete local freeze even when the bytes match. Only the
+[authenticated qualifier](final-freeze-qualification-v1.md#selection-file-and-member-mapping)
+checks external retention, readback and provider identity.
+
+### Verify a retained release manifest
+
+The [0.2.0 decision](https://github.com/EffortlessMetrics/cargo-allow/issues/3761#issuecomment-8039789161)
+keeps the seven reviewed files unchanged. Treat the selected manifest as a
+snapshot taken **before** upload. Keep the manifest, its checksum, the Linux
+archive, the archive and executable checksums, and the package and install
+receipts together. Preserve actual upload, registry, attestation and GitHub
+observations separately. Do not regenerate a selected file to reflect a later
+result.
+
+Use the retained inputs for verification. Move the snapshot directory
+as a unit, keeping the relative paths intact. Older topology manifests
+at `target/cargo-allow/release-manifest-v2.json` use checkout-relative
+paths. Preserve the checkout layout for those manifests. Absolute references,
+parent traversals, links and missing or changed receipt files are invalid.
+The validation output needs its own path. To check that the files belong
+to the intended candidate, pass the expected `--version`, `--repository`,
+`--tag`, `--commit`, `--tree`, `--workflow-run-id` or `--workflow-attempt`.
+Each supplied value must match. Without those options validation checks
+internal consistency only. Keep generation options such as `--output`
+and `--topology-receipt` off the verification command.
+
+```sh
+cargo run --locked -p cargo-allow -- release-manifest \
+  --manifest "$bundle/release-manifest-v2.json" \
+  --require-result incomplete_pre_publication \
+  --result-out "$bundle/../release-manifest-replay.json"
+```
+
+The command checks receipt bytes and replays their claims. Read `result`
+and `gaps` in the saved output. For `missing_artifact`, recover the original
+bundle. For `checksum_conflict` or `identity_conflict`, stop and reconcile
+the source and receipts. Replacing a digest cannot repair an inconsistent
+package, tag or installation. An unpublished result cannot satisfy
+`--require-result complete`.
+
+A valid snapshot alone proves neither final admission nor public completion.
+Historical published manifests use the separate `complete` check. Before
+the first final cut, require the freeze and publication consumers to verify
+the same reviewed bytes and the actual provider observations. Keep the cut
+blocked while any required checks remain unavailable.
 
 ### Historical namespace publication
 
@@ -245,6 +379,49 @@ follow the [release incident and recovery runbook](incident-recovery.md). It
 preserves the original identity and evidence and separates containment from a
 new verified recovery version.
 
+### Inspect the three prospective supplier archives
+
+This inspection reproduces the three-package experiment at
+`58c29aa8e87ebc70e01ca929c55832f9d5acf3ed`. The current cargo-allow
+candidate keeps protocol and snapshot at their published 0.1.0 checksums.
+Use the [writer-only 0.1.1 checklist](repo-edit-0.1.1.md) to prepare its
+remaining prerequisite. The experiment cannot replace that verification.
+
+The [read-only supplier inspection](../../.github/workflows/supplier-inspection.yml)
+runs on relevant pushes to main. The workflow pins the SHA-256 of the
+[reviewed selection](../../scripts/dev/supplier_qualification.example.json).
+Its name ends in `.example.json`, but it is the actual selection. The workflow
+checks out the controller and supplier source separately, verifies the
+supplier's single parent and exact changed paths, and packages protocol,
+snapshot and edit with Cargo 1.95.0.
+
+To reproduce the archive inspection from the controller checkout, set
+`SUPPLIER_REPO` to a clean checkout of the selected supplier commit and
+`PIN_SHA256` to the digest from the reviewed workflow. Compare the checkout
+with the pinned commit, tree and base before building anything.
+
+```bash
+target=$(mktemp -d)
+(cd "$SUPPLIER_REPO" && cargo +1.95.0 package --locked --no-verify \
+  --target-dir "$target" -p effortless-repo-protocol \
+  -p effortless-repo-snapshot -p effortless-repo-edit)
+python3 -I scripts/dev/test_supplier_source_bytes.py --repo "$SUPPLIER_REPO" \
+  --archives "$target/package" --expectations scripts/dev/supplier_qualification.example.json \
+  --expected-sha256 "$PIN_SHA256"
+python3 -I scripts/dev/supplier_qualification.py --repo "$SUPPLIER_REPO" \
+  --archives "$target/package" --expectations scripts/dev/supplier_qualification.example.json \
+  --expected-sha256 "$PIN_SHA256"
+```
+
+Inspect every archive digest, original manifest, license, Git source file
+and the protocol checksum in the snapshot lockfile. The test also attempts
+to pass off altered and missing source bytes with recalculated checksums.
+For the hosted run, retain both `inspection.json` and `inspection-run.json`
+from the same successful `supplier-inspection-<run>-<attempt>` artifact.
+The companion hashes compact, sorted ASCII JSON without the trailing newline.
+The pair records the inspected inputs. Publication still requires explicit
+authority and independent registry readback.
+
 ## Pre-publication package candidate smoke
 
 Before freezing a version/changelog candidate, prove the exact source tree
@@ -255,13 +432,18 @@ packages cleanly and the installed binary still answers the first-hour surface
 bash scripts/package-candidate-smoke.sh
 ```
 
-That script:
+The script performs five checks and records the result.
 
-1. runs `cargo package --workspace --locked`
-2. asserts every packaged crate `Cargo.toml` has no `path =` dependencies
-3. installs `cargo-allow` into an isolated root after packaging succeeded
-4. runs `--version`, `doctor`, and `check`/`list`/`why` `--help` checks
-5. writes `target/package-candidate-smoke/package-candidate-smoke.receipt.txt`
+1. Package the selected workspace crates with `--locked`, excluding
+   prerequisites that already have verified registry archives.
+2. Stage those pinned archives and check the packaged dependency locks.
+3. Check the packaged manifests for remaining path dependencies.
+4. Install `cargo-allow` from the workspace into an isolated root.
+5. Run `--version`, `doctor`, and `check`/`list`/`why` `--help` there.
+
+Read `target/package-candidate-smoke/package-candidate-smoke.receipt.txt`
+for the result. To install from the archives themselves, run the exact
+package-set check below.
 
 Installed first-hour journey (temp consumer repo + JSON receipt
 `cargo-allow.source-candidate-smoke-receipt.v1`) remains available as a
@@ -341,7 +523,9 @@ the ten cargo-allow packages plus `effortless-repo-protocol`,
 bash scripts/exact-candidate-package-set.sh
 ```
 
-The four shared `0.1.0` packages have a separate non-publishing rehearsal:
+The separate four-package shared rehearsal builds the current workspace
+versions, including repo-edit 0.1.1. Use it to inspect source packaging.
+It cannot establish the registry checksums for the cargo-allow candidate.
 
 ```bash
 python scripts/release-topology-publisher.py \
@@ -352,9 +536,11 @@ python scripts/release-topology-publisher.py \
 
 This writes `SharedPackageCandidateV1`
 (`cargo-allow.shared-package-candidate.v1`) with exact commit, tree,
-`Cargo.lock`, topology, package-byte digests, and the four selected rows. It
-does not query crates.io or upload a crate; publication remains a separate
-authorized operation.
+`Cargo.lock`, topology, package-byte digests, and the four selected rows.
+Each local checksum uses `sha256:` followed by 64 lowercase hexadecimal
+digits. The schema retains older all-0.1.0 receipts for historical review.
+This command performs no upload or registry preflight. Cargo may still
+fetch dependencies when its cache is cold.
 
 That rehearsal packages the four rows selected by the V2 `shared` topology
 mode, extracts each `.crate`, and records the exact package-byte digests. The
@@ -374,8 +560,31 @@ omit / candidate-mismatch (`CandidateStale`) / missing-metadata
 
 Post-publication registry install remains
 [scripts/release-install-smoke.sh](../../scripts/release-install-smoke.sh)
-(Stage B). Published `0.1.11` stays on Rust 1.85; the unpublished `0.2.0`
-candidate uses Rust 1.95.
+(Stage B). Published `0.1.11` declares Rust 1.85. Use Rust 1.88.0 or newer
+for a fresh locked build of that rollback binary.
+
+## Maintenance checks
+
+The [support matrix](../support-matrix.toml) records the
+[maintenance decision](https://github.com/EffortlessMetrics/cargo-allow/issues/3777#issuecomment-8037252531)
+separately from CI and install results. The package docs and upgrade/rollback receipts
+record `support_policy_digest`. The freeze checks both receipts against the
+approved decision and verifies the final selection. A changed ruling requires
+fresh evidence. Regenerate the receipts if either digest is stale.
+
+Before promotion, check x86-64 Linux GNU and Windows MSVC against the exact
+candidate. Retain their public installation results after publication. macOS
+is CI only. Archive and cargo-binstall installation remain outside support.
+
+Maintain the latest patch of the current stable minor. Fix forward and
+consider security fixes or severe regressions for that minor when feasible.
+Qualify every new version separately. After promotion, 0.1.11 is a rollback
+reference only. Coordinate reports under [SECURITY.md](../../SECURITY.md)
+on a best-effort basis without time commitments.
+
+The 0.2 release set requires Rust 1.95. Raising the minimum requires a minor
+release and explicit notice. Include the old and new minimum and the upgrade
+path in release notes. See [SUPPORT.md](../../SUPPORT.md).
 
 ## Linux binary archive contract
 
@@ -392,11 +601,13 @@ The packager emits the executable and archive checksum sidecars plus bounded
 package/install receipts. The verifier extracts outside the source checkout,
 rejects unexpected or unsafe archive entries, checks the executable version,
 and runs the first-hour command surface from a clean temporary repository.
-These scripts prove packaging and clean-install behavior only. On an exact
-version tag, the release workflow builds the tagged Linux binary, passes the
+These scripts prove packaging and clean-install behavior only. The existing
+tag workflow is a migration dependency for #3726 and #3933. It builds the
+tagged Linux binary, passes the
 tag/commit/tree identity into both receipts, attests the exact archive, verifies
 that attestation with `gh attestation verify`, and only then regenerates the
 manifest and attaches the archive, sidecars, receipts, and manifest together.
+This regeneration path cannot ship the [reviewed snapshot](#verify-a-retained-release-manifest).
 The `ATTESTATION_VERIFIED=true` receipt flag is reserved for that verified
 workflow handoff; the verifier does not claim an attestation on its own.
 Windows/macOS archives,
@@ -441,6 +652,10 @@ invoking its absolute path. Static inspection does not execute the candidate:
 ```bash
 python3 scripts/linux-gnu-candidate.py inspect /absolute/path/cargo-allow --max-glibc 2.35
 ```
+
+Use the separate [installed core receipt](release-experience-v1.md)
+for the documented 0.2 walkthrough. It records both remaining limits on
+external adoption and installed example coverage.
 
 This proves the unpublished candidate on the named baseline, not a published
 archive channel, every Linux distribution/CPU, an external adoption pilot or
@@ -584,17 +799,18 @@ their own paths and never present clean authorization.
      then publishes the topology-derived cargo-allow rows to crates.io in dependency order
      (dry-run before each upload).
    - **install-smoke** *(tag pushes only)* — after `cargo-allow` is published,
-     runs [release install smoke](../../scripts/release-install-smoke.sh):
-     `cargo install cargo-allow --version "$VERSION" --locked`, then
-     `cargo-allow --version`, `doctor`, `check --help`, and
-     `doctor --profile spec-system --help`. Skipped on workflow_dispatch dry-run.
+     [release install smoke](../../scripts/release-install-smoke.sh)
+     installs the selected version in a fresh directory. It invokes the
+     installed file by its absolute path for all four checks. The manual
+     rehearsal skips the install.
    - **github-release** — creates a GitHub Release from
      `docs/release/github/vX.Y.Z.md` when that file exists, after install-smoke
      passes.
 
 4. After the workflow succeeds, finish the release record in
    `docs/release/X.Y.Z.md` with workflow run id, registry visibility checks, and
-   the install-smoke receipt artifact (`release-install-smoke-receipt`).
+   the per-platform artifacts (`release-install-smoke-receipt-<os>`).
+   Check the job result too. The workflow saves metadata even on failure.
 
 ## Publish Order
 
@@ -729,25 +945,27 @@ before tagging.
 
 ## Install smoke (tag pushes)
 
-Tag-triggered releases run install smoke automatically after publish completes.
-The job installs the exact published version from crates.io and exercises core
-CLI surfaces:
+After publication the tag workflow passes the exact version to
+[`release-install-smoke.sh`](../../scripts/release-install-smoke.sh).
+The script uses Cargo's locked install into a new directory under
+`INSTALL_ROOT` or the system temporary directory. It checks the new
+executable's version, runs `doctor`, then checks `check --help` and
+`doctor --profile spec-system --help` through that same executable. It
+removes the private directory on exit. A matching executable on `PATH`
+or in a previous installation cannot satisfy the check.
+
+To exercise the script without a registry install, run the offline
+controls used by the package CI job.
 
 ```bash
-cargo install cargo-allow --version "$VERSION" --locked
-cargo-allow --version
-cargo-allow doctor
-cargo-allow check --help
-cargo-allow doctor --profile spec-system --help
+bash scripts/test-release-install-smoke.sh --offline
 ```
 
-Local characterization against the latest published release:
-
-```bash
-bash scripts/test-release-install-smoke.sh
-```
-
-workflow_dispatch dry-runs skip install-smoke because no new version is uploaded.
+The controls substitute a local installer and check which executable ran.
+They cover a missing binary, wrong version, installer error and cleanup.
+Running the script without `--offline` performs a real installation of the
+pinned stable version and requires separate approval. Manual release
+rehearsals skip the post-publication check.
 
 ## Claim Boundary
 
@@ -766,6 +984,46 @@ install, #2926 qualification journey; schema
 `cargo package --workspace` smoke (Stage A of package-smoke) is a
 crate-byte producer feeding that chain, not a qualification authority: a
 Stage-A pass alone does not qualify the release candidate.
+
+Run these checks from a disposable checkout after the package-candidate
+stage. The installer temporarily moves the checkout's `crates/` directory to
+a unique sibling while Cargo runs offline. The temporary cleanup never
+owns the source. If another process recreates `crates/` during the check,
+the installer stops and prints the saved path. Inspect both directories
+and reconcile their contents before retrying.
+
+Choose fresh paths under `target/` for installation and qualification.
+The example keeps `ISOLATED_INSTALL_DIR` set so the next step and the GNU
+exporter read the same receipt and executable.
+
+```bash
+export ISOLATED_INSTALL_DIR
+ISOLATED_INSTALL_DIR="$(mktemp -d "$PWD/target/isolated.XXXXXXXX")" &&
+  OUTPUT_DIR="$ISOLATED_INSTALL_DIR" bash scripts/exact-candidate-isolated-install.sh &&
+  out="$(mktemp -d "$PWD/target/qualification.XXXXXXXX")" &&
+  OUTPUT_DIR="$out" bash scripts/exact-candidate-qualification.sh &&
+  printf '%s\n' "$out/exact-candidate.receipt.v2.json"
+```
+
+The default paths are `target/exact-candidate-isolated-install` and
+`target/exact-candidate-qualification`. Use the same qualification
+directory with `linux-gnu-candidate.py package --qualification-dir "$out"`
+when exporting a custom run. Before executing the candidate, the reader
+checks the package derivation, source commit and tree, install and binary
+digests, versions, platform, resolved graph and denial of source fallback.
+It compares package rows by name, including the root. Each of the 15 steps
+must pass in order with the expected artifact type. The receipt retains
+the Git commit the installed `diff` actually compared. Missing evidence,
+a changed input or an incomplete scan stops the run.
+
+Use a new or empty `OUTPUT_DIR` under `target/` for each qualification.
+For rollback and interoperability, choose a fresh `WORK_DIR`. An explicit
+`OLD_BIN` belongs inside that rollback directory in a separate path such as
+`old-install/bin/cargo-allow`. Keep any explicit interoperability
+`CONSUMER_DIR` empty, outside the checkout and separate from the work
+directory. The harnesses preserve existing files. If a run fails, inspect
+its directory and retry in a fresh one. CI uses the run ID and attempt
+for both the producer and its receipt upload.
 
 The isolated-install index-checksum control selects a candidate dependency
 reachable from the actual resolved root with a registry source. It verifies

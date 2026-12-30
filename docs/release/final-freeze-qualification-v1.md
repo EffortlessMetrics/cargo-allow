@@ -122,8 +122,28 @@ original envelope's inventory. A selected subset is insufficient.
 | Each of the ten upload package names | `PackageArchive` |
 | `evidence:<existing evidence role>` | `Evidence:<existing evidence role>` |
 | `release-manifest-v2` | `ReleaseManifest` |
+| `release-manifest-checksum` | `ReleaseAsset` |
+| `linux-archive`, `linux-archive-checksum`, `linux-executable-checksum` | `ReleaseAsset` |
+| `linux-package-receipt`, `linux-install-receipt` | `ReleaseAsset` |
+| `evidence:registry-observation` | `Evidence:registry-observation` |
 | `final-freeze-receipt` | `FreezeReceipt` |
 | `final-freeze-evidence-graph` | `EvidenceGraph` |
+
+Use the [prepared bundle layout](README.md#prepare-the-seven-files-for-review).
+Preserve the manifest, checksum and five Linux files at the bundle root.
+Keep the preflight and its adjacent `packages/` directory at their original
+relative paths, including any subdirectory. The local `release-freeze compose`
+command retains the bytes it validated with empty provider locators and
+unverified readback. Only the authenticated qualifier can establish custody.
+The separate preparation command result is diagnostic and can live outside
+the bundle. Verification checks the required prepublication verdict directly.
+
+Under [#3761](https://github.com/EffortlessMetrics/cargo-allow/issues/3761#issuecomment-8039789161),
+the seven files describe the candidate before publication. The manifest's
+`experimental` support posture and `incomplete_pre_publication` verdict
+describe that snapshot. Keep the original files unchanged after upload.
+Use the [support policy](../../SUPPORT.md) for the maintained release and
+separate registry, attestation and GitHub records to verify publication.
 
 Evidence roles are the existing composer roles: candidate preparation,
 package set, package docs, rehearsal, install journey, upgrade/rollback,
@@ -142,6 +162,50 @@ still distinct members. Duplicate objects, logical IDs, paths, aliases,
 omissions, changed trust/schema/provenance and digest-only substitutions
 cannot supply coverage. The existing transfer evaluator consumes the complete
 downloaded inventory; no alternate eligibility model is introduced.
+
+## Prepare the five Linux files before review
+
+The ordinary [GNU candidate export](README.md#nonpublishing-gnu-candidate-compatibility)
+intentionally leaves `tag` empty in both receipts. Its archive also contains
+candidate instructions. The selected manifest requires the intended
+`v0.2.0` identity. Keep the CI export intact. Produce the five files
+together **before** preparing the manifest.
+
+Use the clean selected checkout on the glibc 2.35 producer. Set
+`ISOLATED_INSTALL_DIR` and `QUALIFICATION_DIR` if the run used custom
+directories. A fresh GNU export checks the source commit, tree and
+installed executable digest against the
+[qualified installation](release-experience-v1.md#required-02-core-walkthrough-v2)
+before building a separate review archive from the same executable.
+
+```bash
+(
+  set -eu
+  work="$(mktemp -d "$PWD/target/linux-review-XXXXXXXX")"
+  export ISOLATED_INSTALL_DIR="${ISOLATED_INSTALL_DIR:-$PWD/target/exact-candidate-isolated-install}"
+  python3 scripts/linux-gnu-candidate.py package --output "$work/candidate" \
+    --qualification-dir "${QUALIFICATION_DIR:-$PWD/target/exact-candidate-qualification}"
+  RELEASE_COMMIT="$(git rev-parse HEAD)"
+  RELEASE_TREE="$(git rev-parse 'HEAD^{tree}')"
+  export RELEASE_COMMIT RELEASE_TREE RELEASE_TAG=v0.2.0 ATTESTATION_VERIFIED=false
+  export CARGO_ALLOW_BIN="$ISOLATED_INSTALL_DIR/install/bin/cargo-allow"
+  bundle="$work/review"
+  archive="cargo-allow-v0.2.0-x86_64-unknown-linux-gnu.tar.gz"
+  bash scripts/package-release-binary.sh --version 0.2.0 --output-dir "$bundle"
+  cmp "$work/candidate/$archive.executable.sha256" "$bundle/$archive.executable.sha256"
+  bash scripts/verify-release-binary.sh "$bundle/$archive" \
+    --version 0.2.0 --receipt "$bundle/release-binary-install.receipt.json"
+  printf '%s\n' "$bundle"
+)
+```
+
+`RELEASE_TAG` labels the proposed release in these receipts. Neither
+command creates a Git tag, attests or publishes. Check the executable
+digest in both receipts against the isolated install. Use this fresh
+directory for the [seven-file preparation](README.md#prepare-the-seven-files-for-review)
+with the original ten archives and registry preflight. Once reviewed, keep
+the exact files through readback and upload. Do not edit the receipts or
+repackage the archive to record later observations.
 
 ## Invocation and retained output
 
@@ -222,11 +286,30 @@ prepared receipt bytes, the qualification denominator/reruns, clock/window,
 and caller-supplied verified flags. Missing native tooling fails that gate; the
 Python-only suite claims protocol behavior only. No fixture is release proof.
 
-The provider's existing ceilings remain 2 MiB per file, 8 MiB total payload,
-16 MiB per ZIP and 64 members. The whole selected frozen payload set is also
-bounded to 8 MiB/64 members here. Actual selected package/evidence sizes must
-fit; a separately reviewed retrieval/streaming correction is required under
-#3925 if they do not. Synthetic fixture size is not evidence of real capacity.
+### Size limits for the original files
+
+The read-only freeze path reserves up to 12 MiB for one nonempty Linux
+archive. Select `linux-archive` with role `ReleaseAsset` and path
+`cargo-allow-v0.2.0-x86_64-unknown-linux-gnu.tar.gz` at the bundle root.
+The provider and the Rust qualifier check all three fields. The archive
+counts toward the 64-member limit and its ZIP must still fit within 16 MiB.
+Every other member remains limited to 2 MiB, with 8 MiB total across those
+members in all selected objects. These limits also apply during qualification
+when the prepared pair joins the original objects.
+
+The native test sends a 12 MiB fixture through both phases and checks the
+persisted bytes, original envelope and remaining holds. Verify the actual
+bundle sizes and digests for the selected run. If a limit is exceeded,
+stop and retain the originals for #3925. Do not split the archive, omit a
+member or substitute a smaller file.
+
+Check the size of `final-freeze.replay-inputs.json` separately. It includes
+the retained bytes as decimal arrays. The
+[final-tag driver](final-tag-transaction-v1.md#validation-and-remaining-prerequisites)
+selects that whole document as `freeze-inputs.json` through the generic
+reader, which still refuses files over 2 MiB. A successful freeze readback
+can therefore leave #3930 blocked. Keep the complete replay input for the
+separate transport review under #3925.
 
 This change preserves the canonical rehearsal's seven real proof holds and
 the required registry node. It does not manufacture independent current
@@ -234,12 +317,3 @@ registry context or current live-control observations; their production
 assembly remains #3792/#2284. Qualification and complete custody can therefore
 be proven while the overall freeze remains `Incomplete`. Registry diagnostics
 are observations, not accepted support limitations.
-
-Manifest handling retains the existing exact-byte binding only. The frozen
-manifest/publication-envelope role decision and actual valid frozen manifest
-producer remain #3761/#2501. No placeholder digest, changed seven-asset
-denominator, semver parser, replacement manifest, blanket existing-checksum
-rule or competing publication authority is introduced. Actual final Complete
-freeze, selected workflow retention, exact authorization mint and production
-release-driver continuation remain subsequent prerequisites under #3930 and
-their existing owners.

@@ -1,9 +1,12 @@
 //! Required admission of retained installed-experience records (#3151).
 //!
 //! This consumes original records and references; it executes no candidate.
-//! Matching a caller's input/result pair proves neither an external pilot nor
-//! installed documentation/parity observations. Their absent producer contracts
-//! remain explicit required holds, even for a model-level Complete result.
+//! The historical V1 contract retains its original external-pilot and docs
+//! requirements. V2 qualifies only the installed 0.2 core using original
+//! predecessor receipts, guide bytes and complete command transcripts.
+
+#[path = "release_freeze_walkthrough.rs"]
+mod walkthrough;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -340,27 +343,31 @@ fn same_digest(left: &str, right: &str) -> bool {
     }
 }
 
+fn original(
+    evidence: &[EvidenceInput],
+    role: FreezeEvidenceRole,
+) -> Result<&EvidenceInput, Admission> {
+    let mut matching = evidence.iter().filter(|input| input.role == role);
+    let first = matching.next();
+    if matching.next().is_some() {
+        return Err(Admission::issue(
+            State::Malformed,
+            format!("duplicate original experience role {}", role.label()),
+        ));
+    }
+    first.ok_or_else(|| {
+        Admission::issue(
+            State::Incomplete,
+            format!("missing original experience role {}", role.label()),
+        )
+    })
+}
+
 fn original_pair(
     evidence: &[EvidenceInput],
 ) -> Result<(ReleaseExperienceInputV1, CargoAllowReleaseExperienceV1), Admission> {
-    let one = |role| {
-        let mut matching = evidence.iter().filter(|input| input.role == role);
-        let first = matching.next();
-        if matching.next().is_some() {
-            return Err(Admission::issue(
-                State::Malformed,
-                format!("duplicate original experience role {}", role.label()),
-            ));
-        }
-        first.ok_or_else(|| {
-            Admission::issue(
-                State::Incomplete,
-                format!("missing original experience role {}", role.label()),
-            )
-        })
-    };
-    let input = one(FreezeEvidenceRole::ReleaseExperienceInput)?;
-    let receipt = one(FreezeEvidenceRole::ReleaseExperience)?;
+    let input = original(evidence, FreezeEvidenceRole::ReleaseExperienceInput)?;
+    let receipt = original(evidence, FreezeEvidenceRole::ReleaseExperience)?;
     let input = serde_json::from_value(input.value.clone()).map_err(|error| {
         Admission::issue(
             State::Malformed,
@@ -415,6 +422,18 @@ pub(super) fn reconcile(
             None
         }
     };
+    if walkthrough::selected(evidence) {
+        match walkthrough::reconcile(
+            subject,
+            selected_packages,
+            evidence,
+            readback.filter(|_| now.is_some()),
+        ) {
+            Err(problem) => admission.record(problem.result, problem.notes.join("; ")),
+            Ok(()) => admission.notes.push(walkthrough::CLAIM.to_string()),
+        }
+        return admission;
+    }
     let (input, retained) = match original_pair(evidence) {
         Ok(pair) => pair,
         Err(problem) => {
@@ -955,29 +974,32 @@ fn decode<T: DeserializeOwned>(
     })
 }
 
-/// Bind every referenced original member and predecessor, returning the
-/// migration-denominator member bytes for the command-case join.
-fn bind_references(
+struct InstalledReferences<'a> {
+    candidate_digest: &'a str,
+    install_digest: &'a str,
+    journey_digest: &'a str,
+    binary_digest: &'a str,
+    support_matrix_generation: &'a str,
+}
+
+/// Both experience generations consume the same three original artifacts.
+fn bind_installed(
     subject: &SubjectIdentity,
     selected_packages: &[FinalEvidencePackageSubjectV1],
-    input: &ReleaseExperienceInputV1,
+    input: InstalledReferences<'_>,
     readback: &ReadbackInput,
-) -> Result<Vec<u8>, Admission> {
+) -> Result<ExactCandidatePayloadV2, Admission> {
     let candidate_bytes = reference(
         readback,
         "experience:package-candidate",
-        &input.candidate_digest,
+        input.candidate_digest,
     )?;
     let install_bytes = reference(
         readback,
         "experience:isolated-install",
-        &input.install_digest,
+        input.install_digest,
     )?;
-    let journey_bytes = reference(
-        readback,
-        "experience:exact-candidate",
-        &input.journey_digest,
-    )?;
+    let journey_bytes = reference(readback, "experience:exact-candidate", input.journey_digest)?;
     let candidate: PackageCandidatePayloadV2 =
         decode(candidate_bytes, "package candidate", candidate_fields)?;
     let install: IsolatedInstallPayloadV2 =
@@ -985,14 +1007,14 @@ fn bind_references(
     let journey: ExactCandidatePayloadV2 =
         decode(journey_bytes, "exact candidate", journey_fields)?;
     validate_predecessors(&candidate, &install, &journey)?;
-    if !same_digest(&install.candidate_artifact_digest, &input.candidate_digest)
-        || !same_digest(&journey.candidate_artifact_digest, &input.candidate_digest)
+    if !same_digest(&install.candidate_artifact_digest, input.candidate_digest)
+        || !same_digest(&journey.candidate_artifact_digest, input.candidate_digest)
         || !same_digest(
             &journey.isolated_install_receipt_digest,
-            &input.install_digest,
+            input.install_digest,
         )
-        || !same_digest(&install.installed_executable_digest, &input.binary_digest)
-        || !same_digest(&journey.installed_executable_digest, &input.binary_digest)
+        || !same_digest(&install.installed_executable_digest, input.binary_digest)
+        || !same_digest(&journey.installed_executable_digest, input.binary_digest)
     {
         return Err(Admission::issue(
             State::Mismatch,
@@ -1024,6 +1046,29 @@ fn bind_references(
     // root locks. Their original validators/producers own those meanings; do
     // not equate either with the raw workspace lock or rewrite a receipt.
     bind_packages(selected_packages, &candidate, &install, &journey)?;
+    Ok(journey)
+}
+
+/// Bind every referenced original member and predecessor, returning the
+/// migration-denominator member bytes for the command-case join.
+fn bind_references(
+    subject: &SubjectIdentity,
+    selected_packages: &[FinalEvidencePackageSubjectV1],
+    input: &ReleaseExperienceInputV1,
+    readback: &ReadbackInput,
+) -> Result<Vec<u8>, Admission> {
+    bind_installed(
+        subject,
+        selected_packages,
+        InstalledReferences {
+            candidate_digest: &input.candidate_digest,
+            install_digest: &input.install_digest,
+            journey_digest: &input.journey_digest,
+            binary_digest: &input.binary_digest,
+            support_matrix_generation: &input.support_matrix_generation,
+        },
+        readback,
+    )?;
     let migration_catalogue = reference(
         readback,
         "experience:migration-denominator",

@@ -4,7 +4,8 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 #[test]
-fn topology_v2_retains_expected_checksums_for_shared_prerequisites() -> Result<(), Box<dyn Error>> {
+fn topology_v2_binds_published_checksums_and_identifies_the_pending_patch()
+-> Result<(), Box<dyn Error>> {
     let root = repository_root()?;
     if !root.join(".git").exists() {
         return Ok(());
@@ -22,6 +23,7 @@ fn topology_v2_retains_expected_checksums_for_shared_prerequisites() -> Result<(
 
     let mut cargo_allow_count = 0;
     let mut shared_count = 0;
+    let mut pending = Vec::new();
 
     for row in rows {
         let is_candidate = matches!(
@@ -33,18 +35,27 @@ fn topology_v2_retains_expected_checksums_for_shared_prerequisites() -> Result<(
             continue;
         }
 
-        let family = row
-            .get("product_family")
-            .and_then(serde_json::Value::as_str);
-        match family {
+        let field = |key: &str| row.get(key).and_then(serde_json::Value::as_str);
+        match field("product_family") {
             Some("cargo-allow") => cargo_allow_count += 1,
             Some("shared") => {
                 shared_count += 1;
-                let expected_checksum = row
-                    .get("expected_registry_checksum")
-                    .and_then(serde_json::Value::as_str);
-                if let Some(cs) = expected_checksum {
-                    if !cs.starts_with("sha256:") || cs.len() != 71 {
+                if field("publication_state") == Some("UnpublishedInternal") {
+                    if row.get("expected_registry_checksum").is_some() {
+                        return Err(
+                            io::Error::other("unpublished row has a registry checksum").into()
+                        );
+                    }
+                    pending.push((field("cargo_package_name"), field("package_version")));
+                } else if let Some(cs) = field("expected_registry_checksum") {
+                    if field("publication_state") != Some("Published")
+                        || !cs.strip_prefix("sha256:").is_some_and(|hex| {
+                            hex.len() == 64
+                                && hex
+                                    .bytes()
+                                    .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+                        })
+                    {
                         return Err(io::Error::other("malformed shared checksum").into());
                     }
                 } else {
@@ -60,6 +71,11 @@ fn topology_v2_retains_expected_checksums_for_shared_prerequisites() -> Result<(
 
     if cargo_allow_count != 10 || shared_count != 3 {
         return Err(io::Error::other("expected 10 final and 3 shared rows").into());
+    }
+    if pending != [(Some("effortless-repo-edit"), Some("0.1.1"))] {
+        return Err(
+            io::Error::other(format!("unexpected pending prerequisites: {pending:?}")).into(),
+        );
     }
 
     Ok(())

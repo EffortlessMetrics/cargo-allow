@@ -96,6 +96,12 @@ pub fn render_sarif_with_context(
     push_json_source_context_properties(&mut out, context.into(), "        ");
     push_policy_context_properties(&mut out, &summary, context);
     push_evidence_repair_queues_property(&mut out, &summary, context);
+    if let Some(legacy) = context.legacy_compatibility_for(command) {
+        out.push_str(&format!(
+            ",\n        \"legacy_compatibility\": {}",
+            serde_json::json!(legacy)
+        ));
+    }
     if let Some(diff) = context.diff_analysis {
         out.push_str(",\n        \"diff_analysis\": {");
         out.push_str(&format!(

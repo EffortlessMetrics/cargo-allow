@@ -1,8 +1,9 @@
 use allow_core::{
     AllowConfig, AllowEntry, CargoAllowError, CargoAllowErrorKind, CargoAllowResult, Finding,
-    MatchOutcome, MatchStatus, normalize_path,
+    MatchOutcome, MatchStatus,
 };
 use allow_match::{CheckMode, evaluate};
+#[cfg(test)]
 use std::path::Path;
 
 use crate::{
@@ -70,7 +71,13 @@ pub(crate) fn cmd_explain(args: &ExplainArgs) -> CargoAllowResult<()> {
     // never a fresh clock sample, so a UTC-day rollover mid-command cannot
     // split the surfaces' statuses.
     let as_of = allow_core::SimpleDate::today_utc_approx();
+    let scope = crate::core_command_summary::CommandScope {
+        root: &root,
+        config: args.config.as_deref(),
+        include_untracked: args.include_untracked,
+    };
     let context = ExplainContext {
+        proofs: crate::worklist::ProofCommands(Some(scope)),
         inventory: source_context.inventory(),
         as_of,
     };
@@ -103,7 +110,7 @@ pub(crate) fn cmd_explain(args: &ExplainArgs) -> CargoAllowResult<()> {
     // in-memory entry state without rescanning source or reloading policy.
     let summary = explain_summary(
         &detail_json,
-        &root,
+        scope,
         &source_context,
         ExplainEntryFacts {
             entry,
@@ -111,7 +118,7 @@ pub(crate) fn cmd_explain(args: &ExplainArgs) -> CargoAllowResult<()> {
             matching_finding_count: matching_findings.len(),
             suggested_actions,
             inventory_facts,
-            calendar_expiry_blocks_no_new: cfg.requirements.calendar_expiry_blocks_no_new,
+            gate: crate::check::OutcomeGate::for_kind(&cfg, Some(entry.kind)),
         },
     )?;
     crate::core_command_router::write_summary_artifact(&root, &summary)?;
@@ -138,8 +145,7 @@ struct ExplainEntryFacts<'a> {
     matching_finding_count: usize,
     suggested_actions: Vec<String>,
     inventory_facts: crate::InventoryFacts,
-    /// Legacy calendar-expiry posture of the loaded policy (#4238).
-    calendar_expiry_blocks_no_new: bool,
+    gate: crate::check::OutcomeGate,
 }
 
 /// Build the common operator summary from the entry state explain already holds.
@@ -149,13 +155,13 @@ struct ExplainEntryFacts<'a> {
 /// summary never rescans source or reloads policy to describe itself.
 fn explain_summary(
     detail_json: &str,
-    root: &Path,
+    scope: crate::core_command_summary::CommandScope<'_>,
     source_context: &SourceTreeReportContext,
     facts: ExplainEntryFacts<'_>,
 ) -> CargoAllowResult<crate::core_command_summary::CoreCommandSummaryV1> {
     let current_status = rendered_explain_current_status(detail_json)?;
     let semantic_identity =
-        crate::core_command_router::canonical_semantic_identity(detail_json, Some(root))?;
+        crate::core_command_router::canonical_semantic_identity(detail_json, Some(scope.root))?;
     let completeness = crate::core_command_router::summary_completeness(&facts.inventory_facts);
     let coverage_limitation = (completeness != effortless_repo_protocol::CompletenessV1::Complete)
         .then(|| crate::core_command_router::partial_coverage_reason(&facts.inventory_facts));
@@ -185,7 +191,7 @@ fn explain_summary(
         crate::core_command_summary::ExplainSummaryFactsV1 {
             tool_version: env!("CARGO_PKG_VERSION").to_string(),
             subject,
-            root_path: normalize_path(root),
+            scope,
             completeness,
             coverage_limitation,
             allow_id: facts.entry.id.clone(),
@@ -193,7 +199,7 @@ fn explain_summary(
             outcome_statuses: facts.outcome_statuses,
             matching_finding_count: facts.matching_finding_count,
             suggested_actions: facts.suggested_actions,
-            calendar_expiry_blocks_no_new: facts.calendar_expiry_blocks_no_new,
+            gate: facts.gate,
             claim_boundary: effortless_repo_protocol::ClaimBoundaryV1::new(
                 "cargo-allow explained one source-exception ledger entry against current source-tree syntax only",
             )
@@ -428,6 +434,7 @@ pub(crate) fn sample_explain_json_for_contract_test() -> String {
         &[finding],
         None,
         ExplainContext {
+            proofs: Default::default(),
             inventory: allow_report::InventoryContext::source_syntax(
                 "git_tracked",
                 Some("H:/Code/Rust/cargo-allow"),

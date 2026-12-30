@@ -1,29 +1,27 @@
 schema_version = 1
 
-# Revision note for #3719 generated writer-surface denominator.
-# Records the four additive allow entries introduced by the generator,
-# disposition ledger, machine artifact, and generated Markdown projection.
+# #3719 writer inventory. Four exact tracked files approved on 2026-12-29.
 
 [[records]]
 allow_ids = ["allow-3719-writer-surface-script"]
 change_kinds = ["added_allow"]
-after_fingerprint = "sha256:v1:32b91f1ce9d8324a5212fa42c45a20814f2a21122f5253381933b71d6c3ddfe6"
-reason = "Additive receipt for the deterministic read-only source scanner and drift-checking generator; no writer behavior or release authority is claimed."
+after_fingerprint = "sha256:v1:58a6e8def04b36a47443b831b7f10f5e82554544d32cddd95297ba1c8fe7a058"
+reason = "The Python tool discovers the declared Rust operations, checks dispositions and compares both generated files with current source. Its --check mode reads and compares. Generation writes the JSON and Markdown."
 
 [[records]]
 allow_ids = ["allow-3719-writer-surface-ledger"]
 change_kinds = ["added_allow"]
-after_fingerprint = "sha256:v1:6372468653b88b4d8b55b0ad1085adc14230949e466c90d3920571ae0c8d8e70"
-reason = "Additive receipt for the reviewed per-row disposition ledger; rows remain discovered from source and deferred production rows stay owned by #3692/#3720/#3721."
+after_fingerprint = "sha256:v1:2778ce9ed076e2ab994b29a918d1abed55715c6f709049f6011450ee55950282"
+reason = "The TOML ledger maps exactly 123 production row IDs to an owner, disposition and reason. The scanner discovers the calls independently."
 
 [[records]]
 allow_ids = ["allow-3719-writer-surface-json"]
 change_kinds = ["added_allow"]
-after_fingerprint = "sha256:v1:88df1a279be051792214733805cb04835867999d0e8ce7c17c57edbb85b1ba28"
-reason = "Additive receipt for the generated machine denominator and drift guard; it classifies call sites without claiming writer atomicity or fixing writer behavior."
+after_fingerprint = "sha256:v1:442165726b59b898b79ebc26b63b05e988a3958472342ad27287558b4d354e90"
+reason = "This checked JSON combines 3,497 source-derived identities with their classification. It is the machine reference for the drift guard. The docs path gives it the documentation family despite the JSON extension."
 
 [[records]]
 allow_ids = ["allow-3719-writer-surface-markdown"]
 change_kinds = ["added_allow"]
-after_fingerprint = "sha256:v1:31859ecd958bd48e715bfa8015b60c3d7f9dddc26157b5638afcc71b454b9bae"
-reason = "Additive receipt for the generated human projection; exact drift checked against the JSON authority and never a release approval."
+after_fingerprint = "sha256:v1:f284614e72cf1ed962a684d9345a3992c06081f6d80f145022beca3bd030cd22"
+reason = "This Markdown is regenerated from the machine inventory and checked byte for byte. A manual change fails the guard."

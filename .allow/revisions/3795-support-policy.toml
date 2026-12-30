@@ -1,0 +1,5 @@
+[[records]]
+allow_ids = ["allow-3795-support-policy-projection"]
+change_kinds = ["added_allow"]
+after_fingerprint = "sha256:v1:466f6dbe1fa958bdb110e12bec77419ddcbb17f0f097f494e17a763fa8967ef4"
+reason = "Review the single shared Python reader used by the package and rollback harnesses to carry the current support decision. Rust checks the approved identity again before freeze."

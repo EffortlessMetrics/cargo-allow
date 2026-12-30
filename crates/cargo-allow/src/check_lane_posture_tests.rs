@@ -1,4 +1,4 @@
-use super::check_failed_for_outcomes;
+use super::check_outcome_failures;
 use allow_core::{
     AllowConfig, AllowEntry, Finding, FindingKind, LaneConfig, LaneEnforcementMode, Lifecycle,
     MatchOutcome, MatchStatus, Selector,
@@ -6,6 +6,20 @@ use allow_core::{
 use allow_match::CheckMode;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+
+fn check_failed_for_outcomes(
+    outcomes: &[MatchOutcome],
+    findings: &[Finding],
+    cfg: &AllowConfig,
+    mode: CheckMode,
+) -> bool {
+    let projected = allow_report::ledger_project_outcomes(
+        cfg,
+        outcomes,
+        allow_core::SimpleDate::today_utc_approx(),
+    );
+    !check_outcome_failures(&projected, findings, cfg, mode).is_empty()
+}
 
 #[test]
 fn shadow_lane_does_not_fail_no_new_on_new_findings() {

@@ -36,7 +36,8 @@ fn due_date_population_stays_complete_across_bounded_pages()
                 .count(),
             expected_due
         );
-        let mut items = work_items_from_outcomes_at(&cfg, &findings, &outcomes, today);
+        let mut items =
+            work_items_from_outcomes_at(Default::default(), &cfg, &findings, &outcomes, today);
         sort_work_items(&mut items);
         renumber_work_items(&mut items);
         assert_eq!(items.len(), expected_due);

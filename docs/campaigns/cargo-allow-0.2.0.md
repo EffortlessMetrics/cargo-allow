@@ -24,15 +24,12 @@ This dated map records sequencing and blocker classification. [#3768](https://gi
 owns the moving PR queue, exact branch/check state and integration order. Child
 issues own implementation acceptance. Reload those live authorities when source,
 ownership, evidence or a maintainer decision changes; do not reuse this
-checkpoint as a current-pair review. Recommendations below remain unratified
-except #3877 and the O3 objective, both ratified 2026-11-12: the implemented
-configuration precedence is preserved unchanged for 0.2.x, with advanced opt-in
-and changed precedence deferred to 0.3 under #3878. #3761 is a live owner
-decision - its six proof suites landed 2026-11-03 in #4730 (`ba6f8ab0`, an
-ancestor of main) and the `release-manifest` release role consumes them, but
-the issue's last comment is a 04:43Z finding that widens scope, so it does not
-close. Its remaining real-release generation proof is #2501's package-set
-obligation; the frozen-manifest role stays a live owner decision.
+checkpoint as a current-pair review. See the linked decisions for the current rulings. #3877
+and the O3 objective were ratified on 12 November 2026. The implemented
+configuration precedence stays in place for 0.2.x. #3878 defers advanced
+opt-in and changed precedence to 0.3. The #3761 ruling keeps the reviewed
+files unchanged. #2501 still requires the exact prepublication manifest
+for the selected package set. #2502 records publication separately.
 
 ## Current bounded objective (O3, ratified 2026-11-12)
 
@@ -40,7 +37,7 @@ Release-path closeout. Checkpoints: 2026-11-19 = #4744 landed, #3792 first slice
 
 1. #4744 — land the merge-queue step-1 cutover with the frozen-subject invalidation record and the sentinel concurrency fix. It merged through the queue as entry 1; the AGENTS.md reconciliation to the pre-enqueue judgment did not land with it.
 2. #3792 — the seven `zero_mutation_proof` flags in `scripts/release-rehearsal.py` become measured outcomes with falsifiers instead of hardcoded `False`. First slice: one Linux worker profile plus the tag-mutation denial family end to end, producing the first true flag; the invocation-boundary guard is part of that slice, not a separate first step.
-3. #3151 - produce installed-surface evidence and a named residual. The `release_freeze_experience.rs::retain_dependencies` node stays `NotProven`: it records `#2466` (clean-pilot producer/reader) and `#3151` (selected-case documentation producer and byte oracle) unconditionally, and `#3149` for `CommandCaseJoin::Absent`. A Complete freeze needs a v2 docs-execution contract plus the `#2466` and `#3149` producers; that is a campaign, not a slice, and the contract amendment is a user decision.
+3. #3151 — qualify the [installed core walkthrough](../release/release-experience-v1.md) on one checked main job. The [0.2 decision](https://github.com/EffortlessMetrics/cargo-allow/issues/2501#issuecomment-8039799007) requires the core commands and records external adoption and exhaustive installed documentation coverage as unproven. The original V1 reader retains its broader holds.
 4. #2501 — refreeze on the post-#4744 merged tree.
 5. Stop at #2502/#3760 for the user's authorization.
 
@@ -57,7 +54,9 @@ Standing non-goal: no new release-control subsystem, gate or `NotProven` hold be
   package-byte, freeze or authorization evidence.
 - Final closure: ten cargo-allow-family packages at exact `0.2.0`, with
   release-coupled requirements `=0.2.0`, plus three selected shared
-  prerequisites at public `0.1.0` expected registry checksums.
+  prerequisites. Protocol and snapshot retain their public `0.1.0` checksums.
+  [Repo-edit `0.1.1`](../release/repo-edit-0.1.1.md) requires a separate
+  publication and verified checksum before final qualification.
 - Final Rust/MSRV: `1.95`. The `0.1.11` rollback build floor is separate.
 - Cargo-intent and cargo-proof remain independently experimental siblings.
   Their absence must not break the cargo-allow core journey.
@@ -92,7 +91,7 @@ fixture repairs are merged at the checkpoint above:
 | [#4444](https://github.com/EffortlessMetrics/cargo-allow/pull/4444), under #3790/#3792 | Shared-registry preflight runs before selected-token environment expressions are evaluated, using the actual runner ordering. The bounded source repair preserves token-free nonpublishing paths; full authorization, custody and rehearsal isolation remain unproven. |
 | [#4442](https://github.com/EffortlessMetrics/cargo-allow/pull/4442), under #4441/#3792 | The rehearsal rejects selected-token key presence before admission/output work and checks again after its phases and final checkout. Owned child environments exclude those keys before retrieving values. This bounded foundation does not establish whole-process credential or mutation prevention. |
 | [#4443](https://github.com/EffortlessMetrics/cargo-allow/pull/4443), under #4362 | Actual outer hooks CLI tests prove selected child-root inheritance, clean/finding results and missing-policy refusal without the override. Hostile Git-selector controls preserve the foreign index/canary bytes and prevent outside policy writes. Production hook behavior is unchanged. |
-| [#4457](https://github.com/EffortlessMetrics/cargo-allow/pull/4457), one #3761 slice (#3761 is a live owner decision; its six proof suites landed 2026-11-03 in #4730) | Matching checksums require a confirming publication state before typed package rows become manifest-ready. Missing/ProviderUnavailable and malformed-evidence distinctions survive both package classes, row/batch consumers and the real CLI. The shell manifest generator already refused those incomplete states; the `release-manifest` release role now consumes the typed evidence, and the real-release generation proof remains #2501's package-set obligation. |
+| [#4457](https://github.com/EffortlessMetrics/cargo-allow/pull/4457), one #3761 slice (the six proof suites landed 2026-11-03 in #4730) | Matching checksums require a confirming publication state before typed package rows become manifest-ready. Missing/ProviderUnavailable and malformed-evidence distinctions survive both package classes, row/batch consumers and the real CLI. The shell manifest generator already refused those incomplete states; the `release-manifest` release role now consumes the typed evidence, and the real-release generation proof remains #2501's package-set obligation. |
 
 The two latest merges retain separate process exceptions:
 
@@ -121,7 +120,7 @@ Earlier delivered foundations remain available:
 | Authorization #3789 / #3790 | Production model/compiler and post-tag gate exist through #4291/#4292; #4299 binds the annotated tag object. Complete production composition remains below. |
 | Dependencies and security-update routing | #4204/#4170 and #4273/#4274 are resolved source lanes. #4284 closed unmerged after evidence transfer. |
 | Configuration #3875 / #3876 | Shared resolution and supported-consumer cutover are complete. #3877 was ratified 2026-11-12: the implemented precedence is preserved unchanged for 0.2.x, with advanced opt-in deferred to 0.3 under #3878. |
-| Default burden #3883 | The measured corpus is delivered. #3884/#3885 own the profile decision and implementation. |
+| Default burden #3883 | The #3884 ruling preserves the 0.2.x defaults. Recheck the documented first run and measured burden when the selection changes. #3885 remains a proposal for 0.3. |
 | Installed candidate #3151 | #4390 delivered a nonpublishing glibc 2.35-compatible candidate and bounded installed-host journey. It did not complete external adoption or final ReleaseExperience. |
 | Supporting tools #4403 | All six reported items are delivered through #4410–#4414 and #4416; the issue is closed. |
 
@@ -139,7 +138,7 @@ handoff. Finish them before trusting a successor final freeze.
 | Owner | Required production result |
 | --- | --- |
 | [#4426](https://github.com/EffortlessMetrics/cargo-allow/issues/4426), under #2501/#3842/#3774; PR #4438 | Replace shared-row-count currentness with the existing typed registry evaluator. Bind all 10+3 identities/checksums, independently assembled expected context, a real evaluation clock and a selected freshness window. Missing authority remains NotProven; stale, malformed and provider-failed observations remain non-clean. #3792/#2501 retain the production-input wiring. |
-| [#3761](https://github.com/EffortlessMetrics/cargo-allow/issues/3761) | Live owner decision: the six proof suites landed 2026-11-03 in #4730 (an ancestor of main), but the issue's last comment is a 04:43Z finding that widens scope, so it does not close. The bounded #4457 classifier repair is merged and the `release-manifest` release role consumes the typed evidence. What remains is the real-release generation proof for the selected package set, which is #2501's obligation, and the frozen-manifest role stays a live owner decision. |
+| [#3761](https://github.com/EffortlessMetrics/cargo-allow/issues/3761) | The [maintainer decision](https://github.com/EffortlessMetrics/cargo-allow/issues/3761#issuecomment-8039789161) separates the prepublication snapshot from later proof of upload. The command verifies retained receipt bytes and replays the claims. #2501 still needs the exact package set and freeze. #3726 and #3933 own unchanged delivery and actual provider observations. |
 | [#3792](https://github.com/EffortlessMetrics/cargo-allow/issues/3792), then #2501 | Prove the real rehearsal's canonical reversible phases and complete-except-unconsumed-authorization posture. #4444's preflight and #4442's selected-key foundation are merged. The first slice is one Linux worker profile plus the tag-mutation denial family end to end, with the invocation-boundary guard inside that slice, and it produces the first true flag; a usable qualifying-worker enforcement path for the remaining families follows. Neither foundation establishes every prevention control or a Complete producer. |
 
 The delivered #4425 rehearsal admission and #4427 receipt-preservation repairs
@@ -197,10 +196,10 @@ proves this complete sequence:
    downloaded checkpoints and exact registry checksum equality before unlocking
    dependent rows. Retain partial, conflicting and ambiguous outcomes with their
    original-candidate recovery lineage.
-5. **#2497/#3726/#3933 (#3761 is a live owner decision):** preserve publication/install evidence, produce
-   the typed public manifest, verify provenance, and independently read back the
-   actual draft asset set before public finalization. Draft creation plus
-   upload success is not actual-asset closeout.
+5. **#2497/#3726/#3933** preserve publication and installation evidence.
+   Deliver the seven files selected before authorization. Verify provenance,
+   then download and check each actual asset before public finalization.
+   Record the result separately from the manifest and install receipt.
 
 Ordinary PR, push and default dispatch remain nonpublishing. Skipped, cancelled,
 stale, malformed or failed predecessors cannot admit a token-bearing step.
@@ -215,14 +214,14 @@ remaining-work posture with actual selected qualification and custody evidence.
 For registry admission, copying the observer's context, using commit time as the
 current clock or borrowing a fixture freshness window supplies no independent
 authority. These adapters can be developed and negatively tested reversibly;
-the still-unratified default/support choices do not block that engineering.
+the product decisions below do not block that engineering.
 
-The `release-manifest` release role and the later public completion result are
-implemented and wired through the actual manifest/workflow consumers. Preserve
-attested frozen asset bytes through publication; do not rewrite them to break an
-authorization/manifest dependency. The bounded classifier repair in #4457 and
-that role do not by themselves produce the real-release generation proof, which
-remains #2501's package-set obligation.
+The approved `release-manifest` role is a prepublication snapshot.
+An unpublished candidate cannot satisfy the historical public `complete`
+check. Verify the [retained receipts](../release/README.md#verify-a-retained-release-manifest)
+and require a separate publication result. The #4457 classifier and command
+checks alone cannot prove package bytes, custody, registry state or GitHub
+delivery. Replace the tag workflow's regeneration path before the final cut.
 
 ## Stage 3 — settle the supported core and first-hour contract
 
@@ -293,18 +292,17 @@ reopening the entire scanner design.
 
 ### Product and support decisions
 
-| Decision owner | Recommendation to accept or correct | Downstream owner |
+| Decision owner | Decision or proposal | Downstream owner |
 | --- | --- | --- |
 | [#3877](https://github.com/EffortlessMetrics/cargo-allow/issues/3877) configuration | Preserve current configuration precedence throughout 0.2.x. Explicit advanced opt-in and a visible migration are proposed 0.3 work, subject to grammar/compatibility selection. Do not silently switch the self-hosted federated policy. | #3878, proposed 0.3 |
-| [#3884](https://github.com/EffortlessMetrics/cargo-allow/issues/3884) default profile | Preserve the current enforcement denominator throughout 0.2.x and disclose its measured burden. A smaller ordinary-repository default is proposed for 0.3; explicit complete-file governance and test-context treatment need their own selected postures. | #3885, proposed 0.3 |
-| [#3777](https://github.com/EffortlessMetrics/cargo-allow/issues/3777) support policy | Resolve maintenance, security response, backports, platform commitment and MSRV changes. SECURITY.md already publishes targets that SUPPORT.md calls undecided; record an explicit retain-or-replace ruling before reconciling the projections. | #3795 / #3796 |
+| [#3884](https://github.com/EffortlessMetrics/cargo-allow/issues/3884) default profile | [Keep the current defaults for 0.2.x](https://github.com/EffortlessMetrics/cargo-allow/issues/3884#issuecomment-8039808381). Show the [first-run counts](../getting-started.md#what-the-default-check-counts) and [measured burden](../audits/default-sensor-burden-2026-09.md). A smaller profile for 0.3 still needs a decision. | #3885, proposed 0.3 |
+| [#3777](https://github.com/EffortlessMetrics/cargo-allow/issues/3777) support policy | [Ratified on 24 December 2026](https://github.com/EffortlessMetrics/cargo-allow/issues/3777#issuecomment-8037252531). Maintain the latest patch of the current stable minor. Use best-effort security response without time commitments. | #3795 / #3796 |
 | #3150 clean-pilot/claim scope | Preserve the current typed clean-adoption NotProven and brownfield NotIncludedBeforeFirstFinal selection. A new external pilot requires repository selection and consent; the exact installed release experience remains required. | #3771 / #2466 / #3151 |
 
-The #3877 row is ratified as of 2026-11-12 (implemented precedence preserved for
-0.2.x); the remaining rows are the latest unratified release-scope
-recommendations. #3884, #3777 and #3150 remain open;
-the earlier SimpleCore-first and smaller-default proposals are not accepted
-0.2 requirements. The current resolver selects explicit `--config`, then a
+The #3877 decision of 12 November 2026 preserves current precedence for
+0.2.x. The #3777 support ruling is recorded separately from execution
+evidence. The earlier SimpleCore-first and smaller-default proposals
+are outside 0.2. The current resolver selects explicit `--config`, then a
 valid federation registry's canonical source ledger, then ancestor discovery
 using literal Cargo metadata and conventional policy paths. Preserving that
 behavior and the measured default does not claim low-friction adoption. An
@@ -312,14 +310,11 @@ alternative chosen for 0.2 requires fresh installed and upgrade proof, plus an
 explicit decision whether another public prerelease is warranted. Tests,
 assignment and silence are not a maintainer ruling.
 
-[SECURITY.md](../../SECURITY.md) currently publishes 48-hour acknowledgement,
-five-business-day assessment, 30-day high-severity/90-day low-severity
-fix-or-mitigation targets and latest-tag backports when feasible.
-[SUPPORT.md](../../SUPPORT.md) and the five TODOs in
-[the support matrix](../support-matrix.toml) instead call those policy choices
-undecided. #3777 must explicitly retain or replace the existing public targets
-based on accepted responsibility/capacity. #3795/#3796 encode and reconcile the
-ruling; neither green CI nor this map can select a smaller public promise.
+[SECURITY.md](../../SECURITY.md) retains both private reporting routes.
+[SUPPORT.md](../../SUPPORT.md) explains maintenance, conditional Linux and
+Windows support, rollback and Rust 1.95. The typed decision in
+[the support matrix](../support-matrix.toml) is bound separately from the
+platform evidence and final selection. A change requires requalification.
 
 [The typed pilot rows](../support-matrix.toml) already record clean adoption as
 `NotProven` and brownfield as `NotIncluded`. Preserve those limitations unless
@@ -331,16 +326,10 @@ qualification; issue prose cannot waive a required Complete input. Brownfield
 #2467 remains post-first-final by default.
 
 The [#2466 pilot producer/reader packet](https://github.com/EffortlessMetrics/cargo-allow/issues/2466#issuecomment-6102119549)
-identifies the other concrete experience dependency. Its already-specified
-`CoreAdoptionPilotV1` has no current implementation; the three-field experience
-pilot reference validates supplied result/digest declarations without proving
-target identity, executed steps, CI red/repair-green, rollback or friction.
-Implement that existing contract and derive the pilot result from the original
-selected-candidate, target, command and control records. Preserve the #3150
-selection/consent gate: env-check remains an initial-audit proposal, and audit
-alone neither completes a clean pilot nor waives required Complete experience.
-Synthetic controls remain model validation until the selected pilot actually
-runs and its original evidence is admitted.
+describes the additional evidence needed to claim external adoption.
+Preserve the #3150 target selection and consent requirements. Synthetic
+controls cannot prove external adoption. The V2 installed core has its
+own evidence requirement for 0.2 and keeps that limitation visible.
 
 ## Stage 4 — qualify one settled final subject
 
@@ -404,8 +393,9 @@ controls are admitted, #2502:
 4. reads the publication token downstream of all gates and publishes ten rows
    in dependency order, with observed equality before dependent uploads;
 5. executes exact public-registry installed journeys for selected claims;
-6. produces the public Complete manifest, verifies exact provenance/checksums,
-   and requires actual draft-asset closeout before public release visibility;
+6. compares the seven downloaded assets with the frozen set, verifies
+   provenance and checksums, and records the actual draft-asset result
+   separately before public release visibility;
 7. publishes once and reconciles crates.io, docs.rs, stable/support/install and
    command projections, changelog, main and controlling issues.
 
@@ -423,7 +413,7 @@ Existing controllers own the next stages; no additional umbrella is needed.
 | Stage | Existing owners | Next earned outcome |
 | --- | --- | --- |
 | Operated 0.2.x | #2460 / #2467 / #2483 / #3151 | Sustain clean and brownfield no-new CI, safe reviewed repair, owned rollback and retained operator-friction evidence using exact released bytes. |
-| Proposed 0.3 product choices | #3877 → #3878 / #3884 → #3885 | Implement the ratified #3877 explicit advanced configuration opt-in/migration, subject to grammar/compatibility selection. Implement the smaller default only if #3884 is ratified, with compatibility, burden and installed-journey proof. Preserve current behavior through 0.2.x unless the maintainer selects and qualifies a different rule. |
+| Proposed 0.3 product choices | #3877 → #3878 / #3884 → #3885 | Implement the ratified #3877 explicit advanced configuration opt-in/migration, subject to grammar/compatibility selection. For 0.3, decide the smaller-profile proposal separately and require compatibility, burden and installed-journey checks before a change. The 0.2.x decision retains the existing defaults. |
 | Reference measurements | #2468 / #2514 / #4374 / PR #4456 / #4339 | Measure cold, repeated-process warm, one-file edit, policy-only, why/diff, full JSON payload and memory on retained exact subjects. The V4 harness and its delivered agent-loop/payload controls remain; #4456 adds the eighteenth full-check JSON row with retained full-content validation. |
 | Remaining scale costs | #1809 / #2515 / #2571 / #4237 | Complete only measured matcher/cache/revision/currentness gaps. Root-bound persistent source facts, Git batching and some parallel source paths already exist; reconcile their residual acceptance before extending them. |
 | Machine and diagnostic coherence | #2188 / #2511 / #3887 / #3888 / #2567 | One evaluator supplies typed currentness/completeness/results and safe actions through an independently installed read-only provider. |
@@ -461,7 +451,9 @@ starting, and hand the finished head to independent review. After merge,
 verify current main, retain required guards/evidence, reconcile the child and
 controller, and clean only the lane's owned disposable work.
 
-- [ ] Remaining #4426/#3792 and selected core regressions have current closure; preserve the already merged bounded repairs. #3761 is a live owner decision, with its real-release generation proof under #2501.
+- [ ] Remaining #4426/#3792 and selected core regressions have current closure.
+      Preserve the merged repairs. #2501 must replay the #3761 snapshot
+      over the reviewed files before requesting release authorization.
 - [ ] Production pre-tag, custody, durable state, registry and actual-asset
       composition is proven under its existing owners.
 - [ ] Config/default/support/pilot decisions and shipped projections agree.

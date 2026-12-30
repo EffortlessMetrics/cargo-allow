@@ -103,6 +103,7 @@
       ],
       "properties": {
         "fixture_generation": { "type": "string" },
+        "diff_base": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
         "steps_expected": {
           "type": "array",
           "const": [

@@ -13,6 +13,48 @@ fn doc(path: &str, text: &str) -> ChangieSourceDocument {
 }
 
 #[test]
+fn fragment_positions_use_byte_offsets_and_one_based_columns() -> Result<(), String> {
+    for newline in ["\n", "\r\n"] {
+        let text = format!("kind: Fixed{newline}body: 🎉 βeta{newline}time: yesterday{newline}");
+        let fragment = parse_fragment(doc(".changes/Fixed.yaml", &text));
+        let ChangieFieldPresence::Present(time) = fragment_field(&fragment, "time") else {
+            return Err("missing parsed timestamp".into());
+        };
+        let pos = time.range.start;
+        if pos.line != 3 || pos.column != 7 || Some(pos.index) != text.find("yesterday") {
+            return Err(format!("unexpected time position {pos:?} in {text:?}"));
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn scalar_tags_follow_byte_offsets_without_changing_the_source() -> Result<(), String> {
+    let text = "%TAG !y! tag:yaml.org,2002:\r\n---\r\nbody: !!str 🎉\r\ntime: !y!timestamp '2026-12-15'\r\n";
+    let original = doc(".changes/Fixed.yaml", text);
+    let first = parse_fragment(original.clone());
+    for parsed in [parse_fragment(first.source.clone()), first] {
+        if parsed.source != original
+            || parsed.source.content_identity() != original.content_identity()
+        {
+            return Err("tag resolution changed source identity".into());
+        }
+        for (key, tag) in [
+            ("body", "tag:yaml.org,2002:str"),
+            ("time", "tag:yaml.org,2002:timestamp"),
+        ] {
+            let ChangieFieldPresence::Present(node) = fragment_field(&parsed, key) else {
+                return Err(format!("missing {key}: {:?}", parsed.diagnostics));
+            };
+            if parsed.source.scalar_tag(node) != Some(tag) {
+                return Err(format!("wrong tag for {key} at {:?}", node.range.start));
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn generation_is_pinned() {
     assert_eq!(ChangieCompatibilityGeneration::current().as_str(), "1.25");
     assert_eq!(CHANGIE_COMPATIBILITY_GENERATION, "1.25");

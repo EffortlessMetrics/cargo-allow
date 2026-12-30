@@ -1,0 +1,3 @@
+kind: Fixed
+body: Installed mutation checks now set review and expiry dates from the collection day. Where a symlink can be created, the check requires `add --update` to refuse it and preserve both the link and the policy.
+time: 2026-12-25T14:45:49.189265271Z
