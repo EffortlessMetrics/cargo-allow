@@ -1,0 +1,36 @@
+{
+  "schema_id": "cargo-allow.review-disposition.v1",
+  "schema_version": 1,
+  "repository": "EffortlessMetrics/cargo-allow",
+  "pr_number": 4915,
+  "base_ref": "main",
+  "base_sha": "32c92b210458e505e9d7053cf0ac247ec24cead6",
+  "head_ref": "fix/3882-man-reference-hint",
+  "head_sha": "b1a0f4a94583dc9fc3b9a87b520b7106be5705db",
+  "merge_base": "32c92b210458e505e9d7053cf0ac247ec24cead6",
+  "review_protocol": "review-current-head-gen1",
+  "scope_claim_boundary": "pull-request:4915",
+  "reviewed_diff_digest": "sha256:v2:40a7b9831fea4a72ddfc9e0ebf024e3d63e19d6c32f8fb07210138e594014497",
+  "actor_class": "independent_model",
+  "reviewer_identity": "A separately delegated non-author Codex reviewer accepted the exact private source. The reviewer rebuilt the base and proposed binaries in separate checkouts and independently verified the retained proof. We share a model family and the reviewer had access to the original evidence. The delivery author transcribed that decision and verified its binding to this PR. No human approval is claimed.",
+  "independent_review": {
+    "proven": {
+      "reference": "Independent ACCEPT on base and merge base 32c92b210458e505e9d7053cf0ac247ec24cead6, source b1a0f4a94583dc9fc3b9a87b520b7106be5705db, tree d10aba590cb0e789ac46d6da3ceedb7e38076148 and the 34,794-byte v2 diff above. The private report dated 2026-12-30T18:46:41Z is 11,303 bytes, SHA-256 d17a9e90d24534b71479fb59440ec8fcebd8cdaaf776577887c132ee7e6ad8ad. The decoded reviewer replay is 726,564 bytes, SHA-256 032722e88cc1f9cbe919e98ea340ad20f4c270ea24958ce3bd9f5c5913302d54. The delivery author verified the files, all 259 replay entries and the embedded 390 author entries and replayed the reconstruction against public base history."
+    }
+  },
+  "claimed_verdict": "review_clean",
+  "findings": [],
+  "threads_inspected": [
+    "The reviewer inspected the private source before publication. The delivery author verified the unchanged base, source, 14 paths and matching preview tree on draft #4915. At binding there were zero submitted reviews and zero review threads. Gemini reported a quota limit in comment 8231277800 and supplied no review. CodeRabbit reported no actionable comments in 8231290123 and excluded some paths. The opening check 163494933816 correctly reported the absent PR-specific record.",
+    "Intent and counterexample. On the old direct cargo-allow man invocation, Clap pointed to a hidden command. Replace the tip only for man with that sole suggestion. The same usage exit 2 and empty stdout remain. In 38 paired invocations nine changed only the tip and 29 were byte-identical. The nested hooks man and nearby completion errors still suggest plan and completions respectively.",
+    "Consumers and risk. Executing cargo-allow reference --format man emits 13,290 bytes with exit 0 and empty stderr. The documented --output cargo-allow.1 writes the same 13,289 bytes on both versions with empty streams. The stream adds a final LF. Dispatch, visibility and the Cargo shim are unchanged. The valid plugin command works and invalid cargo allow man retains its previous response.",
+    "Scope. The reviewer verified the updated CLI authority, both generated writer digests and all four direct-floor pairs. All 26 acceptance rows, 3,497 writer classifications and 36 direct rows remain unchanged. The temporary cargo-allow lock changed seven transitive versions and dropped two packages. The checked-in lock is unchanged. The reviewer found no new finding or policy change.",
+    "Decision. The reviewer corrected the reported top-level projected count to 5,828 passes and seven ignored, separate from five original topology passes. Two nested results were counted twice in the raw total. No source repair was needed. Check the record-only increment, live feedback and exact hosted results before admission. Changed source or base requires fresh affected review. Keep #3882 open for broader onboarding."
+  ],
+  "required_ci": {
+    "owner": "The delivery owner verifies current PR checks, review conversations, protected queue qualification and landing on their respective commits. This source review grants no merge or release authority.",
+    "observation_ref": "The author ran 90 focused stable tests, the selected Linux 1.95.0 projections and all 12 local pre-push checks. The independent reviewer reproduced the CLI matrix and exercised the actual Cargo plugin, three focused Rust tests, formatting, inventory, direct-floor freshness, uncached no-new and the change-note guard. The reviewer verified retained collector evidence without repeating the full build. Draft review readiness needs this record. The successor and hosted runs require separate checks."
+  },
+  "evidence_class": "current_observation",
+  "reviewed_at_utc": "2026-12-30T18:46:41Z"
+}
