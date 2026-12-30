@@ -275,8 +275,196 @@ fn run_cargo(
     CargoRun { exit, output: text }
 }
 
-fn count_leading_token(text: &str, token: &str) -> u32 {
-    text.lines().filter(|line| line.starts_with(token)).count() as u32
+/// Preserve the raw logs, but ignore Cargo/rustdoc terminal styles when counting.
+/// Cargo repeats compiler diagnostics as a per-target total. Use that total as a
+/// lower bound in case only the summary was captured, never as another warning.
+fn count_warnings(text: &str) -> u32 {
+    let pattern = |expr| {
+        regex::Regex::new(expr).unwrap_or_else(|err| {
+            std::panic::panic_any(format!("InstrumentFailure: diagnostic pattern: {err}"))
+        })
+    };
+    let styles = pattern(r"\x1b\[[0-9;:]*m");
+    let summary =
+        pattern(r"^warning: `[^`]+` \([^)]+\) generated ([1-9][0-9]*) warnings?(?: \(.*\))?$");
+    let mut diagnostics = 0_u32;
+    let mut reported = 0;
+    for line in styles.replace_all(text, "").lines() {
+        if let Some(n) = summary
+            .captures(line)
+            .and_then(|m| m.get(1)?.as_str().parse::<u32>().ok())
+        {
+            reported = reported.max(n);
+        } else if line.starts_with("warning:") || line.starts_with("warning[") {
+            diagnostics = diagnostics.saturating_add(1);
+        }
+    }
+    diagnostics.max(reported)
+}
+
+/// Check both the crate listing and the actual pages. An absent index or a
+/// failed read must never count as a feature-disabled success.
+fn check_changie_pages(
+    enabled: bool,
+    read: impl Fn(&str) -> std::io::Result<String>,
+) -> Result<(), String> {
+    let index = read("index.html").map_err(|err| format!("allow_files index: {err}"))?;
+    let links_to = |path: &str| {
+        let href = format!(r#"href="{path}""#);
+        index
+            .split("<a ")
+            .skip(1)
+            .filter_map(|tag| tag.split_once('>'))
+            .any(|(attrs, _)| attrs.split_ascii_whitespace().any(|attr| attr == href))
+    };
+    if !links_to("fn.scan_files.html") {
+        return Err("allow_files index lacks the baseline scan_files link".to_string());
+    }
+    for module in ["changie", "changie_lint"] {
+        let path = format!("{module}/index.html");
+        let linked = links_to(&path);
+        if linked != enabled {
+            return Err(format!("{path} linked={linked}, expected {enabled}"));
+        }
+        match read(&path) {
+            Err(err) if !enabled && err.kind() == std::io::ErrorKind::NotFound => {}
+            Err(err) => return Err(format!("{path}: {err}")),
+            Ok(_) if !enabled => return Err(format!("unexpected page {path}")),
+            Ok(html) if !html.contains(&format!("<title>allow_files::{module} - Rust</title>")) => {
+                return Err(format!("{path} does not document allow_files::{module}"));
+            }
+            Ok(_) => {}
+        }
+    }
+    Ok(())
+}
+
+/// Fold both allow-files modes into the existing row. Keep the first failure
+/// and total warnings. A clean command can still produce incomplete docs.
+fn relocated_rustdoc(
+    cargo_bin: &str,
+    name: &str,
+    pkg_root: &std::path::Path,
+    cargo_home: &std::path::Path,
+    target_dir: &std::path::Path,
+    logs_dir: &std::path::Path,
+) -> (i32, u32, Vec<String>) {
+    let mut exit = 0;
+    let mut warnings = 0_u32;
+    let mut limitations = Vec::new();
+    let modes: &[bool] = if name == "allow-files" {
+        &[false, true]
+    } else {
+        &[false]
+    };
+    for &changie in modes {
+        let mut args = vec!["doc", "--no-deps", "--locked", "--offline"];
+        let (mode, log) = if changie {
+            args.extend(["--features", "changie"]);
+            ("changie", format!("{name}.changie.doc.log"))
+        } else {
+            ("default", format!("{name}.doc.log"))
+        };
+        // fresh_unpack clears this root, including previous same-version
+        // outputs. Keep both builds independent of the shared docs tree.
+        let target = if name == "allow-files" {
+            pkg_root.join("target").join(mode)
+        } else {
+            target_dir.to_owned()
+        };
+        let doc = run_cargo(
+            cargo_bin,
+            &args,
+            pkg_root,
+            cargo_home,
+            &target,
+            &logs_dir.join(log),
+        );
+        let count = count_warnings(&doc.output);
+        warnings = warnings.saturating_add(count);
+        if exit == 0 {
+            exit = doc.exit;
+        }
+        if name == "allow-files" {
+            let docs = target.join("doc/allow_files");
+            if doc.exit != 0 || count != 0 {
+                limitations.push(format!(
+                    "allow-files {mode} rustdoc exit={} warnings={count}",
+                    doc.exit
+                ));
+            } else if let Err(reason) =
+                check_changie_pages(changie, |path| std::fs::read_to_string(docs.join(path)))
+            {
+                limitations.push(format!("allow-files {mode} rustdoc: {reason}"));
+            }
+        }
+    }
+    (exit, warnings, limitations)
+}
+
+#[test]
+fn cargo_warnings_count_diagnostics_once_even_with_forced_color() {
+    let plain = "warning: the `input-format` flag no longer functions\n\
+                 warning: `allow-files` (lib doc) generated 1 warning";
+    // Cargo with CARGO_TERM_COLOR=always styles the label and colon separately.
+    let colored = "\x1b[1m\x1b[33mwarning\x1b[0m\x1b[1m: the `input-format` flag no longer functions\x1b[0m\n\
+                   \x1b[1m\x1b[33mwarning\x1b[0m: `allow-files` (lib doc) generated 1 warning";
+    for (log, expected) in [
+        (colored, 1),
+        (plain, 1),
+        ("    Finished `dev` profile\nwarning_count = 0", 0),
+        ("\x1b[33mwarning\x1b[0m: unused config key", 1),
+        ("warning: generated 1 warning in a build script", 1),
+        (
+            "warning: one\nwarning: two\nwarning: `p` (lib) generated 2 warnings (1 duplicate)",
+            2,
+        ),
+        ("warning: `p` (lib doc) generated 2 warnings", 2),
+    ] {
+        let actual = count_warnings(log);
+        assert!(
+            actual == expected,
+            "{log:?}: expected {expected}, got {actual}"
+        );
+    }
+}
+
+#[test]
+fn changie_visibility_needs_a_real_index_and_matching_module_pages() {
+    let base = r#"<a href="fn.scan_files.html">scan_files</a>"#;
+    let selected = format!(
+        r#"{base}<a href="changie/index.html">parse</a><a href="changie_lint/index.html">lint</a>"#
+    );
+    let check = |enabled, index: &str, parse: bool, lint: bool| {
+        check_changie_pages(enabled, |path| match path {
+            "index.html" => Ok(index.to_string()),
+            "changie/index.html" if parse => {
+                Ok("<title>allow_files::changie - Rust</title>".to_string())
+            }
+            "changie_lint/index.html" if lint => {
+                Ok("<title>allow_files::changie_lint - Rust</title>".to_string())
+            }
+            _ => Err(std::io::ErrorKind::NotFound.into()),
+        })
+    };
+    let fake = r#"<a data-href="fn.scan_files.html">"#;
+    for (case, outcome, expected_ok) in [
+        ("default", check(false, base, false, false), true),
+        ("selected", check(true, &selected, true, true), true),
+        ("empty index", check(false, "", false, false), false),
+        ("unlinked baseline", check(false, fake, false, false), false),
+        ("orphan module", check(false, base, true, false), false),
+        (
+            "unexpected links",
+            check(false, &selected, false, false),
+            false,
+        ),
+        ("missing links", check(true, base, true, true), false),
+        ("missing parser", check(true, &selected, false, true), false),
+        ("missing lint", check(true, &selected, true, false), false),
+    ] {
+        assert!(outcome.is_ok() == expected_ok, "{case}: {outcome:?}");
+    }
 }
 
 /// Unpack one exact `.crate` into `dest_dir`, always removing any prior
@@ -625,13 +813,13 @@ fn decisive_relocated_package_docs_from_final_crates() {
             &target_dir,
             &logs_dir.join(format!("{name}.check.log")),
         );
-        let doc = run_cargo(
+        let (doc_exit, doc_warnings, mut row_limitations) = relocated_rustdoc(
             &cargo_bin,
-            &["doc", "--no-deps", "--locked", "--offline"],
+            name,
             &pkg_root,
             &cargo_home,
             &target_dir,
-            &logs_dir.join(format!("{name}.doc.log")),
+            &logs_dir,
         );
         let doctest = run_cargo(
             &cargo_bin,
@@ -688,7 +876,6 @@ fn decisive_relocated_package_docs_from_final_crates() {
         let license_present =
             !license_decl_path.is_empty() && unpack_root.join(license_decl_path).is_file();
         let external_repo_refs = external_refs(&readme_text, &channel_dir);
-        let mut row_limitations: Vec<String> = Vec::new();
         if !readme_present {
             row_limitations.push(format!(
                 "declared readme asset {readme_decl_path:?} absent from unpacked root"
@@ -726,8 +913,8 @@ fn decisive_relocated_package_docs_from_final_crates() {
         let published = product_published.clone();
         let candidate = product_candidate.clone();
         let mechanical_ok = check.exit == 0
-            && doc.exit == 0
-            && count_leading_token(&doc.output, "warning") == 0
+            && doc_exit == 0
+            && doc_warnings == 0
             && (doctest.exit == 0 || doctest.output.contains("no library targets found"))
             && examples_exit.is_none_or(|exit| exit == 0)
             && no_default_check_exit.is_none_or(|exit| exit == 0);
@@ -743,7 +930,7 @@ fn decisive_relocated_package_docs_from_final_crates() {
                 _ => "Incomplete",
             },
             check.exit,
-            doc.exit,
+            doc_exit,
             doctest.exit,
             doctests_passed,
             examples_posture
@@ -769,10 +956,10 @@ fn decisive_relocated_package_docs_from_final_crates() {
                 channel_digest: channel_digest.clone(),
             },
             check_exit: check.exit,
-            check_warnings: count_leading_token(&check.output, "warning"),
-            doc_exit: doc.exit,
-            doc_warnings: count_leading_token(&doc.output, "warning"),
-            doc_posture: if doc.exit == 0 && count_leading_token(&doc.output, "warning") == 0 {
+            check_warnings: count_warnings(&check.output),
+            doc_exit,
+            doc_warnings,
+            doc_posture: if doc_exit == 0 && doc_warnings == 0 {
                 "clean".to_string()
             } else {
                 "unclean".to_string()

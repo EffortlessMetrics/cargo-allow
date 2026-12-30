@@ -1,0 +1,7 @@
+schema_version = 1
+
+[[records]]
+allow_ids = ["allow-2030-relocated-changie-visibility"]
+change_kinds = ["added_allow"]
+after_fingerprint = "sha256:v1:326d6cfb50c6ec086c30a6ae194007a957e4d52a4becb0ccf492c7738ff9acb0"
+reason = "For #2030 the visibility test must reject missing or unexpected Rustdoc links and module pages. Split its single assertion from allow-9252 so the independent warning-count test fits the unchanged 7,775 cap. Limit this reviewed exception to one occurrence and review it on 2027-06-14."
