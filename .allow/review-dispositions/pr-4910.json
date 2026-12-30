@@ -4,18 +4,18 @@
   "repository": "EffortlessMetrics/cargo-allow",
   "pr_number": 4910,
   "base_ref": "main",
-  "base_sha": "6635bcf3e6d3fb8883f4b84e43acc39e85bd5b72",
+  "base_sha": "43d1629e17ccfb9336415ba369c34274318d0321",
   "head_ref": "test/2030-package-docs-preservation",
-  "head_sha": "2529b1de71fa4e55f983442ba33ed78118561c20",
+  "head_sha": "b5a959bfe2083da353fe12f13234697eefa64a28",
   "merge_base": "3a157415becb15ed5ec6dc0f2ab6a182bb52c643",
   "review_protocol": "review-current-head-gen1",
   "scope_claim_boundary": "pull-request:4910",
-  "reviewed_diff_digest": "sha256:v2:b5f619942e529668ecf8a7d0755a1ab01ea76714eb19d8fcb5c77186ded4c862",
+  "reviewed_diff_digest": "sha256:v2:0988d5025008ba66b495e0c67855fc07864813b0ba0fefc4a1564f77cd04cb96",
   "actor_class": "independent_model",
-  "reviewer_identity": "Codex, separate non-author model and prior independent reviewer. I independently composed the current source, tested the real consumers and varied temporary fixtures. Shared model family, tools, earlier review and author packet limit independence. No human or hosted approval is claimed.",
+  "reviewer_identity": "Codex, separate non-author reviewer of #4910 and prior reviewer of the 6635bcf3 / 2529b1de pair. Shared model family, tools, local objects, earlier evidence and knowledge of the expected result limit independence. The author transcribed this decision. No human or hosted approval is claimed.",
   "independent_review": {
     "proven": {
-      "reference": "Private independent review retained in cargo-allow-4910-6635bcf3-2529b1de-independent-review.txt (40,423 bytes, SHA-256 5e3a1e55f3aa0995fb5f658329aef95254f0022941812bce3ace286e0269bbb9). The packet contains the exact binding, observed checks, local replay and independent supplemental scripts."
+      "reference": "Private independent review cargo-allow-4910-43d1629e-b5a959bf-independent-review.txt (9,387 bytes, SHA-256 3c0586bc850529ff119b2fa5accb15f0caeb0141add0b7b3e2799dba4d30d5c3). The review identifies its exact inputs and the 36 checksummed files in cargo-allow-4910-43d1629e-b5a959bf-independent-replay.tar.xz.b64.txt (59,237 bytes, SHA-256 9fb7d7c9c38dc89c4a269bd3aee6d27ea9e6b8b97dd41f5954a72deb92262392)."
     }
   },
   "claimed_verdict": "review_clean",
@@ -26,21 +26,21 @@
       "owned_seam": "PR description, Review readiness",
       "source_path": "https://github.com/EffortlessMetrics/cargo-allow/pull/4910",
       "source_line": null,
-      "repair_route": "The writer should identify 3a157415 / 4e2d48b1 as submission-time evidence and distinguish the current reviewed pair from its later record-only successor when updating the PR.",
-      "claim_boundary": "Metadata only. The old description cannot establish current readiness. No package or test source change is needed."
+      "repair_route": "Identify 3a157415 / 32881fad / 4e2d48b1 as submission history. Distinguish this reviewed pair from the subsequent record-only head in the integration handoff.",
+      "claim_boundary": "The original description cannot establish current readiness. This advisory requires no package or test change."
     }
   ],
   "threads_inspected": [
-    "Composition. Both merge orders, an isolated patch application and the complete 2,795-entry map agreed on tree 39f0da823a55945fbc94933f1848d7ddcd2fa9af. Local execution used 528e67c3e8d1f3bd424b625c1dfc4752b2842fb9. The 13,096-byte diff preserves both test scripts from my prior review. The only head change since that review is the canonical record.",
-    "Integration. The #4911 publisher wrapper isolates its manifest. All 45 handoff scenarios and 13 docs checks passed in sequence. The same docs checks passed directly. Ten staged tests, seven release-identity guard tests, the #4912 Cargo dispatch case, four floor checks and the candidate baseline passed. The enforcing no-new check reported zero new over 2,795 tracked files.",
-    "Documentation. Six fresh archives matched the supplied bytes with both spellings. Twelve real manifest edits and 28 additional incorrect receipts failed at the intended assertions. Ten staged rows agreed with their metadata, including a leaf override. Complete is an asset result. Keep #2030 open for package-specific URLs, selected features and packaged rustdoc.",
-    "NonBlocking. Current unresolved discussion 5089767739 at scripts/test-final-package-docs.py line 192 is a style suggestion. Default str.encode() uses strict UTF-8. Both spellings matched production and rejected UTF-16LE, omitted final LF and lost non-ASCII characters. No thread action was taken. The CodeRabbit check was neutral and supplies no current approval.",
-    "Currentness. The older base snapshot and preview do not qualify this composition. The live check 162790656249 and both offline adapter paths agreed on stale base_sha. The old record remains invalid on this base. Inspect any single-record successor against this exact head, check feedback and verify current required checks."
+    "Composition. Both merge orders, an isolated index and all 2,804 entries agreed on 3903b8a0f22321a345529cbdb17dbd26a0b701e6. The 16 incoming #4869 paths and four #4914 paths are disjoint from this PR. The 13,723-byte effective patch and 9,035-byte test patch are unchanged. The reviewer used local observation 1696dfd5f11e63f6a03215deb01633e6303f051a.",
+    "Fixtures. Two real offline packages and nine normalized-text controls distinguished explicit documentation and sensor settings from absence or drift. The staged test verified the opted-in top package's inherited URL and its absence from the leaf. Complete covers assets only. Keep #2030 open for actual package documentation and feature decisions.",
+    "NonBlocking. Open discussion 5089767739 on scripts/test-final-package-docs.py line 192 suggests explicit UTF-8. Python defaults to strict UTF-8. The reviewer exercised both spellings in both Python UTF-8 modes. Each accepted six real archive receipts and rejected sixteen altered digests per mode. Keep the source unchanged. The owner should reply and verify resolution separately. No discussion was resolved by this review.",
+    "Applicability. All four direct-floor rows are current and the writer inventory matches. No refresh is required by this PR. Both routing plans retain 29 applicable obligations. The queue-only row is separate.",
+    "Currentness. The old preview cannot qualify the reviewed composition. Check 162969656547 matched the published projection. The published and previous private dispositions failed solely on base_sha. Preserve the accepted source and verify the new record as the sole successor delta."
   ],
   "evidence_class": "current_observation",
   "required_ci": {
-    "owner": "The integration owner verifies the actual successor, provider composition, current conversations, review-readiness, pregate, test, frozen-subject-lock and applicable CI. Queue and main qualification remain separate.",
-    "observation_ref": "The local plans selected 29 applicable PR obligations without narrowing. Existing hosted results do not establish qualification for the new composition. No hosted run was requested."
+    "owner": "The integration owner must verify the actual successor, provider composition, review-readiness, pregate, test, frozen-subject-lock, applicable platform checks, conversations and protected qualification.",
+    "observation_ref": "The snapshot recorded 42 successes, one readiness failure and one queue-only skip. These are historical PR observations. The independent review did not certify main replay 52735855057 or any successor. Keep integration on hold until main settles, then recheck refs, feedback and normal gates."
   },
-  "reviewed_at_utc": "2026-12-30T02:04:17Z"
+  "reviewed_at_utc": "2026-12-30T11:20:23Z"
 }
