@@ -1,0 +1,37 @@
+{
+  "schema_id": "cargo-allow.review-disposition.v1",
+  "schema_version": 1,
+  "repository": "EffortlessMetrics/cargo-allow",
+  "pr_number": 4869,
+  "base_ref": "main",
+  "base_sha": "d2996f09521b529eec16f9277dfcc84f88ff0367",
+  "head_ref": "fix/3719-writer-surface-inventory",
+  "head_sha": "68fbe93ce214f8694e21071320866f12f1585f16",
+  "merge_base": "d2996f09521b529eec16f9277dfcc84f88ff0367",
+  "reviewed_diff_digest": "sha256:v2:7ddf6dec620dc95fcfa30347e217c37d332b73a9be3f88ffa4af0f0e7e7695a5",
+  "review_protocol": "review-current-head-gen1",
+  "actor_class": "independent_model",
+  "reviewer_identity": "A separate read-only Codex model reviewer accepted this exact private integration. The reviewer did not author or modify the candidate. The implementation owner retained this record. This is independent model evidence only and grants no human or GitHub approval.",
+  "independent_review": {
+    "proven": {
+      "reference": "Independent ACCEPT for base and merge base d2996f09521b529eec16f9277dfcc84f88ff0367, head 68fbe93ce214f8694e21071320866f12f1585f16, tree 91280525ea5a2cd2886f7c86adf26bc809f35e4b. The retained UTF-8 report cargo-allow-4869-68fbe93c-independent-review.txt has 9038 bytes and SHA-256 24c37e0af507e89472423bb9feb845217cb47e87ec9839120f1e5689ffaf6bca. The reviewer closed live observation at 2026-12-30T05:24:50Z. The review time below records retention of the report, to the second. The reviewer checked the native patch and proof, not the raw author ZIP. Reviewed digest sha256:v2:7ddf6dec620dc95fcfa30347e217c37d332b73a9be3f88ffa4af0f0e7e7695a5."
+    }
+  },
+  "claimed_verdict": "review_clean",
+  "findings": [],
+  "threads_inspected": [
+    "Scope and identity. The reviewer reconstructed the 15 paths from landed #4909, checked both integration orders, the raw commit identity and inverse patch, and confirmed zero unresolved blocking findings. The previous public head 54cac8f66abec6578954a754466c3df748faa9a3 and its old record concern an earlier pair.",
+    "Public discussion. All 17 inline threads were resolved at observation. The 27 comment-only submissions and two ordinary comments confer no approval. Prior topics included grouped and renamed imports, scope and module attribution, file mutation methods, checkout detection, path stability, ledger validation and stale review bindings. Provider quotas and coverage reports supply no clean verdict.",
+    "Writer coverage. Both projections matched regeneration. The reviewer reconciled 1,225 inputs and 3,497 rows, including 123 production calls and all five backup calls. The 95 deferrals remain with #3720 and #3721. Prior syntax controls retain their original identities. Ambiguity can stop the scan. General Rust resolution and writer atomicity are outside this review.",
+    "Policy. The reviewer independently verified all four literal entries authorized on 2026-12-29 and their revision fingerprints. Each matched one finding. The original 1,163 entries, both #4868 decisions and all 17,825 main outcomes remain intact. No-new passed. The governed diff has four review items and zero missing notes. Withholding the entries exposed four findings. Withholding the notes exposed four missing fingerprints. Neighboring paths were refused. Existing assertion caps remain tight.",
+    "Integration. The reviewer checked the exact enforcing receipt, router and 48 workflow tests, all 62 acceptance authority hashes, 69 evidence paths, 36 direct floor rows and eight drift evaluations. The 67 focused Rust tests, 13 local pre-push stages and 19 policy controls were reconciled against author evidence. Full prior workspace and floor runs retain their original subjects.",
+    "Boundary. Keep the reviewed head and its digest unchanged. Verify the complete delta from that ancestor to the published head, including the public ancestry join. Reassess any effective source, base, digest, unresolved finding or other material change before relying on this review."
+  ],
+  "required_ci": {
+    "owner": "The delivery owner verifies the actual successor, live pair, conversations, required pregate, test, review-readiness and frozen-subject-lock results, and all other applicable checks before protected queue admission. Queue and post-landing evidence remain separate.",
+    "observation_ref": "https://github.com/EffortlessMetrics/cargo-allow/pull/4869 at public 54cac8f66abec6578954a754466c3df748faa9a3. Pregate and review-readiness failed, test was skipped and frozen-subject-lock passed. No hosted result is claimed for this reviewed source or a successor."
+  },
+  "evidence_class": "current_observation",
+  "scope_claim_boundary": "pull-request:4869",
+  "reviewed_at_utc": "2026-12-30T05:25:55Z"
+}
