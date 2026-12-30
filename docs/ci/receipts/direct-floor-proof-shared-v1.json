@@ -76,10 +76,10 @@
  "floor_lock_digest": "sha256:v1:4329aab09f196bad802bc20256e026396512530063391a07d8a24625e93025c9",
  "execution_provenance": {
   "command": "bash scripts/proof-direct-floors.sh",
-  "working_directory": "/workspace/scratch/standalone3882.Sb2P4INl/source",
-  "source_commit": "ffc9a7bf72bbda003ebf9ca99f519041a74fb1c4",
-  "source_tree": "ecede6ba9157cbfa374805842c378e5420c1be56",
-  "selected_source_digest": "0e77ed8dad38640e1b4a50be03d1b3109f1525a2e4b1c0d0c7b5a35a9680caec",
+  "working_directory": "/workspace/scratch/issue-2030/recompose-60de3c9e.4NhX7Cnf/candidate",
+  "source_commit": "370cf8b8986e17d395758c7cc1bdb48db7c9536e",
+  "source_tree": "b71fa4bfe3f68ae3209c8e42d060fa87d8fe19a6",
+  "selected_source_digest": "925dae275b2057bd4b2d56d7ae675d4a1bf1979f044a2f77d2b6530ef25de5f8",
   "selected_source_scope": [
    "crates/**/*.rs: every workspace Rust source, CR-stripped, framed path<NUL>content<NUL> in sorted path order"
   ],
@@ -102,7 +102,7 @@
   "target-specific declarations outside x86_64-unknown-linux-gnu: effortless-repo-edit target.cfg(windows).dependencies.winapi-util",
   "observed rustc 1.95.0; cargo 1.95.0; rustdoc 1.95.0; host x86_64-unknown-linux-gnu; every selected class explicitly targets that host using the observed tool paths; collector-owned RUSTC/RUSTDOC override inherited and configured tool selection, and compiler wrappers are disabled",
   "product workspace projection: cargo-allow.direct-floor-product-workspace.v1; manifest sha256:v1:3f2daa183be9012e5afc290467e7796bdda2d612307e7537b1e6b4ba2dbe0c11; certified members crates/effortless-repo-protocol, crates/effortless-repo-snapshot, crates/effortless-repo-edit, crates/effortless-rust-source-index; execution members crates/effortless-repo-protocol, crates/effortless-repo-snapshot, crates/effortless-repo-edit, crates/effortless-rust-source-index",
-  "local floor subject: source e78e82c68fe7738062014852f08d69fd54290ab2; executed commit ffc9a7bf72bbda003ebf9ca99f519041a74fb1c4; tree ecede6ba9157cbfa374805842c378e5420c1be56; only the deterministic root workspace projection and floor lock differ; this local derived candidate is not an upstream commit"
+  "local floor subject: source 79f3a6f34073359303d95b582f174d4ec1cd338f; executed commit 370cf8b8986e17d395758c7cc1bdb48db7c9536e; tree b71fa4bfe3f68ae3209c8e42d060fa87d8fe19a6; only the deterministic root workspace projection and floor lock differ; this local derived candidate is not an upstream commit"
  ],
  "claim_boundary": "Advisory, report-only proof of the shared package closure's declared direct dependency floors at the claimed MSRV under the bounded classes: check. Test and package enforcement requires the owning package-family authority; these rows never gate the cargo-allow release set. Transitive minimal combinations are not certified."
 }
