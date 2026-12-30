@@ -386,15 +386,15 @@ fn relocated_rustdoc(
             exit = doc.exit;
         }
         if name == "allow-files" {
-            let docs = target.join("doc/allow_files");
+            let docs = allow_files_doc_dir(&target).map_err(|err| err.to_string());
             if doc.exit != 0 || count != 0 {
                 limitations.push(format!(
                     "allow-files {mode} rustdoc exit={} warnings={count}",
                     doc.exit
                 ));
-            } else if let Err(reason) =
+            } else if let Err(reason) = docs.and_then(|docs| {
                 check_changie_pages(changie, |path| std::fs::read_to_string(docs.join(path)))
-            {
+            }) {
                 limitations.push(format!("allow-files {mode} rustdoc: {reason}"));
             }
         }
@@ -465,6 +465,30 @@ fn changie_visibility_needs_a_real_index_and_matching_module_pages() {
     ] {
         assert!(outcome.is_ok() == expected_ok, "{case}: {outcome:?}");
     }
+}
+
+/// Cargo writes to doc/ by default or <triple>/doc/ with a configured target.
+/// Require one output in this fresh mode root so pages cannot mix targets.
+fn allow_files_doc_dir(target: &std::path::Path) -> std::io::Result<std::path::PathBuf> {
+    let direct = target.join("doc/allow_files");
+    let mut found = direct.try_exists()?.then_some(direct);
+    for entry in std::fs::read_dir(target)? {
+        let entry = entry?;
+        if !entry.file_type()?.is_dir() {
+            continue;
+        }
+        let docs = entry.path().join("doc/allow_files");
+        if !docs.try_exists()? {
+            continue;
+        }
+        if found.is_some() {
+            return Err(std::io::Error::other(
+                "multiple allow_files doc directories",
+            ));
+        }
+        found = Some(docs);
+    }
+    found.ok_or_else(|| std::io::Error::other("missing allow_files doc directory"))
 }
 
 /// Unpack one exact `.crate` into `dest_dir`, always removing any prior

@@ -14,7 +14,7 @@ This source inventory checks the listed direct operations in the cargo-allow pro
 - Excluded crates: cargo-intent, intent-*, cargo-proof, proof-*, effortless-rust-source-index (dev-dependency only)
 - Semantic denominator: Direct filesystem mutation calls (std::fs writes/removes/renames/copies/directory/link/symlink/permission mutations, File::create, File::create_new, File::options, OpenOptions::new, File::write/Write::write/Write::write_all/Write::write_fmt, .set_len, .set_permissions and io::copy to source-visible file handles including direct parameters and local record fields, rustix::fs::mkdirat, and calls to allow-rust's scan_cache_store::cache_open_options), import-aliased direct primitives, plus calls to the canonical effortless-repo-edit wrapper registry: apply_single_target, apply_single_target_preserving_backups, apply_single_target_with_target, apply_single_target_with_target_and_expected_digest, write_file, write_file_create_new_atomic, write_file_create_new_atomic_with_permissions, write_file_no_overwrite, write_file_with_fresh_backup.
 - Source files scanned: 1225
-- Source content digest: `sha256:54c5b0e43edae9370b08c2707cb37690c4da53694bb5b2042ee6c1916c5cd571`
+- Source content digest: `sha256:ec83e954b51d5de94ae824f3957232b2c7a6f356f7bf5528960bbc14eae0bd27`
 
 Exclusions and attribution rules:
 
