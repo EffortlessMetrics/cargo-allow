@@ -97,6 +97,7 @@ license = "MIT OR Apache-2.0"
 version = "0.2.0"
 rust-version = "1.85"
 repository = "https://fixture.invalid/cargo-allow"
+documentation = "https://docs.rs/fixture-top"
 readme = "README.md"
 keywords = ["fixture"]
 categories = ["development-tools"]
@@ -123,6 +124,7 @@ FIXTURE_TOP_MANIFEST = """\
 name = "fixture-top"
 description = "Fixture top at the workspace candidate version."
 version.workspace = true
+documentation.workspace = true
 edition.workspace = true
 license.workspace = true
 readme = "README.md"
@@ -289,6 +291,12 @@ class StagedPackagingFixtureTests(unittest.TestCase):
         staged_top = producer.parse_toml(
             self.output_root / "workspace/crates/fixture-top/Cargo.toml"
         )
+        # Only the member that opts in inherits the documentation URL (#2030).
+        self.assertEqual(staged_top["package"]["documentation"], "https://docs.rs/fixture-top")
+        self.assertEqual(top["package"]["documentation"], staged_top["package"]["documentation"])
+        leaf = packaged_manifest(Path(rows[0]["crate"]), "fixture-leaf", "0.1.0")
+        self.assertNotIn("documentation", leaf["package"])
+
         self.assertEqual(
             staged_top["dependencies"]["fixture-leaf"], {"version": "0.1.0"}
         )

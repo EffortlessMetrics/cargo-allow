@@ -8,6 +8,7 @@ import hashlib
 import io
 import json
 import importlib.util
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -123,6 +124,130 @@ def write_fixture_crate(directory: Path, name: str, version: str,
         add(root + source, payload)
     crate.write_bytes(buffer.getvalue())
     return crate
+
+
+def package_docs_fixture(with_docs: bool) -> tuple[dict[str, Any], str]:
+    """Audit a standalone, dependency-free package with explicit or absent docs metadata."""
+    name, version = "package-docs-probe", FINAL_IDENTITY["version"]
+    with tempfile.TemporaryDirectory(prefix="final-docs-manifest-") as temporary:
+        root = Path(temporary).resolve()
+        (root / "src").mkdir()
+        (root / "src/lib.rs").write_text(
+            '//! Fixture.\n#[cfg(feature = "sensor")]\npub mod sensor {}\n', encoding="utf-8"
+        )
+        (root / "README.md").write_text("# Fixture\n", encoding="utf-8")
+        manifest = root / "Cargo.toml"
+        documentation = f'documentation = "https://docs.rs/{name}"' if with_docs else ""
+        settings = '[package.metadata.docs.rs]\nfeatures = ["sensor"]' if with_docs else ""
+        manifest.write_text(f"""[package]
+name = "{name}"
+version = "{version}"
+edition = "2024"
+rust-version = "1.95"
+license = "MIT"
+repository = "https://example.invalid/repo"
+homepage = "https://example.invalid/repo#readme"
+description = "Private documentation fixture"
+publish = false
+{documentation}
+
+[features]
+sensor = []
+extra = []
+
+{settings}
+""", encoding="utf-8")
+        # Keep the toolchain available while isolating Cargo's home and build outputs.
+        env = {key: os.environ[key] for key in (
+            "PATH", "HOME", "USERPROFILE", "SYSTEMROOT", "RUSTUP_HOME", "RUSTUP_TOOLCHAIN",
+            "TMP", "TEMP", "TMPDIR",
+        ) if key in os.environ}
+        env["CARGO_HOME"] = str(root / "cargo-home")
+        env["CARGO_TARGET_DIR"] = str(root / "target")
+
+        def cargo(*args: str) -> str:
+            return subprocess.run(
+                ["cargo", *args, "--offline"], cwd=root, env=env, check=True,
+                stdout=subprocess.PIPE, text=True, timeout=60,
+            ).stdout
+
+        cargo("generate-lockfile")
+        metadata = cargo("metadata", "--locked", "--no-deps", "--format-version", "1")
+        (source,) = json.loads(metadata)["packages"]
+        assert (source["name"], source["version"], source["publish"]) == (name, version, [])
+        cargo("package", "--locked", "--no-verify", "-p", name)
+        stem = f"{name}-{version}"
+        crate = root / "target/package" / f"{stem}.crate"
+        row = {"cargo_package_name": name, "package_version": version, "release_order": 0}
+        receipt = TOOL.audit_packaged_crate(TOOL.PUBLISHER, row, crate)
+        with tarfile.open(crate) as archive:
+            assert archive.extractfile(f"{stem}/Cargo.toml.orig").read() == manifest.read_bytes()
+            normalized = archive.extractfile(f"{stem}/Cargo.toml").read()
+            file_list = "\n".join(sorted(archive.getnames())) + "\n"
+        # Neither v1 row carries a URL approval, even when its asset audit is Complete.
+        assert receipt == {
+            "name": name, "version": version, "release_order": row["release_order"],
+            "normalized_manifest_sha256": "sha256:" + hashlib.sha256(normalized).hexdigest(),
+            "crate_sha256": "sha256:" + hashlib.sha256(crate.read_bytes()).hexdigest(),
+            "file_list_digest": "sha256:" + hashlib.sha256(file_list.encode()).hexdigest(),
+            "size_bytes": crate.stat().st_size, "readme_present": True,
+            "docs_posture": "library", "result": "Complete",
+        }
+        return source, normalized.decode("utf-8")
+
+
+def documentation_changes(source: dict[str, Any], normalized: str) -> tuple[str, str]:
+    """Compare fields only. The v1 receipt's Complete result never approves a docs URL."""
+    package = tomllib.loads(normalized)["package"]
+    reader = TOOL.parse_normalized_manifest(normalized)["package"]
+    assert reader.get("documentation") == package.get("documentation")
+
+    def change(before: Any, after: Any) -> str:
+        if before is None:
+            return "absent" if after is None else "generated"
+        if after is None:
+            return "lost"
+        return "preserved" if before == after else "changed"
+
+    # The v1 reader omits nested metadata. Read the docs.rs table from the same bytes.
+    source_docs = (source["metadata"] or {}).get("docs", {}).get("rs")
+    packed_docs = package.get("metadata", {}).get("docs", {}).get("rs")
+    return (change(source["documentation"], reader.get("documentation")),
+            change(source_docs, packed_docs))
+
+
+def exercise_manifest_preservation() -> None:
+    """Check #2030 field preservation separately from public documentation selection."""
+    source, packed = package_docs_fixture(with_docs=True)
+    blank, omitted = package_docs_fixture(with_docs=False)
+    url = f"https://docs.rs/{source['name']}"
+    assert source["documentation"] == url
+    assert source["metadata"]["docs"]["rs"] == {"features": ["sensor"]}
+    assert blank["documentation"] is None and blank["homepage"]
+    assert documentation_changes(source, packed) == ("preserved", "preserved")
+    assert documentation_changes(blank, omitted) == ("absent", "absent")
+
+    # Alter copies of the normalized text only. Keep the two fields independent.
+    url_only = omitted.replace("[package]", f'[package]\ndocumentation = "{url}"', 1)
+    settings = '\n[package.metadata.docs.rs]\nfeatures = ["sensor"]\n'
+    for label, before, after, expected in (
+        ("lost URL", source, omitted + settings, ("lost", "preserved")),
+        ("generated URL", blank, url_only, ("generated", "absent")),
+        ("sibling URL", source, packed.replace(url, "https://docs.rs/other-probe"),
+         ("changed", "preserved")),
+        ("generic URL", source, packed.replace(url, source["homepage"]), ("changed", "preserved")),
+        ("lost settings", source, url_only, ("preserved", "lost")),
+        ("generated settings", blank, omitted + settings, ("absent", "generated")),
+        ("different feature", source, url_only + settings.replace("sensor", "extra"),
+         ("preserved", "changed")),
+        ("all features", source, url_only + settings + "all-features = true\n",
+         ("preserved", "changed")),
+        ("disabled defaults", source, url_only + settings + "no-default-features = true\n",
+         ("preserved", "changed")),
+    ):
+        actual = documentation_changes(before, after)
+        assert actual == expected, (label, actual, expected)
+    print("ok packaged documentation URL and docs.rs settings preserved or explicitly absent")
 
 
 def stub_packaging(rows: list[dict[str, Any]], directory: Path,
@@ -483,6 +608,7 @@ def exercise_real_publisher_helpers() -> None:
 
 
 def main() -> None:
+    exercise_manifest_preservation()
     exercise_real_publisher_helpers()
     harness = Harness()
     try:
