@@ -25040,3 +25040,27 @@ glob = "docs/release/writer-surface-inventory.generated.md"
 [allow.last_seen]
 line = 1
 column = 1
+
+[[allow]]
+id = "allow-2030-relocated-changie-visibility"
+kind = "panic"
+family = "assert"
+path = "crates/cargo-allow/tests/relocated_package_docs.rs"
+owner = "core"
+classification = "reviewed_exception"
+reason = "The relocated allow-files test must fail when Rustdoc links or module pages disagree with the expected default or changie visibility. One assertion checks all nine cases."
+evidence = ["issue:2030", "test:changie_visibility_needs_a_real_index_and_matching_module_pages"]
+occurrence_limit = 1
+created = "2026-12-30"
+review_after = "2027-06-14"
+
+[allow.selector]
+ast_kind = "macro_call"
+container = "changie_visibility_needs_a_real_index_and_matching_module_pages"
+macro_name = "assert"
+target_fingerprint = "assert"
+normalized_snippet_hash = "fnv1a64:b6addadf52da87dc"
+
+[allow.last_seen]
+line = 466
+column = 9

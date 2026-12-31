@@ -1,0 +1,37 @@
+{
+  "schema_id": "cargo-allow.review-disposition.v1",
+  "schema_version": 1,
+  "repository": "EffortlessMetrics/cargo-allow",
+  "pr_number": 4916,
+  "base_ref": "main",
+  "base_sha": "60de3c9e07128e14c4c6855554ef716bfdd4dc0c",
+  "head_ref": "test/2030-relocated-package-docs",
+  "head_sha": "ef72c8abd991bf9f5041d7ceab69a19d095892b6",
+  "merge_base": "60de3c9e07128e14c4c6855554ef716bfdd4dc0c",
+  "review_protocol": "review-current-head-gen1",
+  "scope_claim_boundary": "pull-request:4916",
+  "reviewed_diff_digest": "sha256:v2:9cf9954c1a3d703b7071d3bce59125129e2216d0d1d7869a565c4bfc0e9e4e65",
+  "actor_class": "independent_model",
+  "reviewer_identity": "Codex, retained non-author reviewer of the target-directory fix and this full private candidate. The reviewer used fresh Git bytes and independent verification code. Shared model family, workspace and author-supplied logs limit independence. The author transcribed this private decision. No human or hosted approval is claimed.",
+  "independent_review": {
+    "proven": {
+      "reference": "The exact source was accepted in cargo-allow-4916-ef72c8ab-independent-review.txt (7,592 bytes, SHA-256 f3343b512130321ec37c39d78f74237c8b381eed83a3a16673ace99e0ffc8d93). The independent replay cargo-allow-4916-ef72c8ab-independent-replay.tar.xz.b64.txt (31,056 bytes, SHA-256 2395b154dd1caecdce8abdab575e2a415b22ae1e9529ebca0921bf183fc0f4e5) binds 234 inputs in cargo-allow-4916-ef72c8ab-verification.tar.xz.b64.txt (1,594,637 bytes, SHA-256 18b43768364b14c222b212c89bb5228faaed1c9b5053fba8969754fc1208a1aa). The owner verified the retained bytes and replayed both scripts against a fresh clone."
+    }
+  },
+  "claimed_verdict": "review_clean",
+  "findings": [],
+  "threads_inspected": [
+    "Composition. The four commits end at ef72c8abd991bf9f5041d7ceab69a19d095892b6, tree fa5a5d184c8d4f879937be24358d67c43ff75858. All 13 changed paths and the 55,367-byte diff were verified. The repair at 46b6e415 changed the test and two generated inventory files. Only eight floor files changed afterward. The #4915 manual hint, acceptance map, product code, package metadata, dependency inputs and workflows are unchanged.",
+    "Discussion 5104126017. Both original configured-target commands exited zero but the old reader missed their indexes. The repaired reader requires one native or target-specific output in each fresh mode root. Multiple trees, failed reads or incorrect module visibility remain inconclusive. The reviewer compiled the reader and HTML checks with Rust 1.95.0 and verified 10 positive and 15 negative comparisons. All six pages matched across native, host triple, host-tuple and inherited configuration runs.",
+    "Scope. The 19-call offline suite retained two deliberate exits of 101. Clean logs counted zero. One warning per mode counted two under always, never and auto. The reviewer checked 32 negative and four positive visibility cases and 27 receipt examples. The ten-package environment was absent. Keep #2030 open for actual public documentation and support decisions.",
+    "Ledger. One authorized core entry covers one assertion at line 466, with advisory review on 2027-06-14. All 1,167 prior entries, the 7,775 general limit and both test assertions remain. The added_allow revision matches. An extra duplicate exceeded the exact entry at 467. A different assertion at 468 used general capacity and caused an overflow at plan_v2.rs line 383. The source guard verified 17,816 findings and 17,840 outcomes, zero new violations and zero stale entries.",
+    "Proof. All 3,497 writer identities and classifications survived. Five test locations moved. All four derived trees and 36 direct rows matched the collector output. The source projection covered 1,412 Rust paths and 23 manifests. Logs show five topology passes and 5,830 top-level projected passes with seven ignored. Two nested passes were counted separately. The package sample used allow-core --no-verify. All five deferred graders passed and all four drift results are current.",
+    "Feedback. At 2026-12-31 00:13:50 UTC the PR was Draft on 5ee304ea. Its earlier acceptance was superseded by the valid directory finding. The discussion was unresolved there and the repair was verified on this private candidate. Reply and verify resolution on the published repair. No further material feedback was found. The quota warning supplied no review and the coverage comment concerned the parent."
+  ],
+  "required_ci": {
+    "owner": "The delivery owner must verify the sole record delta, actual pre-push gate, published pair and feedback, admission checks, native queue, protected group and landing on main. No release authority follows.",
+    "observation_ref": "The reviewer reconciled retained local evidence, including 52 minimum-version tests, one release-set test, 34 shell checks, 125 Python cases with one skip, 168 readiness checks and digest stability. The reviewer did not run Cargo or hosted checks. The opening CI run 52860762508 covers only the published parent. Fresh required checks and the live review-readiness projection remain outstanding."
+  },
+  "evidence_class": "current_observation",
+  "reviewed_at_utc": "2026-12-31T00:14:35Z"
+}
